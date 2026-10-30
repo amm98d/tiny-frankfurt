@@ -1,0 +1,27 @@
+# Decisions
+
+## Owner decisions (2026-10-26)
+| # | Topic | Decision |
+|---|---|---|
+| D1 | Coverage | Start small, scale **district by district**. Order chosen by agents (see PLAN). |
+| D2 | Zoom depth | Same as tiny.london: ~0.35 m per pixel at max zoom (buildings + roof shapes clear, windows only a few px). |
+| D3 | Style | **Modern** pixel art (clean, bright), not strict retro. **Day only** for v1. Night/seasons maybe later. |
+| D4 | AI vs shader | Build the Blender pixel shader first. Then test AI redraw on 1–4 squares. Owner picks by looking at both. |
+| D5 | Extras | None in v1. Plain zoomable map. |
+| D6 | Repo | **Private** GitHub repo. Maybe public later. |
+| D7 | Money | **Do not bring up money/monetization.** Pick models/tools purely by quality + €0 cost. License only matters if repo goes public (note it, don't block). |
+| D8 | Updates | One-time snapshot. Keep pipeline re-runnable (free anyway), no automation work. |
+
+## Technical decisions (made by planner, change only with reason)
+| # | Topic | Decision |
+|---|---|---|
+| T1 | 3D source | Hessen open data: LoD2 buildings + DOP20 orthophotos (+ DGM terrain if easy). NOT Google 3D Tiles (ToS forbids). |
+| T2 | CRS / grid | EPSG:25832 (UTM 32N). Square grid anchored at fixed origin; square ID `x{col}_y{row}`. |
+| T3 | Camera | Orthographic, fixed yaw/pitch (start: yaw -15°, pitch 45° like tiny.london; tune once in M2, then frozen). |
+| T4 | Square size | ~700 m ground width → 2048 px output. 15% overlap on each side for seam blending. |
+| T5 | Steps | Separate idempotent scripts, file-based handoff, no database. |
+| T6 | Tiles | Deep Zoom (DZI), 256 px, WebP, made with `vips dzsave`. |
+| T7 | Viewer | OpenSeadragon, static HTML, no backend. |
+| T8 | Hosting | Cloudflare Pages (site) + R2 (tiles, Pages has 20k file limit). |
+| T9 | Local AI | ComfyUI, driven via its HTTP API. Model chosen in M4 by test (SDXL+ControlNet vs FLUX Kontext Q4). |
+| T10 | Repro | Fixed seeds; every square's render+style params saved as JSON next to its output. |

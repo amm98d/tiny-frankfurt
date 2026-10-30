@@ -1,0 +1,41 @@
+# Architecture
+
+## Pipeline
+```
+01_fetch_data      Hessen LoD2 (CityGML) + DOP20 (GeoTIFF) for a bbox      → data/raw/
+02_prepare_scene   CityGML → mesh (OBJ/glTF), ortho → ground texture       → data/scene/
+03_render          Blender headless, ortho camera, one render per square   → out/render/{id}.png
+04_style           A: shader already in 03 (pass-through)                  → out/styled/{id}.png
+                   B: ComfyUI img2img via API, fixed seed
+05_stitch          place squares on global canvas, feather-blend overlaps  → out/mosaic/{district}.tif
+06_tile            vips dzsave → DZI pyramid, WebP                         → out/tiles/
+07_viewer          OpenSeadragon static site                               → web/
+08_deploy          tiles → R2, web → Pages (owner does first login)
+qa_contact_sheet   grid of squares + seam crops for human/vision review    → out/qa/
+```
+
+## Folders
+```
+config/project.yaml   all numbers: origin, square size, overlap, camera, districts bboxes, style params
+pipeline/             NN_*.py scripts (+ blender/ for bpy scripts run via `blender -b -P`)
+comfy/                ComfyUI workflow JSONs (API format)
+web/                  viewer
+data/  out/           gitignored
+```
+
+## Grid
+- Origin: fixed EPSG:25832 point SW of Frankfurt (set in config, never change after M2).
+- Square `x{c}_y{r}` covers ground `[origin + c*S, origin + (c+1)*S]`, S ≈ 700 m.
+- Because the camera is tilted, each square's render is offset north; the script computes the
+  camera target from the square centre. Tall buildings cross square borders → overlap handles it.
+- A district = list of square IDs (from bbox in config).
+
+## Seams (main risk)
+- Render each square with 15% overlap margin.
+- Shader path: deterministic → seams almost invisible, just crop.
+- AI path: generate with overlap, feather-blend in 05. Optionally inpaint seam strip with neighbours as context.
+- `qa_contact_sheet` scores seams (pixel diff across border) and lists worst N for re-roll.
+
+## Hardware limits
+- 8 GB VRAM: SDXL fine; FLUX Kontext only as GGUF Q4 with offload (slow). Never run Blender GPU render and ComfyUI at the same time.
+- 16 GB RAM: never load a full mosaic into numpy; use pyvips (streaming).

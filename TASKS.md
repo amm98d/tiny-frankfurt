@@ -1,0 +1,39 @@
+# Task board
+
+Status: `todo` | `doing` | `done` | `blocked`. Who: `AI` = Claude, `H` = owner.
+
+## M0 Setup
+- T01 `todo` AI — Repo skeleton per ARCHITECTURE folders, `.gitignore` (data/, out/, .venv), `requirements.txt` (pyyaml, pyvips, requests, numpy, pillow, pyproj). deps: —
+- T02 `todo` AI — `config/project.yaml` with all keys from DECISIONS T2–T4, pilot district bbox (2×2 squares around Römer, EPSG:25832). deps: T01
+- T03 `todo` AI — `pipeline/00_check_env.py`: checks Python ≥3.11, `blender --version`, `vips --version`, git, nvidia-smi. Prints install hints. deps: T01
+- T04 `todo` AI — Install Blender, libvips, Python 3.11+ via winget (or official zip). Create private GitHub repo with `gh` (already logged in as amm98d) + push. deps: T03
+
+## M1 Data
+- T10 `todo` AI — Research Hessen open data download for LoD2 (CityGML) + DOP20: exact URLs/API, tiling scheme, license. Write `docs/DATA_SOURCES.md` + update DECISIONS T1. deps: T02
+- T11 `todo` AI — `pipeline/01_fetch_data.py` per DATA_SOURCES, bbox from config, idempotent. deps: T10
+- T12 `todo` AI — Render a quick preview image of the downloaded data, look at it, confirm it's the right part of Frankfurt. deps: T11
+
+## M2 Render
+- T20 `todo` AI — `pipeline/02_prepare_scene.py`: CityGML LoD2 → glTF/OBJ in local coords (origin from config); DOP20 → ground texture per square. deps: T11
+- T21 `todo` AI — `pipeline/blender/render_square.py` + `pipeline/03_render.py` wrapper: ortho camera, yaw/pitch from config, square + overlap, 2048 px. deps: T20
+- T22 `todo` AI — Review camera math + overlap + tall-building offset; freeze camera. deps: T21
+
+## M3 Shader
+- T30 `todo` AI — Blender pixel-art look: toon shading, limited palette, pixelate, outlines. 3–5 variants on 1 square → `out/qa/style_variants.html`. deps: T22
+- T31 `todo` H — Pick variant (AI recommends one; owner just says yes or picks another). deps: T30
+
+## M4 AI test
+- T40 `todo` AI — Install ComfyUI (portable Windows) + needed models. deps: T22
+- T41 `todo` AI — `comfy/sdxl_pixel.json` + `pipeline/04_style.py` (ComfyUI API, fixed seed). deps: T40
+- T42 `todo` AI — Side-by-side page shader vs AI → `out/qa/compare.html`. deps: T31, T41
+- T43 `todo` H — Decide shader vs AI (D4). AI recommends; owner says yes or no. deps: T42
+
+## M5 Stitch / tile / viewer
+- T50 `todo` AI — `pipeline/05_stitch.py` (pyvips, feather overlap). deps: T43
+- T51 `todo` AI — `pipeline/06_tile.py` (vips dzsave, WebP 256). deps: T50
+- T52 `todo` AI — `web/index.html` OpenSeadragon viewer, local test server. deps: T51
+- T53 `todo` AI — `pipeline/qa_contact_sheet.py` + seam score. deps: T50
+
+## M6 Deploy
+- T60 `todo` AI — `pipeline/08_deploy.py` (wrangler: R2 upload + Pages). deps: T52
+- T61 `todo` AI — Run `wrangler login` + deploy. Owner only signs up / clicks "Allow" in the browser once. deps: T60
