@@ -13,7 +13,8 @@ Status: `todo` | `doing` | `done` | `blocked`. Who: `AI` = Claude, `H` = owner.
   - Note: pip packages in `.venv` (main Python kept clean; `00_check_env.py` fails if not in venv). Blender 5.2.3 LTS as portable zip in `%LOCALAPPDATA%/Programs/Blender Foundation/Blender 5.2/` (winget MSI needs UAC, owner is remote). Private repo github.com/amm98d/tiny-frankfurt, `main` pushed. `00_check_env.py` all green.
 
 ## M1 Data
-- T10 `doing` AI — Research Hessen open data download for LoD2 (CityGML) + DOP20: exact URLs/API, tiling scheme, license. Write `docs/DATA_SOURCES.md` + update DECISIONS T1. deps: T02
+- T10 `done` AI — Research Hessen open data download for LoD2 (CityGML) + DOP20: exact URLs/API, tiling scheme, license. Write `docs/DATA_SOURCES.md` + update DECISIONS T1. deps: T02
+  - Note: `docs/DATA_SOURCES.md`, DECISIONS T1 updated. No login. Download URLs contain today's date → list via JSON API each run. LoD2 not tiled (per city part); DOP20 is JPEG+jgw, not GeoTIFF.
 - T11 `todo` AI — `pipeline/01_fetch_data.py` per DATA_SOURCES, bbox from config, idempotent. deps: T10
 - T12 `todo` AI — Render a quick preview image of the downloaded data, look at it, confirm it's the right part of Frankfurt. deps: T11
 

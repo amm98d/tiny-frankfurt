@@ -16,7 +16,7 @@
 ## Technical decisions (made by planner, change only with reason)
 | # | Topic | Decision |
 |---|---|---|
-| T1 | 3D source | Hessen open data: LoD2 buildings + DOP20 orthophotos (+ DGM terrain if easy). NOT Google 3D Tiles (ToS forbids). |
+| T1 | 3D source | Hessen open data via gds.hessen.de API (see DATA_SOURCES): LoD2 = whole city-part ZIPs, picked by GML envelope vs bbox. DOP20 = only needed 1 km JPEGs, read out of the 880 MB ZIP with HTTP range requests (originals, no resampling; WCS = fallback). DGM1 skipped in v1 (flat ground). NOT Google 3D Tiles (ToS forbids). |
 | T2 | CRS / grid | EPSG:25832 (UTM 32N). Square grid anchored at fixed origin; square ID `x{col}_y{row}`. |
 | T3 | Camera | Orthographic, fixed yaw/pitch (start: yaw -15°, pitch 45° like tiny.london; tune once in M2, then frozen). |
 | T4 | Square size | ~700 m ground width → 2048 px output. 15% overlap on each side for seam blending. |
