@@ -7,7 +7,7 @@ Status: `todo` | `doing` | `done` | `blocked`. Who: `AI` = Claude, `H` = owner.
   - Note: folders `config/ pipeline/blender/ comfy/ web/` (`.gitkeep` until filled), `requirements.txt` (min versions, pip dry-run OK on Py 3.12). `pyvips[binary]` bundles libvips, so no separate libvips install or `vips` CLI needed.
 - T02 `todo` AI — `config/project.yaml` with all keys from DECISIONS T2–T4, pilot district bbox (2×2 squares around Römer, EPSG:25832). deps: T01
 - T03 `todo` AI — `pipeline/00_check_env.py`: checks Python ≥3.11, `blender --version`, `import pyvips`, git, nvidia-smi. Prints install hints. deps: T01
-- T04 `todo` AI — Install Blender, Python 3.11+ via winget (or official zip). Create private GitHub repo with `gh` (already logged in as amm98d) + push. deps: T03
+- T04 `todo` AI — Install Blender, Python 3.11+ via winget (or official zip). Create private GitHub repo with `gh` (already logged in as amm98d) + push. **Ask owner before creating/pushing the repo.** deps: T03
 
 ## M1 Data
 - T10 `todo` AI — Research Hessen open data download for LoD2 (CityGML) + DOP20: exact URLs/API, tiling scheme, license. Write `docs/DATA_SOURCES.md` + update DECISIONS T1. deps: T02
@@ -35,6 +35,6 @@ Status: `todo` | `doing` | `done` | `blocked`. Who: `AI` = Claude, `H` = owner.
 - T52 `todo` AI — `web/index.html` OpenSeadragon viewer, local test server. deps: T51
 - T53 `todo` AI — `pipeline/qa_contact_sheet.py` + seam score. deps: T50
 
-## M6 Deploy
+## M6 Deploy — on hold (DECISIONS D9)
 - T60 `todo` AI — `pipeline/08_deploy.py` (wrangler: R2 upload + Pages). deps: T52
 - T61 `todo` AI — Run `wrangler login` + deploy. Owner only signs up / clicks "Allow" in the browser once. deps: T60

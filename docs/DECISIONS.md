@@ -11,6 +11,7 @@
 | D6 | Repo | **Private** GitHub repo. Maybe public later. |
 | D7 | Money | **Do not bring up money/monetization.** Pick models/tools purely by quality + €0 cost. License only matters if repo goes public (note it, don't block). |
 | D8 | Updates | One-time snapshot. Keep pipeline re-runnable (free anyway), no automation work. |
+| D9 | Deploy (2026-10-31) | **No deployments yet.** M6 (T60, T61) on hold until owner says go. Local viewer only. |
 
 ## Technical decisions (made by planner, change only with reason)
 | # | Topic | Decision |
