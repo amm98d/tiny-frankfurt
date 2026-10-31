@@ -33,7 +33,8 @@ Status: `todo` | `doing` | `done` | `blocked`. Who: `AI` = Claude, `H` = owner.
   - Hints (from M2): current look is placeholder (`render_square.py`: flat Kd colours, sun 4.0 → roofs washed out, weak cast shadows). Bridges are LoD2 'buildings' → solid boxes, maybe own material. Test on `x21_y16` (Römer, Dom, towers, river). Overlap diffs are edge-AA only; keep the shader deterministic (no screen-space noise) so seams stay invisible. Renders: `.venv/Scripts/python pipeline/03_render.py --tiles x21_y16 --force`, ~10 s.
   - Done: Blender writes EXR passes (albedo, sun light, normal, depth, class AOV); `pipeline/shader_style.py` makes the look in numpy (toon bands, geometry outlines, fixed palette, global-grid pixelate). Variants A–E in config `style.variants`, page `pipeline/qa_style_variants.py` → `out/qa/style_variants.html`. Recommended + active: **B**. `03_render.py --restyle` re-styles without Blender.
   - Gotchas: Blender 5 multilayer EXR = multi-part (read every part); EEVEE has no material-index pass (AOV instead). Seams were bad until 02 snapped the ground JPEG crop to a global 16 px grid (JPEG blocks); now x21_y16/x22_y16 overlap mean diff 0.14/255. Sun moved to 240° (150 hid shadows behind buildings).
-- T31 `todo` H — Pick variant (AI recommends one; owner just says yes or picks another). deps: T30
+- T31 `done` H — Pick variant (AI recommends one; owner just says yes or picks another). deps: T30
+  - Note: Owner picked **B** (toon + outlines + fixed 42-colour palette, 2026-10-31). `style.active: B`; pilot 2×2 restyled in B.
 
 ## M4 AI test
 - T40 `todo` AI — Install ComfyUI (portable Windows) + needed models. deps: T22
