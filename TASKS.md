@@ -37,7 +37,10 @@ Status: `todo` | `doing` | `done` | `blocked`. Who: `AI` = Claude, `H` = owner.
   - Note: Owner picked **B** (toon + outlines + fixed 42-colour palette, 2026-10-31). `style.active: B`; pilot 2×2 restyled in B.
 
 ## M4 AI test
-- T40 `todo` AI — Install ComfyUI (portable Windows) + needed models. deps: T22
+- T40 `done` AI — Install ComfyUI (portable Windows) + needed models. deps: T22
+  - ComfyUI v0.43.0 portable (torch 2.14.1+cu130, sm_120 ok) in `%LOCALAPPDATA%/Programs/ComfyUI/ComfyUI_windows_portable` (14 GB incl. models). Models (all ungated HF): SDXL base 1.0 (openrail++), xinsir controlnet-union-sdxl promax (Apache-2.0), nerijs pixel-art-xl LoRA (openrail-m), madebyollin sdxl-vae-fp16-fix (MIT).
+  - `tools.start_comfy/stop_comfy`, config `comfy:` (port 8189). `pipeline/qa_comfy_smoke.py`: 1024² txt2img+LoRA in 31 s, peak ~6 GB VRAM for ComfyUI → `out/qa/comfy_smoke.png`.
+  - FLUX Kontext (not downloaded): QuantStack `flux1-kontext-dev-Q4_K_M.gguf` (~7 GB, FLUX-dev non-commercial licence) + ComfyUI-GGUF node + t5xxl/clip_l + ae VAE (BFL repo gated → use Comfy-Org repackaged copy).
 - T41 `todo` AI — `comfy/sdxl_pixel.json` + `pipeline/04_style.py` (ComfyUI API, fixed seed). deps: T40
 - T42 `todo` AI — Side-by-side page shader vs AI → `out/qa/compare.html`. deps: T31, T41
 - T43 `todo` H — Decide shader vs AI (D4). AI recommends; owner says yes or no. deps: T42

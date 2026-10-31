@@ -202,6 +202,28 @@ qa:
   style_full_scale: 0.5
   style_crop_zoom: 2
 
+# T9 + T40: local AI redraw via ComfyUI HTTP API (M4). Installed outside the repo (portable 7z,
+# no admin). Paths with {LOCALAPPDATA} are expanded by tools.comfy_dir(). Never run Blender and
+# ComfyUI on the GPU at the same time. Model files sit in <install>/ComfyUI/models/<folder>/.
+comfy:
+  install_dir: "{LOCALAPPDATA}/Programs/ComfyUI/ComfyUI_windows_portable"
+  host: "127.0.0.1"
+  port: 8189                    # not ComfyUI's default 8188, so a hand-started GUI does not clash
+  start_timeout_s: 180          # wait for /system_stats after launch
+  job_timeout_s: 900            # max wait for one /prompt job
+  models:                       # name in workflows -> file (folder under models/)
+    checkpoint: "sd_xl_base_1.0.safetensors"               # checkpoints/
+    vae: "sdxl_vae_fp16_fix.safetensors"                   # vae/
+    controlnet: "controlnet-union-sdxl-promax.safetensors" # controlnet/ (xinsir union: depth, canny, lineart...)
+    lora_pixel: "pixel-art-xl.safetensors"                 # loras/
+  smoke:                        # pipeline/qa_comfy_smoke.py
+    width: 1024
+    height: 1024
+    steps: 20
+    cfg: 6.0
+    prompt: "isometric pixel art of a small european old town square, clean bright colours"
+    negative: "blurry, photo, text, watermark"
+
 # Folder layout (relative to repo root). data/ and out/ are gitignored.
 paths:
   raw: "data/raw"

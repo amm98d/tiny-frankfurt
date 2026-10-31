@@ -14,6 +14,7 @@
 08_deploy          tiles → R2, web → Pages (owner does first login)
 qa_style_variants  all style variants on one square, side by side           → out/qa/style_variants.html
 qa_contact_sheet   grid of squares + seam crops for human/vision review    → out/qa/
+qa_comfy_smoke     start ComfyUI headless, 1 SDXL txt2img via API          → out/qa/comfy_smoke.png
 ```
 
 ## Folders
@@ -45,5 +46,6 @@ data/  out/           gitignored
 - `qa_contact_sheet` scores seams (pixel diff across border) and lists worst N for re-roll.
 
 ## Hardware limits
+- ComfyUI runs from `tools.start_comfy` (embedded Python, `--listen 127.0.0.1`, port in config `comfy.port`), stopped after each job.
 - 8 GB VRAM: SDXL fine; FLUX Kontext only as GGUF Q4 with offload (slow). Never run Blender GPU render and ComfyUI at the same time.
 - 16 GB RAM: never load a full mosaic into numpy; use pyvips (streaming).
