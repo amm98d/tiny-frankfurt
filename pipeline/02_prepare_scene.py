@@ -2,7 +2,7 @@
 
 Reads data/raw/{lod2,dop20}. Writes per square to data/scene/<id>/:
   buildings.obj/.mtl  roof + wall polygons, local coords (metres, origin = square centre, z up)
-  ground.jpg          orthophoto covering the scene extent (north up)
+  ground.jpg          orthophoto covering the scene extent, grown to a global JPEG block grid (north up)
   meta.json           origin, extent, counts, params (written last = square done)
 Scene extent = ground the square's render can see, incl. tall buildings leaning in (common.render_frame).
 """
@@ -95,8 +95,19 @@ def write_obj(buildings: list[Building], origin: tuple[float, float], flatten: b
     return counts
 
 
-def write_ground(dop_dir: Path, extent: Bbox, sc: dict[str, Any], tile_m: int, name_fmt: str, dest: Path) -> tuple[int, int]:
-    """Join the 1 km DOP20 tiles covering extent, crop exactly, resample to ground_m_per_px."""
+def write_ground(
+    dop_dir: Path, extent: Bbox, sc: dict[str, Any], tile_m: int, name_fmt: str, dest: Path
+) -> tuple[int, int, Bbox]:
+    """Join the 1 km DOP20 tiles covering extent, crop, resample to ground_m_per_px.
+
+    The crop is grown to a GLOBAL grid of ground_jpeg_block_px pixels (T30): then every JPEG block
+    holds the same photo pixels in every square, encodes identically, and neighbours get identical
+    ground + roof colours (no seams). Returns image size and the exact ground extent.
+    """
+    blk = sc["ground_jpeg_block_px"] * sc["ground_m_per_px"]
+    lo = [round(math.floor(v / blk) * blk, 6) for v in extent[:2]]
+    hi = [round(math.ceil(v / blk) * blk, 6) for v in extent[2:]]
+    extent = (lo[0], lo[1], hi[0], hi[1])
     kx = range(math.floor(extent[0] / tile_m), math.ceil(extent[2] / tile_m))
     ky = range(math.ceil(extent[3] / tile_m) - 1, math.floor(extent[1] / tile_m) - 1, -1)  # north first
     tiles = []
@@ -115,7 +126,7 @@ def write_ground(dop_dir: Path, extent: Bbox, sc: dict[str, Any], tile_m: int, n
     if sc["ground_m_per_px"] != src_m:
         img = img.resize(src_m / sc["ground_m_per_px"], kernel="lanczos3")
     img.write_to_file(str(dest), Q=sc["ground_jpeg_quality"])
-    return img.width, img.height
+    return img.width, img.height, extent
 
 
 def main() -> int:
@@ -150,7 +161,7 @@ def main() -> int:
         d.mkdir(parents=True, exist_ok=True)
         inside = [b for b in buildings if ext[0] <= b.centre[0] < ext[2] and ext[1] <= b.centre[1] < ext[3]]
         counts = write_obj(inside, origin, sc["flatten_buildings"], sc["material_rgb"], d)
-        gw, gh = write_ground(path(cfg, "raw") / "dop20", ext, sc, fc["dop20_tile_m"], fc["dop20_name"], d / "ground.jpg")
+        gw, gh, gext = write_ground(path(cfg, "raw") / "dop20", ext, sc, fc["dop20_tile_m"], fc["dop20_name"], d / "ground.jpg")
         half = ((ext[2] - ext[0]) / 2, (ext[3] - ext[1]) / 2)
         meta = {
             "square": s,
@@ -160,7 +171,7 @@ def main() -> int:
             "extent": ext,
             "extent_local": [-half[0], -half[1], half[0], half[1]],
             "flatten_buildings": sc["flatten_buildings"],
-            "ground": {"file": "ground.jpg", "px": [gw, gh], "m_per_px": sc["ground_m_per_px"]},
+            "ground": {"file": "ground.jpg", "px": [gw, gh], "m_per_px": sc["ground_m_per_px"], "extent": gext},
             **counts,
         }
         (d / "meta.json").write_text(json.dumps(meta, indent=1), "utf-8")

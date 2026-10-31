@@ -1,7 +1,9 @@
-"""Blender side of 03_render: build one square's scene and render it.
+"""Blender side of 03_render: build one square's scene and render its passes.
 
 Run: blender -b --factory-startup -P render_square.py -- <job.json>
 job.json (written by 03_render.py) holds the scene dir, output path, camera frame and render settings.
+Output is a multi-part EXR (albedo, sun light, normal, depth, surface class AOV); the pixel-art look is
+made from it in pipeline/shader_style.py, so shading stays deterministic and tunable without Blender.
 """
 from __future__ import annotations
 
@@ -11,24 +13,106 @@ import sys
 from pathlib import Path
 
 import bpy
+import numpy as np
+import OpenImageIO as oiio
+
+# Surface class per material, written to the AOV pass "mat" and read back by shader_style.py.
+# (EEVEE has no material-index pass, so an AOV carries it.)
+MAT_INDEX = {"ground": 1, "roof": 2, "wall": 3}
+MAT_AOV = "mat"
+
+
+def diffuse_material(mat: bpy.types.Material, index: int) -> tuple[bpy.types.NodeTree, bpy.types.Node]:
+    """Reset mat to a plain Diffuse BSDF (no specular: keeps the light pass clean)."""
+    mat.use_nodes = True
+    nt = mat.node_tree
+    nt.nodes.clear()
+    bsdf = nt.nodes.new("ShaderNodeBsdfDiffuse")
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+    aov = nt.nodes.new("ShaderNodeOutputAOV")
+    aov.aov_name = MAT_AOV
+    aov.inputs["Value"].default_value = index
+    return nt, bsdf
+
+
+def ground_extent_local(meta: dict) -> list[float]:
+    """Ground image extent in local coords (grown to the global JPEG block grid by 02)."""
+    if "extent" not in meta["ground"]:
+        return meta["extent_local"]  # scenes from before T30
+    o, g = meta["origin"], meta["ground"]["extent"]
+    return [g[0] - o[0], g[1] - o[1], g[2] - o[0], g[3] - o[1]]
 
 
 def ground_plane(scene_dir: Path, meta: dict) -> None:
-    e = meta["extent_local"]
+    e = ground_extent_local(meta)
     bpy.ops.mesh.primitive_plane_add(size=1, location=((e[0] + e[2]) / 2, (e[1] + e[3]) / 2, 0))
     g = bpy.context.object
     g.name = "ground"
     g.scale = (e[2] - e[0], e[3] - e[1], 1)  # default plane UVs map the image north-up
     mat = bpy.data.materials.new("ground")
-    mat.use_nodes = True
-    nt = mat.node_tree
+    nt, bsdf = diffuse_material(mat, MAT_INDEX["ground"])
     tex = nt.nodes.new("ShaderNodeTexImage")
     tex.image = bpy.data.images.load(str(scene_dir / meta["ground"]["file"]))
     tex.interpolation = "Cubic"
-    bsdf = nt.nodes["Principled BSDF"]
-    nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
-    bsdf.inputs["Roughness"].default_value = 1.0
+    nt.links.new(tex.outputs["Color"], bsdf.inputs["Color"])
     g.data.materials.append(mat)
+
+
+def building_materials(r: dict) -> None:
+    """Walls: flat colour. Roofs: per-building colour via Object Info (set in roof_colours)."""
+    for name in ("roof", "wall"):
+        nt, bsdf = diffuse_material(bpy.data.materials[name], MAT_INDEX[name])
+        if name == "roof":
+            info = nt.nodes.new("ShaderNodeObjectInfo")
+            nt.links.new(info.outputs["Color"], bsdf.inputs["Color"])
+        else:
+            bsdf.inputs["Color"].default_value = (*r["material_rgb"]["wall"], 1)
+
+
+def srgb_to_linear(c: np.ndarray) -> np.ndarray:
+    return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+
+
+def roof_colours(scene_dir: Path, meta: dict, r: dict) -> None:
+    """Colour each building's roof with the median aerial-photo colour under it.
+
+    Samples = roof polygon centres + points halfway from each centre to its corners (inside the roof).
+    Depends only on photo + geometry, so a building gets the same colour in every square.
+    """
+    photo = oiio.ImageBuf(str(scene_dir / meta["ground"]["file"])).get_pixels(oiio.UINT8)
+    h, w = photo.shape[:2]
+    e = ground_extent_local(meta)
+    for ob in bpy.data.objects:
+        if ob.type != "MESH":
+            continue
+        ob.color = (*r["material_rgb"]["roof"], 1)
+        me = ob.data
+        roof_slots = [i for i, m in enumerate(me.materials) if m and m.name == "roof"]
+        if not roof_slots:
+            continue
+        n = len(me.polygons)
+        mi, ls, lt = (np.zeros(n, np.int32) for _ in range(3))
+        ctr = np.zeros(n * 3, np.float32)
+        me.polygons.foreach_get("material_index", mi)
+        me.polygons.foreach_get("loop_total", lt)
+        me.polygons.foreach_get("center", ctr)
+        ctr = ctr.reshape(-1, 3)
+        co = np.zeros(len(me.vertices) * 3, np.float32)
+        me.vertices.foreach_get("co", co)
+        co = co.reshape(-1, 3)
+        lv = np.zeros(len(me.loops), np.int32)
+        me.loops.foreach_get("vertex_index", lv)
+        roof = np.isin(mi, roof_slots)
+        poly_of_loop = np.repeat(np.arange(n), lt)  # loops are stored polygon by polygon
+        lm = roof[poly_of_loop]
+        pts = np.concatenate([ctr[roof, :2], 0.5 * (co[lv[lm], :2] + ctr[poly_of_loop[lm], :2])])
+        pts = pts + np.array(ob.matrix_world.translation[:2], np.float32)
+        col = ((pts[:, 0] - e[0]) / (e[2] - e[0]) * w).astype(int)
+        row = ((e[3] - pts[:, 1]) / (e[3] - e[1]) * h).astype(int)  # image row 0 = north
+        ok = (col >= 0) & (col < w) & (row >= 0) & (row < h)
+        if ok.any():
+            ob.color = (*srgb_to_linear(np.median(photo[row[ok], col[ok], :3], axis=0) / 255.0), 1)
 
 
 def lights(r: dict) -> None:
@@ -41,6 +125,7 @@ def lights(r: dict) -> None:
 
     sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN"))
     sun.data.energy = r["sun_strength"]
+    sun.data.angle = math.radians(r["sun_angle_deg"])
     # Sun points down -Z; tilt by (90 - elevation), then turn so light comes FROM azimuth (compass).
     sun.rotation_euler = (math.radians(90 - r["sun_elevation_deg"]), 0, math.radians(180 - r["sun_azimuth_deg"]))
     bpy.context.scene.collection.objects.link(sun)
@@ -67,6 +152,8 @@ def main() -> None:
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.wm.obj_import(filepath=str(scene_dir / "buildings.obj"), forward_axis="Y", up_axis="Z")
+    building_materials(r)
+    roof_colours(scene_dir, meta, r)
     ground_plane(scene_dir, meta)
     lights(r)
     camera(frame, meta["origin"])
@@ -77,8 +164,17 @@ def main() -> None:
     sc.view_settings.view_transform = r["view_transform"]
     sc.render.resolution_x, sc.render.resolution_y = frame["px_window"][2], frame["px_window"][3]
     sc.render.resolution_percentage = 100
-    sc.render.image_settings.file_format = "PNG"
-    sc.render.image_settings.color_mode = "RGB"
+    vl = sc.view_layers[0]
+    for p in ("diffuse_color", "diffuse_direct", "normal", "z"):
+        setattr(vl, f"use_pass_{p}", True)
+    aov = vl.aovs.add()
+    aov.name, aov.type = MAT_AOV, "VALUE"
+    st = sc.render.image_settings
+    if hasattr(st, "media_type"):  # Blender 5: pick the media type first, else the enum is missing
+        st.media_type = "MULTI_LAYER_IMAGE"
+    st.file_format = "OPEN_EXR_MULTILAYER"
+    st.color_depth = "32"  # depth needs full float for outline detection
+    st.exr_codec = "ZIP"
     sc.render.filepath = job["output"]
     bpy.ops.render.render(write_still=True)
 

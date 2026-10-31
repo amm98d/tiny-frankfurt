@@ -17,9 +17,10 @@ render:
   view_transform: "Standard"   # keep photo colours (AgX washes them out)
   camera_distance_m: 2000      # ortho: only needs to be outside the scene
   max_building_height_m: 300   # tallest building that may lean into a square (Commerzbank 259 m)
-  sun_azimuth_deg: 150         # light from the south-southeast (compass, clockwise from north)
-  sun_elevation_deg: 45
+  sun_azimuth_deg: 240         # light from the WSW = image left: left faces lit, right faces dark,
+  sun_elevation_deg: 40        # shadows fall right/back (T30; 150 hid all shadows behind buildings)
   sun_strength: 4.0
+  sun_angle_deg: 0.5           # sun disc size; small = crisp cast shadows
   world_rgb: [0.55, 0.65, 0.80]
   world_strength: 0.8
 
@@ -29,6 +30,120 @@ camera:
   type: "ORTHO"
   yaw_deg: -15
   pitch_deg: 30
+
+# T30: pixel-art look, applied by pipeline/shader_style.py to the EXR passes from 03_render.
+# Deterministic per pixel (fixed palettes, global pixel grid) so seams stay invisible.
+# Variant keys: pixel = block size in px (1 = none, aligned to the global grid); bands = toon light
+# levels (0 = smooth); ambient = brightness in full shadow; light_max = cap for sun-facing roofs;
+# shadow_tint = RGB multiplier in shadow; photo_gain (RGB white balance), saturation/brightness/contrast act on the photo albedo of ground + roofs (sRGB);
+# roof_palette = snap roofs to these colours ([] = keep photo colour); palette = name in palettes
+# ("" = none; made once by qa_style_variants.py --make-palette, then frozen here); palette_light /
+# palette_chroma = how palette colours are DRAWN (matched against the photo-like originals, drawn brighter);
+# palette colours with Oklab chroma < palette_neutral_c count as grey: chroma x palette_neutral_k (clean greys); mode_filter = window
+# (px) of majority filter after palette (0 = off); outline = geometry edges darkened (null = off).
+style:
+  active: "B"
+  palette_chroma_weight: 2.0    # palette matching + --make-palette run in Oklab, chroma weighted up
+  lut_bits: 6                   # palette lookup grid: (2^bits)^3 RGB cells
+  palettes:
+    photo42: ["#17334b", "#1c3d56", "#264550", "#1f445c", "#274860", "#305351", "#38525d", "#406354", "#445b58", "#415760", "#566161", "#516f5a", "#597858", "#5c6968", "#646a63", "#718160", "#6f7770", "#74776c", "#818476", "#828576", "#8a8c69", "#90907c", "#8d9180", "#a48b76", "#9d9a80", "#a09e80", "#9f9992", "#c9917b", "#aca789", "#a6ad99", "#b0a79e", "#b8b490", "#beb996", "#c4b8aa", "#d0c59f", "#d6cca3", "#d6c8b5", "#c6e1b5", "#e7d7bf", "#eeebc3", "#f4e3c9", "#fdfccf",
+      "#2e3238", "#3b3f47", "#4a4e55", "#5a5f66"]   # --make-palette 24,12,6 --variant A, + 4 hand-picked neutral darks (shadows)
+  variants:
+    A:
+      label: "toon + outlines, photo colours"
+      pixel: 1
+      bands: 3
+      ambient: 0.62
+      light_max: 1.2
+      shadow_tint: [0.93, 0.94, 1.0]
+      photo_gain: [1.0, 1.0, 0.96]
+      saturation: 1.45
+      brightness: 1.05
+      contrast: 1.1
+      roof_palette: []
+      palette: ""
+      palette_light: 1.05
+      palette_chroma: 1.3
+      palette_neutral_c: 0.03
+      palette_neutral_k: 0.6
+      mode_filter: 0
+      outline: {depth_m: 1.5, normal_deg: 35, material: true, darken: 0.6}
+    B:
+      label: "A + fixed 42-colour palette (drawn brighter) + 3x3 speckle filter"
+      pixel: 1
+      bands: 3
+      ambient: 0.62
+      light_max: 1.2
+      shadow_tint: [0.93, 0.94, 1.0]
+      photo_gain: [1.0, 1.0, 0.96]
+      saturation: 1.45
+      brightness: 1.05
+      contrast: 1.1
+      roof_palette: []
+      palette: "photo42"
+      palette_light: 1.05
+      palette_chroma: 1.3
+      palette_neutral_c: 0.03
+      palette_neutral_k: 0.6
+      mode_filter: 3
+      outline: {depth_m: 1.5, normal_deg: 35, material: true, darken: 0.6}
+    C:
+      label: "B at 2x2 px blocks (chunkier)"
+      pixel: 2
+      bands: 3
+      ambient: 0.62
+      light_max: 1.2
+      shadow_tint: [0.93, 0.94, 1.0]
+      photo_gain: [1.0, 1.0, 0.96]
+      saturation: 1.45
+      brightness: 1.05
+      contrast: 1.1
+      roof_palette: []
+      palette: "photo42"
+      palette_light: 1.05
+      palette_chroma: 1.3
+      palette_neutral_c: 0.03
+      palette_neutral_k: 0.6
+      mode_filter: 3
+      outline: {depth_m: 1.5, normal_deg: 35, material: true, darken: 0.6}
+    D:
+      label: "B + stylized roof colours"
+      pixel: 1
+      bands: 3
+      ambient: 0.62
+      light_max: 1.2
+      shadow_tint: [0.93, 0.94, 1.0]
+      photo_gain: [1.0, 1.0, 0.96]
+      saturation: 1.45
+      brightness: 1.05
+      contrast: 1.1
+      roof_palette: ["#b5603f", "#8a4b3b", "#4f5862", "#6e7984", "#98a2ab", "#8fc4a8", "#c8b89c"]
+      palette: "photo42"
+      palette_light: 1.05
+      palette_chroma: 1.3
+      palette_neutral_c: 0.03
+      palette_neutral_k: 0.6
+      mode_filter: 3
+      outline: {depth_m: 1.5, normal_deg: 35, material: true, darken: 0.6}
+    E:
+      label: "bold: B with 2 light bands, darker outlines, stronger colours"
+      pixel: 1
+      bands: 2
+      ambient: 0.62
+      light_max: 1.2
+      shadow_tint: [0.93, 0.94, 1.0]
+      photo_gain: [1.0, 1.0, 0.96]
+      saturation: 1.45
+      brightness: 1.05
+      contrast: 1.1
+      roof_palette: []
+      palette: "photo42"
+      palette_light: 1.05
+      palette_chroma: 1.6
+      palette_neutral_c: 0.03
+      palette_neutral_k: 0.6
+      mode_filter: 3
+      outline: {depth_m: 1.5, normal_deg: 35, material: true, darken: 0.45}
 
 # T10: reproducibility.
 seed: 42
@@ -64,12 +179,13 @@ scene:
   flatten_buildings: true       # drop each building to z=0 (no terrain in v1, DECISIONS T1)
   ground_m_per_px: 0.2          # DOP20 native
   ground_jpeg_quality: 90
+  ground_jpeg_block_px: 16      # ground crop snaps to a global grid of 16 px (JPEG 4:2:0 block) -> seam-free
   materials:                    # CityGML surface -> OBJ material
     RoofSurface: "roof"
     WallSurface: "wall"
-  material_rgb:                 # placeholder colours, real look comes in M3
-    roof: [0.70, 0.35, 0.25]
-    wall: [0.85, 0.82, 0.75]
+  material_rgb:                 # linear. 03 uses wall as flat wall colour, roof as fallback when
+    roof: [0.70, 0.35, 0.25]    # no aerial photo lies under a roof (roofs take the photo colour)
+    wall: [0.85, 0.76, 0.62]
 
 # QA images.
 qa:
@@ -79,6 +195,12 @@ qa:
   grid_rgb: [255, 230, 0]
   landmark_rgb: [0, 255, 255]
   landmark_radius_px: 25
+  style_crops:                  # T30 qa_style_variants: [x, y, w, h] px in the square's render
+    - [1700, 650, 600, 400]     # Paulskirche / Römer
+    - [100, 750, 600, 400]      # towers
+    - [2500, 600, 600, 400]     # Dom / old town
+  style_full_scale: 0.5
+  style_crop_zoom: 2
 
 # Folder layout (relative to repo root). data/ and out/ are gitignored.
 paths:

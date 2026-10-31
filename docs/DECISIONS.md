@@ -26,3 +26,4 @@
 | T8 | Hosting | Cloudflare Pages (site) + R2 (tiles, Pages has 20k file limit). |
 | T9 | Local AI | ComfyUI, driven via its HTTP API. Model chosen in M4 by test (SDXL+ControlNet vs FLUX Kontext Q4). |
 | T10 | Repro | Fixed seeds; every square's render+style params saved as JSON next to its output. |
+| T11 | Style pipeline (T30, 2026-10-31) | Blender only renders passes (multi-part EXR: albedo, diffuse light, normal, depth, surface-class AOV); the pixel-art look is made in Python (`shader_style.py`). Why: deterministic per pixel, tunable in seconds without re-render, same code for every square. Variants live in config `style.variants`, `style.active` is used by 03. |

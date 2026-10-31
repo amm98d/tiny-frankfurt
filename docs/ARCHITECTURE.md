@@ -4,13 +4,15 @@
 ```
 01_fetch_data      Hessen LoD2 (CityGML) + DOP20 (GeoTIFF) for a bbox      → data/raw/
 02_prepare_scene   CityGML → mesh (OBJ/glTF), ortho → ground texture       → data/scene/
-03_render          Blender headless, ortho camera, one render per square   → out/render/{id}.png
+03_render          Blender headless, ortho camera → passes EXR, then        → out/render/{id}.exr + .png
+                   shader_style.py (numpy) makes the pixel look from it
 04_style           A: shader already in 03 (pass-through)                  → out/styled/{id}.png
                    B: ComfyUI img2img via API, fixed seed
 05_stitch          place squares on global canvas, feather-blend overlaps  → out/mosaic/{district}.tif
 06_tile            vips dzsave → DZI pyramid, WebP                         → out/tiles/
 07_viewer          OpenSeadragon static site                               → web/
 08_deploy          tiles → R2, web → Pages (owner does first login)
+qa_style_variants  all style variants on one square, side by side           → out/qa/style_variants.html
 qa_contact_sheet   grid of squares + seam crops for human/vision review    → out/qa/
 ```
 
@@ -37,7 +39,8 @@ data/  out/           gitignored
 
 ## Seams (main risk)
 - Render each square with 15% overlap margin.
-- Shader path: deterministic → seams almost invisible, just crop.
+- Shader path: deterministic (fixed palette, pixel blocks on the global grid, ground JPEG crop on a
+  global 16 px grid) → seams almost invisible, just crop. Pilot overlap: mean diff 0.14/255.
 - AI path: generate with overlap, feather-blend in 05. Optionally inpaint seam strip with neighbours as context.
 - `qa_contact_sheet` scores seams (pixel diff across border) and lists worst N for re-roll.
 

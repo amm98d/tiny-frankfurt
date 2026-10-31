@@ -4,3 +4,4 @@ requests>=2.31
 numpy>=1.26
 pillow>=10.0
 pyproj>=3.6
+OpenEXR>=3.3
