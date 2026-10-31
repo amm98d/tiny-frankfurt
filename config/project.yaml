@@ -1,6 +1,6 @@
 # All tunable numbers live here (AGENTS.md). Sources: docs/DECISIONS.md.
 
-# T2: CRS + grid. Origin is a fixed point SW of Frankfurt. Never change after M2.
+# T2: CRS + grid. Origin is a fixed point SW of Frankfurt. FROZEN 2026-10-31 (T22).
 crs: "EPSG:25832"
 grid:
   origin_x: 462000        # m, easting
@@ -23,7 +23,8 @@ render:
   world_rgb: [0.55, 0.65, 0.80]
   world_strength: 0.8
 
-# T3: orthographic camera. Tune once in M2 (T22), then frozen.
+# T3: orthographic camera. FROZEN 2026-10-31 (T22). Changing yaw/pitch, grid, square_px or
+# overlap_frac re-renders everything and breaks the global image layout.
 camera:
   type: "ORTHO"
   yaw_deg: -15
