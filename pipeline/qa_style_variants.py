@@ -63,34 +63,31 @@ def main() -> int:
         for i, (c, (x, y, w, h)) in enumerate(crops.items()):
             img.crop((x, y, x + w, y + h)).save(out / f"{name}_crop{i}.png")
             views[c].append((name, label, f"{name}_crop{i}.png"))
-    # Mobile-first: one view at a time (CSS :target tabs, no JS), variants stacked full width.
+    # One section per view; inside it all variants side by side (2 columns on a phone). Tap = full size.
     parts = [
         "<!doctype html><html><head><meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width,initial-scale=1'>"
         f"<title>Style variants {s}</title><style>"
-        "body{font-family:system-ui,sans-serif;background:#1b1b1b;color:#eee;margin:0}"
-        "header{position:sticky;top:0;background:#1b1b1b;padding:10px 12px;border-bottom:1px solid #333;z-index:1}"
-        "h1{font-size:17px;margin:0 0 8px}nav{display:flex;gap:6px;overflow-x:auto}"
-        "nav a{flex:none;padding:7px 12px;border-radius:16px;background:#333;color:#eee;text-decoration:none;font-size:14px}"
-        "section{display:none;padding:8px 12px 40px}section:target,section#Overview{display:block}"
-        "section:target~section#Overview{display:none}"
-        ".card{margin:14px 0}.card h2{font-size:15px;margin:0 0 6px;font-weight:600}.card p{margin:0 0 6px;color:#aaa;font-size:13px}"
-        ".rec{background:#2e7d32;color:#fff;font-size:12px;padding:2px 8px;border-radius:10px;margin-left:6px}"
-        "img{width:100%;height:auto;display:block;border-radius:6px;image-rendering:pixelated}"
+        "body{font-family:system-ui,sans-serif;background:#1b1b1b;color:#eee;margin:0;padding:10px}"
+        "h1{font-size:17px;margin:0 0 4px}.hint{color:#aaa;font-size:13px;margin:0 0 6px}"
+        "h2{font-size:16px;margin:22px 0 8px;border-bottom:1px solid #333;padding-bottom:4px}"
+        ".grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px}"
+        ".tile{font-size:13px}.tile b{display:inline-block;margin:0 0 3px}"
+        ".rec{background:#2e7d32;color:#fff;font-size:11px;padding:1px 6px;border-radius:8px;margin-left:4px}"
+        "img{width:100%;height:auto;display:block;border-radius:4px;image-rendering:pixelated}"
         "</style></head><body>"
-        f"<header><h1>Pick a look: square {s}</h1><nav>"
-        + "".join(f"<a href='#{v}'>{html.escape(v)}</a>" for v in views)
-        + "</nav></header>"
+        f"<h1>Pick a look: square {s}</h1><p class='hint'>Same spot, every variant side by side. Tap an image for full size.</p>"
+        "<p class='hint'>" + " · ".join(f"<b>{html.escape(n)}</b> {html.escape(l)}" for n, l, _ in rows) + "</p>"
     ]
-    for v in [*crops, "Overview"]:  # Overview last so :target~ hides it when a crop is open
-        parts.append(f"<section id='{v}'>")
+    for v in [*crops, "Overview"]:
+        parts.append(f"<h2>{html.escape(v)}</h2><div class='grid'>")
         for name, label, f in views[v]:
-            rec = "<span class='rec'>recommended</span>" if name == active else ""
+            rec = "<span class='rec'>pick</span>" if name == active else ""
             parts.append(
-                f"<div class='card'><h2>{html.escape(name)}{rec}</h2><p>{html.escape(label)}</p>"
-                f"<img src='style/{f}' loading='lazy'></div>"
+                f"<div class='tile'><b>{html.escape(name)}</b>{rec}"
+                f"<a href='style/{f}'><img src='style/{f}' loading='lazy' title='{html.escape(label)}'></a></div>"
             )
-        parts.append("</section>")
+        parts.append("</div>")
     parts.append("</body></html>")
     page = path(cfg, "qa") / "style_variants.html"
     page.write_text("\n".join(parts), "utf-8")
