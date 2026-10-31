@@ -3,10 +3,11 @@
 Status: `todo` | `doing` | `done` | `blocked`. Who: `AI` = Claude, `H` = owner.
 
 ## M0 Setup
-- T01 `todo` AI — Repo skeleton per ARCHITECTURE folders, `.gitignore` (data/, out/, .venv), `requirements.txt` (pyyaml, pyvips, requests, numpy, pillow, pyproj). deps: —
+- T01 `done` AI — Repo skeleton per ARCHITECTURE folders, `.gitignore` (data/, out/, .venv), `requirements.txt` (pyyaml, pyvips, requests, numpy, pillow, pyproj). deps: —
+  - Note: folders `config/ pipeline/blender/ comfy/ web/` (`.gitkeep` until filled), `requirements.txt` (min versions, pip dry-run OK on Py 3.12). `pyvips[binary]` bundles libvips, so no separate libvips install or `vips` CLI needed.
 - T02 `todo` AI — `config/project.yaml` with all keys from DECISIONS T2–T4, pilot district bbox (2×2 squares around Römer, EPSG:25832). deps: T01
-- T03 `todo` AI — `pipeline/00_check_env.py`: checks Python ≥3.11, `blender --version`, `vips --version`, git, nvidia-smi. Prints install hints. deps: T01
-- T04 `todo` AI — Install Blender, libvips, Python 3.11+ via winget (or official zip). Create private GitHub repo with `gh` (already logged in as amm98d) + push. deps: T03
+- T03 `todo` AI — `pipeline/00_check_env.py`: checks Python ≥3.11, `blender --version`, `import pyvips`, git, nvidia-smi. Prints install hints. deps: T01
+- T04 `todo` AI — Install Blender, Python 3.11+ via winget (or official zip). Create private GitHub repo with `gh` (already logged in as amm98d) + push. deps: T03
 
 ## M1 Data
 - T10 `todo` AI — Research Hessen open data download for LoD2 (CityGML) + DOP20: exact URLs/API, tiling scheme, license. Write `docs/DATA_SOURCES.md` + update DECISIONS T1. deps: T02
