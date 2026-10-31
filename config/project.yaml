@@ -195,10 +195,10 @@ qa:
   grid_rgb: [255, 230, 0]
   landmark_rgb: [0, 255, 255]
   landmark_radius_px: 25
-  style_crops:                  # T30 qa_style_variants: [x, y, w, h] px in the square's render
-    - [1700, 650, 600, 400]     # Paulskirche / Römer
-    - [100, 750, 600, 400]      # towers
-    - [2500, 600, 600, 400]     # Dom / old town
+  style_crops:                  # T30 qa_style_variants: name -> [x, y, w, h] px in the square's render
+    Paulskirche: [1700, 650, 600, 400]
+    Towers: [100, 750, 600, 400]
+    Dom: [2500, 600, 600, 400]
   style_full_scale: 0.5
   style_crop_zoom: 2
 

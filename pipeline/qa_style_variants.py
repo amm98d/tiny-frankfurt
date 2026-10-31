@@ -52,21 +52,45 @@ def main() -> int:
     if old.exists():
         rows.append(("old", "M2 placeholder (flat colours)", Image.open(old).convert("RGB")))
 
-    k, zoom = q["style_full_scale"], q["style_crop_zoom"]
-    parts = [
-        f"<html><head><meta charset='utf-8'><title>T30 style variants {s}</title><style>"
-        "body{font-family:sans-serif;background:#222;color:#eee;margin:16px}"
-        "img{image-rendering:pixelated;margin:2px;vertical-align:top}h2{margin:24px 0 4px}"
-        f"</style></head><body><h1>T30 style variants, square {s}</h1>"
-        f"<p>Active: <b>{html.escape(cfg['style']['active'])}</b>. Full view at {k:g}x, crops at {zoom}x (nearest).</p>"
-    ]
+    k = q["style_full_scale"]
+    active = cfg["style"]["active"]
+    crops = q["style_crops"]
+    views = {"Overview": [], **{c: [] for c in crops}}  # view -> [(name, label, img file)]
     for name, label, img in rows:
         small = img.resize((round(img.width * k), round(img.height * k)), Image.Resampling.LANCZOS)
         small.save(out / f"{name}_small.png")
-        parts.append(f"<h2>{html.escape(name)}: {html.escape(label)}</h2><img src='style/{name}_small.png'><br>")
-        for i, (x, y, w, h) in enumerate(q["style_crops"]):
+        views["Overview"].append((name, label, f"{name}_small.png"))
+        for i, (c, (x, y, w, h)) in enumerate(crops.items()):
             img.crop((x, y, x + w, y + h)).save(out / f"{name}_crop{i}.png")
-            parts.append(f"<img src='style/{name}_crop{i}.png' width={w * zoom} height={h * zoom}>")
+            views[c].append((name, label, f"{name}_crop{i}.png"))
+    # Mobile-first: one view at a time (CSS :target tabs, no JS), variants stacked full width.
+    parts = [
+        "<!doctype html><html><head><meta charset='utf-8'>"
+        "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+        f"<title>Style variants {s}</title><style>"
+        "body{font-family:system-ui,sans-serif;background:#1b1b1b;color:#eee;margin:0}"
+        "header{position:sticky;top:0;background:#1b1b1b;padding:10px 12px;border-bottom:1px solid #333;z-index:1}"
+        "h1{font-size:17px;margin:0 0 8px}nav{display:flex;gap:6px;overflow-x:auto}"
+        "nav a{flex:none;padding:7px 12px;border-radius:16px;background:#333;color:#eee;text-decoration:none;font-size:14px}"
+        "section{display:none;padding:8px 12px 40px}section:target,section#Overview{display:block}"
+        "section:target~section#Overview{display:none}"
+        ".card{margin:14px 0}.card h2{font-size:15px;margin:0 0 6px;font-weight:600}.card p{margin:0 0 6px;color:#aaa;font-size:13px}"
+        ".rec{background:#2e7d32;color:#fff;font-size:12px;padding:2px 8px;border-radius:10px;margin-left:6px}"
+        "img{width:100%;height:auto;display:block;border-radius:6px;image-rendering:pixelated}"
+        "</style></head><body>"
+        f"<header><h1>Pick a look: square {s}</h1><nav>"
+        + "".join(f"<a href='#{v}'>{html.escape(v)}</a>" for v in views)
+        + "</nav></header>"
+    ]
+    for v in [*crops, "Overview"]:  # Overview last so :target~ hides it when a crop is open
+        parts.append(f"<section id='{v}'>")
+        for name, label, f in views[v]:
+            rec = "<span class='rec'>recommended</span>" if name == active else ""
+            parts.append(
+                f"<div class='card'><h2>{html.escape(name)}{rec}</h2><p>{html.escape(label)}</p>"
+                f"<img src='style/{f}' loading='lazy'></div>"
+            )
+        parts.append("</section>")
     parts.append("</body></html>")
     page = path(cfg, "qa") / "style_variants.html"
     page.write_text("\n".join(parts), "utf-8")
