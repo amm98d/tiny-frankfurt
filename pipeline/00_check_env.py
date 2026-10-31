@@ -50,6 +50,11 @@ def check_python() -> tuple[bool, str]:
     return v >= MIN_PYTHON, f"{v.major}.{v.minor}.{v.micro} ({sys.executable})"
 
 
+def check_venv() -> tuple[bool, str]:
+    active = sys.prefix != sys.base_prefix
+    return active, sys.prefix if active else "running on main Python, not .venv"
+
+
 def check_packages() -> tuple[bool, str]:
     missing = []
     for mod, pip_name in PACKAGES.items():
@@ -85,6 +90,7 @@ def check_cmd(cmd: list[str]) -> tuple[bool, str]:
 
 CHECKS = [
     ("Python >= 3.11", check_python, "winget install Python.Python.3.12"),
+    ("venv active", check_venv, "use .venv/Scripts/python (see INIT.md Setup)"),
     ("Python packages", check_packages, "python -m pip install -r requirements.txt"),
     ("pyvips / libvips", check_pyvips, 'python -m pip install "pyvips[binary]"'),
     ("Blender", check_blender, "winget install BlenderFoundation.Blender"),

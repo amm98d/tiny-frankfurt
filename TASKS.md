@@ -10,10 +10,10 @@ Status: `todo` | `doing` | `done` | `blocked`. Who: `AI` = Claude, `H` = owner.
 - T03 `done` AI — `pipeline/00_check_env.py`: checks Python ≥3.11, `blender --version`, `import pyvips`, git, nvidia-smi. Prints install hints. deps: T01
   - Note: `pipeline/00_check_env.py`, read-only, exit 1 on any fail, prints winget/pip fix per check. Also checks all `requirements.txt` imports. Finds Blender on PATH or in Program Files. Current run: Python, git, GPU OK; packages + Blender missing (→ T04).
 - T04 `done` AI — Install Blender, Python 3.11+ via winget (or official zip). Create private GitHub repo with `gh` (already logged in as amm98d) + push. **Ask owner before creating/pushing the repo.** deps: T03
-  - Note: pip packages installed into system Python 3.12 (no venv). Blender 5.2.3 LTS as portable zip in `%LOCALAPPDATA%/Programs/Blender Foundation/Blender 5.2/` (winget MSI needs UAC, owner is remote). Private repo github.com/amm98d/tiny-frankfurt, `main` pushed. `00_check_env.py` all green.
+  - Note: pip packages in `.venv` (main Python kept clean; `00_check_env.py` fails if not in venv). Blender 5.2.3 LTS as portable zip in `%LOCALAPPDATA%/Programs/Blender Foundation/Blender 5.2/` (winget MSI needs UAC, owner is remote). Private repo github.com/amm98d/tiny-frankfurt, `main` pushed. `00_check_env.py` all green.
 
 ## M1 Data
-- T10 `todo` AI — Research Hessen open data download for LoD2 (CityGML) + DOP20: exact URLs/API, tiling scheme, license. Write `docs/DATA_SOURCES.md` + update DECISIONS T1. deps: T02
+- T10 `doing` AI — Research Hessen open data download for LoD2 (CityGML) + DOP20: exact URLs/API, tiling scheme, license. Write `docs/DATA_SOURCES.md` + update DECISIONS T1. deps: T02
 - T11 `todo` AI — `pipeline/01_fetch_data.py` per DATA_SOURCES, bbox from config, idempotent. deps: T10
 - T12 `todo` AI — Render a quick preview image of the downloaded data, look at it, confirm it's the right part of Frankfurt. deps: T11
 
