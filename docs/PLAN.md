@@ -21,6 +21,7 @@ Modern pixel-art look in Blender (toon shading, limited palette, pixelate, outli
 ## M4 AI style test (~1 day) — checkpoint: owner picks shader vs AI
 ComfyUI install, SDXL+ControlNet workflow (and FLUX Kontext Q4 if time). Run on same pilot square.
 ✅ Side-by-side page: shader vs AI. Owner decides (D4).
+Fallback if off-the-shelf AI looks weak: fine-tune an image-edit model (e.g. Qwen-Image-Edit, local) on ~40 render → pixel-art pairs, like isometric.nyc. Not planned yet (owner OK'd, 2026-10-31).
 
 ## M5 Stitch + tile + viewer (~1 day)
 05–07 on the pilot. Local viewer works.
