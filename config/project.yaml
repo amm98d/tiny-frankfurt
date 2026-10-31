@@ -197,7 +197,7 @@ qa:
   landmark_radius_px: 25
   style_crops:                  # T30 qa_style_variants: name -> [x, y, w, h] px in the square's render
     Paulskirche: [1850, 750, 300, 200]   # small: crops sit side by side on a phone
-    Towers: [250, 850, 300, 200]
+    Towers: [300, 480, 300, 200]
     Dom: [2650, 700, 300, 200]
   style_full_scale: 0.5
   style_crop_zoom: 2
