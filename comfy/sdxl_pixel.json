@@ -1,0 +1,28 @@
+{
+ "ckpt": {"class_type": "CheckpointLoaderSimple", "_meta": {"title": "ckpt"}, "inputs": {"ckpt_name": "MODEL_CHECKPOINT"}},
+ "lora": {"class_type": "LoraLoader", "_meta": {"title": "lora"}, "inputs": {
+  "model": ["ckpt", 0], "clip": ["ckpt", 1], "lora_name": "MODEL_LORA", "strength_model": 1.0, "strength_clip": 1.0}},
+ "pos": {"class_type": "CLIPTextEncode", "_meta": {"title": "pos"}, "inputs": {"clip": ["lora", 1], "text": "PROMPT"}},
+ "neg": {"class_type": "CLIPTextEncode", "_meta": {"title": "neg"}, "inputs": {"clip": ["lora", 1], "text": "NEGATIVE"}},
+ "vae": {"class_type": "VAELoader", "_meta": {"title": "vae"}, "inputs": {"vae_name": "MODEL_VAE"}},
+ "init": {"class_type": "LoadImage", "_meta": {"title": "init"}, "inputs": {"image": "INIT_TILE"}},
+ "enc": {"class_type": "VAEEncode", "_meta": {"title": "enc"}, "inputs": {"pixels": ["init", 0], "vae": ["vae", 0]}},
+ "cn": {"class_type": "ControlNetLoader", "_meta": {"title": "cn"}, "inputs": {"control_net_name": "MODEL_CONTROLNET"}},
+ "depth_img": {"class_type": "LoadImage", "_meta": {"title": "depth_img"}, "inputs": {"image": "DEPTH_TILE"}},
+ "depth_type": {"class_type": "SetUnionControlNetType", "_meta": {"title": "depth_type"}, "inputs": {
+  "control_net": ["cn", 0], "type": "depth"}},
+ "depth_apply": {"class_type": "ControlNetApplyAdvanced", "_meta": {"title": "depth_apply"}, "inputs": {
+  "positive": ["pos", 0], "negative": ["neg", 0], "control_net": ["depth_type", 0], "image": ["depth_img", 0],
+  "strength": 0.6, "start_percent": 0.0, "end_percent": 0.8, "vae": ["vae", 0]}},
+ "line_img": {"class_type": "LoadImage", "_meta": {"title": "line_img"}, "inputs": {"image": "LINE_TILE"}},
+ "line_type": {"class_type": "SetUnionControlNetType", "_meta": {"title": "line_type"}, "inputs": {
+  "control_net": ["cn", 0], "type": "canny/lineart/anime_lineart/mlsd"}},
+ "line_apply": {"class_type": "ControlNetApplyAdvanced", "_meta": {"title": "line_apply"}, "inputs": {
+  "positive": ["depth_apply", 0], "negative": ["depth_apply", 1], "control_net": ["line_type", 0], "image": ["line_img", 0],
+  "strength": 0.5, "start_percent": 0.0, "end_percent": 0.8, "vae": ["vae", 0]}},
+ "sample": {"class_type": "KSampler", "_meta": {"title": "sample"}, "inputs": {
+  "model": ["lora", 0], "positive": ["line_apply", 0], "negative": ["line_apply", 1], "latent_image": ["enc", 0],
+  "seed": 0, "steps": 24, "cfg": 5.0, "sampler_name": "dpmpp_2m", "scheduler": "karras", "denoise": 0.45}},
+ "dec": {"class_type": "VAEDecode", "_meta": {"title": "dec"}, "inputs": {"samples": ["sample", 0], "vae": ["vae", 0]}},
+ "out": {"class_type": "PreviewImage", "_meta": {"title": "out"}, "inputs": {"images": ["dec", 0]}}
+}

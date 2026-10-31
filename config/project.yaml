@@ -224,6 +224,27 @@ comfy:
     prompt: "isometric pixel art of a small european old town square, clean bright colours"
     negative: "blurry, photo, text, watermark"
 
+# T41: AI redraw (pipeline/04_style.py + comfy/sdxl_pixel.json). SDXL img2img from the shader render
+# (style.active) + union ControlNet: "depth" = height above ground from the EXR (fixed scale, same in
+# every square), "line" = geometry outlines (shader_style.outline_mask). Tiles sit on the global image
+# grid (stride = tile_px - overlap_px) and are feather-blended over overlap_px.
+ai_style:
+  workflow: "comfy/sdxl_pixel.json"
+  tile_px: 512                  # render px per tile; SD sees tile_px * gen_scale (8 GB VRAM: <= 1024)
+  overlap_px: 128
+  gen_scale: 2                  # nearest upscale before SD, box downscale after (2 = finer detail, 4x tiles)
+  steps: 24                     # full schedule; img2img runs steps * denoise of them
+  cfg: 5.0
+  sampler: "dpmpp_2m"
+  scheduler: "karras"
+  denoise: 0.55
+  lora_strength: 0.0           # pixel-art-xl makes ~8 px fake pixels: too coarse at our 1 px = 0.34 m (T41)
+  prompt: "pixel art, isometric city, european old town, clean bright colours, sunny day, crisp buildings, red roofs, green trees, streets"
+  negative: "blurry, photo, realistic, noise, jpeg artifacts, text, watermark, dark, night, fog, deformed, smudged"
+  control:
+    depth: {strength: 0.7, start: 0.0, end: 0.8, height_max_m: 120, gamma: 0.5, floor: 0.0}
+    line: {strength: 0.8, start: 0.0, end: 1.0}
+
 # Folder layout (relative to repo root). data/ and out/ are gitignored.
 paths:
   raw: "data/raw"

@@ -41,7 +41,10 @@ Status: `todo` | `doing` | `done` | `blocked`. Who: `AI` = Claude, `H` = owner.
   - ComfyUI v0.43.0 portable (torch 2.14.1+cu130, sm_120 ok) in `%LOCALAPPDATA%/Programs/ComfyUI/ComfyUI_windows_portable` (14 GB incl. models). Models (all ungated HF): SDXL base 1.0 (openrail++), xinsir controlnet-union-sdxl promax (Apache-2.0), nerijs pixel-art-xl LoRA (openrail-m), madebyollin sdxl-vae-fp16-fix (MIT).
   - `tools.start_comfy/stop_comfy`, config `comfy:` (port 8189). `pipeline/qa_comfy_smoke.py`: 1024² txt2img+LoRA in 31 s, peak ~6 GB VRAM for ComfyUI → `out/qa/comfy_smoke.png`.
   - FLUX Kontext (not downloaded): QuantStack `flux1-kontext-dev-Q4_K_M.gguf` (~7 GB, FLUX-dev non-commercial licence) + ComfyUI-GGUF node + t5xxl/clip_l + ae VAE (BFL repo gated → use Comfy-Org repackaged copy).
-- T41 `todo` AI — `comfy/sdxl_pixel.json` + `pipeline/04_style.py` (ComfyUI API, fixed seed). deps: T40
+- T41 `done` AI — `comfy/sdxl_pixel.json` + `pipeline/04_style.py` (ComfyUI API, fixed seed). deps: T40
+  - `pipeline/04_style.py` + `comfy/sdxl_pixel.json`, config `ai_style:`. SDXL img2img from the B render + union ControlNet (depth = height above ground from EXR, fixed scale; line = shader outline mask), tiles on the global grid, feather-blended, seed = hash(seed, tile global xy). `--qa` = only crop tiles → `out/qa/ai_crops_<id>.png`.
+  - Best (of 6 tried): no pixel LoRA (its ~8 px fake pixels are too coarse), gen_scale 2 (512 px tiles drawn at 1024), denoise 0.55, depth 0.7, line 0.8. x21_y16: 40 tiles, **16.5 min**, peak VRAM 7.6 GB (scale 1 = 8 tiles, ~3–4 min, but blobby).
+  - Verdict: buildings stay in place, adds trees/detail on squares + river banks, but softer outlines and same washed colours as B; not clearly better than B. Deterministic (re-run = identical).
 - T42 `todo` AI — Side-by-side page shader vs AI → `out/qa/compare.html`. deps: T31, T41
 - T43 `todo` H — Decide shader vs AI (D4). AI recommends; owner says yes or no. deps: T42
 
