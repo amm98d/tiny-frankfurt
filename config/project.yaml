@@ -28,7 +28,7 @@ render:
 camera:
   type: "ORTHO"
   yaw_deg: -15
-  pitch_deg: 45
+  pitch_deg: 30
 
 # T10: reproducibility.
 seed: 42

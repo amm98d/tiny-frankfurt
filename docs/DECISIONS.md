@@ -18,7 +18,7 @@
 |---|---|---|
 | T1 | 3D source | Hessen open data via gds.hessen.de API (see DATA_SOURCES): LoD2 = whole city-part ZIPs, picked by GML envelope vs bbox. DOP20 = only needed 1 km JPEGs, read out of the 880 MB ZIP with HTTP range requests (originals, no resampling; WCS = fallback). DGM1 skipped in v1 (flat ground). NOT Google 3D Tiles (ToS forbids). |
 | T2 | CRS / grid | EPSG:25832 (UTM 32N). Square grid anchored at fixed origin; square ID `x{col}_y{row}`. |
-| T3 | Camera | **Frozen (T22, 2026-10-31):** orthographic, yaw -15°, pitch 45°, 0.342 m/px (700 m = 2048 px), 15% overlap. Every square renders an integer pixel window of one global image (`common.render_frame`), so neighbours match pixel-exactly. Checked: Blender projection = pipeline math to 0.01 px; pilot overlaps differ only by edge anti-aliasing (mean 0.5/255). Kept 45° over classic 30° (2:1) pixel-art angle: matches tiny.london, less occlusion, smaller tall-building margin. |
+| T3 | Camera | **Frozen (T22, 2026-10-31):** orthographic, yaw -15°, pitch **30°** (owner picked option B of 4 angle tests, `out/qa/angles/`), 0.342 m/px (700 m = 2048 px), 15% overlap. Every square renders an integer pixel window of one global image (`common.render_frame`), so neighbours match pixel-exactly. Checked: Blender projection = pipeline math to 0.01 px; pilot overlaps differ only by edge anti-aliasing (mean 0.5/255). 30° shows more facades (miniature-city feel); cost: towers hide more streets, scenes ~25% bigger. |
 | T4 | Square size | ~700 m ground width → 2048 px output. 15% overlap on each side for seam blending. |
 | T5 | Steps | Separate idempotent scripts, file-based handoff, no database. |
 | T6 | Tiles | Deep Zoom (DZI), 256 px, WebP, made with `vips dzsave`. |

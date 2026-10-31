@@ -29,7 +29,7 @@ data/  out/           gitignored
 - Ortho camera = one linear map world → ONE global image (`common.render_frame`). Each square's
   render is an integer pixel window `[x0, y0, w, h]` in that image, centred on the square's projected
   centre (+15% overlap). Neighbours overlap pixel-exactly → stitch = paste + feather, no warping.
-- Because of yaw, ground squares become parallelograms in the image: windows are ~3124×2390 px and
+- Because of yaw, ground squares become parallelograms in the image: windows are 3124×1870 px and
   the mosaic has stair-step edges (crop in 05).
 - Scene extent per square = ground seen by its window, incl. buildings up to `max_building_height_m`
   leaning in from the south. 01 and 02 both use this extent.

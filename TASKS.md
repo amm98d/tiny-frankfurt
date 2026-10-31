@@ -26,7 +26,7 @@ Status: `todo` | `doing` | `done` | `blocked`. Who: `AI` = Claude, `H` = owner.
 - T21 `done` AI — `pipeline/blender/render_square.py` + `pipeline/03_render.py` wrapper: ortho camera, yaw/pitch from config, square + overlap, 2048 px. deps: T20
   - Note: `pipeline/03_render.py` + `pipeline/blender/render_square.py`, camera math in `common.render_frame` (see ARCHITECTURE Grid). EEVEE, 3124×2390 px window per square, ~9 s each. Scene/fetch extents now come from the camera (02 re-run, +Bezirk 25). Pilot overlaps match: mean diff ~0.5/255. Gotchas: Blender needs `--python-exit-code 1`; bridges come in as LoD2 'buildings'.
 - T22 `done` AI — Review camera math + overlap + tall-building offset; freeze camera. deps: T21
-  - Note: Camera frozen (config comments + DECISIONS T3). Blender `world_to_camera_view` = `common.render_frame` math to 0.01 px (ground + 100 m + 250 m points). Overlap diffs are only AA along edges (`out/qa/overlap_diff.png`). Tall buildings: `max_building_height_m: 300` covers Commerzbank (262 m in LoD2).
+  - Note: Camera frozen at yaw -15°, pitch 30° (owner chose option B of 4 test angles; config + DECISIONS T3). Pilot re-rendered, overlaps still mean diff ~0.5/255. Blender `world_to_camera_view` = `common.render_frame` math to 0.01 px (ground + 100 m + 250 m points). Overlap diffs are only AA along edges (`out/qa/overlap_diff.png`). Tall buildings: `max_building_height_m: 300` covers Commerzbank (262 m in LoD2).
 
 ## M3 Shader
 - T30 `todo` AI — Blender pixel-art look: toon shading, limited palette, pixelate, outlines. 3–5 variants on 1 square → `out/qa/style_variants.html`. deps: T22
