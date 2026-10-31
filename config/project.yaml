@@ -36,6 +36,19 @@ districts:
   pilot:                  # 2x2 squares around Römer/Paulskirche (Römer ~ 477269, 5550976)
     bbox: [476700, 5550000, 478100, 5551400]   # cols 21-22, rows 15-16
 
+# T1 + docs/DATA_SOURCES.md: Hessen open data download.
+fetch:
+  api_url: "https://gds.hessen.de/INTERSHOP/rest/WFS/HLBG-Geodaten-Site/-/downloadcenter"
+  file_host: "https://gds.hessen.de"
+  lod2_folder: "3D-Daten/3D-Gebäudemodelle/3D-Gebäudemodelle LoD2/Kreisfreie Stadt Frankfurt"
+  dop20_folder: "Luftbildinformationen/Digitale Orthophotos DOP20/Kreisfreie Stadt Frankfurt am Main"
+  dop20_tile_m: 1000            # DOP20 tiles are 1x1 km, named by lower-left km
+  dop20_name: "dop20_32_{xkm}_{ykm}_1_he"
+  extra_margin_m: 150           # fetched area = squares + render overlap + this (tall buildings, camera tilt)
+  range_block_bytes: 4194304    # HTTP range read size when reading members out of remote ZIPs
+  gml_header_bytes: 65536       # bytes of GML read to find its boundedBy envelope
+  timeout_s: 120
+
 # Folder layout (relative to repo root). data/ and out/ are gitignored.
 paths:
   raw: "data/raw"
