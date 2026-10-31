@@ -30,6 +30,7 @@ Status: `todo` | `doing` | `done` | `blocked`. Who: `AI` = Claude, `H` = owner.
 
 ## M3 Shader
 - T30 `todo` AI — Blender pixel-art look: toon shading, limited palette, pixelate, outlines. 3–5 variants on 1 square → `out/qa/style_variants.html`. deps: T22
+  - Hints (from M2): current look is placeholder (`render_square.py`: flat Kd colours, sun 4.0 → roofs washed out, weak cast shadows). Bridges are LoD2 'buildings' → solid boxes, maybe own material. Test on `x21_y16` (Römer, Dom, towers, river). Overlap diffs are edge-AA only; keep the shader deterministic (no screen-space noise) so seams stay invisible. Renders: `.venv/Scripts/python pipeline/03_render.py --tiles x21_y16 --force`, ~10 s.
 - T31 `todo` H — Pick variant (AI recommends one; owner just says yes or picks another). deps: T30
 
 ## M4 AI test
