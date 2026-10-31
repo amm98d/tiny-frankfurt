@@ -1,6 +1,7 @@
 """Fetch Hessen LoD2 (CityGML) + DOP20 (JPEG) for the given squares.
 
 See docs/DATA_SOURCES.md. Output:
+Area = union of the squares' scene extents (common.render_frame).
   data/raw/lod2/<name>.gml        city-part GMLs that touch the area
   data/raw/lod2/index.json        cached GML envelopes (so each ZIP is inspected once)
   data/raw/dop20/<tile>.jpg/.jgw  1 km orthophoto tiles that touch the area
@@ -19,7 +20,7 @@ from typing import Any
 
 import requests
 
-from common import Bbox, base_args, intersects, load_config, path, resolve_squares, square_bbox, union_bbox
+from common import Bbox, base_args, intersects, load_config, path, render_frame, resolve_squares, union_bbox
 
 ENVELOPE_RE = re.compile(
     rb"<gml:lowerCorner[^>]*>\s*([\d.]+)\s+([\d.]+).*?<gml:upperCorner[^>]*>\s*([\d.]+)\s+([\d.]+)", re.S
@@ -173,8 +174,7 @@ def main() -> int:
     args = base_args(__doc__.splitlines()[0]).parse_args()
     cfg = load_config()
     squares = resolve_squares(cfg, args)
-    margin = cfg["render"]["overlap_frac"] * cfg["grid"]["square_size_m"] + cfg["fetch"]["extra_margin_m"]
-    area = union_bbox([square_bbox(cfg, s) for s in squares], margin)
+    area = union_bbox([render_frame(cfg, s)["ground_extent"] for s in squares])
     print(f"squares: {', '.join(squares)}")
     print(f"area: {[round(v) for v in area]}")
     with requests.Session() as session:

@@ -6,10 +6,10 @@ Exit code 0 if all required checks pass, else 1.
 from __future__ import annotations
 
 import importlib
-import shutil
 import subprocess
 import sys
-from pathlib import Path
+
+from tools import find_blender
 
 MIN_PYTHON = (3, 11)
 # import name -> pip name (from requirements.txt)
@@ -21,7 +21,6 @@ PACKAGES = {
     "PIL": "pillow",
     "pyproj": "pyproj",
 }
-BLENDER_GLOB = "Blender Foundation/Blender */blender.exe"
 
 
 def run(cmd: list[str]) -> str | None:
@@ -32,17 +31,6 @@ def run(cmd: list[str]) -> str | None:
         return None
     text = (out.stdout or out.stderr).strip()
     return text.splitlines()[0] if text else ""
-
-
-def find_blender() -> str | None:
-    """Blender on PATH, else the newest default Windows install."""
-    if exe := shutil.which("blender"):
-        return exe
-    for root in (Path("C:/Program Files"), Path.home() / "AppData/Local/Programs"):
-        hits = sorted(root.glob(BLENDER_GLOB))
-        if hits:
-            return str(hits[-1])
-    return None
 
 
 def check_python() -> tuple[bool, str]:

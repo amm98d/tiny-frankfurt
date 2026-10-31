@@ -12,7 +12,16 @@ grid:
 render:
   square_px: 2048         # output size of one square (without overlap)
   overlap_frac: 0.15      # extra margin on EACH side, used for seam blending
-  engine: "BLENDER_EEVEE_NEXT"
+  engine: "BLENDER_EEVEE"
+  samples: 16
+  view_transform: "Standard"   # keep photo colours (AgX washes them out)
+  camera_distance_m: 2000      # ortho: only needs to be outside the scene
+  max_building_height_m: 300   # tallest building that may lean into a square (Commerzbank 259 m)
+  sun_azimuth_deg: 150         # light from the south-southeast (compass, clockwise from north)
+  sun_elevation_deg: 45
+  sun_strength: 4.0
+  world_rgb: [0.55, 0.65, 0.80]
+  world_strength: 0.8
 
 # T3: orthographic camera. Tune once in M2 (T22), then frozen.
 camera:
@@ -45,14 +54,12 @@ fetch:
   dop20_folder: "Luftbildinformationen/Digitale Orthophotos DOP20/Kreisfreie Stadt Frankfurt am Main"
   dop20_tile_m: 1000            # DOP20 tiles are 1x1 km, named by lower-left km
   dop20_name: "dop20_32_{xkm}_{ykm}_1_he"
-  extra_margin_m: 150           # fetched area = squares + render overlap + this (tall buildings, camera tilt)
   range_block_bytes: 4194304    # HTTP range read size when reading members out of remote ZIPs
   gml_header_bytes: 65536       # bytes of GML read to find its boundedBy envelope
   timeout_s: 120
 
 # 02_prepare_scene.
 scene:
-  extra_margin_m: 150           # scene extent = square + render overlap + this (tall buildings lean in)
   flatten_buildings: true       # drop each building to z=0 (no terrain in v1, DECISIONS T1)
   ground_m_per_px: 0.2          # DOP20 native
   ground_jpeg_quality: 90

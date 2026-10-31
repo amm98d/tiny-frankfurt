@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import math
 import re
 from pathlib import Path
 from typing import Any
@@ -13,6 +14,7 @@ CONFIG_PATH = ROOT / "config" / "project.yaml"
 SQUARE_RE = re.compile(r"^x(-?\d+)_y(-?\d+)$")
 
 Bbox = tuple[float, float, float, float]  # min_x, min_y, max_x, max_y (EPSG:25832)
+Vec3 = tuple[float, float, float]
 
 
 def load_config() -> dict[str, Any]:
@@ -73,3 +75,79 @@ def union_bbox(boxes: list[Bbox], margin: float = 0.0) -> Bbox:
 
 def intersects(a: Bbox, b: Bbox) -> bool:
     return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+# --- Camera / global image grid -------------------------------------------------------------
+# Blender camera rotation_euler = (90° - pitch, 0, yaw): it sits south of the target and looks
+# north (rotated by yaw), tilted down by pitch. With an ortho camera, world -> image is one
+# linear map shared by all squares, so every render is a window into ONE global image:
+#   u = p·right, v = p·up   (metres on the image plane, relative to the grid origin)
+#   global pixel = (u / m_per_px, -v / m_per_px)   (y down)
+# Each square's render is an integer-aligned pixel window around its projected centre, so
+# neighbouring renders overlap pixel-exactly and 05_stitch only has to paste + feather.
+
+
+def view_axes(cfg: dict[str, Any]) -> tuple[Vec3, Vec3, Vec3]:
+    """Camera right, up, back unit vectors in world coords."""
+    yaw, pitch = math.radians(cfg["camera"]["yaw_deg"]), math.radians(cfg["camera"]["pitch_deg"])
+    right = (math.cos(yaw), math.sin(yaw), 0.0)
+    up = (-math.sin(yaw) * math.sin(pitch), math.cos(yaw) * math.sin(pitch), math.cos(pitch))
+    back = (math.sin(yaw) * math.cos(pitch), -math.cos(yaw) * math.cos(pitch), math.sin(pitch))
+    return right, up, back
+
+
+def m_per_px(cfg: dict[str, Any]) -> float:
+    return cfg["grid"]["square_size_m"] / cfg["render"]["square_px"]
+
+
+def render_frame(cfg: dict[str, Any], square_id: str) -> dict[str, Any]:
+    """Pixel window, camera and needed ground extent for one square (all in EPSG:25832)."""
+    g, r = cfg["grid"], cfg["render"]
+    right, up, back = view_axes(cfg)
+    m = m_per_px(cfg)
+    ox, oy = g["origin_x"], g["origin_y"]
+
+    def uv(x: float, y: float, z: float = 0.0) -> tuple[float, float]:
+        p = (x - ox, y - oy, z)
+        return (sum(a * b for a, b in zip(p, right)), sum(a * b for a, b in zip(p, up)))
+
+    b = square_bbox(cfg, square_id)
+    corners = [uv(x, y) for x in (b[0], b[2]) for y in (b[1], b[3])]
+    margin = r["overlap_frac"] * g["square_size_m"]
+    w_m = max(c[0] for c in corners) - min(c[0] for c in corners) + 2 * margin
+    h_m = max(c[1] for c in corners) - min(c[1] for c in corners) + 2 * margin
+    w_px, h_px = 2 * math.ceil(w_m / m / 2), 2 * math.ceil(h_m / m / 2)  # even sizes
+
+    cu, cv = uv((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
+    x0, y0 = round(cu / m - w_px / 2), round(-cv / m - h_px / 2)
+    u_c, v_c = (x0 + w_px / 2) * m, -(y0 + h_px / 2) * m  # exact window centre on image plane
+
+    def ground(u: float, v: float, z: float) -> tuple[float, float]:
+        """World (x, y) of the point at height z that lands on image-plane (u, v)."""
+        p = (u * right[0] + v * up[0], u * right[1] + v * up[1], v * up[2])  # point on image plane
+        t = (z - p[2]) / back[2]  # slide along the view ray to height z
+        return (ox + p[0] + t * back[0], oy + p[1] + t * back[1])
+
+    target = ground(u_c, v_c, 0.0)
+    dist = r["camera_distance_m"]
+    pts = [
+        ground(u_c + su * w_px * m / 2, v_c + sv * h_px * m / 2, z)
+        for su in (-1, 1)
+        for sv in (-1, 1)
+        for z in (0.0, r["max_building_height_m"])
+    ]
+    return {
+        "square": square_id,
+        "m_per_px": m,
+        "px_window": [x0, y0, w_px, h_px],  # top-left + size in the global image
+        "ortho_scale_m": w_px * m,
+        "target": target,  # world point at window centre, z = 0
+        "camera_location": (target[0] + back[0] * dist, target[1] + back[1] * dist, back[2] * dist),
+        "camera_rotation_deg": (90 - cfg["camera"]["pitch_deg"], 0.0, cfg["camera"]["yaw_deg"]),
+        "ground_extent": (
+            math.floor(min(p[0] for p in pts)),
+            math.floor(min(p[1] for p in pts)),
+            math.ceil(max(p[0] for p in pts)),
+            math.ceil(max(p[1] for p in pts)),
+        ),
+    }

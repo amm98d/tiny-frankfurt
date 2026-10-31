@@ -4,7 +4,7 @@ Reads data/raw/{lod2,dop20}. Writes per square to data/scene/<id>/:
   buildings.obj/.mtl  roof + wall polygons, local coords (metres, origin = square centre, z up)
   ground.jpg          orthophoto covering the scene extent (north up)
   meta.json           origin, extent, counts, params (written last = square done)
-Scene extent = square + render overlap + scene.extra_margin_m (tall buildings from outside lean in).
+Scene extent = ground the square's render can see, incl. tall buildings leaning in (common.render_frame).
 """
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from typing import Any
 
 import pyvips
 
-from common import Bbox, base_args, intersects, load_config, path, resolve_squares, square_bbox, union_bbox
+from common import Bbox, base_args, intersects, load_config, path, render_frame, resolve_squares, square_bbox, union_bbox
 
 BUILDING_RE = re.compile(rb'<bldg:Building gml:id="([^"]+)".*?</bldg:Building>', re.S)
 SURFACE_RE = re.compile(rb"<bldg:(RoofSurface|WallSurface|GroundSurface)\b.*?</bldg:\1>", re.S)
@@ -122,7 +122,6 @@ def main() -> int:
     args = base_args(__doc__.splitlines()[0]).parse_args()
     cfg = load_config()
     sc, fc = cfg["scene"], cfg["fetch"]
-    margin = cfg["render"]["overlap_frac"] * cfg["grid"]["square_size_m"] + sc["extra_margin_m"]
     out_root = path(cfg, "scene")
 
     squares = resolve_squares(cfg, args)
@@ -132,7 +131,7 @@ def main() -> int:
     if not todo:
         return 0
 
-    extents = {s: union_bbox([square_bbox(cfg, s)], margin) for s in todo}
+    extents = {s: render_frame(cfg, s)["ground_extent"] for s in todo}
     area = union_bbox(list(extents.values()))
     lod2_dir = path(cfg, "raw") / "lod2"
     index = json.loads((lod2_dir / "index.json").read_text("utf-8"))
