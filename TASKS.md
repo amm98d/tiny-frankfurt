@@ -21,7 +21,8 @@ Status: `todo` | `doing` | `done` | `blocked`. Who: `AI` = Claude, `H` = owner.
   - Note: `pipeline/qa_raw_preview.py` → `out/qa/raw_preview_pilot.png` (DOP mosaic 1 m/px + LoD2 footprints + grid + Römer marker, ~4 s). Checked: Main, Eiserner Steg, Alte Brücke, Paulskirche all where expected; footprints sit on roofs. River runs along the y15/y16 border.
 
 ## M2 Render
-- T20 `todo` AI — `pipeline/02_prepare_scene.py`: CityGML LoD2 → glTF/OBJ in local coords (origin from config); DOP20 → ground texture per square. deps: T11
+- T20 `done` AI — `pipeline/02_prepare_scene.py`: CityGML LoD2 → glTF/OBJ in local coords (origin from config); DOP20 → ground texture per square. deps: T11
+  - Note: `pipeline/02_prepare_scene.py` → `data/scene/<id>/{buildings.obj,.mtl,ground.jpg,meta.json}`, local coords = metres from scene centre, z up. Extent = square + overlap + 150 m (1210 m, ground 6050² px @0.2 m). ~3k buildings / 45k n-gon faces per square, 14 s for pilot. Buildings dropped to z=0 (flat ground). Checked in Blender: imports with `obj_import(forward_axis='Y', up_axis='Z')`, tallest 262 m, footprints match ground photo.
 - T21 `todo` AI — `pipeline/blender/render_square.py` + `pipeline/03_render.py` wrapper: ortho camera, yaw/pitch from config, square + overlap, 2048 px. deps: T20
 - T22 `todo` AI — Review camera math + overlap + tall-building offset; freeze camera. deps: T21
 

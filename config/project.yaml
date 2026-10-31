@@ -50,6 +50,19 @@ fetch:
   gml_header_bytes: 65536       # bytes of GML read to find its boundedBy envelope
   timeout_s: 120
 
+# 02_prepare_scene.
+scene:
+  extra_margin_m: 150           # scene extent = square + render overlap + this (tall buildings lean in)
+  flatten_buildings: true       # drop each building to z=0 (no terrain in v1, DECISIONS T1)
+  ground_m_per_px: 0.2          # DOP20 native
+  ground_jpeg_quality: 90
+  materials:                    # CityGML surface -> OBJ material
+    RoofSurface: "roof"
+    WallSurface: "wall"
+  material_rgb:                 # placeholder colours, real look comes in M3
+    roof: [0.70, 0.35, 0.25]
+    wall: [0.85, 0.82, 0.75]
+
 # QA images.
 qa:
   preview_m_per_px: 1.0
