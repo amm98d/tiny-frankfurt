@@ -5,7 +5,8 @@ Status: `todo` | `doing` | `done` | `blocked`. Who: `AI` = Claude, `H` = owner.
 ## M0 Setup
 - T01 `done` AI — Repo skeleton per ARCHITECTURE folders, `.gitignore` (data/, out/, .venv), `requirements.txt` (pyyaml, pyvips, requests, numpy, pillow, pyproj). deps: —
   - Note: folders `config/ pipeline/blender/ comfy/ web/` (`.gitkeep` until filled), `requirements.txt` (min versions, pip dry-run OK on Py 3.12). `pyvips[binary]` bundles libvips, so no separate libvips install or `vips` CLI needed.
-- T02 `todo` AI — `config/project.yaml` with all keys from DECISIONS T2–T4, pilot district bbox (2×2 squares around Römer, EPSG:25832). deps: T01
+- T02 `done` AI — `config/project.yaml` with all keys from DECISIONS T2–T4, pilot district bbox (2×2 squares around Römer, EPSG:25832). deps: T01
+  - Note: `config/project.yaml`. Origin (462000, 5539500), S=700 m → 0.34 m/px. Pilot = `x21_y15, x22_y15, x21_y16, x22_y16` (Römer in x21_y16). Römer coords computed by hand (pyproj not installed yet).
 - T03 `todo` AI — `pipeline/00_check_env.py`: checks Python ≥3.11, `blender --version`, `import pyvips`, git, nvidia-smi. Prints install hints. deps: T01
 - T04 `todo` AI — Install Blender, Python 3.11+ via winget (or official zip). Create private GitHub repo with `gh` (already logged in as amm98d) + push. **Ask owner before creating/pushing the repo.** deps: T03
 

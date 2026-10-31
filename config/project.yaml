@@ -1,0 +1,47 @@
+# All tunable numbers live here (AGENTS.md). Sources: docs/DECISIONS.md.
+
+# T2: CRS + grid. Origin is a fixed point SW of Frankfurt. Never change after M2.
+crs: "EPSG:25832"
+grid:
+  origin_x: 462000        # m, easting
+  origin_y: 5539500       # m, northing
+  square_size_m: 700      # T4: ground width of one square
+  # Square x{col}_y{row} covers [origin + col*S, origin + (col+1)*S] in x and y.
+
+# T4 + D2: 700 m -> 2048 px  =>  ~0.34 m/px at max zoom.
+render:
+  square_px: 2048         # output size of one square (without overlap)
+  overlap_frac: 0.15      # extra margin on EACH side, used for seam blending
+  engine: "BLENDER_EEVEE_NEXT"
+
+# T3: orthographic camera. Tune once in M2 (T22), then frozen.
+camera:
+  type: "ORTHO"
+  yaw_deg: -15
+  pitch_deg: 45
+
+# T10: reproducibility.
+seed: 42
+
+# T6: Deep Zoom tiles.
+tiles:
+  tile_size: 256
+  overlap_px: 0
+  format: "webp"
+  quality: 85
+
+# D1: districts. bbox = [min_x, min_y, max_x, max_y] in EPSG:25832, snapped to the grid.
+# Squares are derived from bbox + grid.
+districts:
+  pilot:                  # 2x2 squares around Römer/Paulskirche (Römer ~ 477269, 5550976)
+    bbox: [476700, 5550000, 478100, 5551400]   # cols 21-22, rows 15-16
+
+# Folder layout (relative to repo root). data/ and out/ are gitignored.
+paths:
+  raw: "data/raw"
+  scene: "data/scene"
+  render: "out/render"
+  styled: "out/styled"
+  mosaic: "out/mosaic"
+  tiles: "out/tiles"
+  qa: "out/qa"
