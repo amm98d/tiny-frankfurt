@@ -23,7 +23,8 @@ Status: `todo` | `doing` | `done` | `blocked`. Who: `AI` = Claude, `H` = owner.
 ## M2 Render
 - T20 `done` AI — `pipeline/02_prepare_scene.py`: CityGML LoD2 → glTF/OBJ in local coords (origin from config); DOP20 → ground texture per square. deps: T11
   - Note: `pipeline/02_prepare_scene.py` → `data/scene/<id>/{buildings.obj,.mtl,ground.jpg,meta.json}`, local coords = metres from scene centre, z up. Extent = square + overlap + 150 m (1210 m, ground 6050² px @0.2 m). ~3k buildings / 45k n-gon faces per square, 14 s for pilot. Buildings dropped to z=0 (flat ground). Checked in Blender: imports with `obj_import(forward_axis='Y', up_axis='Z')`, tallest 262 m, footprints match ground photo.
-- T21 `todo` AI — `pipeline/blender/render_square.py` + `pipeline/03_render.py` wrapper: ortho camera, yaw/pitch from config, square + overlap, 2048 px. deps: T20
+- T21 `done` AI — `pipeline/blender/render_square.py` + `pipeline/03_render.py` wrapper: ortho camera, yaw/pitch from config, square + overlap, 2048 px. deps: T20
+  - Note: `pipeline/03_render.py` + `pipeline/blender/render_square.py`, camera math in `common.render_frame` (see ARCHITECTURE Grid). EEVEE, 3124×2390 px window per square, ~9 s each. Scene/fetch extents now come from the camera (02 re-run, +Bezirk 25). Pilot overlaps match: mean diff ~0.5/255. Gotchas: Blender needs `--python-exit-code 1`; bridges come in as LoD2 'buildings'.
 - T22 `todo` AI — Review camera math + overlap + tall-building offset; freeze camera. deps: T21
 
 ## M3 Shader

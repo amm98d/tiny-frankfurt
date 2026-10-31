@@ -26,8 +26,13 @@ data/  out/           gitignored
 ## Grid
 - Origin: fixed EPSG:25832 point SW of Frankfurt (set in config, never change after M2).
 - Square `x{c}_y{r}` covers ground `[origin + c*S, origin + (c+1)*S]`, S ≈ 700 m.
-- Because the camera is tilted, each square's render is offset north; the script computes the
-  camera target from the square centre. Tall buildings cross square borders → overlap handles it.
+- Ortho camera = one linear map world → ONE global image (`common.render_frame`). Each square's
+  render is an integer pixel window `[x0, y0, w, h]` in that image, centred on the square's projected
+  centre (+15% overlap). Neighbours overlap pixel-exactly → stitch = paste + feather, no warping.
+- Because of yaw, ground squares become parallelograms in the image: windows are ~3124×2390 px and
+  the mosaic has stair-step edges (crop in 05).
+- Scene extent per square = ground seen by its window, incl. buildings up to `max_building_height_m`
+  leaning in from the south. 01 and 02 both use this extent.
 - A district = list of square IDs (from bbox in config).
 
 ## Seams (main risk)
