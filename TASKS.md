@@ -17,7 +17,8 @@ Status: `todo` | `doing` | `done` | `blocked`. Who: `AI` = Claude, `H` = owner.
   - Note: `docs/DATA_SOURCES.md`, DECISIONS T1 updated. No login. Download URLs contain today's date → list via JSON API each run. LoD2 not tiled (per city part); DOP20 is JPEG+jgw, not GeoTIFF.
 - T11 `done` AI — `pipeline/01_fetch_data.py` per DATA_SOURCES, bbox from config, idempotent. deps: T10
   - Note: `pipeline/01_fetch_data.py` + `pipeline/common.py` (config, grid, CLI). Pilot: 12 GMLs (720 MB, bbox = squares + overlap + 150 m) + 9 DOP20 tiles (29 MB) read out of the 880 MB ZIP via HTTP range, ~35 s. Gotchas: API pages are 1-based; `Wald-LoD2` matches because its envelope is huge; GML envelopes cached in `data/raw/lod2/index.json`.
-- T12 `todo` AI — Render a quick preview image of the downloaded data, look at it, confirm it's the right part of Frankfurt. deps: T11
+- T12 `done` AI — Render a quick preview image of the downloaded data, look at it, confirm it's the right part of Frankfurt. deps: T11
+  - Note: `pipeline/qa_raw_preview.py` → `out/qa/raw_preview_pilot.png` (DOP mosaic 1 m/px + LoD2 footprints + grid + Römer marker, ~4 s). Checked: Main, Eiserner Steg, Alte Brücke, Paulskirche all where expected; footprints sit on roofs. River runs along the y15/y16 border.
 
 ## M2 Render
 - T20 `todo` AI — `pipeline/02_prepare_scene.py`: CityGML LoD2 → glTF/OBJ in local coords (origin from config); DOP20 → ground texture per square. deps: T11
