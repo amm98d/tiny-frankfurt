@@ -213,9 +213,10 @@ tiles:
 # overrides the port's style. host 127.0.0.1 = this PC only (0.0.0.0 = LAN, may trigger a firewall popup).
 viewer:
   host: "127.0.0.1"
-  ports: {B: 8001, F: 8002}      # B = active style, F = rejected T34 variant (reference)
+  ports: {B0: 8001, B: 8002}     # before/after T36: B0 = B with photo ground (pre-T36), B = active
   styles:                        # label shown in the corner; tap it to switch style in place
-    B: "B: OSM ground (T36)"
+    B0: "Before: photo ground"
+    B: "After: OSM ground (T36)"
     F: "F: vivid (rejected, T34)"
   max_zoom_pixel_ratio: 4        # max zoom = 4 screen px per map px (pixelated, no smoothing)
   background: "#1b1b1b"
