@@ -8,6 +8,8 @@ The JSON's frame.px_window = [x0, y0, w, h] places the PNG in the global image (
 --style NAME: style with variant NAME instead of style.active.
 A variant with a `blender:` key (e.g. F = T34 wall_weights) gets its own EXRs in out/render/<NAME>/,
 rendered with those config sections overridden.
+A variant with `google_pixel: true` (T58 Z) is drawn from out/google/<id>.png + _depth.exr only (google_pixel.py);
+it still needs out/render/<id>.json (frame).
 """
 from __future__ import annotations
 
@@ -18,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from common import ROOT, base_args, load_config, path, render_frame, resolve_squares
+from google_pixel import style_google
 from shader_style import style_exr
 from tools import find_blender
 
@@ -93,7 +96,8 @@ def main() -> int:
             if not blender_render(blender, cfg, s, exr, job_path):
                 return 1
         frame = json.loads(job_path.read_text("utf-8"))["frame"]
-        img = style_exr(exr, frame, cfg["style"]["variants"][name], cfg)
+        v = cfg["style"]["variants"][name]
+        img = style_google(frame, v, cfg) if v.get("google_pixel") else style_exr(exr, frame, v, cfg)
         for p in pngs:
             img.save(p)
         print(f"style {s} ({name}) -> {', '.join(p.relative_to(ROOT).as_posix() for p in pngs)}")

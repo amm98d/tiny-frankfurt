@@ -50,6 +50,7 @@ style:
       "#2e3238", "#3b3f47", "#4a4e55", "#5a5f66"]   # --make-palette 24,12,6 --variant A, + 4 hand-picked neutral darks (shadows)
     vivid: ["#227615", "#353841", "#4b4c4e", "#427f37", "#5b6341", "#4d893d", "#5e5b5c", "#55a045", "#6e6866", "#60a749", "#7a756f", "#2e8bb1", "#aa6a5a", "#8d7d68", "#7c8084", "#85827a", "#808486", "#3d97b9", "#8c8a7c", "#c2973f", "#878a8a", "#459cbf", "#9f9478", "#90918e", "#99978a", "#979692", "#9c9a95", "#a2a099", "#9fa4a4", "#aea995", "#aba8a1", "#a5a9a7", "#b4a7a0", "#b1b1ab", "#bdbbb1", "#c6c3b7", "#d3c9aa", "#cdc8bb", "#d4cfc0", "#ddd9c9", "#eee8d9",
       "#b1d4a4", "#8aa782", "#2e3238", "#3b3f47", "#4a4e55", "#5a5f66"]   # T34: --make-palette 24,16,1 --variant F (x21_y16), + copper roof (lit, shade) + 4 darks
+    google32: ["#0b4834", "#18592d", "#2c403f", "#2c3949", "#316e37", "#415945", "#6c3c3a", "#494f5f", "#4c802f", "#536d3d", "#697f46", "#666f5b", "#5d6172", "#6f913e", "#826461", "#a3615f", "#6f7383", "#8b8181", "#7f8393", "#d3635f", "#a27f77", "#9c9e68", "#92949c", "#ad978e", "#cf9382", "#a6a7aa", "#c3aea2", "#dfb998", "#bcbcba", "#d3cdc4", "#ebd9b9", "#e6e1d3"]   # T58 Z: google_pixel.py --make-palette --district pilot --n 32 (after the Z grade)
   variants:
     A:
       label: "toon + outlines, photo colours"
@@ -104,6 +105,24 @@ style:
       <<: *style_b
       label: "G+: real colours, vivid"
       google: vivid
+    Z:                          # T58: pixel art straight from the aligned Google render (pipeline/google_pixel.py), no LoD2/OSM
+      label: "Z: all Google, pixel-art shader"
+      google_pixel: true        # 03_render.py --restyle --style Z -> google_pixel.style_google
+      pixel: 1                  # block size (global grid)
+      dehaze: {t: 0.93, veil_rgb: [196, 206, 222]}   # linear: J = (c - veil (1 - t)) / t (Google aerial haze)
+      grade:                    # shader_style.google_grade, one part "all" (keys as google_colour.vivid)
+        cool: {hue: [200, 300], c_max: 0.06, damp: 0.6, c_cap: 0.035}
+        magenta: {hue: [300, 360], to: 35, strength: 0.6}
+        all: {l_pivot: 0.7, l_contrast: 1.1, l_gain: 0.95, l_add: 0.0, l_range: [0.34, 0.92], ab_shift: [0.0, 0.01], chroma_gain: 1.35, chroma_add: 0.02, chroma_c: [0.01, 0.04], chroma_max: 0.17}
+      kuwahara_r: 2             # edge-keeping flatten window (px, after blocks)
+      palette: "google32"
+      palette_light: 1.04       # palette drawn brighter / more vivid than matched (as B)
+      palette_chroma: 1.35
+      palette_neutral_c: 0.03
+      palette_neutral_k: 0.7
+      mode_filter: 3            # majority window after palette
+      mode_passes: 2            # repeated majority: photo speckle -> flat patches
+      outline: {depth_m: 1.5, normal_deg: 50, smooth_px: 2, min_run: 2, darken: 0.6}   # Google depth: jumps + creases of depth normals (box-smoothed smooth_px); min_run = min edge neighbours (drops mesh-noise dots)
     C:
       label: "B at 2x2 px blocks (chunkier)"
       pixel: 2
@@ -225,7 +244,7 @@ tiles:
 # overrides the port's style. host 127.0.0.1 = this PC only (0.0.0.0 = LAN, may trigger a firewall popup).
 viewer:
   host: "127.0.0.1"
-  ports: {B: 8001, G: 8002, GP: 8003}   # T57: invented vs real Google vs real + vivid colours
+  ports: {B: 8001, G: 8002, GP: 8003, Z: 8004}   # T57: invented vs real Google vs real + vivid colours; T58 Z: all Google
   styles:                        # label shown in the corner; tap it to switch style in place
     B0: "Before: photo ground"   # frozen pre-T36 PNGs (out/styled/B0)
     B1: "Before: no roof detail (T36)"   # frozen pre-T37 PNGs (out/styled/B1)
@@ -235,6 +254,7 @@ viewer:
     F: "F: vivid (rejected, T34)"
     G: "G: real Google colours"
     GP: "G+: real colours, vivid"
+    Z: "Z: all Google, pixel-art shader"
   max_zoom_pixel_ratio: 4        # max zoom = 4 screen px per map px (pixelated, no smoothing)
   background: "#1b1b1b"
   credits: "Geobasisdaten © HVBG Hessen · Baumkataster: Stadt Frankfurt am Main, Grünflächenamt (dl-de/by-2.0) · © OpenStreetMap contributors (ODbL)"
