@@ -42,12 +42,14 @@ camera:
 # palette colours with Oklab chroma < palette_neutral_c count as grey: chroma x palette_neutral_k (clean greys); mode_filter = window
 # (px) of majority filter after palette (0 = off); outline = geometry edges darkened (null = off).
 style:
-  active: "B"
+  active: "F"
   palette_chroma_weight: 2.0    # palette matching + --make-palette run in Oklab, chroma weighted up
   lut_bits: 6                   # palette lookup grid: (2^bits)^3 RGB cells
   palettes:
     photo42: ["#17334b", "#1c3d56", "#264550", "#1f445c", "#274860", "#305351", "#38525d", "#406354", "#445b58", "#415760", "#566161", "#516f5a", "#597858", "#5c6968", "#646a63", "#718160", "#6f7770", "#74776c", "#818476", "#828576", "#8a8c69", "#90907c", "#8d9180", "#a48b76", "#9d9a80", "#a09e80", "#9f9992", "#c9917b", "#aca789", "#a6ad99", "#b0a79e", "#b8b490", "#beb996", "#c4b8aa", "#d0c59f", "#d6cca3", "#d6c8b5", "#c6e1b5", "#e7d7bf", "#eeebc3", "#f4e3c9", "#fdfccf",
       "#2e3238", "#3b3f47", "#4a4e55", "#5a5f66"]   # --make-palette 24,12,6 --variant A, + 4 hand-picked neutral darks (shadows)
+    vivid: ["#227615", "#353841", "#4b4c4e", "#427f37", "#5b6341", "#4d893d", "#5e5b5c", "#55a045", "#6e6866", "#60a749", "#7a756f", "#2e8bb1", "#aa6a5a", "#8d7d68", "#7c8084", "#85827a", "#808486", "#3d97b9", "#8c8a7c", "#c2973f", "#878a8a", "#459cbf", "#9f9478", "#90918e", "#99978a", "#979692", "#9c9a95", "#a2a099", "#9fa4a4", "#aea995", "#aba8a1", "#a5a9a7", "#b4a7a0", "#b1b1ab", "#bdbbb1", "#c6c3b7", "#d3c9aa", "#cdc8bb", "#d4cfc0", "#ddd9c9", "#eee8d9",
+      "#b1d4a4", "#8aa782", "#2e3238", "#3b3f47", "#4a4e55", "#5a5f66"]   # T34: --make-palette 24,16,1 --variant F (x21_y16), + copper roof (lit, shade) + 4 darks
   variants:
     A:
       label: "toon + outlines, photo colours"
@@ -146,6 +148,47 @@ style:
       palette_neutral_k: 0.6
       mode_filter: 3
       outline: {depth_m: 1.5, normal_deg: 35, material: true, darken: 0.45}
+    F:
+      label: "T34 vivid: B + clean ground (lawn / street / blue water), warmer roofs, deeper tree greens, new palette"
+      pixel: 1
+      bands: 3
+      ambient: 0.62
+      light_max: 1.2
+      shadow_tint: [0.93, 0.94, 1.0]
+      photo_gain: [1.0, 1.0, 0.96]
+      saturation: 1.45
+      brightness: 1.05
+      contrast: 1.1
+      roof_palette: []
+      palette: "vivid"
+      palette_light: 1.0
+      palette_chroma: 1.05
+      palette_neutral_c: 0.03
+      palette_neutral_k: 1.0
+      mode_filter: 3
+      outline: {depth_m: 1.5, normal_deg: 35, material: true, darken: 0.6}
+      trees: {light: 0.94, chroma: 1.1, outline_darken: 0.5, hue_deg: 5}
+      walls: {light: 1.0, chroma: 1.1, outline_darken: 0.6}
+      # T34 (shader_style.vivid_albedo): ground classes from the photo blurred over blur_px; Oklab remap per
+      # class: L = hex L + (L - l_ref) * l_keep, a,b = hex a,b + photo a,b * chroma_keep. smooth = share of
+      # the sharp photo kept (rest = blurred). Water = inside a water zone (config water) + lum/exg test.
+      ground:
+        photo_gain: [1.0, 1.0, 0.92]
+        blur_px: 2
+        smooth: 0.5
+        lawn: {exg_min: 0.03, hex: "#5c9e48", l_ref: 0.49, l_keep: 0.4, chroma_keep: 0.3}
+        street: {hex: "#b3afa7", l_ref: 0.46, l_keep: 0.45, chroma_keep: 0.4}
+        water: {lum_max: 0.45, exg_max: 0.06, blue_min: 0.05, hex: "#3f93b5", l_ref: 0.42, l_keep: 0.4, chroma_keep: 0.2}
+        canopy: {lum_max: 0.37, std_min: 0.045, std_px: 3, fill_px: 12, min_around: 0.15, street_bias: 1.6}
+      roofs: {photo_gain: [1.0, 1.0, 0.96], blue_hue_deg: 250, chroma: 2.4, chroma_blue: 0.7, tint_ab: [0.01, 0.012], l_ref: 0.6, l_contrast: 1.15, l_add: 0.0}
+
+# T34: open water. zones = polygons (EPSG:25832) hand-traced around the river on the DOP20 pilot mosaic
+# (+4 m pad, both banks). Ground pixels inside a zone whose photo looks like water (style ground.water)
+# get the water colour -> same in every square. New districts: add a zone.
+water:
+  zones:
+    Main: [[476150, 5550017], [476200, 5550050], [476360, 5550162], [476460, 5550242], [476580, 5550380], [476700, 5550480], [476820, 5550542], [476950, 5550637], [477080, 5550710], [477200, 5550764], [477340, 5550800], [477460, 5550824], [477600, 5550837], [477760, 5550824], [477880, 5550787], [478000, 5550767], [478120, 5550744], [478280, 5550690], [478450, 5550657],
+      [478450, 5550526], [478280, 5550542], [478120, 5550579], [478000, 5550592], [477880, 5550616], [477760, 5550649], [477600, 5550649], [477460, 5550654], [477340, 5550656], [477200, 5550604], [477080, 5550542], [476980, 5550476], [476820, 5550369], [476700, 5550282], [476580, 5550202], [476460, 5550039], [476320, 5549944], [476200, 5549829], [476150, 5549804]]
 
 # T10: reproducibility.
 seed: 42
@@ -246,6 +289,7 @@ facades:
   enabled: true
   wall_hex: ["#efe4c9", "#f3f0e8", "#f0dd9c", "#dcae68", "#b4584b", "#cfcdc6", "#eac2b2", "#c9d6c6"]
   # cream, white, light yellow, ochre, red Main sandstone, light grey, pale pink, pale sage
+  wall_weights: [3, 3, 2, 2, 1, 2, 2, 2]   # T34: how often each wall_hex is picked (red sandstone was too common at 1/8)
   min_building_m: 4.0           # lower buildings (garages, sheds): blank walls
   ground_floor_m: 4.2           # z of the first upper storey
   storey_m: 3.0
@@ -294,6 +338,7 @@ qa:
   compare_zoom: {spots: ["Paulskirche", "Dom"], factor: 2}   # extra rows: centre of each spot, nearest-upscaled
   before_after:                 # qa_before_after.py --page <key>: out/qa/<key>/<id>_before.png vs current render
     trees: {title: "Trees", after: "After (trees)", hint: "Before = shader B. After = B + 3D trees from the Frankfurt tree cadastre (+ photo canopy blobs)."}
+    colours: {title: "Colours", after: "After (vivid F)", hint: "Before = B with trees + facades. After = variant F: cleaner ground (lawn / street classes, photo trees painted over), blue water, warmer roofs, deeper tree greens, fewer red walls, new fixed palette."}
     facades: {title: "Facades", after: "After (facades)", hint: "Before = B (+ trees on x21_y16 only). After = wall colours per building, window rows per storey, glass towers, sandstone churches (+ trees everywhere)."}
 
 # T9 + T40: local AI redraw via ComfyUI HTTP API (M4). Installed outside the repo (portable 7z,

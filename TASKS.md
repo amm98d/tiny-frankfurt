@@ -42,7 +42,9 @@ Status: `todo` | `doing` | `done` | `blocked`. Who: `AI` = Claude, `H` = owner.
 - T33 `done` AI — Facades: procedural window rows per storey + varied wall colours. deps: T32
   - Wall colour per building (config `facades.wall_hex`, crc32 of id, Blender albedo); towers (≥40 m, flat roof) = glass bands; churches (`facades.landmarks` points) = sandstone, no windows. Windows drawn in `shader_style.facades()`: world pos from depth, fixed px rectangles per storey/cell, only if fully on one wall face → crisp, seam-safe. Walls have own colours (`class_palette`, variant key `walls`), skip the 3×3 mode filter.
   - ~19 s/square. Overlap x21_y16/x22_y16 mean diff 0.149/255. Page `pipeline/qa_before_after.py --page facades --tiles x21_y16,...` → `out/qa/facades.html` (befores in `out/qa/facades/`). Gotcha: EEVEE AOVs are half floats + colour AOVs zeroed the value AOV `mat` → only small value AOVs (`fh`, `ft`).
-- T34 `todo` AI — Vivid colours pass (greens, roofs, water) + re-pick palette. deps: T33
+- T34 `done` AI — Vivid colours pass (greens, roofs, water) + re-pick palette. deps: T33
+  - New variant **F** (active): `shader_style.vivid_albedo` remaps ground to lawn / street / water (water = config `water.zones` polygon + photo test), paints photo tree tops over, warmer roofs (blue haze damped), deeper tree greens (`trees.hue_deg`), palette `vivid` (k-means on F + copper roof + darks). `facades.wall_weights` halves red walls (Blender re-render).
+  - Overlap x21_y16/x22_y16 mean diff 0.146/255 (was 0.149). Page `qa_before_after.py --page colours` → `out/qa/colours.html` (befores in `out/qa/colours/`). Gotcha: classify on the raw photo (blue gain makes greys look green); river-bank red bike lanes got dulled (street chroma_keep 0.4).
 - T35 `todo` H — Owner judges enriched B; then T43 (shader vs AI) or other source. deps: T34
 
 ## M4 AI test

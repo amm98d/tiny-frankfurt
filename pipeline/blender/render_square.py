@@ -106,7 +106,7 @@ def facade_props(fac: dict, origin: list[float]) -> None:
     """Per building (T33): ob["wall_rgb"] (linear albedo), ob["fh"] = height m (0 = no windows),
     ob["ft"] = tower glass index + 1 (0 = no tower).
 
-    Colours = crc32(building id) -> same in every square. Tower = tall + mostly flat roof (glass curtain wall).
+    Colours = crc32(building id) (weighted by wall_weights) -> same in every square. Tower = tall + mostly flat roof (glass curtain wall).
     Landmarks (churches): sandstone, no windows.
     """
     marks = landmark_objects(fac, origin)
@@ -114,6 +114,8 @@ def facade_props(fac: dict, origin: list[float]) -> None:
     stone = hex_linear(fac["landmarks"]["wall_hex"])
     t = fac["tower"]
     walls, towers = [hex_linear(h) for h in fac["wall_hex"]], [hex_linear(h) for h in t["wall_hex"]]
+    weights = fac.get("wall_weights") or [1] * len(walls)  # T34: wall colour i is picked weights[i] times as often
+    pick = [i for i, w in enumerate(weights) for _ in range(int(w))]
     cos_flat = math.cos(math.radians(t["flat_deg"]))
     for ob in bpy.data.objects:
         if ob.type != "MESH":
@@ -131,7 +133,7 @@ def facade_props(fac: dict, origin: list[float]) -> None:
         flat = float(area[roof & (np.abs(nrm[2::3]) >= cos_flat)].sum() / max(area[roof].sum(), 1e-6))
         tower = h >= t["min_height_m"] and flat >= t["flat_roof_min"]
         k = zlib.crc32(ob.name.split(".")[0].encode("utf-8"))
-        ob["wall_rgb"] = [float(c) for c in (towers[k % len(towers)] if tower else walls[k % len(walls)])]
+        ob["wall_rgb"] = [float(c) for c in (towers[k % len(towers)] if tower else walls[pick[k % len(pick)]])]
         ob["fh"] = h
         ob["ft"] = float(1 + (k // 7) % len(t["glass_hex"])) if tower else 0.0
         if ob.name in marks:

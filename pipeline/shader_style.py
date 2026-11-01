@@ -142,10 +142,131 @@ def shade(p: Passes, v: dict[str, Any], render: dict[str, Any]) -> np.ndarray:
         s = np.round(s * v["bands"]) / v["bands"]
     lit = v["ambient"] + (1 - v["ambient"]) * s
     shadow = np.clip(1 - s, 0, 1)[..., None]
-    tint = 1 + (np.array(v["shadow_tint"], np.float32) - 1) * shadow  # cool shadows
-    keep = np.isin(p["mat"], (WALL, TREE))[..., None]  # walls + trees keep their config colour, only photo colours are boosted
-    alb = snap_roofs(np.where(keep, p["albedo"], adjust(p["albedo"], v)), p["mat"], v["roof_palette"])
+    tint = 1 + (np.array(v["shadow_tint"], np.float32) - 1) * shadow  # shadow colour
+    if v.get("ground"):  # T34: photo colours already done by vivid_albedo()
+        alb = p["albedo"]
+    else:
+        keep = np.isin(p["mat"], (WALL, TREE))[..., None]  # walls + trees keep their config colour, only photo colours are boosted
+        alb = snap_roofs(np.where(keep, p["albedo"], adjust(p["albedo"], v)), p["mat"], v["roof_palette"])
     return alb * lit[..., None] * tint
+
+
+# --- T34: vivid ground (lawn / street / water) + roofs -------------------------------------
+
+
+def box_mean(a: np.ndarray, mask: np.ndarray, r: int) -> np.ndarray:
+    """Mean of a (H,W,C) over the (2r+1)^2 window, only over mask pixels (integral image)."""
+    if r <= 0:
+        return a
+    w = mask.astype(np.float64)[..., None]
+
+    def boxsum(x: np.ndarray) -> np.ndarray:
+        c = np.pad(x, ((r + 1, r), (r + 1, r), (0, 0))).cumsum(0).cumsum(1)
+        k = 2 * r + 1
+        return c[k:, k:] - c[:-k, k:] - c[k:, :-k] + c[:-k, :-k]
+
+    return (boxsum(a.astype(np.float64) * w) / np.maximum(boxsum(w), 1e-9)).astype(np.float32)
+
+
+def in_polygons(xy: np.ndarray, polys: list[np.ndarray]) -> np.ndarray:
+    """Even-odd point-in-polygon for (N,2) points; any polygon counts."""
+    inside = np.zeros(len(xy), bool)
+    x, y = xy[:, 0], xy[:, 1]
+    for poly in polys:
+        hit = np.zeros(len(xy), bool)
+        for (x1, y1), (x2, y2) in zip(poly, np.roll(poly, -1, 0)):
+            cross = (y1 > y) != (y2 > y)
+            xc = x1 + (y - y1) * (x2 - x1) / ((y2 - y1) if y2 != y1 else 1e-12)
+            hit ^= cross & (x < xc)
+        inside |= hit
+    return inside
+
+
+def water_zone(p: Passes, ground: np.ndarray, frame: dict[str, Any], cfg: dict[str, Any]) -> np.ndarray:
+    """Ground pixels inside a config water zone (polygons in EPSG:25832, world pos from depth)."""
+    zones = cfg.get("water", {}).get("zones", {})
+    out = np.zeros(ground.shape, bool)
+    if not zones:
+        return out
+    ys, xs = np.nonzero(ground)
+    g = cfg["grid"]
+    xy = world_pos(p["depth"], ys, xs, frame, cfg)[:, :2] + (g["origin_x"], g["origin_y"])
+    out[ys, xs] = in_polygons(xy, [np.array(z, np.float64) for z in zones.values()])
+    return out
+
+
+def lab_of(rgb01: np.ndarray) -> np.ndarray:
+    return oklab(rgb01 * 255)
+
+
+def lab_to_lin(lab: np.ndarray) -> np.ndarray:
+    return linear(oklab_to_rgb8(lab).astype(np.float32) / 255)
+
+
+def vivid_albedo(p: Passes, frame: dict[str, Any], v: dict[str, Any], cfg: dict[str, Any]) -> np.ndarray:
+    """T34 photo colours (linear albedo): ground split into water / lawn / street, each remapped in Oklab
+    to a fixed target colour (lightness keeps a bit of the photo: L = target + (L - ref) * keep);
+    roofs get their own white balance + saturation. Walls + trees unchanged.
+
+    Classes come from the photo blurred over ground pixels only (no speckle); water also needs the config
+    zone. Fixed numbers only (no per-image stats), so every square gives the same colours.
+    """
+    gv, alb = v["ground"], p["albedo"].copy()
+    ground = p["mat"] == GROUND
+    raw = srgb(p["albedo"])
+    c = raw * np.array(gv["photo_gain"], np.float32)
+    blur = box_mean(raw, ground, gv["blur_px"])  # classes from the raw photo (gain would make greys look green)
+    lum = blur @ LUMA
+    exg = (2 * blur[..., 1] - blur[..., 0] - blur[..., 2]) / np.maximum(blur.sum(-1), 1e-3)
+    wv = gv["water"]
+    blue = blur[..., 2] - blur[..., 0]  # DOP20 water: blue-grey (b > r), lawn: b ~ r
+    water = water_zone(p, ground, frame, cfg) & (lum < wv["lum_max"]) & (exg < wv["exg_max"]) & (blue > wv["blue_min"])
+    lc = gv["canopy"]
+    l1 = (raw @ LUMA)[..., None]
+    var = box_mean(l1**2, ground, lc["std_px"])[..., 0] - box_mean(l1, ground, lc["std_px"])[..., 0] ** 2
+    green = ground & ~water & (exg > gv["lawn"]["exg_min"])
+    canopy = green & ((lum < lc["lum_max"]) | (var > lc["std_min"] ** 2))  # dark or rough green = photo tree tops
+    lawn = green & ~canopy
+    street = ground & ~water & ~green
+    mix = np.clip(c * gv["smooth"] + box_mean(c, ground, gv["blur_px"]) * (1 - gv["smooth"]), 0, 1)  # smooth = share of sharp photo kept
+    if lc["fill_px"]:  # paint photo canopy over with the lawn or paving around it (whichever is more)
+        r = lc["fill_px"]
+        wl = box_mean(lawn[..., None].astype(np.float32), ground, r)[..., 0]
+        ws = box_mean(street[..., None].astype(np.float32), ground, r)[..., 0]
+        fill = canopy & (wl + ws >= lc["min_around"])  # else (big park canopy): stays lawn
+        to_street = fill & (ws > wl * lc["street_bias"])
+        to_lawn = fill & ~to_street
+        mix[to_street] = box_mean(c, street, r)[to_street]
+        mix[to_lawn] = box_mean(c, lawn, r)[to_lawn]
+        street |= to_street
+    lawn = green & ~street
+    src = lab_of(mix)
+
+    def remap(mask: np.ndarray, t: dict[str, Any]) -> None:
+        """L = target + (L - l_ref) * l_keep; a,b = target + photo a,b * chroma_keep."""
+        lab = src[mask]
+        tgt = lab_of(np.array(hex_rgb(t["hex"]), np.float32) / 255)
+        lab[:, 0] = tgt[0] + (lab[:, 0] - t["l_ref"]) * t["l_keep"]
+        lab[:, 1:] = tgt[1:] + lab[:, 1:] * t["chroma_keep"]
+        alb[mask] = lab_to_lin(lab)
+
+    remap(water, wv)
+    remap(lawn, gv["lawn"])
+    remap(street, gv["street"])
+    alb[p["mat"] == ROOF] = roof_colours(p["albedo"][p["mat"] == ROOF], v["roofs"])
+    return alb
+
+
+def roof_colours(albedo_lin: np.ndarray, rv: dict[str, Any]) -> np.ndarray:
+    """T34 roofs: photo median colour, chroma boosted (blue-grey slate much less: DOP20 haze, else navy
+    roofs), + warm tint and lightness contrast around l_ref, in Oklab."""
+    lab = lab_of(np.clip(srgb(albedo_lin) * np.array(rv["photo_gain"], np.float32), 0, 1))
+    h = np.arctan2(lab[:, 2], lab[:, 1])
+    blue = (0.5 + 0.5 * np.cos(h - math.radians(rv["blue_hue_deg"]))) ** 2  # 1 = blue hue, ~0 = warm / green
+    lab[:, 1:] *= (rv["chroma"] + (rv["chroma_blue"] - rv["chroma"]) * blue)[:, None]
+    lab[:, 1:] += np.array(rv["tint_ab"], np.float32)
+    lab[:, 0] = rv["l_ref"] + (lab[:, 0] - rv["l_ref"]) * rv["l_contrast"] + rv["l_add"]
+    return lab_to_lin(lab)
 
 
 # --- outlines -------------------------------------------------------------------------------
@@ -248,6 +369,9 @@ def class_palette(hexes: list[str], v: dict[str, Any], tv: dict[str, Any]) -> tu
     lab = oklab(match)
     lab[:, 0] = np.clip(lab[:, 0] * tv["light"], 0, 1)
     lab[:, 1:] *= tv["chroma"]
+    if tv.get("hue_deg"):  # T34: turn hue (e.g. lime -> deeper green)
+        a = math.radians(tv["hue_deg"])
+        lab[:, 1:] = lab[:, 1:] @ np.array([[math.cos(a), math.sin(a)], [-math.sin(a), math.cos(a)]], np.float32)
     shown = oklab_to_rgb8(lab)
     return to_hex(match), shown, (shown * tv["outline_darken"]).astype(np.uint8)
 
@@ -408,6 +532,8 @@ def stylize(p: Passes, frame: dict[str, Any], v: dict[str, Any], cfg: dict[str, 
     edge_full = outline_mask(p, o) if (o and (walls or f == 1)) else None
     if walls:
         p = {**p, "albedo": facades(p, frame, cfg, edge_full if edge_full is not None else np.zeros(shape, bool))}
+    if v.get("ground"):
+        p = {**p, "albedo": vivid_albedo(p, frame, v, cfg)}
     q = downsample(p, frame, f)
     # own colour sets per class (T32 trees, T33 walls): (mask, match hexes, shown, outline colours, mode filter on)
     own: list[tuple[np.ndarray, list[str], np.ndarray, np.ndarray, bool]] = []
