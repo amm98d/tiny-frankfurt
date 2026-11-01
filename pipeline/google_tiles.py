@@ -280,6 +280,9 @@ def terrain(cfg: dict[str, Any], ext: list[float], out: Path) -> dict[str, Any]:
     pad = tg["pad_m"]
     area = (ext[0] - pad, ext[1] - pad, ext[2] + pad, ext[3] + pad)
     gmls = [lod2 / f"{n}.gml" for n, e in idx.items() if prep.intersects(tuple(e["bbox"]), area)]
+    for f in [f for f in gmls if not f.exists()]:  # not downloaded (only touches the pad): holes get filled below
+        print(f"  terrain: skip missing {f.name}")
+        gmls.remove(f)
     bs = prep.load_buildings(gmls, area, cfg["scene"]["materials"])
     c = tg["cell_m"]
     nx, ny = int(np.ceil((area[2] - area[0]) / c)), int(np.ceil((area[3] - area[1]) / c))

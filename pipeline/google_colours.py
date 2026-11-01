@@ -10,6 +10,10 @@ All numbers: config google_colour.
 noise, blowouts, tree blobs in front, holes) in google_colour.standin_dir, sample it, and report the recovery
 error against the planted colours. Output still goes to <dir>/<id>_colours.json (source = "standin") so variant G
 can be tested end to end; the real run overwrites it.
+T57: after sampling, every <dir>/x*_colours.json present is merged into <dir>/<google_colour.merge.file>: one colour
+per building gid over all squares (pixel-weighted median in Oklab -> no seams where a building spans squares), raw
+and white-balanced (per square + part: cast = pixel-weighted median ab of its low-chroma buildings, removed before
+merging; used by variant GP). Squares without a Google image are skipped (shader keeps the invented colours there).
 """
 from __future__ import annotations
 
@@ -175,6 +179,69 @@ def recovery_error(res: dict[str, dict[str, Any]]) -> dict[str, float]:
     return out
 
 
+def wmedian(v: np.ndarray, w: np.ndarray) -> np.ndarray:
+    """Weighted median per column of v (n, k) with weights w (n,)."""
+    out = np.empty(v.shape[1], np.float64)
+    for j in range(v.shape[1]):
+        o = np.argsort(v[:, j])
+        cw = np.cumsum(w[o])
+        out[j] = v[o[np.searchsorted(cw, cw[-1] / 2)], j]
+    return out
+
+
+def square_cast(doc: dict[str, Any], part: str, wb: dict[str, Any]) -> np.ndarray:
+    """Colour cast (Oklab a, b) of one square's Google image for one part: pixel-weighted median ab of the
+    buildings below the wb.neutral_pct chroma percentile (Google haze / sky light tints neutral surfaces)."""
+    es = [(e[part], e[f"{part}_px"]) for e in doc["buildings"].values() if e.get(part)]
+    if len(es) < wb["min_buildings"]:
+        return np.zeros(2)
+    lab = lab_hex([h for h, _ in es]).astype(np.float64)
+    w = np.array([n for _, n in es], np.float64)
+    c = np.hypot(lab[:, 1], lab[:, 2])
+    m = c <= np.percentile(c, wb["neutral_pct"])
+    return wmedian(lab[m, 1:], w[m])
+
+
+def merge(cfg: dict[str, Any]) -> None:
+    """T57: one colour per gid over all squares' <id>_colours.json -> <dir>/<merge.file> (raw + white-balanced)."""
+    gc = cfg["google_colour"]
+    d = ROOT / gc["dir"]
+    files = sorted(d.glob("x*_colours.json"))
+    out = d / gc["merge"]["file"]
+    if not files:
+        return
+    docs = [json.loads(f.read_text("utf-8")) for f in files]
+    docs = [x for x in docs if x.get("source") == "google"]  # never mix stand-in colours into the real map
+    cast = {x["square"]: {part: square_cast(x, part, gc["wb"]) for part in PARTS} for x in docs}
+    acc: dict[str, dict[str, list[tuple[np.ndarray, int]]]] = {}
+    for x in docs:
+        for gid, e in x["buildings"].items():
+            for part in PARTS:
+                if e.get(part):
+                    acc.setdefault(gid, {}).setdefault(part, []).append((lab_hex([e[part]])[0].astype(np.float64), e[f"{part}_px"]))
+    res: dict[str, dict[str, Any]] = {}
+    for gid, parts in acc.items():
+        r: dict[str, Any] = {}
+        for part, ls in parts.items():
+            lab = np.array([v for v, _ in ls])
+            w = np.array([n for _, n in ls], np.float64)
+            sq = [x["square"] for x in docs for g in [x["buildings"].get(gid)] if g and g.get(part)]
+            wbl = lab.copy()
+            wbl[:, 1:] -= np.array([cast[s][part] for s in sq])
+            r[part] = [round(float(v), 5) for v in wmedian(lab, w)]
+            r[f"{part}_wb"] = [round(float(v), 5) for v in wmedian(wbl, w)]
+            r[f"{part}_px"] = int(w.sum())
+            r[f"{part}_squares"] = len(ls)
+        res[gid] = r
+    multi = sum(1 for r in res.values() if max(r.get("wall_squares", 0), r.get("roof_squares", 0)) > 1)
+    doc = {"squares": [x["square"] for x in docs],
+           "cast_ab": {s: {p: [round(float(v), 4) for v in c] for p, c in cs.items()} for s, cs in cast.items()},
+           "buildings": res}
+    out.write_text(json.dumps(doc, indent=0), "utf-8")
+    print(f"merged {len(docs)} squares ({', '.join(doc['squares'])}): {len(res)} buildings, {multi} in >1 square"
+          f"\n  cast ab per square: {doc['cast_ab']}\n  -> {out.relative_to(ROOT).as_posix()}")
+
+
 def main() -> int:
     ap = base_args(__doc__.splitlines()[0])
     ap.add_argument("--standin", action="store_true", help="test with a fake Google image (google_colour.standin_dir)")
@@ -187,6 +254,9 @@ def main() -> int:
     for s in resolve_squares(cfg, args):
         exr, out = rdir / f"{s}.exr", out_dir / f"{s}_colours.json"
         gpng, gdep = src_dir / f"{s}.png", src_dir / f"{s}_depth.exr"
+        if not args.standin and not (gpng.exists() and gdep.exists()):
+            print(f"{s}: missing {gpng.name} / {gdep.name} in {src_dir} (T55), skipped")
+            continue
         if not exr.exists():
             print(f"{s}: no render, run 03_render.py first")
             return 1
@@ -198,8 +268,8 @@ def main() -> int:
             make_standin(p, rdir / f"{s}.png", gpng, gdep, cfg["seed"])
             print(f"{s}: stand-in Google image -> {gpng.relative_to(ROOT).as_posix()}")
         if not (gpng.exists() and gdep.exists()):
-            print(f"{s}: missing {gpng.name} / {gdep.name} in {src_dir} (T55)")
-            return 1
+            print(f"{s}: missing {gpng.name} / {gdep.name} in {src_dir} (T55), skipped")
+            continue
         src = "standin" if args.standin else "google"
         if out.exists() and not args.force:
             old = json.loads(out.read_text("utf-8"))
@@ -220,6 +290,8 @@ def main() -> int:
         if args.standin:
             print(f"  stand-in recovery error (Oklab ab, median): {doc['standin_error_ab']}")
         print(f"  -> {out.relative_to(ROOT).as_posix()}")
+    if gc["merge"]["enabled"]:
+        merge(cfg)
     return 0
 
 

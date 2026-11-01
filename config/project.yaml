@@ -100,6 +100,10 @@ style:
       <<: *style_b
       label: "G: B + Google 3D Tiles wall/roof colours (T56)"
       google: true
+    GP:                         # T57: G+ = G colours, blue cast removed, vivid (config google_colour.vivid)
+      <<: *style_b
+      label: "G+: real colours, vivid"
+      google: vivid
     C:
       label: "B at 2x2 px blocks (chunkier)"
       pixel: 2
@@ -221,14 +225,16 @@ tiles:
 # overrides the port's style. host 127.0.0.1 = this PC only (0.0.0.0 = LAN, may trigger a firewall popup).
 viewer:
   host: "127.0.0.1"
-  ports: {B3: 8001, B: 8002}     # before/after T39: B3 = B frozen before street details (T38), B = active
+  ports: {B: 8001, G: 8002, GP: 8003}   # T57: invented vs real Google vs real + vivid colours
   styles:                        # label shown in the corner; tap it to switch style in place
     B0: "Before: photo ground"   # frozen pre-T36 PNGs (out/styled/B0)
     B1: "Before: no roof detail (T36)"   # frozen pre-T37 PNGs (out/styled/B1)
     B2: "Before: no facade detail (T37)"   # frozen pre-T38 PNGs (out/styled/B2)
     B3: "Before: no street details (T38)"   # frozen pre-T39 PNGs (out/styled/B3)
-    B: "After: street details (T39)"
+    B: "B: invented colours"
     F: "F: vivid (rejected, T34)"
+    G: "G: real Google colours"
+    GP: "G+: real colours, vivid"
   max_zoom_pixel_ratio: 4        # max zoom = 4 screen px per map px (pixelated, no smoothing)
   background: "#1b1b1b"
   credits: "Geobasisdaten © HVBG Hessen · Baumkataster: Stadt Frankfurt am Main, Grünflächenamt (dl-de/by-2.0) · © OpenStreetMap contributors (ODbL)"
@@ -858,6 +864,23 @@ google_colour:
     walls: true
     roofs: true
     towers: false               # glass-tower walls keep the invented colour (Google = sky reflection)
+  merge: {enabled: true, file: "merged_colours.json"}   # T57: one colour per gid over all squares (no seams), shader reads it
+  wb:                           # T57: per square + part cast = px-weighted median ab of low-chroma buildings (Google haze)
+    neutral_pct: 50             # buildings below this chroma percentile count as neutral
+    min_buildings: 30           # fewer coloured buildings -> no cast estimate (0)
+  vivid:                        # T57 variant GP: same real colours, cast removed, pushed vivid (tiny.london); keys like shader
+    wb: 1.0                     # 0 = raw Google colour, 1 = per-square cast fully removed (merged *_wb colours)
+    cool: {hue: [200, 300], c_max: 0.06, damp: 0.7, c_cap: 0.032}   # cool / lavender hues (Oklab deg): low chroma -> greyer, never above c_cap (slate, not navy)
+    magenta: {hue: [300, 360], to: 35, strength: 0.6}   # mauve/purple (blue haze on red tile) rotated towards brick red
+    wall: {l_pivot: 0.80, l_contrast: 1.5, l_gain: 0.98, l_add: 0.0, l_range: [0.45, 0.97], ab_shift: [0.002, 0.012], chroma_gain: 2.4, chroma_add: 0.025, chroma_c: [0.006, 0.02], chroma_max: 0.13}
+    roof: {l_pivot: 0.68, l_contrast: 1.4, l_gain: 0.88, l_add: 0.0, l_range: [0.35, 0.8], ab_shift: [0.0, 0.0], chroma_gain: 1.5, chroma_add: 0.03, chroma_c: [0.02, 0.05], chroma_max: 0.15}
+    l_step: 0.03
+    ab_step: 0.008
+    wall_pull: 0.0
+    roof_look_mix: 0.1
+    walls: true
+    roofs: true
+    towers: false
 
 # T55: Google Photorealistic 3D Tiles colour test (pipeline/google_tiles.py + blender/render_google.py).
 # Key in key_file (gitignored, never logged). Owner quotas: 30 root + 20k tile requests per day; the script

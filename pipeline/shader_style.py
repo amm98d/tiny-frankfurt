@@ -61,7 +61,9 @@ def load_passes(exr: Path) -> Passes:
 
 
 def building_id_image(p: Passes, fill: int = 2) -> np.ndarray:
-    """Per-pixel building id (int, 0 = none). Anti-aliased (non-integer) wall/roof pixels take a neighbour's id."""
+    """Per-pixel building id (int, 0 = none). Anti-aliased (non-integer) wall/roof pixels take the neighbour id
+    nearest their blended value = the building covering most of the pixel (T57: same answer in every square,
+    whatever the per-square id numbering -> no colour seams)."""
     f = p["bid"]
     ids = np.rint(f).astype(np.int64)
     exact = np.abs(f - ids) < 0.01
@@ -72,46 +74,103 @@ def building_id_image(p: Passes, fill: int = 2) -> np.ndarray:
         if not hole.any():
             break
         best = np.zeros_like(out)
+        dist = np.full(f.shape, np.inf, np.float32)
         for dy, dx in ((0, 1), (1, 0), (0, -1), (-1, 0)):
-            best = np.maximum(best, neighbour(out, dy, dx))
+            nb = neighbour(out, dy, dx)
+            d = np.where(nb > 0, np.abs(nb - f), np.inf)
+            take = d < dist
+            best, dist = np.where(take, nb, best), np.where(take, d, dist)
         out = np.where(hole, best, out)
     return out
 
 
-def google_override(p: Passes, frame: dict[str, Any], cfg: dict[str, Any]) -> dict[str, np.ndarray]:
-    """T56 variant G: per-pixel Oklab colour (NaN = keep invented) for walls ('gwall') and roofs ('groof').
+def google_grade(lab: np.ndarray, sh: dict[str, Any], part: str) -> np.ndarray:
+    """Per-building Oklab colour transform (n, 3) for one part. G (google_colour.shader): L gain/add, ab shift,
+    chroma gain + floor. GP (google_colour.vivid, T57) adds: cool/lavender hues at low chroma damped towards grey,
+    mauve hues rotated towards brick red, L contrast around a pivot, soft chroma lift for tinted colours + cap."""
+    lab = lab.astype(np.float64).copy()
+    tp = sh[part]
+    c = np.hypot(lab[:, 1], lab[:, 2])
+    h = np.degrees(np.arctan2(lab[:, 2], lab[:, 1])) % 360
+    if "cool" in sh:  # left-over sky cast: cool hues with little chroma -> greyer (real slate keeps some blue)
+        co = sh["cool"]
+        m = (h >= co["hue"][0]) & (h <= co["hue"][1])
+        k = np.where(m, co["damp"] * np.clip(1 - c / co["c_max"], 0, 1), 0)
+        c = np.where(m, np.minimum(c * (1 - k), co["c_cap"]), c)
+    if "magenta" in sh:  # blue haze on red tile reads mauve: rotate towards the warm target hue
+        mg = sh["magenta"]
+        m = (h >= mg["hue"][0]) & (h <= mg["hue"][1])
+        d = ((mg["to"] - h + 180) % 360) - 180
+        h = np.where(m, h + d * mg["strength"], h)
+    lab[:, 1], lab[:, 2] = c * np.cos(np.radians(h)), c * np.sin(np.radians(h))
+    cool = np.zeros(len(lab), bool) if "cool" not in sh else (h >= sh["cool"]["hue"][0]) & (h <= sh["cool"]["hue"][1])
+    cool = cool[:, None]
+    if "l_contrast" in tp:
+        lab[:, 0] = tp["l_pivot"] + (lab[:, 0] - tp["l_pivot"]) * tp["l_contrast"]
+    lab[:, 0] = lab[:, 0] * tp["l_gain"] + tp["l_add"]
+    if "l_range" in tp:  # contrast must not turn dark sandstone black or flat roofs white
+        lab[:, 0] = np.clip(lab[:, 0], *tp["l_range"])
+    lab[:, 1:] += np.array(tp["ab_shift"])  # white balance: Google haze / sky cast
+    c = np.linalg.norm(lab[:, 1:], axis=1, keepdims=True)
+    c2 = np.maximum(c * tp["chroma_gain"], tp["chroma_min"]) if "chroma_min" in tp else c * tp["chroma_gain"]
+    if "chroma_add" in tp:  # tinted colours get a lift, near-grey ones (slate, concrete) stay grey
+        lo, hi = tp["chroma_c"]
+        s = np.clip((c - lo) / (hi - lo), 0, 1)
+        c2 = c2 + np.where(cool, 0, tp["chroma_add"]) * s * s * (3 - 2 * s)
+    if "chroma_max" in tp:
+        c2 = np.minimum(c2, np.where(cool, sh["cool"]["c_cap"], tp["chroma_max"]))
+    lab[:, 1:] *= np.where(c > 1e-6, c2 / np.maximum(c, 1e-6), 1.0)
+    lab[:, 0] = np.clip(lab[:, 0], 0, 1)
+    return lab
 
-    Colours = <google_colour.dir>/<square>_colours.json (keyed by building gid), then the google_colour.shader
-    transform per building and part: L gain/add, ab shift (white balance), chroma gain + floor, optional pull to the nearest invented wall colour,
-    quantized to an Oklab grid (few distinct colours, pixel-art). Missing file / ids -> {} (= plain B).
+
+def google_table(gc: dict[str, Any], square: str, wb: float) -> dict[str, dict[str, np.ndarray]] | None:
+    """gid -> {part: Oklab}. Merged over all squares (T57, google_colour.merge file) if it exists, else this square's own <square>_colours.json (T56). wb = share of the per-square cast removed (merged only)."""
+    d = ROOT / gc["dir"]
+    mf = d / gc["merge"]["file"] if gc.get("merge", {}).get("enabled") else None
+    if mf and mf.exists():
+        out = {}  # also used by squares without own Google image: buildings reaching in from a neighbour
+        for g, e in json.loads(mf.read_text("utf-8"))["buildings"].items():
+            r = {}
+            for part in ("wall", "roof"):
+                if part in e:
+                    raw = np.array(e[part])
+                    r[part] = raw + wb * (np.array(e[f"{part}_wb"]) - raw)
+            out[g] = r
+        return out
+    f = d / f"{square}_colours.json"
+    if not f.exists():
+        return None
+    return {g: {part: lab_hex([e[part]])[0] for part in ("wall", "roof") if e.get(part)}
+            for g, e in json.loads(f.read_text("utf-8"))["buildings"].items()}
+
+
+def google_override(p: Passes, frame: dict[str, Any], cfg: dict[str, Any], mode: Any = True) -> dict[str, np.ndarray]:
+    """T56 variant G / T57 GP: per-pixel Oklab colour (NaN = keep invented) for walls ('gwall') and roofs ('groof').
+
+    Colours per building gid (google_table: merged over squares, or this square's file), then google_grade with
+    google_colour.shader (G) or google_colour.vivid (mode "vivid", GP), optional pull to the nearest invented wall
+    colour, quantized to an Oklab grid (few distinct colours, pixel-art). Missing file / ids -> {} (= plain B).
     """
     gc = cfg["google_colour"]
-    sh = gc["shader"]
-    f = ROOT / gc["dir"] / f"{frame['square']}_colours.json"
-    if "bid" not in p or "bid_gids" not in p or not f.exists():
-        print(f"google colours: missing {f.name} or building id pass, G = B here")
+    sh = gc["vivid"] if mode == "vivid" else gc["shader"]
+    table = google_table(gc, frame["square"], sh.get("wb", 0.0)) if "bid" in p and "bid_gids" in p else None
+    if table is None:
+        print(f"google colours: no colours for {frame['square']} or no building id pass, G = B here")
         return {}
-    table = json.loads(f.read_text("utf-8"))["buildings"]
     gids = p["bid_gids"]
-    ids = building_id_image(p)
-    ids = np.clip(ids, 0, len(gids) - 1)
+    ids = np.clip(building_id_image(p), 0, len(gids) - 1)
     out: dict[str, np.ndarray] = {}
     wall_lab = lab_hex(wall_hexes(cfg)) if cfg.get("facades", {}).get("enabled") else None
     for part, key, cls in (("wall", "gwall", WALL), ("roof", "groof", ROOF)):
         if not sh[f"{part}s"]:
             continue
         lut = np.full((len(gids), 3), np.nan, np.float32)
-        have = [(i, table[g][part]) for i, g in enumerate(gids) if g in table and table[g].get(part)]
+        have = [(i, table[g][part]) for i, g in enumerate(gids) if g in table and part in table[g]]
         if not have:
             continue
         idx = np.array([i for i, _ in have])
-        lab = lab_hex([h for _, h in have]).astype(np.float64)
-        tp = sh[part]
-        lab[:, 0] = lab[:, 0] * tp["l_gain"] + tp["l_add"]
-        lab[:, 1:] += np.array(tp["ab_shift"])  # white balance: Google haze / sky cast
-        c = np.linalg.norm(lab[:, 1:], axis=1, keepdims=True)
-        c2 = np.maximum(c * tp["chroma_gain"], tp["chroma_min"])
-        lab[:, 1:] *= np.where(c > 1e-6, c2 / np.maximum(c, 1e-6), 1.0)
+        lab = google_grade(np.array([v for _, v in have]), sh, part)
         if part == "wall" and wall_lab is not None and sh["wall_pull"] > 0:
             near = wall_lab[((lab[:, None] - wall_lab[None]) ** 2).sum(-1).argmin(1)]
             lab = lab * (1 - sh["wall_pull"]) + near * sh["wall_pull"]
@@ -1025,7 +1084,8 @@ def roof_detail(rgb: np.ndarray, p: Passes, frame: dict[str, Any], cfg: dict[str
     if "groof" in p:  # T56 variant G: real per-building roof colour, a share of the material look kept
         g = p["groof"][ys, xs]
         ok = ~np.isnan(g[:, 0])
-        k = cfg["google_colour"]["shader"]["roof_look_mix"]
+        gsh = cfg["google_colour"]["vivid" if v.get("google") == "vivid" else "shader"]
+        k = gsh["roof_look_mix"]
         base[ok] = g[ok] * (1 - k) + base[ok] * k
     dl = np.zeros(len(ys), np.float32)
 
@@ -1340,7 +1400,7 @@ def stylize(p: Passes, frame: dict[str, Any], v: dict[str, Any], cfg: dict[str, 
         mat[p["so"] > cfg["street"]["so_min"]] = STREET
         p = {**p, "mat": mat}
     if v.get("google"):  # T56: real per-building wall/roof colours (variant G)
-        p = {**p, **google_override(p, frame, cfg)}
+        p = {**p, **google_override(p, frame, cfg, v["google"])}
     o = v["outline"]
     pal = st["palettes"][v["palette"]] if v["palette"] else []
     walls = v.get("walls") if (cfg.get("facades", {}).get("enabled") and "fh" in p) else None

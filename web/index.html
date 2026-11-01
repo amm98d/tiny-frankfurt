@@ -23,9 +23,9 @@
 // ?style=B / ?style=F overrides the port's style. Tapping the label switches style, keeping the view.
 (async () => {
   const cfg = await (await fetch("config.json")).json();
-  const names = Object.keys(cfg.styles);
+  const names = cfg.cycle || Object.keys(cfg.styles);  // tap cycles through the served styles only
   const params = new URLSearchParams(location.search);
-  let style = names.includes(params.get("style")) ? params.get("style") : cfg.style;
+  let style = Object.keys(cfg.styles).includes(params.get("style")) ? params.get("style") : cfg.style;
   const dzi = s => `tiles/${cfg.district}_${s}/${cfg.district}_${s}.dzi`;
   const label = document.getElementById("label");
   document.getElementById("credits").textContent = cfg.credits;

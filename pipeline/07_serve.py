@@ -70,7 +70,7 @@ def main() -> int:
         return 1
     servers = []
     for s in styles:
-        page_cfg = json.dumps({"style": s, "district": args.district, "styles": v["styles"], "credits": v["credits"],
+        page_cfg = json.dumps({"style": s, "district": args.district, "styles": v["styles"], "cycle": styles, "credits": v["credits"],
                                "max_zoom_pixel_ratio": v["max_zoom_pixel_ratio"], "background": v["background"]})
         h = partial(Handler, web=path(cfg, "web"), tiles=tiles, page_cfg=page_cfg.encode("utf-8"))
         srv = ThreadingHTTPServer((v["host"], v["ports"][s]), h)
