@@ -18,7 +18,7 @@ from PIL import Image, ImageFilter
 
 from common import ROOT, view_axes
 
-GROUND, ROOF, WALL, TREE = 1, 2, 3, 4  # must match MAT_INDEX in blender/render_square.py
+GROUND, ROOF, WALL, TREE, ROOFOBJ = 1, 2, 3, 4, 5  # MAT_INDEX in blender/render_square.py (ROOFOBJ: from AOV ro)
 LUMA = np.array([0.2126, 0.7152, 0.0722], np.float32)
 Passes = dict[str, np.ndarray]
 
@@ -44,6 +44,8 @@ def load_passes(exr: Path) -> Passes:
     for name in ("fh", "ft"):  # T33 facade AOVs (wall pixels only), missing in older EXRs
         if f"{name}.X" in ch:
             out[name] = ch[f"{name}.X"]
+    if "ro.X" in ch:  # T37 rooftop objects: mat = roof + ro = 1 (class ROOFOBJ set in stylize)
+        out["ro"] = ch["ro.X"]
     return out
 
 
@@ -85,7 +87,7 @@ def downsample(p: Passes, frame: dict[str, Any], f: int) -> Passes:
     out = {k: blocks(p[k]).mean(2) for k in ("albedo", "light", "depth", "normal")}
     out["normal"] /= np.maximum(np.linalg.norm(out["normal"], axis=-1, keepdims=True), 1e-6)
     m = blocks(p["mat"])
-    counts = np.stack([(m == c).sum(2) for c in (GROUND, ROOF, WALL, TREE)], -1)
+    counts = np.stack([(m == c).sum(2) for c in (GROUND, ROOF, WALL, TREE, ROOFOBJ)], -1)
     out["mat"] = (counts.argmax(-1) + 1).astype(np.int8)  # majority class per block
     return out
 
@@ -146,7 +148,7 @@ def shade(p: Passes, v: dict[str, Any], render: dict[str, Any]) -> np.ndarray:
     if v.get("ground"):  # T34: photo colours already done by vivid_albedo()
         alb = p["albedo"]
     else:
-        own = (WALL, TREE, GROUND) if v.get("osm_ground") else (WALL, TREE)  # T36: OSM ground keeps its config colours
+        own = (WALL, TREE, ROOFOBJ, GROUND) if v.get("osm_ground") else (WALL, TREE, ROOFOBJ)  # T36: OSM ground keeps its config colours
         keep = np.isin(p["mat"], own)[..., None]  # walls + trees keep their config colour, only photo colours are boosted
         alb = snap_roofs(np.where(keep, p["albedo"], adjust(p["albedo"], v)), p["mat"], v["roof_palette"])
     return alb * lit[..., None] * tint
@@ -525,6 +527,147 @@ def facades(p: Passes, frame: dict[str, Any], cfg: dict[str, Any], edge: np.ndar
     return alb
 
 
+# --- roofs (T37) ----------------------------------------------------------------------------
+
+
+def roof_object_hexes(cfg: dict[str, Any]) -> list[str]:
+    ro = cfg["roofs"]["objects"]
+    return [*(h for kd in ro["kinds"].values() for h in kd["hex"]), ro["solar"]["hex"]]
+
+
+def neighbour(a: np.ndarray, dy: int, dx: int) -> np.ndarray:
+    """a shifted so out[y, x] = a[y + dy, x + dx] (edge-padded)."""
+    pad = [(1, 1), (1, 1)] + [(0, 0)] * (a.ndim - 2)
+    ap = np.pad(a, pad, mode="edge")
+    return ap[1 + dy : 1 + dy + a.shape[0], 1 + dx : 1 + dx + a.shape[1]]
+
+
+def roof_detail(rgb: np.ndarray, p: Passes, frame: dict[str, Any], cfg: dict[str, Any], v: dict[str, Any],
+                rd: dict[str, Any], edge: np.ndarray) -> np.ndarray:
+    """T37: roof pixels drawn from scratch (outside the palette, full res), all from per-pixel world data.
+
+    Colour = photo median (adjust()) pulled in Oklab to the nearest material look (config roofs.looks),
+    + Oklab L offsets: tile/slate course lines on pitched faces (rows of constant world z, 1 px thin,
+    analytic per pixel), light ridges/hips (convex creases), light inner rim on flat faces, a few
+    skylights on big pitched faces (world cells, drawn only if the whole rectangle fits on the face).
+    Then toon bands like shade() and rd light/chroma/outline_darken. Same pixels in every square.
+    """
+    rc = cfg["roofs"]
+    roof = p["mat"] == ROOF
+    ys, xs = np.nonzero(roof)
+    if not len(ys):
+        return rgb
+    n = p["normal"][ys, xs].astype(np.float64)
+    n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+    sin_t = np.linalg.norm(n[:, :2], axis=1)
+    flat = n[:, 2] >= math.cos(math.radians(rc["flat_deg"]))
+    pit = ~flat & (sin_t > 0.05)
+
+    # material look
+    lab = lab_of(srgb(adjust(p["albedo"][ys, xs], v)))
+    names = list(rc["looks"])
+    looks = oklab(np.array([hex_rgb(rc["looks"][k]["hex"]) for k in names]))
+    cw = cfg["style"]["palette_chroma_weight"]
+    w = np.array([rc["look_l_weight"], cw, cw], np.float32)
+    d = (((lab[:, None] - looks[None]) * w) ** 2).sum(-1)
+    on = np.array([rc["looks"][k]["use"] for k in names])
+    d[np.ix_(flat, on == "pitched")] = np.inf
+    d[np.ix_(~flat, on == "flat")] = np.inf
+    tgt = looks[d.argmin(1)]
+    base = lab.copy()
+    base[:, 0] = tgt[:, 0] + (lab[:, 0] - tgt[:, 0]) * rc["l_keep"]
+    base[:, 1:] = tgt[:, 1:] * rc["look_mix"] + lab[:, 1:] * (1 - rc["look_mix"])
+    dl = np.zeros(len(ys), np.float32)
+
+    # pitched: course lines where z / sin(slope) crosses a multiple of row_m inside this pixel
+    pc = rc["pitched"]
+    P = world_pos(p["depth"], ys, xs, frame, cfg)
+    right, up, back = (np.array(a) for a in view_axes(cfg))
+    m = frame["m_per_px"]
+    nb = n @ back
+    nb = np.where(np.abs(nb) < 1e-6, 1e-6, nb)
+    sl = np.where(pit, sin_t, 1.0)
+    grad = []
+    for step in (m * right, -m * up):  # one px right / down on the image plane, projected onto the face
+        dz = step[2] - (n @ step) / nb * back[2]
+        grad.append(np.abs(dz / sl))
+    g = np.maximum(*grad)
+    s = P[:, 2] / sl
+    r = pc["row_m"]
+    course = pit & (r / np.maximum(g, 1e-9) >= pc["min_row_px"]) & (np.floor((s + g / 2) / r) != np.floor((s - g / 2) / r))
+    dl[course] += pc["row_dl"]
+
+    # ridges + hips: crease to another roof pixel that bends away (convex) -> light line, not dark outline
+    H, W_ = roof.shape
+    nimg = np.zeros((H, W_, 3), np.float32)
+    nimg[ys, xs] = n
+    pimg = np.zeros((H, W_, 3), np.float32)
+    pimg[ys, xs] = P - P.mean(0)
+    cos_c = math.cos(math.radians(v["outline"]["normal_deg"]))
+    ridge = np.zeros(roof.shape, bool)
+    for dy, dx in ((0, 1), (1, 0), (0, -1), (-1, 0)):
+        nq, pq, rq = neighbour(nimg, dy, dx), neighbour(pimg, dy, dx), neighbour(roof, dy, dx)
+        crease = rq & ((nimg * nq).sum(-1) < cos_c)
+        ridge |= crease & (((nimg - nq) * (pimg - pq)).sum(-1) > 0)
+    ridge &= roof & edge
+    rid = ridge[ys, xs]
+    dl[rid] += pc["ridge_dl"]
+
+    # flat: light inner rim (not around rooftop objects / trees)
+    fimg = np.zeros(roof.shape, bool)
+    fimg[ys[flat], xs[flat]] = True
+    other = (p["mat"] == ROOFOBJ) | (p["mat"] == TREE)
+    rim = fimg & ~edge & dilate(edge & ~other | ~fimg & ~other, 1) & ~dilate(other, 1)
+    dl[rim[ys, xs]] += rc["flat"]["rim_dl"]
+
+    base[:, 0] += dl
+    alb = lab_to_lin(base)
+
+    # pitched skylights: one candidate per world cell (u along the eave, s up the slope), hash-picked
+    sk = pc["skylight"]
+    if sk["chance"] > 0:
+        h = n[:, :2] / np.maximum(sin_t, 1e-9)[:, None]
+        t3 = np.c_[-h[:, 1], h[:, 0], np.zeros(len(h))]
+        ups = np.c_[-h * n[:, 2:3], sin_t]  # unit vector up the slope
+        u = (P * t3).sum(1)
+        iu, js = np.floor(u / sk["cell_m"][0]), np.floor(s / sk["cell_m"][1])
+        sector = np.rint(np.arctan2(h[:, 1], h[:, 0]) / (math.pi / 4)).astype(np.int64) % 8
+        hsh = (iu.astype(np.int64) * 73856093 ^ js.astype(np.int64) * 19349663 ^ sector * 83492791) % 1000
+        C = P + t3 * ((iu + 0.5) * sk["cell_m"][0] - u)[:, None] + ups * ((js + 0.5) * sk["cell_m"][1] - s)[:, None]
+        cx, cy = C @ right / m, -(C @ up) / m
+        Wp = np.rint(sk["size_m"][0] * np.abs(t3 @ right) / m).astype(np.int64)
+        Hp = np.rint(sk["size_m"][1] * np.abs(ups @ up) / m).astype(np.int64)
+        sx, sy = np.floor(cx - Wp / 2 + 0.5).astype(np.int64), np.floor(cy - Hp / 2 + 0.5).astype(np.int64)
+        x0, y0 = frame["px_window"][:2]
+        gx, gy = xs + x0, ys + y0
+        near = dilate(edge | ~roof, 1)[ys, xs]
+        ok = pit & (hsh < sk["chance"] * 1000) & (Wp >= sk["min_px"][0]) & (Hp >= sk["min_px"][1]) & ~near
+        ok &= (gx >= sx) & (gx < sx + Wp) & (gy >= sy) & (gy < sy + Hp)
+        area = (np.minimum(sx + Wp, x0 + W_) - np.maximum(sx, x0)) * (np.minimum(sy + Hp, y0 + H) - np.maximum(sy, y0))
+        key = (sx[ok] * 1_000_003 + sy[ok]) * 4096 + Wp[ok] * 64 + Hp[ok]
+        if len(key):
+            _, inv, cnt = np.unique(key, return_inverse=True, return_counts=True)
+            sel = np.flatnonzero(ok)[cnt[inv] == area[ok]]
+            alb[sel] = hex_lin(sk["hex"])
+
+    # toon bands (as shade()) + drawn light/chroma, outlines darker (ridges stay light)
+    amb, sun = light_levels(cfg["render"])
+    sv = np.clip((p["light"][ys, xs] - amb) / sun, 0, v["light_max"])
+    if v["bands"]:
+        sv = np.round(sv * v["bands"]) / v["bands"]
+    lit = v["ambient"] + (1 - v["ambient"]) * sv
+    tint = 1 + (np.array(v["shadow_tint"], np.float32) - 1) * np.clip(1 - sv, 0, 1)[:, None]
+    out = oklab(srgb(alb * (lit[:, None] * tint)) * 255)
+    out[:, 0] = np.clip(out[:, 0] * rd["light"], 0, 1)
+    out[:, 1:] *= rd["chroma"]
+    px = oklab_to_rgb8(out)
+    e = edge[ys, xs] & ~rid
+    px[e] = (px[e] * rd["outline_darken"]).astype(np.uint8)
+    rgb = rgb.copy()
+    rgb[ys, xs] = px
+    return rgb
+
+
 def kmeans_colours(px: np.ndarray, n: int, chroma_w: float, seed: int, iters: int = 25) -> np.ndarray:
     """k-means in Oklab with chroma weighted up, so small saturated groups (trees, red roofs) keep a colour."""
     x = oklab(px) * np.array([1, chroma_w, chroma_w], np.float32)
@@ -563,6 +706,11 @@ def stylize(p: Passes, frame: dict[str, Any], v: dict[str, Any], cfg: dict[str, 
     st = cfg["style"]
     shape = p["depth"].shape
     f = v["pixel"]
+    roofs_on = cfg.get("roofs", {}).get("enabled")
+    if roofs_on and "ro" in p:  # T37: AA rim of rooftop objects joins the object (gets its outline, no light halo)
+        mat = p["mat"].copy()
+        mat[(mat == ROOF) & (p["ro"] > cfg["roofs"]["ro_min"])] = ROOFOBJ
+        p = {**p, "mat": mat}
     o = v["outline"]
     pal = st["palettes"][v["palette"]] if v["palette"] else []
     walls = v.get("walls") if (cfg.get("facades", {}).get("enabled") and "fh" in p) else None
@@ -585,6 +733,8 @@ def stylize(p: Passes, frame: dict[str, Any], v: dict[str, Any], cfg: dict[str, 
         own.append((q["mat"] == TREE, *class_palette(tree_hexes(cfg), v, v["trees"]), True))
     if walls:
         own.append((q["mat"] == WALL, *class_palette(facade_hexes(cfg), v, walls), False))  # no filter: keeps windows
+    if v.get("roof_objects") and roofs_on:
+        own.append((q["mat"] == ROOFOBJ, *class_palette(roof_object_hexes(cfg), v, v["roof_objects"]), False))  # T37
     rgb = (srgb(shade(q, v, cfg["render"])) * 255 + 0.5).astype(np.uint8)
     if pal:
         show = np.reshape(display_colours(pal, v), (-1, 3)).astype(np.uint8)
@@ -639,6 +789,11 @@ def stylize(p: Passes, frame: dict[str, Any], v: dict[str, Any], cfg: dict[str, 
         e = edge_full[g] if (o and edge_full is not None) else np.zeros(len(k), bool)
         rgb = rgb.copy()
         rgb[g] = np.where(e[:, None], line[k], shown[k])
+    rd = v.get("roof_detail") if roofs_on else None
+    if rd:  # T37: roofs drawn last, full res, outside the palette
+        if f != 1 or edge_full is None:
+            raise ValueError("roof_detail needs pixel: 1 and outline")
+        rgb = roof_detail(rgb, p, frame, cfg, v, rd, edge_full)
     rgb = upsample(rgb, frame, shape, f)
     if og and og.get("photo_hint"):  # optional faint photo texture on the ground (T36, default off)
         g = p["mat"] == GROUND

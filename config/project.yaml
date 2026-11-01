@@ -92,6 +92,8 @@ style:
       trees: {light: 1.0, chroma: 1.15, outline_darken: 0.5}   # T32: own tree colours (shader_style.class_palette)
       walls: {light: 1.0, chroma: 1.1, outline_darken: 0.6}    # T33: own wall + window colours (config facades)
       osm_ground: {light: 1.0, chroma: 1.0, outline_darken: 1.0, photo_hint: 0.0, photo_hint_ref: 0.45}   # T36: ground = OSM classes (config osm_ground), own colours, no speckle filter; photo_hint > 0 = faint photo texture
+      roof_detail: {light: 1.05, chroma: 1.1, outline_darken: 0.6}   # T37: roofs drawn by shader_style.roof_detail (config roofs), outside the palette
+      roof_objects: {light: 1.0, chroma: 1.1, outline_darken: 0.6}   # T37: own colours for 3D rooftop boxes + solar
     C:
       label: "B at 2x2 px blocks (chunkier)"
       pixel: 2
@@ -213,10 +215,11 @@ tiles:
 # overrides the port's style. host 127.0.0.1 = this PC only (0.0.0.0 = LAN, may trigger a firewall popup).
 viewer:
   host: "127.0.0.1"
-  ports: {B0: 8001, B: 8002}     # before/after T36: B0 = B with photo ground (pre-T36), B = active
+  ports: {B1: 8001, B: 8002}     # before/after T37: B1 = B frozen before roof detail (T36), B = active
   styles:                        # label shown in the corner; tap it to switch style in place
-    B0: "Before: photo ground"
-    B: "After: OSM ground (T36)"
+    B0: "Before: photo ground"   # frozen pre-T36 PNGs (out/styled/B0)
+    B1: "Before: no roof detail (T36)"   # frozen pre-T37 PNGs (out/styled/B1)
+    B: "After: roof detail (T37)"
     F: "F: vivid (rejected, T34)"
   max_zoom_pixel_ratio: 4        # max zoom = 4 screen px per map px (pixelated, no smoothing)
   background: "#1b1b1b"
@@ -460,6 +463,57 @@ facades:
       Leonhardskirche: [477150, 5550805]
       Katharinenkirche: [477101, 5551343]
 
+# T37: roof detail. 3D (Blender, render_square.roof_objects): boxes on big FLAT roof faces = hvac units,
+# stair housings, skylights + solar arrays, class "roofobj" in the EXR; placement seeded by building id +
+# face index (crc32), aligned to the face's longest edge -> identical in every square.
+# 2D (shader_style.roof_detail, style variant key roof_detail): roof colour = photo median pulled to the
+# nearest material look; on pitched faces tile/slate rows (world z, so seam-safe), light ridges/hips and a few
+# skylights; on flat faces a light 1 px inner rim. Screen scale: 1 m up a camera-facing 45 deg slope ~ 2.8 px.
+roofs:
+  enabled: true
+  flat_deg: 12                  # face flatter than this = flat roof
+  ro_min: 0.02                  # EXR AOV ro above this = rooftop object pixel (any anti-aliased coverage)
+  objects:
+    min_face_m2: 40             # smaller flat faces stay bare
+    margin_m: 1.0               # objects keep this far inside the face (parapet)
+    clear_m: 0.8                # gap between objects
+    tries: 40                   # placement attempts per object
+    sink_m: 0.1                 # boxes start this far below the roof (no gaps)
+    kinds:                      # count per face = min(max, floor(area / 100 m2 * per_100m2 + hash share))
+      stair: {per_100m2: 0.25, max: 1, min_face_m2: 150, size_m: [[3.0, 4.5], [2.4, 3.2]], height_m: [2.3, 2.8], hex: ["#d9d3c5", "#c7c4bc"]}
+      hvac: {per_100m2: 0.5, max: 5, min_face_m2: 40, size_m: [[1.8, 3.0], [1.5, 2.2]], height_m: [0.8, 1.5], hex: ["#d2d6d8", "#b8bec2"]}
+      skylight: {per_100m2: 0.3, max: 4, min_face_m2: 80, size_m: [[1.8, 3.0], [1.5, 2.0]], height_m: [0.3, 0.45], hex: ["#9ec3dc"]}
+    solar:
+      min_face_m2: 120
+      chance: 0.2               # share of big flat faces with an array (hash of building id + face)
+      cover: [0.4, 0.75]        # array spans this share of the face's aligned bbox (each side)
+      module_m: [2.0, 1.1]      # one module: along the row, panel depth (before tilt)
+      module_gap_m: 0.35        # ~1 px gap between modules
+      row_gap_m: 0.7
+      tilt_deg: 15              # raised on the north side, faces south-ish
+      base_m: 0.25
+      min_modules: 6
+      hex: "#2d4f86"
+  looks:                        # photo colour -> nearest look (Oklab, L weighted by look_l_weight); use = pitched|flat|both
+    slate: {hex: "#646a72", use: pitched}
+    tiles: {hex: "#b4613f", use: pitched}
+    brown: {hex: "#8a5d48", use: pitched}
+    copper: {hex: "#6aa58f", use: both}
+    gravel: {hex: "#bdb7aa", use: flat}
+    bitumen: {hex: "#85837e", use: flat}
+    green: {hex: "#7ea35b", use: flat}
+  look_l_weight: 0.3
+  look_mix: 0.6                 # a,b: share of the look colour (rest = photo)
+  l_keep: 0.7                   # L = look L + (photo L - look L) * l_keep
+  pitched:
+    row_m: 0.9                  # tile/slate course height along the slope
+    row_dl: -0.035              # Oklab L of the course lines
+    min_row_px: 2.5             # courses closer than this on screen (faces turned away) -> none
+    ridge_dl: 0.09              # convex creases (ridges, hips): light line instead of the dark outline
+    skylight: {cell_m: [6.0, 5.0], chance: 0.12, size_m: [1.3, 1.5], min_px: [3, 3], hex: "#3e5470"}
+  flat:
+    rim_dl: 0.07                # light 1 px inner border (parapet)
+
 # QA images.
 qa:
   preview_m_per_px: 1.0
@@ -482,6 +536,7 @@ qa:
     trees: {title: "Trees", after: "After (trees)", hint: "Before = shader B. After = B + 3D trees from the Frankfurt tree cadastre (+ photo canopy blobs)."}
     colours: {title: "Colours", after: "After (vivid F)", hint: "Before = B with trees + facades. After = variant F: cleaner ground (lawn / street classes, photo trees painted over), blue water, warmer roofs, deeper tree greens, fewer red walls, new fixed palette."}
     ground: {title: "Ground", after: "After (OSM ground)", hint: "Before = B (aerial photo ground). After = B with the ground drawn from OpenStreetMap: roads, kerbs, lane dashes, zebra crossings, plazas, grass, water, tram/rail tracks."}
+    roofs: {title: "Roofs", after: "After (roof detail)", hint: "Before = B with OSM ground (T36). After = roof looks (slate / tiles / copper / gravel), tile rows, light ridges, flat-roof rims, 3D rooftop boxes, skylights, solar arrays."}
     facades: {title: "Facades", after: "After (facades)", hint: "Before = B (+ trees on x21_y16 only). After = wall colours per building, window rows per storey, glass towers, sandstone churches (+ trees everywhere)."}
 
 # T9 + T40: local AI redraw via ComfyUI HTTP API (M4). Installed outside the repo (portable 7z,

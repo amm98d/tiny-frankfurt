@@ -2,7 +2,7 @@
 
 Run: blender -b --factory-startup -P render_square.py -- <job.json>
 job.json (written by 03_render.py) holds the scene dir, output path, camera frame and render settings.
-Output is a multi-part EXR (albedo, sun light, normal, depth, surface class AOV, T33 facade AOVs); the pixel-art look is
+Output is a multi-part EXR (albedo, sun light, normal, depth, surface class AOV, T33 facade AOVs; T37 rooftop boxes: AOV 'ro'); the pixel-art look is
 made from it in pipeline/shader_style.py, so shading stays deterministic and tunable without Blender.
 """
 from __future__ import annotations
@@ -20,6 +20,9 @@ import OpenImageIO as oiio
 # Surface class per material, written to the AOV pass "mat" and read back by shader_style.py.
 # (EEVEE has no material-index pass, so an AOV carries it.)
 MAT_INDEX = {"ground": 1, "roof": 2, "wall": 3, "tree": 4}
+# T37: rooftop objects write mat = roof (anti-aliased edges vs the roof stay roof, never blend into wall/tree
+# values) + AOV "ro" = 1; shader_style makes them class 5 (roofobj).
+RO_AOV = "ro"
 MAT_AOV = "mat"
 FAC_AOVS = ("fh", "ft")  # T33: building height m, tower glass index + 1 (wall pixels only)
 
@@ -282,6 +285,165 @@ def trees(scene_dir: Path, m: dict) -> int:
     return len(rows)
 
 
+# --- T37: rooftop objects on flat roof faces ---------------------------------------------------
+
+
+def in_poly(pts: np.ndarray, ring: np.ndarray) -> np.ndarray:
+    """Even-odd point-in-polygon, pts (N,2), ring (M,2)."""
+    x, y = pts[:, 0:1], pts[:, 1:2]
+    x1, y1, x2, y2 = ring[:, 0], ring[:, 1], np.roll(ring[:, 0], -1), np.roll(ring[:, 1], -1)
+    cross = (y1 > y) != (y2 > y)
+    xc = x1 + (y - y1) * (x2 - x1) / np.where(y2 != y1, y2 - y1, 1e-12)
+    return ((cross & (x < xc)).sum(1) % 2) == 1
+
+
+def rect_fits(ring_ef: np.ndarray, c: tuple[float, float], w: float, d: float, step: float = 0.5) -> bool:
+    """Rectangle (centre c, size w x d in the face's e/f frame) fully inside the face ring (sampled border)."""
+    nx, ny = max(2, math.ceil(w / step) + 1), max(2, math.ceil(d / step) + 1)
+    xs, ys = np.linspace(c[0] - w / 2, c[0] + w / 2, nx), np.linspace(c[1] - d / 2, c[1] + d / 2, ny)
+    pts = np.concatenate([np.c_[xs, np.full(nx, ys[0])], np.c_[xs, np.full(nx, ys[-1])],
+                          np.c_[np.full(ny, xs[0]), ys], np.c_[np.full(ny, xs[-1]), ys], [c]])
+    return bool(in_poly(pts, ring_ef).all())
+
+
+def box_mesh(o: np.ndarray, e: np.ndarray, f: np.ndarray, c: tuple[float, float], w: float, d: float,
+             z0: float, h_lo: float, h_hi: float) -> tuple[np.ndarray, np.ndarray]:
+    """Box (or wedge: top at h_lo on the -f side, h_hi on +f) on a face frame (origin o, axes e, f)."""
+    v = []
+    for sf, h in ((-1, h_lo), (1, h_hi)):
+        for se in (-1, 1):
+            xy = o + e * (c[0] + se * w / 2) + f * (c[1] + sf * d / 2)
+            v += [(*xy, z0), (*xy, z0 + h)]
+    # vertex index = 4 * (f side) + 2 * (e side) + top
+    q = [(0, 4, 6, 2), (1, 3, 7, 5), (0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3)]
+    return np.array(v), np.array(q)
+
+
+def face_objects(ring: np.ndarray, z: float, area: float, rng: np.random.Generator, ro: dict,
+                 cols: dict[str, list[np.ndarray]]) -> list[tuple[np.ndarray, np.ndarray, np.ndarray]]:
+    """Solar array + boxes for one flat face (ring (M,2) world xy). Returns (verts, quads, linear rgb) per object."""
+    edges = np.roll(ring, -1, 0) - ring
+    k = int(np.argmax(np.linalg.norm(edges, axis=1)))
+    e = edges[k] / np.linalg.norm(edges[k])
+    f = np.array([-e[1], e[0]])
+    o = ring[k]
+    ef = np.c_[(ring - o) @ e, (ring - o) @ f]
+    lo, hi = ef.min(0), ef.max(0)
+    mg, clear, sink = ro["margin_m"], ro["clear_m"], ro["sink_m"]
+    taken: list[tuple[float, float, float, float]] = []  # e0, f0, e1, f1 (incl. clearance)
+    out = []
+
+    def free(c: tuple[float, float], w: float, d: float) -> bool:
+        return all(c[0] + w / 2 <= a0 or c[0] - w / 2 >= a1 or c[1] + d / 2 <= b0 or c[1] - d / 2 >= b1
+                   for a0, b0, a1, b1 in taken)
+
+    sol = ro["solar"]
+    if area >= sol["min_face_m2"] and rng.random() < sol["chance"]:
+        room = np.maximum(hi - lo - 2 * mg, 0)
+        span = room * rng.uniform(*sol["cover"], 2)
+        start = lo + mg + (room - span) * rng.random(2)
+        mw, md = sol["module_m"]
+        t = math.radians(sol["tilt_deg"])
+        dd = md * math.cos(t)
+        pitch_e, pitch_f = mw + sol["module_gap_m"], dd + sol["row_gap_m"]
+        mods = []
+        for i in range(int(span[0] // pitch_e)):
+            for j in range(int(span[1] // pitch_f)):
+                c = (start[0] + (i + 0.5) * pitch_e, start[1] + (j + 0.5) * pitch_f)
+                if rect_fits(ef, c, mw + 2 * mg, dd + 2 * mg):
+                    mods.append(c)
+        if len(mods) >= sol["min_modules"]:
+            rise = md * math.sin(t)
+            lo_h, hi_h = sol["base_m"] + sink, sol["base_m"] + rise + sink
+            h_lo, h_hi = (lo_h, hi_h) if f[1] >= 0 else (hi_h, lo_h)  # raise the north side: faces south-ish
+            for c in mods:
+                out.append((*box_mesh(o, e, f, c, mw, dd, z - sink, h_lo, h_hi), cols["solar"][0]))
+            cs = np.array(mods)
+            taken.append((cs[:, 0].min() - mw / 2 - clear, cs[:, 1].min() - dd / 2 - clear,
+                          cs[:, 0].max() + mw / 2 + clear, cs[:, 1].max() + dd / 2 + clear))
+
+    for name, kd in ro["kinds"].items():
+        if area < kd["min_face_m2"]:
+            continue
+        n = min(kd["max"], int(area / 100 * kd["per_100m2"] + rng.random()))
+        for _ in range(n):
+            for _ in range(ro["tries"]):
+                w, d = rng.uniform(*kd["size_m"][0]), rng.uniform(*kd["size_m"][1])
+                c = (rng.uniform(lo[0], hi[0]), rng.uniform(lo[1], hi[1]))
+                if free(c, w + 2 * clear, d + 2 * clear) and rect_fits(ef, c, w + 2 * mg, d + 2 * mg):
+                    h = rng.uniform(*kd["height_m"]) + sink
+                    col = cols[name][int(rng.integers(len(cols[name])))]
+                    out.append((*box_mesh(o, e, f, c, w, d, z - sink, h, h), col))
+                    taken.append((c[0] - w / 2, c[1] - d / 2, c[0] + w / 2, c[1] + d / 2))
+                    break
+    return out
+
+
+def roof_objects(rc: dict, seed: int) -> int:
+    """T37: 3D boxes on big flat roof faces, one mesh, class 'roofobj' (own colours in shader_style).
+
+    Per face: rng seeded by crc32(building id / roof face index) ^ seed, frame = the face's longest edge,
+    so a building gets the same objects in every square. Objects never leave the face (sampled border test).
+    """
+    ro = rc["objects"]
+    cols = {k: [hex_linear(h) for h in kd["hex"]] for k, kd in ro["kinds"].items()}
+    cols["solar"] = [hex_linear(ro["solar"]["hex"])]
+    cos_flat = math.cos(math.radians(rc["flat_deg"]))
+    vs, qs, cs = [], [], []
+    n = 0
+    for ob in [o for o in bpy.data.objects if o.type == "MESH"]:
+        me = ob.data
+        slots = [i for i, m in enumerate(me.materials) if m and m.name == "roof"]
+        if not slots:
+            continue
+        gid = ob.name.split(".")[0]
+        mw = np.array(ob.matrix_world)
+        co = np.zeros(len(me.vertices) * 3, np.float64)
+        me.vertices.foreach_get("co", co)
+        co = co.reshape(-1, 3) @ mw[:3, :3].T + mw[:3, 3]
+        ri = 0
+        for poly in me.polygons:
+            if poly.material_index not in slots:
+                continue
+            ri += 1
+            if abs(poly.normal.z) < cos_flat or poly.area < ro["min_face_m2"]:
+                continue
+            p = co[list(poly.vertices)]
+            rng = np.random.default_rng(zlib.crc32(f"{gid}/{ri}".encode("utf-8")) ^ seed)
+            for v, q, c in face_objects(p[:, :2], float(p[:, 2].mean()), poly.area, rng, ro, cols):
+                vs.append(v)
+                qs.append(q + n)
+                cs.append(np.broadcast_to(c, (len(v), 3)))
+                n += len(v)
+    if not vs:
+        return 0
+    v, q, col = np.concatenate(vs), np.concatenate(qs), np.concatenate(cs)
+    me = bpy.data.meshes.new("roofobj")
+    me.vertices.add(len(v))
+    me.vertices.foreach_set("co", v.astype(np.float32).ravel())
+    me.loops.add(q.size)
+    me.loops.foreach_set("vertex_index", q.astype(np.int32).ravel())
+    me.polygons.add(len(q))
+    me.polygons.foreach_set("loop_start", np.arange(0, q.size, 4, dtype=np.int32))
+    me.update()
+    me.validate()
+    attr = me.color_attributes.new("col", "FLOAT_COLOR", "POINT")
+    attr.data.foreach_set("color", np.c_[col, np.ones(len(col))].astype(np.float32).ravel())
+    me.shade_flat()  # new meshes are smooth by default (Blender 4.1+): boxes would look like blobs
+    ob = bpy.data.objects.new("roofobj", me)
+    bpy.context.scene.collection.objects.link(ob)
+    mat = bpy.data.materials.new("roofobj")
+    nt, bsdf = diffuse_material(mat, MAT_INDEX["roof"])
+    aov = nt.nodes.new("ShaderNodeOutputAOV")
+    aov.aov_name = RO_AOV
+    aov.inputs["Value"].default_value = 1.0
+    a = nt.nodes.new("ShaderNodeAttribute")
+    a.attribute_name = "col"
+    nt.links.new(a.outputs["Color"], bsdf.inputs["Color"])
+    me.materials.append(mat)
+    return len(q) // 6
+
+
 def lights(r: dict) -> None:
     world = bpy.data.worlds.new("world")
     world.use_nodes = True
@@ -326,6 +488,8 @@ def main() -> None:
     roof_colours(scene_dir, meta, r)
     if job.get("trees"):
         print(f"trees: {trees(scene_dir, job['trees'])}")
+    if job.get("roofs"):
+        print(f"roof objects: {roof_objects(job['roofs'], job['seed'])}")
     ground_plane(scene_dir, meta)
     lights(r)
     camera(frame, meta["origin"])
@@ -339,7 +503,7 @@ def main() -> None:
     vl = sc.view_layers[0]
     for p in ("diffuse_color", "diffuse_direct", "normal", "z"):
         setattr(vl, f"use_pass_{p}", True)
-    for name in (MAT_AOV, *(FAC_AOVS if fac else ())):
+    for name in (MAT_AOV, *(FAC_AOVS if fac else ()), *((RO_AOV,) if job.get("roofs") else ())):
         aov = vl.aovs.add()
         aov.name, aov.type = name, "VALUE"
     st = sc.render.image_settings
