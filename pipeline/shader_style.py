@@ -7,6 +7,7 @@ and pixel blocks are aligned to the GLOBAL image grid, so overlapping squares ge
 """
 from __future__ import annotations
 
+import json
 import math
 from functools import lru_cache
 from pathlib import Path
@@ -48,6 +49,82 @@ def load_passes(exr: Path) -> Passes:
         out["ro"] = ch["ro.X"]
     if "so.X" in ch:  # T39 street objects: mat = ground + so = 1 (class STREET set in stylize)
         out["so"] = ch["so.X"]
+    if "bh.X" in ch:  # T56 building id = bh * 1024 + bl (walls + roofs), gid table next to the EXR
+        out["bid"] = ch["bh.X"] * 1024 + ch["bl.X"]
+        f = exr.with_name(exr.stem + "_bid.json")
+        if f.exists():
+            out["bid_gids"] = np.array(json.loads(f.read_text("utf-8")))
+    return out
+
+
+# --- T56: real per-building colours (Google 3D Tiles, pipeline/google_colours.py) --------------------
+
+
+def building_id_image(p: Passes, fill: int = 2) -> np.ndarray:
+    """Per-pixel building id (int, 0 = none). Anti-aliased (non-integer) wall/roof pixels take a neighbour's id."""
+    f = p["bid"]
+    ids = np.rint(f).astype(np.int64)
+    exact = np.abs(f - ids) < 0.01
+    out = np.where(exact, ids, 0)
+    bld = (p["mat"] == ROOF) | (p["mat"] == WALL)
+    for _ in range(fill):
+        hole = bld & (out == 0)
+        if not hole.any():
+            break
+        best = np.zeros_like(out)
+        for dy, dx in ((0, 1), (1, 0), (0, -1), (-1, 0)):
+            best = np.maximum(best, neighbour(out, dy, dx))
+        out = np.where(hole, best, out)
+    return out
+
+
+def google_override(p: Passes, frame: dict[str, Any], cfg: dict[str, Any]) -> dict[str, np.ndarray]:
+    """T56 variant G: per-pixel Oklab colour (NaN = keep invented) for walls ('gwall') and roofs ('groof').
+
+    Colours = <google_colour.dir>/<square>_colours.json (keyed by building gid), then the google_colour.shader
+    transform per building and part: L gain/add, ab shift (white balance), chroma gain + floor, optional pull to the nearest invented wall colour,
+    quantized to an Oklab grid (few distinct colours, pixel-art). Missing file / ids -> {} (= plain B).
+    """
+    gc = cfg["google_colour"]
+    sh = gc["shader"]
+    f = ROOT / gc["dir"] / f"{frame['square']}_colours.json"
+    if "bid" not in p or "bid_gids" not in p or not f.exists():
+        print(f"google colours: missing {f.name} or building id pass, G = B here")
+        return {}
+    table = json.loads(f.read_text("utf-8"))["buildings"]
+    gids = p["bid_gids"]
+    ids = building_id_image(p)
+    ids = np.clip(ids, 0, len(gids) - 1)
+    out: dict[str, np.ndarray] = {}
+    wall_lab = lab_hex(wall_hexes(cfg)) if cfg.get("facades", {}).get("enabled") else None
+    for part, key, cls in (("wall", "gwall", WALL), ("roof", "groof", ROOF)):
+        if not sh[f"{part}s"]:
+            continue
+        lut = np.full((len(gids), 3), np.nan, np.float32)
+        have = [(i, table[g][part]) for i, g in enumerate(gids) if g in table and table[g].get(part)]
+        if not have:
+            continue
+        idx = np.array([i for i, _ in have])
+        lab = lab_hex([h for _, h in have]).astype(np.float64)
+        tp = sh[part]
+        lab[:, 0] = lab[:, 0] * tp["l_gain"] + tp["l_add"]
+        lab[:, 1:] += np.array(tp["ab_shift"])  # white balance: Google haze / sky cast
+        c = np.linalg.norm(lab[:, 1:], axis=1, keepdims=True)
+        c2 = np.maximum(c * tp["chroma_gain"], tp["chroma_min"])
+        lab[:, 1:] *= np.where(c > 1e-6, c2 / np.maximum(c, 1e-6), 1.0)
+        if part == "wall" and wall_lab is not None and sh["wall_pull"] > 0:
+            near = wall_lab[((lab[:, None] - wall_lab[None]) ** 2).sum(-1).argmin(1)]
+            lab = lab * (1 - sh["wall_pull"]) + near * sh["wall_pull"]
+        lab[:, 0] = np.clip(np.round(lab[:, 0] / sh["l_step"]) * sh["l_step"], 0, 1)
+        lab[:, 1:] = np.round(lab[:, 1:] / sh["ab_step"]) * sh["ab_step"]
+        lut[idx] = lab
+        img = lut[ids]
+        img[p["mat"] != cls] = np.nan
+        if part == "wall" and not sh["towers"] and "fk" in p:  # glass towers: Google colour = sky reflection, keep ours
+            tw = np.array([st["tower"] is not None for st in style_table(cfg)] + [False])
+            k = np.rint(p["fk"]).astype(np.int64) - 1
+            img[tw[np.where((k >= 0) & (k < len(tw) - 1), k, -1)]] = np.nan
+        out[key] = img
     return out
 
 
@@ -647,6 +724,10 @@ def facade_detail(rgb: np.ndarray, p: Passes, frame: dict[str, Any], cfg: dict[s
     cand = linear(np.array([hex_rgb(h) for h in hx], np.float32) / 255)
     bi = ((p["albedo"][ys, xs, None, :] - cand[None]) ** 2).sum(-1).argmin(1)
     col = lab_hex(hx)[bi].astype(np.float32)
+    if "gwall" in p:  # T56 variant G: real per-building colour where google_colours.py found one
+        g = p["gwall"][ys, xs]
+        ok = ~np.isnan(g[:, 0])
+        col[ok] = g[ok]
 
     sts = style_table(cfg)
     T = facade_tables(cfg)
@@ -941,6 +1022,11 @@ def roof_detail(rgb: np.ndarray, p: Passes, frame: dict[str, Any], cfg: dict[str
     base = lab.copy()
     base[:, 0] = tgt[:, 0] + (lab[:, 0] - tgt[:, 0]) * keep
     base[:, 1:] = tgt[:, 1:] * rc["look_mix"] + lab[:, 1:] * (1 - rc["look_mix"])
+    if "groof" in p:  # T56 variant G: real per-building roof colour, a share of the material look kept
+        g = p["groof"][ys, xs]
+        ok = ~np.isnan(g[:, 0])
+        k = cfg["google_colour"]["shader"]["roof_look_mix"]
+        base[ok] = g[ok] * (1 - k) + base[ok] * k
     dl = np.zeros(len(ys), np.float32)
 
     # pitched: course lines where z / sin(slope) crosses a multiple of row_m inside this pixel
@@ -1253,6 +1339,8 @@ def stylize(p: Passes, frame: dict[str, Any], v: dict[str, Any], cfg: dict[str, 
         mat = p["mat"].copy()
         mat[p["so"] > cfg["street"]["so_min"]] = STREET
         p = {**p, "mat": mat}
+    if v.get("google"):  # T56: real per-building wall/roof colours (variant G)
+        p = {**p, **google_override(p, frame, cfg)}
     o = v["outline"]
     pal = st["palettes"][v["palette"]] if v["palette"] else []
     walls = v.get("walls") if (cfg.get("facades", {}).get("enabled") and "fh" in p) else None

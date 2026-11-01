@@ -93,8 +93,12 @@ Status: `todo` | `doing` | `done` | `blocked`. Who: `AI` = Claude, `H` = owner.
   - Phone access: host `0.0.0.0` needs a firewall rule / tunnel → owner decides.
 - T53 `todo` AI — `pipeline/qa_contact_sheet.py` + seam score. deps: T50
 - T54 `todo` AI — Animated street life (later, owner idea 2026-11-01): moving cars on OSM roads, trams on tram tracks, boats on the Main, walking people — small pixel sprites drawn as an overlay in the viewer (canvas on top of OpenSeadragon, positions projected with common.render_frame math), not baked into tiles. deps: T52, T39
-- T55 `doing` AI — Google 3D tiles colour test, part A: fetch Google Photorealistic 3D Tiles for 1 square (x21_y15), render them with our frozen camera to an aligned colour image (`pipeline/google_tiles.py`, `pipeline/blender/render_google.py`). Key in `.secrets/google_maps_key.txt` (gitignored). Owner set quotas: 30 root req/day, 20k renderer req/day. deps: T39
-- T56 `doing` AI — Google colour test, part B: per-building wall/roof colour from the aligned Google image -> our shader; before/after page. deps: T55
+- T55 `done` AI — Google 3D tiles colour test, part A: fetch Google Photorealistic 3D Tiles for 1 square (x21_y15), render them with our frozen camera to an aligned colour image (`pipeline/google_tiles.py`, `pipeline/blender/render_google.py`). Key in `.secrets/google_maps_key.txt` (gitignored). Owner set quotas: 30 root req/day, 20k renderer req/day. deps: T39
+  - Note: `google_tiles.py --tiles x21_y15` -> out/google/<id>.png, _depth.exr (Depth.Z like ours), _overlay.png, _align.json, _preview.png. 1571 leaf tiles (finest = geomErr 2.0 m), cached in data/google/. ECEF -> ITRF2020@2026.8 -> ETRF2000 -> UTM32 + GCG2016, minus terrain from LoD2 base heights (we flatten); + 0.38 m constant shift (config `google.shift_m`). Align 0.16 px global; local height windows up to ~±4 px.
+  - Gotcha: each root.json gives different child paths -> keep the first root.json as cache key (done), never re-root for paths.
+- T56 `done` AI — Google colour test, part B: per-building wall/roof colour from the aligned Google image -> our shader; before/after page. deps: T55
+  - Note: building id AOVs `bh`/`bl` + `out/render/<id>_bid.json` (render_square.py; other passes unchanged, B PNG identical apart from known AOV jitter). `pipeline/google_colours.py` (depth check, AA erode, shadow/blowout cut, lit percentile, median; `--standin` = fake test image) -> `out/google/<id>_colours.json`; variant G (`03_render.py --restyle --style G`, config `google_colour`); page `qa_google_colour.py` -> `out/qa/google_colour.html` + `_preview.png`.
+  - Real Google data x21_y15: walls 83 %, roofs 75 % of visible buildings coloured. Colours are a per-square sample: for many squares merge per gid across squares first (seams). Glass towers keep invented colours.
 
 ## M6 Deploy — on hold (DECISIONS D9)
 - T60 `todo` AI — `pipeline/08_deploy.py` (wrangler: R2 upload + Pages). deps: T52

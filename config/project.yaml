@@ -70,7 +70,7 @@ style:
       palette_neutral_k: 0.6
       mode_filter: 0
       outline: {depth_m: 1.5, normal_deg: 35, material: true, darken: 0.6}
-    B:
+    B: &style_b
       label: "A + fixed 42-colour palette (drawn brighter) + 3x3 speckle filter"
       pixel: 1
       bands: 3
@@ -96,6 +96,10 @@ style:
       roof_objects: {light: 1.0, chroma: 1.1, outline_darken: 0.6}   # T37: own colours for 3D rooftop boxes + solar
       facade_detail: {light: 1.0, chroma: 1.1, outline_darken: 0.6}  # T38: walls drawn by shader_style.facade_detail (config facades), outside the palette
       street: {light: 1.0, chroma: 1.1, outline_darken: 0.7}   # T39: 3D street objects + 2D sprites (config street), drawn last
+    G:                          # T56: B + real per-building wall/roof colours from Google 3D Tiles (config google_colour)
+      <<: *style_b
+      label: "G: B + Google 3D Tiles wall/roof colours (T56)"
+      google: true
     C:
       label: "B at 2x2 px blocks (chunkier)"
       pixel: 2
@@ -831,3 +835,60 @@ paths:
   web: "web"
   tiles: "out/tiles"
   qa: "out/qa"
+
+# T56: real per-building wall/roof colours from the aligned Google 3D Tiles render (T55, out/google/<id>.png +
+# <id>_depth.exr) -> pipeline/google_colours.py -> <dir>/<id>_colours.json -> style variant G (shader_style).
+google_colour:
+  dir: "out/google"             # input image + depth (T55) and output <id>_colours.json
+  standin_dir: "out/google/_standin"   # google_colours.py --standin: fake Google image (test only)
+  depth_tol_m: 1.5              # Google depth must match ours within this (else tree / car / missing mesh in front)
+  erode_px: 1                   # skip pixels within this of another building id (anti-aliased edges)
+  l_min: 0.25                   # Oklab L below = deep shadow (Google textures have baked light), skipped
+  l_max: 0.97                   # above = specular blowout / sky reflection, skipped
+  lit_pct: [30, 80]             # per building + part: keep pixels between these L percentiles (lit side), then median
+  min_px: {wall: 12, roof: 20}  # fewer valid pixels -> no Google colour (shader keeps the invented one)
+  shader:                       # variant G: per-building colour transform in Oklab, per part (B untouched)
+    # Google textures (T55 x21_y15): walls median L 0.88, almost grey; roofs L 0.72 + blue haze (b -0.025).
+    wall: {l_gain: 0.92, l_add: 0.0, ab_shift: [-0.003, 0.011], chroma_gain: 1.6, chroma_min: 0.0}
+    roof: {l_gain: 0.8, l_add: 0.0, ab_shift: [0.0, 0.022], chroma_gain: 1.3, chroma_min: 0.0}
+    l_step: 0.03                # quantize L to this grid (pixel-art: few distinct colours)
+    ab_step: 0.008              # quantize a, b to this grid (walls are near-grey: coarser kills their tint)
+    wall_pull: 0.0              # 0 = pure Google colour, 1 = nearest invented wall colour
+    roof_look_mix: 0.25         # roofs: share of the T37 material look kept (0 = pure Google)
+    walls: true
+    roofs: true
+    towers: false               # glass-tower walls keep the invented colour (Google = sky reflection)
+
+# T55: Google Photorealistic 3D Tiles colour test (pipeline/google_tiles.py + blender/render_google.py).
+# Key in key_file (gitignored, never logged). Owner quotas: 30 root + 20k tile requests per day; the script
+# aborts at *_per_run or at (*_per_day - day_reserve). Responses cached in cache_dir (no re-downloads).
+google:
+  key_file: ".secrets/google_maps_key.txt"
+  root_url: "https://tile.googleapis.com/v1/3dtiles/root.json"
+  cache_dir: "data/google"
+  out_dir: "out/google"
+  limits: {root_per_run: 3, tile_per_run: 8000, root_per_day: 30, tile_per_day: 20000, day_reserve: {root: 2, tile: 500}}
+  timeout_s: 60
+  workers: 8
+  max_geometric_error_m: 1.0     # select tiles whose geometricError <= this, else the finest leaf (Frankfurt leaves: 2.006 m)
+  session_max_age_s: 3600        # reuse the tile session this long (data/google/session.json) before a new root request
+  margin_m: 30                   # grow the camera view volume for culling
+  z_range_m: [-40, 320]          # heights above local ground the view volume covers
+  itrf_crs: "EPSG:9988"          # Google ECEF = WGS84 ~ ITRF2020 at itrf_epoch; moved to ETRF2000 (Frankfurt: ~0.7 m E + 0.7 m N)
+  itrf_epoch: 2026.8
+  ecef_crs: "EPSG:7930"          # ETRF2000 ECEF (= ETRS89 realisation of our LoD2 / UTM data)
+  local_crs: "EPSG:25832+7837"   # UTM32 + DHHN2016 (GCG2016 geoid grid)
+  geoid_grid: "de_bkg_gcg2016.tif"
+  geoid_grid_url: "https://cdn.proj.org/de_bkg_gcg2016.tif"
+  shift_m: [0.363, -0.097, 0.0]  # constant E, N, height correction after the datum transform. T55 align check on x21_y15
+                                 # (after the ITRF step): Google sat 1.1 px left in every window = 0.376 m along camera right
+  terrain: {cell_m: 25, pad_m: 200, fill_iter: 400, smooth_iter: 2}   # ground from LoD2 base heights (we flatten buildings)
+  check:
+    edge_jump_m: 1.5             # depth jump = geometry edge
+    near_building_px: 6          # Google edges used only this close to our building pixels
+    far_m: 100000
+    blur_iter: 2
+    windows: 4                   # 4x4 local alignment windows
+    min_peak: 0.02
+    preview_crop: [1850, 750, 300, 200]   # Paulskirche
+    preview_scale: 2

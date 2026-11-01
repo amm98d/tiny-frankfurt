@@ -2,7 +2,7 @@
 
 Run: blender -b --factory-startup -P render_square.py -- <job.json>
 job.json (written by 03_render.py) holds the scene dir, output path, camera frame and render settings.
-Output is a multi-part EXR (albedo, sun light, normal, depth, surface class AOV, T33 facade AOVs; T37 rooftop boxes: AOV 'ro'; T39 street objects: AOV 'so'); the pixel-art look is
+Output is a multi-part EXR (albedo, sun light, normal, depth, surface class AOV, T33 facade AOVs; T37 rooftop boxes: AOV 'ro'; T39 street objects: AOV 'so'; T56 building id: AOVs 'bh','bl'); the pixel-art look is
 made from it in pipeline/shader_style.py, so shading stays deterministic and tunable without Blender.
 """
 from __future__ import annotations
@@ -26,6 +26,9 @@ RO_AOV = "ro"
 SO_AOV = "so"  # T39 street objects (cars, shelters, parasols, boats, columns): mat = ground + so = 1 -> class street
 MAT_AOV = "mat"
 FAC_AOVS = ("fh", "ft", "fk", "fs")  # T33: building height m, tower glass index + 1; T38: style index + 1, seed (walls only)
+# T56: building id per wall/roof pixel = bh * 1024 + bl (two AOVs: EEVEE AOVs are half floats, exact only to 2048);
+# 0 = no building. id -> building gid list in <output>_bid.json (index = id). Only adds passes, nothing else changes.
+BID_AOVS = ("bh", "bl")
 
 
 def diffuse_material(mat: bpy.types.Material, index: int) -> tuple[bpy.types.NodeTree, bpy.types.Node]:
@@ -69,6 +72,12 @@ def building_materials(r: dict, fac: dict | None) -> None:
     """Walls: flat colour, or (T33) per-building colour + facade AOVs. Roofs: per-building colour via Object Info."""
     for name in ("roof", "wall"):
         nt, bsdf = diffuse_material(bpy.data.materials[name], MAT_INDEX[name])
+        for prop in BID_AOVS:  # T56
+            a = nt.nodes.new("ShaderNodeAttribute")
+            a.attribute_type, a.attribute_name = "OBJECT", prop
+            aov = nt.nodes.new("ShaderNodeOutputAOV")
+            aov.aov_name = prop
+            nt.links.new(a.outputs["Fac"], aov.inputs["Value"])
         if name == "roof":
             info = nt.nodes.new("ShaderNodeObjectInfo")
             nt.links.new(info.outputs["Color"], bsdf.inputs["Color"])
@@ -84,6 +93,17 @@ def building_materials(r: dict, fac: dict | None) -> None:
                 aov = nt.nodes.new("ShaderNodeOutputAOV")
                 aov.aov_name = prop
                 nt.links.new(a.outputs["Fac"], aov.inputs["Value"])
+
+
+def building_ids(output: Path) -> int:
+    """T56: number the imported building objects (sorted by name -> stable), id 1..n into ob["bh"], ob["bl"];
+    write the id -> gid table next to the EXR (<stem>_bid.json, entry 0 = none)."""
+    obs = sorted((o for o in bpy.data.objects if o.type == "MESH"), key=lambda o: o.name)
+    for i, ob in enumerate(obs, 1):
+        ob["bh"], ob["bl"] = float(i // 1024), float(i % 1024)
+    gids = [""] + [o.name.split(".")[0] for o in obs]
+    output.with_name(output.stem + "_bid.json").write_text(json.dumps(gids), "utf-8")
+    return len(obs)
 
 
 def facade_style(fac: dict, entry: list | None, tower: bool, flat: bool) -> str:
@@ -640,6 +660,7 @@ def main() -> None:
     bpy.ops.wm.obj_import(filepath=str(scene_dir / "buildings.obj"), forward_axis="Y", up_axis="Z")
     fac = job.get("facades")
     building_materials(r, fac)
+    print(f"building ids: {building_ids(Path(job['output']))}")
     if fac:
         facade_props(fac, scene_dir)
     roof_colours(scene_dir, meta, r)
@@ -662,7 +683,7 @@ def main() -> None:
     vl = sc.view_layers[0]
     for p in ("diffuse_color", "diffuse_direct", "normal", "z"):
         setattr(vl, f"use_pass_{p}", True)
-    for name in (MAT_AOV, *(FAC_AOVS if fac else ()), *((RO_AOV,) if job.get("roofs") else ()), *((SO_AOV,) if job.get("street") else ())):
+    for name in (MAT_AOV, *BID_AOVS, *(FAC_AOVS if fac else ()), *((RO_AOV,) if job.get("roofs") else ()), *((SO_AOV,) if job.get("street") else ())):
         aov = vl.aovs.add()
         aov.name, aov.type = name, "VALUE"
     st = sc.render.image_settings
