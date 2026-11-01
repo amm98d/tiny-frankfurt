@@ -1,12 +1,12 @@
 """Render squares with Blender headless (ortho camera, see common.render_frame), then apply the pixel style.
 
-Reads data/scene/<id>/. Writes out/render/<id>.exr (render passes), out/render/<id>.png (styled with
-config style.active, see shader_style.py) and out/render/<id>.json (frame + params, T10).
+Reads data/scene/<id>/. Writes out/render/<id>.exr (render passes), out/render/<id>.json (frame + params, T10)
+and the styled PNG (shader_style.py) to out/styled/<style>/<id>.png (05_stitch input). For the active style
+(config style.active, default) it also writes out/render/<id>.png (QA pages, 04_style).
 The JSON's frame.px_window = [x0, y0, w, h] places the PNG in the global image (05_stitch).
 --restyle: keep existing EXRs, only redo the PNGs (fast, no Blender).
---style NAME: style with variant NAME instead of style.active and write out/styled/<NAME>/<id>.png
-(per-style copies for 05_stitch; out/render/<id>.png and T41's out/styled/<id>.png stay untouched).
-A variant with a `blender:` key (e.g. B = pre-T34 wall_weights) gets its own EXRs in out/render/<NAME>/,
+--style NAME: style with variant NAME instead of style.active.
+A variant with a `blender:` key (e.g. F = T34 wall_weights) gets its own EXRs in out/render/<NAME>/,
 rendered with those config sections overridden.
 """
 from __future__ import annotations
@@ -67,8 +67,9 @@ def main() -> int:
     if name not in cfg["style"]["variants"]:
         print(f"unknown style {name}, have: {', '.join(cfg['style']['variants'])}")
         return 1
-    png_dir = path(cfg, "styled") / name if args.style else out
+    png_dir = path(cfg, "styled") / name
     png_dir.mkdir(parents=True, exist_ok=True)
+    active_png = name == cfg["style"]["active"]  # also out/render/<id>.png
     over = cfg["style"]["variants"][name].get("blender")  # {config section: {key: value}} for Blender only
     if over:
         out = out / name
@@ -78,8 +79,9 @@ def main() -> int:
 
     for s in resolve_squares(cfg, args):
         exr, png, job_path = out / f"{s}.exr", png_dir / f"{s}.png", out / f"{s}.json"
+        pngs = [png] + ([path(cfg, "render") / f"{s}.png"] if active_png else [])
         have_exr = exr.exists() and job_path.exists()
-        if have_exr and png.exists() and not (args.force or args.restyle):
+        if have_exr and all(p.exists() for p in pngs) and not (args.force or args.restyle):
             print(f"skip {s} (exists)")
             continue
         if not have_exr or (args.force and not args.restyle):
@@ -89,8 +91,10 @@ def main() -> int:
             if not blender_render(blender, cfg, s, exr, job_path):
                 return 1
         frame = json.loads(job_path.read_text("utf-8"))["frame"]
-        style_exr(exr, frame, cfg["style"]["variants"][name], cfg).save(png)
-        print(f"style {s} ({name}) -> {png.relative_to(ROOT).as_posix()}")
+        img = style_exr(exr, frame, cfg["style"]["variants"][name], cfg)
+        for p in pngs:
+            img.save(p)
+        print(f"style {s} ({name}) -> {', '.join(p.relative_to(ROOT).as_posix() for p in pngs)}")
     return 0
 
 

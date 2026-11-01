@@ -42,7 +42,7 @@ camera:
 # palette colours with Oklab chroma < palette_neutral_c count as grey: chroma x palette_neutral_k (clean greys); mode_filter = window
 # (px) of majority filter after palette (0 = off); outline = geometry edges darkened (null = off).
 style:
-  active: "F"
+  active: "B"                   # T35: owner picked B over F (2026-11-01); plain 03_render.py = B
   palette_chroma_weight: 2.0    # palette matching + --make-palette run in Oklab, chroma weighted up
   lut_bits: 6                   # palette lookup grid: (2^bits)^3 RGB cells
   palettes:
@@ -91,7 +91,6 @@ style:
       outline: {depth_m: 1.5, normal_deg: 35, material: true, darken: 0.6}
       trees: {light: 1.0, chroma: 1.15, outline_darken: 0.5}   # T32: own tree colours (shader_style.class_palette)
       walls: {light: 1.0, chroma: 1.1, outline_darken: 0.6}    # T33: own wall + window colours (config facades)
-      blender: {facades: {wall_weights: [1, 1, 1, 1, 1, 1, 1, 1]}}   # T50: pre-T34 walls; 03 --style B renders own EXRs in out/render/B/
     C:
       label: "B at 2x2 px blocks (chunkier)"
       pixel: 2
@@ -182,6 +181,7 @@ style:
         water: {lum_max: 0.45, exg_max: 0.06, blue_min: 0.05, hex: "#3f93b5", l_ref: 0.42, l_keep: 0.4, chroma_keep: 0.2}
         canopy: {lum_max: 0.37, std_min: 0.045, std_px: 3, fill_px: 12, min_around: 0.15, street_bias: 1.6}
       roofs: {photo_gain: [1.0, 1.0, 0.96], blue_hue_deg: 250, chroma: 2.4, chroma_blue: 0.7, tint_ab: [0.01, 0.012], l_ref: 0.6, l_contrast: 1.15, l_add: 0.0}
+      blender: {facades: {wall_weights: [3, 3, 2, 2, 1, 2, 2, 2]}}   # T34 walls (fewer red); 03 --style F renders own EXRs in out/render/F/
 
 # T34: open water. zones = polygons (EPSG:25832) hand-traced around the river on the DOP20 pilot mosaic
 # (+4 m pad, both banks). Ground pixels inside a zone whose photo looks like water (style ground.water)
@@ -309,7 +309,7 @@ facades:
   enabled: true
   wall_hex: ["#efe4c9", "#f3f0e8", "#f0dd9c", "#dcae68", "#b4584b", "#cfcdc6", "#eac2b2", "#c9d6c6"]
   # cream, white, light yellow, ochre, red Main sandstone, light grey, pale pink, pale sage
-  wall_weights: [3, 3, 2, 2, 1, 2, 2, 2]   # T34: how often each wall_hex is picked (red sandstone was too common at 1/8)
+  wall_weights: [1, 1, 1, 1, 1, 1, 1, 1]   # how often each wall_hex is picked (B; F overrides, see style.variants.F.blender)
   min_building_m: 4.0           # lower buildings (garages, sheds): blank walls
   ground_floor_m: 4.2           # z of the first upper storey
   storey_m: 3.0

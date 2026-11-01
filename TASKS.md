@@ -45,7 +45,14 @@ Status: `todo` | `doing` | `done` | `blocked`. Who: `AI` = Claude, `H` = owner.
 - T34 `done` AI — Vivid colours pass (greens, roofs, water) + re-pick palette. deps: T33
   - New variant **F** (active): `shader_style.vivid_albedo` remaps ground to lawn / street / water (water = config `water.zones` polygon + photo test), paints photo tree tops over, warmer roofs (blue haze damped), deeper tree greens (`trees.hue_deg`), palette `vivid` (k-means on F + copper roof + darks). `facades.wall_weights` halves red walls (Blender re-render).
   - Overlap x21_y16/x22_y16 mean diff 0.146/255 (was 0.149). Page `qa_before_after.py --page colours` → `out/qa/colours.html` (befores in `out/qa/colours/`). Gotcha: classify on the raw photo (blue gain makes greys look green); river-bank red bike lanes got dulled (street chroma_keep 0.4).
-- T35 `todo` H — Owner judges enriched B; then T43 (shader vs AI) or other source. deps: T34
+- T35 `done` H — Owner judges enriched B; then T43 (shader vs AI) or other source. deps: T34
+  - Owner compared B vs F as maps (2026-11-01): **B looks better**, F rejected. But B is "smudgy/dull" vs tiny.london's sharp, neat look. Diagnosis: buildings are crisp; the smudge is the ground (aerial photo: mottled noise, baked photo shadows → blue blotches) and flat grey roofs.
+  - B is now `style.active`: plain `03_render.py` = B (EXRs in `out/render/`, PNG in `out/render/` + `out/styled/B/`), reproduces the old B pixel-exactly. F kept for reference: `--style F` (own EXRs in `out/render/F/`, `blender:` override = T34 wall_weights).
+- T36 `doing` AI — Clean ground from OpenStreetMap: flat drawn roads/sidewalks/plazas/grass/water, lane markings, crosswalks, tram tracks. deps: T35
+- T37 `todo` AI — Roof detail: ridges, tile/slate hatching, flat-roof edges, rooftop boxes/skylights, solar panels. deps: T36
+- T38 `todo` AI — Facade detail: cornice/storey lines, balconies, varied window patterns, half-timber (Fachwerk) for Altstadt/Römer. deps: T37
+- T39 `todo` AI — Street life: cars on roads, trams on tracks, boats on the Main, lamps, benches, fountains, market parasols (from OSM where possible, deterministic). deps: T38
+- T3A `todo` H — Owner judges detailed B on the map. deps: T39
 
 ## M4 AI test
 - T40 `done` AI — Install ComfyUI (portable Windows) + needed models. deps: T22
@@ -60,7 +67,7 @@ Status: `todo` | `doing` | `done` | `blocked`. Who: `AI` = Claude, `H` = owner.
   - `pipeline/qa_compare.py --tiles x21_y16` → `out/qa/compare.html` (+ crops in `out/qa/compare/`): B vs AI, 2 columns, spots Paulskirche, Towers, Dom, Tree square, River bank (config `qa.compare_crops`), 2× zoom rows (Paulskirche, Dom), overview. Never runs Blender/AI.
   - Owner verdict so far: AI adds trees/detail but building outlines get worse; far from a nice modern pixel-art look. Final call = T43.
 - T43 `todo` H — Decide shader vs AI (D4). AI recommends; owner says yes or no. deps: T42
-  - Paused until T35 (owner first enriches the open data: trees, facades, colours).
+  - Paused until T35 (owner first enriches the open data: trees, facades, colours). Still paused (T36–T3A first).
 
 ## M5 Stitch / tile / viewer
 - T50 `done` AI — `pipeline/05_stitch.py` (pyvips, feather overlap). deps: T43
