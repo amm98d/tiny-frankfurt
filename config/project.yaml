@@ -201,6 +201,10 @@ qa:
     Dom: [2650, 700, 300, 200]
   style_full_scale: 0.5
   style_crop_zoom: 2
+  compare_crops:                # T42 qa_compare: extra spots (on top of style_crops) where AI differs most
+    Tree square: [780, 560, 300, 200]    # Rossmarkt/Goetheplatz tree rows
+    River bank: [1500, 1340, 300, 200]   # Mainkai lawns: AI adds trees
+  compare_zoom: {spots: ["Paulskirche", "Dom"], factor: 2}   # extra rows: centre of each spot, nearest-upscaled
 
 # T9 + T40: local AI redraw via ComfyUI HTTP API (M4). Installed outside the repo (portable 7z,
 # no admin). Paths with {LOCALAPPDATA} are expanded by tools.comfy_dir(). Never run Blender and

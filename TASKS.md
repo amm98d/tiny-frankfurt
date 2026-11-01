@@ -45,7 +45,9 @@ Status: `todo` | `doing` | `done` | `blocked`. Who: `AI` = Claude, `H` = owner.
   - `pipeline/04_style.py` + `comfy/sdxl_pixel.json`, config `ai_style:`. SDXL img2img from the B render + union ControlNet (depth = height above ground from EXR, fixed scale; line = shader outline mask), tiles on the global grid, feather-blended, seed = hash(seed, tile global xy). `--qa` = only crop tiles → `out/qa/ai_crops_<id>.png`.
   - Best (of 6 tried): no pixel LoRA (its ~8 px fake pixels are too coarse), gen_scale 2 (512 px tiles drawn at 1024), denoise 0.55, depth 0.7, line 0.8. x21_y16: 40 tiles, **16.5 min**, peak VRAM 7.6 GB (scale 1 = 8 tiles, ~3–4 min, but blobby).
   - Verdict: buildings stay in place, adds trees/detail on squares + river banks, but softer outlines and same washed colours as B; not clearly better than B. Deterministic (re-run = identical).
-- T42 `todo` AI — Side-by-side page shader vs AI → `out/qa/compare.html`. deps: T31, T41
+- T42 `done` AI — Side-by-side page shader vs AI → `out/qa/compare.html`. deps: T31, T41
+  - `pipeline/qa_compare.py --tiles x21_y16` → `out/qa/compare.html` (+ crops in `out/qa/compare/`): B vs AI, 2 columns, spots Paulskirche, Towers, Dom, Tree square, River bank (config `qa.compare_crops`), 2× zoom rows (Paulskirche, Dom), overview. Never runs Blender/AI.
+  - Owner verdict so far: AI adds trees/detail but building outlines get worse; far from a nice modern pixel-art look. Final call = T43.
 - T43 `todo` H — Decide shader vs AI (D4). AI recommends; owner says yes or no. deps: T42
 
 ## M5 Stitch / tile / viewer
