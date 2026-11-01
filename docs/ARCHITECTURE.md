@@ -3,9 +3,10 @@
 ## Pipeline
 ```
 01_fetch_data      Hessen LoD2 (CityGML) + DOP20 (JPEG) for a bbox,        → data/raw/
-                   Frankfurt tree cadastre CSV (whole city)
+                   Frankfurt tree cadastre CSV (whole city), OSM via Overpass (1 query/area)
 02_prepare_scene   CityGML → mesh (OBJ), ortho → ground texture,           → data/scene/
-                   trees.json (cadastre + photo canopy blobs)
+                   trees.json (cadastre + photo canopy blobs),
+                   ground_osm.png (OSM ground class ids in the render window, T36)
 03_render          Blender headless, ortho camera → passes EXR, then        → out/render/{id}.exr + .png
                    shader_style.py (numpy) makes the pixel look from it
                    --style X: variant X → out/styled/X/{id}.png (variant `blender:` key = own EXRs in out/render/X/)

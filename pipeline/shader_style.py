@@ -16,7 +16,7 @@ import numpy as np
 import OpenEXR
 from PIL import Image, ImageFilter
 
-from common import view_axes
+from common import ROOT, view_axes
 
 GROUND, ROOF, WALL, TREE = 1, 2, 3, 4  # must match MAT_INDEX in blender/render_square.py
 LUMA = np.array([0.2126, 0.7152, 0.0722], np.float32)
@@ -146,7 +146,8 @@ def shade(p: Passes, v: dict[str, Any], render: dict[str, Any]) -> np.ndarray:
     if v.get("ground"):  # T34: photo colours already done by vivid_albedo()
         alb = p["albedo"]
     else:
-        keep = np.isin(p["mat"], (WALL, TREE))[..., None]  # walls + trees keep their config colour, only photo colours are boosted
+        own = (WALL, TREE, GROUND) if v.get("osm_ground") else (WALL, TREE)  # T36: OSM ground keeps its config colours
+        keep = np.isin(p["mat"], own)[..., None]  # walls + trees keep their config colour, only photo colours are boosted
         alb = snap_roofs(np.where(keep, p["albedo"], adjust(p["albedo"], v)), p["mat"], v["roof_palette"])
     return alb * lit[..., None] * tint
 
@@ -269,6 +270,37 @@ def roof_colours(albedo_lin: np.ndarray, rv: dict[str, Any]) -> np.ndarray:
     return lab_to_lin(lab)
 
 
+# --- T36: OSM ground -----------------------------------------------------------------------
+
+
+def osm_ground_ids(frame: dict[str, Any], cfg: dict[str, Any], shape: tuple[int, int]) -> np.ndarray | None:
+    """Class ids (into config osm_ground.classes) per render pixel, from 02's ground_osm.png; None if missing."""
+    d = ROOT / cfg["paths"]["scene"] / frame["square"]
+    if not cfg.get("osm_ground", {}).get("enabled") or not (d / "ground_osm.json").exists():
+        return None
+    info = __import__("json").loads((d / "ground_osm.json").read_text("utf-8"))
+    names = list(cfg["osm_ground"]["classes"])
+    if info["px_window"] != list(frame["px_window"]) or info["classes"] != names:
+        raise RuntimeError(f"{d / 'ground_osm.png'} is stale (window or class list changed): run 02_prepare_scene.py --osm-only")
+    ids = np.asarray(Image.open(d / "ground_osm.png"))
+    if ids.shape != shape:
+        raise RuntimeError(f"{d / 'ground_osm.png'} size {ids.shape} != render {shape}")
+    return ids
+
+
+def osm_hexes(cfg: dict[str, Any]) -> list[str]:
+    return list(cfg["osm_ground"]["classes"].values())
+
+
+def osm_albedo(p: Passes, ids: np.ndarray, cfg: dict[str, Any]) -> np.ndarray:
+    """Ground pixels get their OSM class colour (linear), everything else unchanged."""
+    lut = linear(np.array([hex_rgb(h) for h in osm_hexes(cfg)], np.float32) / 255)
+    alb = p["albedo"].copy()
+    g = p["mat"] == GROUND
+    alb[g] = lut[ids[g]]
+    return alb
+
+
 # --- outlines -------------------------------------------------------------------------------
 
 
@@ -355,6 +387,11 @@ def to_hex(rgb8: np.ndarray) -> list[str]:
     return ["#%02x%02x%02x" % tuple(int(x) for x in c) for c in np.reshape(rgb8, (-1, 3))]
 
 
+def band_levels(v: dict[str, Any]) -> np.ndarray:
+    """Light levels s (0 = shadow, 1 = sunlit ground) a class palette is made for."""
+    return np.unique(np.round(np.linspace(0, v["light_max"], 64) * v["bands"]) / v["bands"]) if v["bands"] else np.linspace(0, v["light_max"], 6)
+
+
 def class_palette(hexes: list[str], v: dict[str, Any], tv: dict[str, Any]) -> tuple[list[str], np.ndarray, np.ndarray]:
     """Own colours for one surface class (trees T32, walls T33): every albedo at every toon band.
 
@@ -362,7 +399,7 @@ def class_palette(hexes: list[str], v: dict[str, Any], tv: dict[str, Any]) -> tu
     outline colours = shown x tv.outline_darken). Fixed per config, so the same in every square.
     """
     alb = linear(np.array([hex_rgb(h) for h in hexes], np.float32) / 255)
-    s = np.unique(np.round(np.linspace(0, v["light_max"], 64) * v["bands"]) / v["bands"]) if v["bands"] else np.linspace(0, v["light_max"], 6)
+    s = band_levels(v)
     lit = v["ambient"] + (1 - v["ambient"]) * s
     tint = 1 + (np.array(v["shadow_tint"], np.float32) - 1) * np.clip(1 - s, 0, 1)[:, None]
     match = (srgb(alb[:, None] * (lit[:, None] * tint)[None]) * 255 + 0.5).astype(np.uint8).reshape(-1, 3)
@@ -534,6 +571,13 @@ def stylize(p: Passes, frame: dict[str, Any], v: dict[str, Any], cfg: dict[str, 
         p = {**p, "albedo": facades(p, frame, cfg, edge_full if edge_full is not None else np.zeros(shape, bool))}
     if v.get("ground"):
         p = {**p, "albedo": vivid_albedo(p, frame, v, cfg)}
+    og = v.get("osm_ground")
+    ids = osm_ground_ids(frame, cfg, shape) if og else None
+    photo = p["albedo"]
+    if ids is not None:
+        p = {**p, "albedo": osm_albedo(p, ids, cfg)}
+    else:
+        og = None
     q = downsample(p, frame, f)
     # own colour sets per class (T32 trees, T33 walls): (mask, match hexes, shown, outline colours, mode filter on)
     own: list[tuple[np.ndarray, list[str], np.ndarray, np.ndarray, bool]] = []
@@ -580,7 +624,29 @@ def stylize(p: Passes, frame: dict[str, Any], v: dict[str, Any], cfg: dict[str, 
                 px[em] = line[palette_index(rgb[mask][em], to_hex(shown), st)]  # outline = darker twin
                 out[mask] = px
             rgb = out
-    return Image.fromarray(upsample(rgb, frame, shape, f))
+    if og:  # T36: ground drawn straight from class id + light band (outside the 256-colour P image, no speckle filter)
+        if f != 1:
+            raise ValueError("osm_ground needs pixel: 1")
+        _, shown, line = class_palette(osm_hexes(cfg), v, og)
+        lv = band_levels(v)
+        amb, sun = light_levels(cfg["render"])
+        s = np.clip((q["light"] - amb) / sun, 0, v["light_max"])
+        if v["bands"]:
+            s = np.round(s * v["bands"]) / v["bands"]
+        bi = np.abs(s[..., None] - lv).argmin(-1)
+        g = q["mat"] == GROUND
+        k = ids[g].astype(np.int64) * len(lv) + bi[g]
+        e = edge_full[g] if (o and edge_full is not None) else np.zeros(len(k), bool)
+        rgb = rgb.copy()
+        rgb[g] = np.where(e[:, None], line[k], shown[k])
+    rgb = upsample(rgb, frame, shape, f)
+    if og and og.get("photo_hint"):  # optional faint photo texture on the ground (T36, default off)
+        g = p["mat"] == GROUND
+        lum = srgb(photo[g]) @ LUMA
+        k = np.clip(1 + og["photo_hint"] * (lum - og["photo_hint_ref"]), 0, 2)[:, None]
+        rgb = rgb.copy()
+        rgb[g] = np.clip(rgb[g] * k, 0, 255).astype(np.uint8)
+    return Image.fromarray(rgb)
 
 
 def style_exr(exr: Path, frame: dict[str, Any], v: dict[str, Any], cfg: dict[str, Any]) -> Image.Image:

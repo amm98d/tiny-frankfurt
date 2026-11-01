@@ -91,6 +91,7 @@ style:
       outline: {depth_m: 1.5, normal_deg: 35, material: true, darken: 0.6}
       trees: {light: 1.0, chroma: 1.15, outline_darken: 0.5}   # T32: own tree colours (shader_style.class_palette)
       walls: {light: 1.0, chroma: 1.1, outline_darken: 0.6}    # T33: own wall + window colours (config facades)
+      osm_ground: {light: 1.0, chroma: 1.0, outline_darken: 1.0, photo_hint: 0.0, photo_hint_ref: 0.45}   # T36: ground = OSM classes (config osm_ground), own colours, no speckle filter; photo_hint > 0 = faint photo texture
     C:
       label: "B at 2x2 px blocks (chunkier)"
       pixel: 2
@@ -212,13 +213,13 @@ tiles:
 # overrides the port's style. host 127.0.0.1 = this PC only (0.0.0.0 = LAN, may trigger a firewall popup).
 viewer:
   host: "127.0.0.1"
-  ports: {B: 8001, F: 8002}      # B = before (trees + facades, pre-T34), F = after (T34 vivid)
+  ports: {B: 8001, F: 8002}      # B = active style, F = rejected T34 variant (reference)
   styles:                        # label shown in the corner; tap it to switch style in place
-    B: "Before: B (trees + facades)"
-    F: "After: F (vivid colours)"
+    B: "B: OSM ground (T36)"
+    F: "F: vivid (rejected, T34)"
   max_zoom_pixel_ratio: 4        # max zoom = 4 screen px per map px (pixelated, no smoothing)
   background: "#1b1b1b"
-  credits: "Geobasisdaten © HVBG Hessen · Baumkataster: Stadt Frankfurt am Main, Grünflächenamt (dl-de/by-2.0)"
+  credits: "Geobasisdaten © HVBG Hessen · Baumkataster: Stadt Frankfurt am Main, Grünflächenamt (dl-de/by-2.0) · © OpenStreetMap contributors (ODbL)"
 
 # D1: districts. bbox = [min_x, min_y, max_x, max_y] in EPSG:25832, snapped to the grid.
 # Squares are derived from bbox + grid.
@@ -238,6 +239,126 @@ fetch:
   range_block_bytes: 4194304    # HTTP range read size when reading members out of remote ZIPs
   gml_header_bytes: 65536       # bytes of GML read to find its boundedBy envelope
   timeout_s: 120
+
+# T36: OpenStreetMap ground (ODbL 1.0, credit "© OpenStreetMap contributors", docs/DATA_SOURCES.md).
+# 01 sends ONE Overpass query per fetch area (union of the squares' scene extents + margin_m) and caches the
+# raw JSON in data/raw/osm/ (index.json = file -> bbox); re-runs reuse it unless --force.
+osm:
+  overpass_urls: ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter"]   # tried in order (busy -> 429/504)
+  user_agent: "tiny-frankfurt/0.1 (hobby map, one query per district; github.com/amm98d/tiny-frankfurt)"
+  timeout_s: 300
+  margin_m: 50
+  # {bbox} = south,west,north,east (WGS84). Only what the ground layers need.
+  query: >-
+    [out:json][timeout:240];
+    (
+    way["highway"]({bbox});
+    way["area:highway"]({bbox});
+    way["railway"]({bbox});
+    nwr["landuse"]({bbox});
+    nwr["leisure"]({bbox});
+    nwr["natural"]({bbox});
+    nwr["amenity"~"^(parking|fountain|marketplace)$"]({bbox});
+    nwr["place"="square"]({bbox});
+    nwr["waterway"]({bbox});
+    nwr["man_made"~"^(bridge|pier)$"]({bbox});
+    node["highway"="crossing"]({bbox});
+    node["crossing"]({bbox});
+    );
+    out body geom;
+
+# T36: ground drawn from OSM (pipeline/osm_ground.py). 02 rasterizes each square IN THE RENDER WINDOW
+# (same pixels as the render, world z=0 projected with the frozen camera) to data/scene/<id>/ground_osm.png
+# (class ids) + ground_osm.json (id -> class name). shader_style replaces the photo on ground pixels with
+# these class colours (style variant key osm_ground). No anti-aliasing: every edge is pixel-crisp.
+# Screen scale: 1 m east-west = 2.8 px, 1 m north-south = 1.5 px (pitch 30 deg) -> details have *_px minimums.
+osm_ground:
+  enabled: true
+  classes:                      # name -> sRGB albedo (lit). Order here = class id in ground_osm.png.
+    paving: "#d5d0c4"           # base: everything not drawn (sidewalks, courtyards)
+    footpath: "#e2d7c0"         # footways, sidewalks, paths (warm paving)
+    plaza: "#e8dcc2"            # pedestrian streets + squares
+    cobble: "#c9b99c"           # roads / plazas with sett / cobblestone surface
+    road: "#8a8d93"             # asphalt carriageway
+    road_minor: "#9c9ea2"       # service, living street
+    cycleway: "#c58e7c"         # red cycle paths
+    parking: "#a9aaab"
+    grass: "#7cb356"
+    garden: "#68a548"           # flowerbeds, scrub, gardens
+    pitch: "#5aa955"
+    sand: "#e3cf98"             # playgrounds
+    water: "#4d97c9"
+    pier: "#b59a78"             # wooden piers / pontoons
+    island: "#c9c6bd"           # traffic islands
+    platform: "#c4c1b9"         # tram / rail platforms
+    ballast: "#a39a8d"          # rail bed, railway landuse
+    construction: "#cbb795"
+    rail: "#55575c"             # tram + train rails
+    kerb: "#717479"             # road edge next to paving
+    marking: "#f3f2ec"          # lane lines, zebra stripes
+  base: "paving"
+  skip: {tunnel: ["yes", "building_passage", "culvert"], bridge: ["yes", "viaduct", "boardwalk", "movable"], indoor: ["yes"]}  # + layer < 0
+  areas:                        # closed ways / multipolygons, drawn bottom -> top; first matching rule wins
+    - {class: ballast, match: {landuse: [railway]}}
+    - {class: construction, match: {landuse: [construction, brownfield]}}
+    - {class: parking, match: {amenity: [parking]}}
+    - {class: grass, match: {landuse: [grass, village_green, meadow, recreation_ground, cemetery], leisure: [park], natural: [grassland]}}
+    - {class: garden, match: {leisure: [garden], landuse: [flowerbed], natural: [scrub, shrubbery, heath]}}
+    - {class: pitch, match: {leisure: [pitch]}}
+    - {class: sand, match: {leisure: [playground]}}
+    - {class: plaza, match: {highway: [pedestrian, footway], place: [square], amenity: [marketplace]}, surface_class: {sett: cobble, cobblestone: cobble, unhewn_cobblestone: cobble}}
+    - {class: island, match: {"area:highway": [traffic_island]}}
+    - {class: platform, match: {railway: [platform], highway: [platform], public_transport: [platform]}}
+    - {class: water, match: {natural: [water], waterway: [riverbank], amenity: [fountain]}}
+    - {class: pier, match: {man_made: [pier]}}
+  roads:                        # highway=* lines -> class + carriageway width. Width: width tag > lanes x lane_m > width_m
+    lane_m: 3.1
+    surface_class: {sett: cobble, cobblestone: cobble, unhewn_cobblestone: cobble}   # vehicle roads only
+    types:                      # drawn in this order (later on top)
+      path: {class: footpath, width_m: 1.6}
+      track: {class: footpath, width_m: 2.5}
+      footway: {class: footpath, width_m: 2.0}
+      bridleway: {class: footpath, width_m: 2.0}
+      steps: {class: footpath, width_m: 2.0}
+      cycleway: {class: cycleway, width_m: 1.8}
+      pedestrian: {class: plaza, width_m: 6.0}
+      service: {class: road_minor, width_m: 3.5}
+      living_street: {class: road_minor, width_m: 5.0}
+      unclassified: {class: road, width_m: 5.5}
+      residential: {class: road, width_m: 6.0}
+      busway: {class: road, width_m: 6.5}
+      tertiary_link: {class: road, width_m: 4.5}
+      secondary_link: {class: road, width_m: 4.5}
+      primary_link: {class: road, width_m: 5.0}
+      tertiary: {class: road, width_m: 7.0}
+      secondary: {class: road, width_m: 8.0}
+      primary: {class: road, width_m: 10.0}
+      trunk: {class: road, width_m: 11.0}
+  service_width_m: {parking_aisle: 5.0, driveway: 3.0, alley: 3.0}
+  footway_class: {sidewalk: footpath, crossing: null}   # footway=crossing: no paving strip over the road
+  kerb: {class: kerb, roads: [road, road_minor, cobble], next_to: [paving, footpath, plaza, island, platform, grass, garden]}
+  markings:
+    class: marking
+    centre_types: [primary, secondary, tertiary, unclassified, primary_link, secondary_link, trunk]
+    centre_min_lanes: 2         # two-way roads with >= this many lanes (no lanes tag: centre_types only)
+    dash_m: 3.0                 # German urban dashed line: 3 m dash, 6 m gap (on screen >= dash_px)
+    gap_m: 6.0
+    dash_px: 3
+    zebra:                      # stripes parallel to the road, spaced along the walking direction
+      crossing: [zebra, marked, uncontrolled, traffic_signals]   # crossing=*
+      markings: [zebra, "yes", dashes, dots]                     # crossing:markings=* (any of these -> zebra)
+      not_markings: ["no"]
+      stripe_m: 0.5
+      gap_m: 0.5
+      min_px: 1                 # stripe + gap each at least this many screen px (north-south walks)
+      length_m: 3.0             # stripe length along the road
+      node_road_types: [primary, secondary, tertiary, residential, unclassified, living_street, service, primary_link, secondary_link, tertiary_link, busway]
+  tracks:                       # railway=* lines: rails 1 px, optional bed under them
+    tram: {gauge_m: 1.435}
+    light_rail: {gauge_m: 1.435}
+    rail: {gauge_m: 1.435, bed_m: 3.4}
+    narrow_gauge: {gauge_m: 1.0, bed_m: 2.6}
+  buffer_quad_segs: 3           # round road ends / joins: segments per quarter circle
 
 # 02_prepare_scene.
 scene:
@@ -359,6 +480,7 @@ qa:
   before_after:                 # qa_before_after.py --page <key>: out/qa/<key>/<id>_before.png vs current render
     trees: {title: "Trees", after: "After (trees)", hint: "Before = shader B. After = B + 3D trees from the Frankfurt tree cadastre (+ photo canopy blobs)."}
     colours: {title: "Colours", after: "After (vivid F)", hint: "Before = B with trees + facades. After = variant F: cleaner ground (lawn / street classes, photo trees painted over), blue water, warmer roofs, deeper tree greens, fewer red walls, new fixed palette."}
+    ground: {title: "Ground", after: "After (OSM ground)", hint: "Before = B (aerial photo ground). After = B with the ground drawn from OpenStreetMap: roads, kerbs, lane dashes, zebra crossings, plazas, grass, water, tram/rail tracks."}
     facades: {title: "Facades", after: "After (facades)", hint: "Before = B (+ trees on x21_y16 only). After = wall colours per building, window rows per storey, glass towers, sandstone churches (+ trees everywhere)."}
 
 # T9 + T40: local AI redraw via ComfyUI HTTP API (M4). Installed outside the repo (portable 7z,

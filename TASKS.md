@@ -48,10 +48,13 @@ Status: `todo` | `doing` | `done` | `blocked`. Who: `AI` = Claude, `H` = owner.
 - T35 `done` H — Owner judges enriched B; then T43 (shader vs AI) or other source. deps: T34
   - Owner compared B vs F as maps (2026-11-01): **B looks better**, F rejected. But B is "smudgy/dull" vs tiny.london's sharp, neat look. Diagnosis: buildings are crisp; the smudge is the ground (aerial photo: mottled noise, baked photo shadows → blue blotches) and flat grey roofs.
   - B is now `style.active`: plain `03_render.py` = B (EXRs in `out/render/`, PNG in `out/render/` + `out/styled/B/`), reproduces the old B pixel-exactly. F kept for reference: `--style F` (own EXRs in `out/render/F/`, `blender:` override = T34 wall_weights).
-- T36 `doing` AI — Clean ground from OpenStreetMap: flat drawn roads/sidewalks/plazas/grass/water, lane markings, crosswalks, tram tracks. deps: T35
+- T36 `done` AI — Clean ground from OpenStreetMap: flat drawn roads/sidewalks/plazas/grass/water, lane markings, crosswalks, tram tracks. deps: T35
+  - OSM via Overpass (ODbL, DATA_SOURCES) → `01` caches `data/raw/osm/`; `02` (`--osm-only` = fast redo) draws `pipeline/osm_ground.py` classes straight into each square's render window → `data/scene/<id>/ground_osm.png`; `shader_style` colours them (variant key `osm_ground`, colours/widths/rules in config `osm_ground`). Roads by type/width/lanes, kerbs, dashed centre/lane lines, zebras, plazas, cobbles, grass, water, piers, platforms, tram + rail tracks. No Blender re-render needed.
+  - Overlap x21_y16/x22_y16 mean diff 0.133/255 (was ~0.15). Pilot map B rebuilt (05+06), F tiles untouched. Page `qa_before_after.py --tiles x21_y16,x21_y15,x22_y15,x22_y16 --page ground` → `out/qa/ground.html`. Viewer credit + labels need a `07_serve.py` restart.
+  - Gotchas: >256 colours → ground drawn outside the P image; photo hint (`photo_hint`) tested, brings back smudge → off. Courtyards without OSM tags stay plain paving.
 - T37 `todo` AI — Roof detail: ridges, tile/slate hatching, flat-roof edges, rooftop boxes/skylights, solar panels. deps: T36
 - T38 `todo` AI — Facade detail: cornice/storey lines, balconies, varied window patterns, half-timber (Fachwerk) for Altstadt/Römer. deps: T37
-- T39 `todo` AI — Street life: cars on roads, trams on tracks, boats on the Main, lamps, benches, fountains, market parasols (from OSM where possible, deterministic). deps: T38
+- T39 `todo` AI — Static street details: parked cars, lamps, benches, fountains, market parasols, moored boats (from OSM where possible, deterministic). Moving traffic is NOT baked in (see T54). deps: T38
 - T3A `todo` H — Owner judges detailed B on the map. deps: T39
 
 ## M4 AI test
@@ -79,6 +82,7 @@ Status: `todo` | `doing` | `done` | `blocked`. Who: `AI` = Claude, `H` = owner.
   - OSD 6.1.1 vendored in `web/vendor/` (+ licence). `07_serve.py --district pilot` serves web/ + tiles, one port per style (config `viewer.ports`: B 8001, F 8002, host 127.0.0.1); `?style=X` overrides; tap the label = switch style keeping the view. Pixelated zoom (no smoothing, max 4×), credits bottom right.
   - Phone access: host `0.0.0.0` needs a firewall rule / tunnel → owner decides.
 - T53 `todo` AI — `pipeline/qa_contact_sheet.py` + seam score. deps: T50
+- T54 `todo` AI — Animated street life (later, owner idea 2026-11-01): moving cars on OSM roads, trams on tram tracks, boats on the Main, walking people — small pixel sprites drawn as an overlay in the viewer (canvas on top of OpenSeadragon, positions projected with common.render_frame math), not baked into tiles. deps: T52, T39
 
 ## M6 Deploy — on hold (DECISIONS D9)
 - T60 `todo` AI — `pipeline/08_deploy.py` (wrangler: R2 upload + Pages). deps: T52

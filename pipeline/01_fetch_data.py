@@ -6,6 +6,8 @@ Area = union of the squares' scene extents (common.render_frame).
   data/raw/lod2/index.json        cached GML envelopes (so each ZIP is inspected once)
   data/raw/dop20/<tile>.jpg/.jgw  1 km orthophoto tiles that touch the area
   data/raw/trees/<file>.csv       Baumkataster, whole city (one 17 MB CSV, T32; cut to squares in 02)
+  data/raw/osm/osm_<bbox>.json    OpenStreetMap ground features, one Overpass query per area (T36)
+  data/raw/osm/index.json         file -> bbox (EPSG:25832), so 02 finds the file covering a square
 """
 from __future__ import annotations
 
@@ -192,6 +194,45 @@ def fetch_trees(session: requests.Session, cfg: dict[str, Any], force: bool) -> 
     tmp.replace(dest)
 
 
+def fetch_osm(session: requests.Session, cfg: dict[str, Any], area: Bbox, force: bool) -> None:
+    """One Overpass query for the whole area (be polite: cached, never per square). Skips if a cached file covers it."""
+    from pyproj import Transformer
+
+    oc = cfg["osm"]
+    out = path(cfg, "raw") / "osm"
+    out.mkdir(parents=True, exist_ok=True)
+    index_path = out / "index.json"
+    index: dict[str, list[float]] = json.loads(index_path.read_text("utf-8")) if index_path.exists() else {}
+    m = oc["margin_m"]
+    box = (math.floor(area[0] - m), math.floor(area[1] - m), math.ceil(area[2] + m), math.ceil(area[3] + m))
+    cover = [f for f, b in index.items() if b[0] <= area[0] and b[1] <= area[1] and b[2] >= area[2] and b[3] >= area[3]]
+    if cover and not force and (out / cover[0]).exists():
+        print(f"  skip {cover[0]} (covers area)")
+        return
+    tr = Transformer.from_crs(cfg["crs"], "EPSG:4326", always_xy=True)
+    lons, lats = tr.transform([box[0], box[2], box[0], box[2]], [box[1], box[1], box[3], box[3]])
+    bb = f"{min(lats):.6f},{min(lons):.6f},{max(lats):.6f},{max(lons):.6f}"
+    name = "osm_{}_{}_{}_{}.json".format(*box)
+    print(f"  overpass query, bbox {bb}")
+    for i, url in enumerate(oc["overpass_urls"]):  # one query; next mirror only if the server is busy / down
+        try:
+            r = session.post(url, data={"data": oc["query"].replace("{bbox}", bb)},
+                             headers={"User-Agent": oc["user_agent"]}, timeout=oc["timeout_s"])
+            r.raise_for_status()
+            break
+        except requests.RequestException as e:
+            print(f"  {url}: {e}")
+            if i == len(oc["overpass_urls"]) - 1:
+                raise
+    n = len(r.json()["elements"])  # fails loudly on an error page
+    tmp = out / f"{name}.part"
+    tmp.write_bytes(r.content)
+    tmp.replace(out / name)
+    index[name] = list(box)
+    index_path.write_text(json.dumps(index, indent=1), "utf-8")
+    print(f"  {name}: {n} elements, {len(r.content) / 1e6:.1f} MB")
+
+
 def main() -> int:
     args = base_args(__doc__.splitlines()[0]).parse_args()
     cfg = load_config()
@@ -207,6 +248,8 @@ def main() -> int:
         if cfg["trees"]["cadastre"]["enabled"]:
             print("Trees:")
             fetch_trees(session, cfg, args.force)
+        print("OSM:")
+        fetch_osm(session, cfg, area, args.force)
     print("done")
     return 0
 

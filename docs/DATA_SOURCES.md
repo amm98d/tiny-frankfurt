@@ -47,6 +47,17 @@ Verified 2026-10-31. No login, no captcha, free.
 - License: **Datenlizenz Deutschland – Namensnennung 2.0** (dl-de/by-2.0). Free, attribution required:
   "Baumkataster: Stadt Frankfurt am Main, Grünflächenamt (dl-de/by-2.0)".
 
+## OpenStreetMap (ground, T36) — verified 2026-11-01
+- Overpass API `https://overpass-api.de/api/interpreter` (mirror `overpass.private.coffee` as fallback), POST, no sign-up.
+  Query in config `osm.query` (roads, railways, landuse/leisure/natural areas, parking, squares, water, piers, crossing nodes).
+- 01 sends **one** query per fetch area (squares' scene extents + 50 m), caches raw JSON in `data/raw/osm/`
+  (`index.json` = file -> bbox). Pilot: 11,897 elements, 7.5 MB. First try got 504 (busy) → retry/mirror.
+- Alternative for big areas: Geofabrik `hessen-latest.osm.pbf` (no sign-up) — not needed yet.
+- License: **ODbL 1.0**. Credit "© OpenStreetMap contributors" (in the viewer credits). Derived tiles = "produced work":
+  credit is enough; the raw OSM data stays local (not in git).
+- Gotchas: Main riverbank = `natural=water` multipolygon (relation 3893485); German signal crossings are mostly
+  `crossing:markings=dashes` (drawn as zebra for the look, config `osm_ground.markings.zebra`).
+
 ## License
 - §18 HVGG (since 30.09.2021): any use allowed, no conditions
   ([Nutzungsbedingungen](https://gds.hessen.de/INTERSHOP/web/WFS/HLBG-Geodaten-Site/de_DE/-/EUR/ViewTemplate-View?Template=content%2Fmain_agb&SelectedMenuItem=Nutzungsbedingungen)).

@@ -4,8 +4,10 @@ Reads data/raw/{lod2,dop20}. Writes per square to data/scene/<id>/:
   buildings.obj/.mtl  roof + wall polygons, local coords (metres, origin = square centre, z up)
   ground.jpg          orthophoto covering the scene extent, grown to a global JPEG block grid (north up)
   trees.json          stylized-tree list (T32): cadastre trees (+ optional DOP20 canopy blobs)
+  ground_osm.png/.json  T36: OSM ground class ids IN THE RENDER WINDOW (osm_ground.py) + class names, counts
   meta.json           origin, extent, counts, params (written last = square done)
 Scene extent = ground the square's render can see, incl. tall buildings leaning in (common.render_frame).
+--osm-only: only (re)draw ground_osm.* (fast; buildings / photo / trees untouched).
 """
 from __future__ import annotations
 
@@ -22,6 +24,8 @@ from typing import Any
 
 import numpy as np
 import pyvips
+
+import osm_ground
 from PIL import Image, ImageDraw
 
 from common import Bbox, base_args, intersects, load_config, path, render_frame, resolve_squares, square_bbox, union_bbox
@@ -257,13 +261,35 @@ def write_trees(cfg: dict[str, Any], cadastre: list[Tree], inside: list[Building
     return counts
 
 
+def write_osm_ground(cfg: dict[str, Any], s: str, d: Path) -> None:
+    """T36: OSM ground class ids in the square's render window -> ground_osm.png (+ .json, written last)."""
+    frame = render_frame(cfg, s)
+    osm = osm_ground.load_osm(osm_ground.find_osm(path(cfg, "raw") / "osm", frame["ground_extent"]), cfg["crs"])
+    ids, names, counts = osm_ground.rasterize(cfg, frame, osm)
+    (d / "ground_osm.json").unlink(missing_ok=True)
+    Image.fromarray(ids, "L").save(d / "ground_osm.png", optimize=True)
+    info = {"classes": names, "px_window": frame["px_window"], "counts": counts}
+    (d / "ground_osm.json").write_text(json.dumps(info, indent=1), "utf-8")
+    print(f"{s}: OSM ground {counts}")
+
+
 def main() -> int:
-    args = base_args(__doc__.splitlines()[0]).parse_args()
+    ap = base_args(__doc__.splitlines()[0])
+    ap.add_argument("--osm-only", action="store_true", help="only (re)draw ground_osm.* (T36)")
+    args = ap.parse_args()
     cfg = load_config()
     sc, fc = cfg["scene"], cfg["fetch"]
     out_root = path(cfg, "scene")
 
     squares = resolve_squares(cfg, args)
+    osm_on = cfg["osm_ground"]["enabled"]
+    if osm_on:
+        for s in squares:
+            if args.force or args.osm_only or not (out_root / s / "ground_osm.json").exists():
+                (out_root / s).mkdir(parents=True, exist_ok=True)
+                write_osm_ground(cfg, s, out_root / s)
+    if args.osm_only:
+        return 0
     want = ["meta.json"] + (["trees.json"] if cfg["trees"]["cadastre"]["enabled"] else [])
     todo = [s for s in squares if args.force or not all((out_root / s / f).exists() for f in want)]
     for s in sorted(set(squares) - set(todo)):
