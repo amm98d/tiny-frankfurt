@@ -95,6 +95,7 @@ style:
       roof_detail: {light: 1.05, chroma: 1.1, outline_darken: 0.6}   # T37: roofs drawn by shader_style.roof_detail (config roofs), outside the palette
       roof_objects: {light: 1.0, chroma: 1.1, outline_darken: 0.6}   # T37: own colours for 3D rooftop boxes + solar
       facade_detail: {light: 1.0, chroma: 1.1, outline_darken: 0.6}  # T38: walls drawn by shader_style.facade_detail (config facades), outside the palette
+      street: {light: 1.0, chroma: 1.1, outline_darken: 0.7}   # T39: 3D street objects + 2D sprites (config street), drawn last
     C:
       label: "B at 2x2 px blocks (chunkier)"
       pixel: 2
@@ -216,12 +217,13 @@ tiles:
 # overrides the port's style. host 127.0.0.1 = this PC only (0.0.0.0 = LAN, may trigger a firewall popup).
 viewer:
   host: "127.0.0.1"
-  ports: {B2: 8001, B: 8002}     # before/after T38: B2 = B frozen before facade detail (T37), B = active
+  ports: {B3: 8001, B: 8002}     # before/after T39: B3 = B frozen before street details (T38), B = active
   styles:                        # label shown in the corner; tap it to switch style in place
     B0: "Before: photo ground"   # frozen pre-T36 PNGs (out/styled/B0)
     B1: "Before: no roof detail (T36)"   # frozen pre-T37 PNGs (out/styled/B1)
     B2: "Before: no facade detail (T37)"   # frozen pre-T38 PNGs (out/styled/B2)
-    B: "After: facades + landmarks (T38)"
+    B3: "Before: no street details (T38)"   # frozen pre-T39 PNGs (out/styled/B3)
+    B: "After: street details (T39)"
     F: "F: vivid (rejected, T34)"
   max_zoom_pixel_ratio: 4        # max zoom = 4 screen px per map px (pixelated, no smoothing)
   background: "#1b1b1b"
@@ -281,6 +283,28 @@ osm:
     nwr["amenity"="place_of_worship"]({bbox});
     );
     out body geom;
+  # T39: third cached query (file prefix "street"): street furniture + things that sit on the street
+  # (lamps, benches, bins, bollards, bike racks, stops + shelters, fountains, cafes with outdoor seating, piers,
+  # moorings). 02 places static objects from it (pipeline/osm_street.py -> data/scene/<id>/street.json).
+  street_query: >-
+    [out:json][timeout:240];
+    (
+    node["highway"~"^(street_lamp|bus_stop)$"]({bbox});
+    node["amenity"~"^(bench|waste_basket|recycling|bicycle_parking|fountain|drinking_water|cafe|restaurant|bar|pub|ice_cream|biergarten|shelter|taxi|charging_station|bicycle_rental)$"]({bbox});
+    node["leisure"="picnic_table"]({bbox});
+    node["barrier"~"^(bollard|planter)$"]({bbox});
+    nwr["public_transport"~"^(platform|stop_position)$"]({bbox});
+    node["railway"~"^(tram_stop|platform)$"]({bbox});
+    nwr["shelter_type"]({bbox});
+    nwr["amenity"~"^(cafe|restaurant|bar|pub|ice_cream|biergarten|bicycle_parking|fountain|shelter)$"]["outdoor_seating"]({bbox});
+    nwr["man_made"~"^(pier|street_cabinet|advertising)$"]({bbox});
+    nwr["advertising"]({bbox});
+    nwr["leisure"~"^(marina|slipway)$"]({bbox});
+    nwr["mooring"]({bbox});
+    nwr["waterway"="dock"]({bbox});
+    nwr["amenity"="ferry_terminal"]({bbox});
+    );
+    out body geom;
 
 # T36: ground drawn from OSM (pipeline/osm_ground.py). 02 rasterizes each square IN THE RENDER WINDOW
 # (same pixels as the render, world z=0 projected with the frozen camera) to data/scene/<id>/ground_osm.png
@@ -311,6 +335,7 @@ osm_ground:
     rail: "#55575c"             # tram + train rails
     kerb: "#717479"             # road edge next to paving
     marking: "#f3f2ec"          # lane lines, zebra stripes
+    fountain_rim: "#ece6d8"     # T39: light stone basin rim
   base: "paving"
   skip: {tunnel: ["yes", "building_passage", "culvert"], bridge: ["yes", "viaduct", "boardwalk", "movable"], indoor: ["yes"]}  # + layer < 0
   areas:                        # closed ways / multipolygons, drawn bottom -> top; first matching rule wins
@@ -374,6 +399,7 @@ osm_ground:
     rail: {gauge_m: 1.435, bed_m: 3.4}
     narrow_gauge: {gauge_m: 1.0, bed_m: 2.6}
   buffer_quad_segs: 3           # round road ends / joins: segments per quarter circle
+  fountains: {rim_class: fountain_rim, rim_m: 0.7, radius_m: 2.2, max_diameter_m: 16}   # T39: nodes = disc (diameter tag or 2 x radius_m)
 
 # 02_prepare_scene.
 scene:
@@ -620,6 +646,105 @@ roofs:
   flat:
     rim_dl: 0.07                # light 1 px inner border (parapet)
 
+# T39: static street details (moving traffic = T54, viewer overlay). pipeline/osm_street.py places every object
+# ONCE over the whole cached OSM file (ground + street + buildings queries, + cadastre trees), so an object only
+# depends on global data: same objects in every square. 02 writes data/scene/<id>/street.json (objects in its extent).
+# Every choice = crc32 hash of a global key (way id + slot, rounded position) -> deterministic, seam-safe.
+# 3D (Blender, class "street" via AOV so, real shadows + occlusion): cars, shelters, parasols, boats, ad columns.
+# 2D (shader_style.street_sprites, depth-tested against the EXR -> buildings / trees / cars hide them): lamps, benches,
+# bins, bollards, bike racks. Scale: 1 m east-west = 2.8 px, 1 m north-south = 1.5 px, 1 m up = 2.5 px.
+street:
+  enabled: true
+  so_min: 0.3                   # EXR AOV so above this = street-object pixel (lower = fatter AA rims)
+  so_pure: 0.97                 # ... and above this = fully covered (its colour fills the AA rim around it)
+  fill_px: 2                    # rim pixels take the colour of a pure object pixel up to this far
+  extent_margin_m: 30           # 02: objects whose centre is this close to a square's scene extent go into its street.json
+  clear:                        # cars never touch these (footprint test)
+    rail_m: 1.0                 # tram / rail track: gauge/2 + this
+    crossing_m: 4.0             # crossing nodes / crossing ways
+    junction_m: 7.0             # node shared by 2+ drivable ways (corners)
+    end_m: 4.0                  # first / last metres of each way
+    stop_m: 10.0                # bus / tram stop positions
+    platform_m: 0.5
+  drivable: [primary, secondary, tertiary, unclassified, residential, living_street, service, primary_link, secondary_link, tertiary_link, busway]
+  cars:
+    size_m: {length: [4.1, 4.8], width: 1.8, body_h: 0.85, cabin_h: 0.5, wheel_h: 0.2, cabin: [0.4, 0.48], cabin_off: -0.05}
+    van: {share: 0.07, length: 5.3, width: 2.0, body_h: 2.0, hex: ["#eeeeea", "#c9ccd0"]}
+    hex: ["#eeeeea", "#2a2c30", "#b9bdc1", "#6f747b", "#2f4a78", "#b53a32", "#4f7fb8", "#3f6b4c", "#cdbf9c", "#e2c24a"]
+    weights: [7, 5, 5, 4, 3, 3, 3, 1.5, 1, 1]
+    glass_hex: "#55687c"
+    wheel_hex: "#25272b"
+    pitch_m: {parallel: 5.9, diagonal: 3.0, perpendicular: 2.6}   # slot spacing along the kerb / aisle
+    depth_m: {parallel: 2.0, diagonal: 4.6, perpendicular: 4.9}   # space a parked car takes across the kerb
+    occupancy: {street: 0.72, lot: [0.55, 0.85], fallback: 0.3}   # share of slots with a car (lot: per lot, seeded)
+    kerb_gap_m: 0.25
+    # parking:<side> (new scheme) / parking:lane:<side> (old scheme) value -> where the row sits
+    lane: [lane, marked, "yes", parallel, diagonal, perpendicular]   # inside the carriageway, at the kerb
+    half_on_kerb: [half_on_kerb, painted_area_only]
+    on_kerb: [on_kerb, shoulder]
+    street_side: [street_side]  # bays beside the road (often also mapped as amenity=parking areas -> deduped)
+    fallback_types: [residential, living_street]   # no parking tags at all -> sparse parallel parking, both sides
+    fallback_service: ["", alley]                  # + highway=service with these service=* values ("" = untagged)
+    lot_skip: {parking: [underground, multi-storey, rooftop, garage_boxes, carports], building: ["*"]}
+    lot_min_m2: 40
+    lot_margin_m: 0.3           # stalls keep this far inside the lot outline
+    aisle_m: 6.0                # rect layout (no parking_aisle ways): [stall row][aisle][stall row] modules
+    stall_m: [2.5, 5.0]
+    parallel_max_m: 3.6         # lot / strip narrower than this: one parallel row
+    single_max_m: 8.0           # narrower than this: one perpendicular row
+  lamps:                        # 2D: 1 px post, head on top (lit=no roads get none)
+    height_m: 6.0
+    post_hex: "#4a4f57"
+    head_hex: ["#2f343b", "#f4efd8"]   # head pixels bottom -> top: dark housing, light glass
+    fallback_types: [primary, secondary, tertiary, unclassified, residential, living_street, primary_link, secondary_link, tertiary_link]
+    spacing_m: 32               # fallback: both sides, staggered, only where no OSM lamp within osm_radius_m
+    osm_radius_m: 40
+    offset_m: 0.7               # behind the kerb
+    clear_m: 6.0                # min distance between lamps
+  sprites:                      # 2D small things: stack = colours bottom -> top (1 px each), drawn every every_px along len_m
+    bench: {len_m: 1.8, stack: ["#5b4636", "#a8774c"], every_px: 1}
+    picnic_table: {len_m: 1.8, stack: ["#5b4636", "#a8774c"], every_px: 1}
+    waste_basket: {len_m: 0.0, stack: ["#2f4a3a", "#3f6650", "#9aa39d"], every_px: 1}
+    recycling: {len_m: 2.0, stack: ["#2f4a3a", "#3f6650", "#3f6650"], every_px: 1}
+    bollard: {len_m: 0.0, stack: ["#4a4f57", "#d6d8da"], every_px: 1}
+    street_cabinet: {len_m: 1.0, stack: ["#7d857f", "#a7aea8"], every_px: 1}
+    drinking_water: {len_m: 0.0, stack: ["#2f5d7a", "#4f86b0"], every_px: 1}
+    bicycle_parking: {len_m: 0.8, max_m: 8.0, default_capacity: 6, stack: ["#3b3f45", "#8a9096"], every_px: 2, bike_share: 0.5, bike_hex: ["#b53a32", "#2f4a78", "#2a2c30", "#3f6b4c", "#d6d8da"]}
+  sprite_depth_tol_m: 0.6       # sprite pixel drawn if the scene there is not nearer than this
+  face_m: 25                    # benches / racks / shelters face the nearest way within this
+  shelters:                     # 3D bus / tram shelter: glass back wall + roof slab
+    size_m: [4.2, 1.6, 2.5]     # length, depth, height
+    roof_m: 0.22
+    roof_hex: ["#3d4a52", "#5c6b73"]
+    glass_hex: "#a9c4d4"
+    dedupe_m: 10
+  columns: {radius_m: 0.6, height_m: 2.8, cap_m: 0.3, sides: 10, hex: ["#e6dcc2", "#d9c27c", "#c9d6c6", "#e8b8a0"], cap_hex: "#3f5a4a"}   # advertising=column (Litfaßsäule)
+  parasols:
+    size_m: 2.8                 # square canopy side
+    height_m: [2.2, 2.65]       # rim, apex
+    skirt_m: 0.2
+    hex: ["#f4f1e8", "#efe2c4", "#b53a32", "#3f6b4c", "#2f4a78", "#e2c24a", "#d9774a"]
+    cafe: {amenity: [cafe, restaurant, bar, pub, ice_cream, biergarten], count: [1, 3], spacing_m: 3.4, max_m: 18}
+    plazas:                     # market / cafe parasols on named OSM squares, in a band along the edges (centre stays open)
+      names: ["Römerberg", "Paulsplatz"]
+      cell_m: 4.5               # world grid, global origin
+      chance: 0.42
+      band_m: [2.5, 11.0]       # distance from the plaza outline
+      jitter_m: 0.4
+      tree_clear_m: 1.5         # + crown radius (cadastre trees)
+      fountain_clear_m: 6.0
+  boats:                        # 3D: hull (pointed bow) + deck + cabin (glass band + white roof)
+    hull_h_m: 1.1
+    gap_m: 0.6                  # boat <-> pier
+    water_margin_m: 0.8         # whole hull inside OSM water, shrunk by this
+    glass_hex: "#33404f"
+    tour: {length_m: [38, 52], width_m: 8.2, cabin: [0.12, 0.78], glass_m: 1.6, roof_m: 0.35, hull_hex: ["#f2f2ee", "#2f4a78"], deck_hex: "#c8b79a", cabin_hex: "#f2f2ee", min_pier_m: 25}
+    small: {length_m: [7, 11], width_m: 2.7, cabin: [0.45, 0.85], glass_m: 0.0, roof_m: 0.9, hull_hex: ["#f2f2ee", "#b53a32", "#2f4a78", "#3f6b4c"], deck_hex: "#b59a78", cabin_hex: "#f2f2ee"}
+    snap_m: 25                  # mooring lines: boat goes to the floating spot closest to the quay within this
+    moorings:                   # hand-picked quays (EPSG:25832), boats laid along from -> to
+      - {from: [477330, 5550772], to: [477560, 5550800], kind: tour, gap_m: 6}
+      - {from: [477090, 5550720], to: [477230, 5550750], kind: tour, gap_m: 8}
+
 # QA images.
 qa:
   preview_m_per_px: 1.0
@@ -647,6 +772,10 @@ qa:
       spots: {"Römerberg": [2180, 820, 300, 200], "Neue Altstadt (Fachwerk)": [2380, 760, 300, 200], "Dom": [2650, 700, 300, 200],
               "Paulskirche": [1850, 750, 300, 200], "Towers": [300, 480, 300, 200], "Residential block": [1380, 1040, 300, 200],
               "Eiserner Steg": [2330, 1230, 300, 200]}}
+    street: {title: "Street details", after: "After (T39)", hint: "Before = B with facade detail (T38). After = static street details: parked cars (OSM parking tags, parking lots, sparse fallback), lamps, benches, bins, bollards, bike racks, bus/tram shelters, advertising columns, café + market parasols (Römerberg, Paulsplatz), fountain rims, moored boats on the Main.",
+      spots: {"Römerberg": [2130, 780, 300, 200], "Paulsplatz": [1820, 730, 300, 200], "Parking lot + street": [2150, 560, 300, 200],
+              "Parked cars (courtyards)": [1850, 1050, 300, 200], "River bank with boats": [2050, 1150, 300, 200],
+              "Mainkai (boats, lamps)": [2750, 1080, 300, 200], "Tram stop": [560, 1340, 300, 200]}}
     facades: {title: "Facades", after: "After (facades)", hint: "Before = B (+ trees on x21_y16 only). After = wall colours per building, window rows per storey, glass towers, sandstone churches (+ trees everywhere)."}
 
 # T9 + T40: local AI redraw via ComfyUI HTTP API (M4). Installed outside the repo (portable 7z,

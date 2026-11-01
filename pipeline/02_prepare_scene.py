@@ -6,9 +6,10 @@ Reads data/raw/{lod2,dop20}. Writes per square to data/scene/<id>/:
   trees.json          stylized-tree list (T32): cadastre trees (+ optional DOP20 canopy blobs)
   ground_osm.png/.json  T36: OSM ground class ids IN THE RENDER WINDOW (osm_ground.py) + class names, counts
   facade_styles.json  T38: building id -> [facade class/style, forced] from OSM building tags + overrides (osm_buildings.py)
+  street.json         T39: static street objects (cars, lamps, benches, shelters, parasols, boats, ...) in the extent (osm_street.py)
   meta.json           origin, extent, counts, params (written last = square done)
 Scene extent = ground the square's render can see, incl. tall buildings leaning in (common.render_frame).
---osm-only: only (re)draw ground_osm.* + facade_styles.json (fast; buildings / photo / trees untouched).
+--osm-only: only (re)draw ground_osm.* + facade_styles.json + street.json (fast; buildings / photo / trees untouched).
 """
 from __future__ import annotations
 
@@ -28,6 +29,7 @@ import pyvips
 
 import osm_buildings
 import osm_ground
+import osm_street
 from PIL import Image, ImageDraw
 
 from common import Bbox, base_args, intersects, load_config, path, render_frame, resolve_squares, square_bbox, union_bbox
@@ -281,6 +283,23 @@ def write_facade_styles(cfg: dict[str, Any], s: str, d: Path) -> None:
     print(f"{s}: facade styles {osm_buildings.write(cfg, d, src)}")
 
 
+def write_street(cfg: dict[str, Any], s: str, d: Path) -> None:
+    """T39: street objects (placed once per cached OSM file, osm_street.py) whose centre is near this square's extent."""
+    raw = path(cfg, "raw") / "osm"
+    ext = render_frame(cfg, s)["ground_extent"]
+    srcs = [osm_ground.find_osm(raw, ext, k) for k in ("osm", "street", "buildings")]
+    idx = json.loads((raw / "index.json").read_text("utf-8"))
+    fb = tuple(idx[srcs[0].name])
+    trees = load_cadastre(cfg, fb) if cfg["trees"]["cadastre"]["enabled"] else []
+    t = cfg["trees"]
+    tarr = np.array([(x, y, dd * t["crown_scale"] / 2) for x, y, dd, _, _ in trees], np.float64).reshape(-1, 3)
+    objs = osm_street.place_all(cfg, *srcs, tarr)
+    m = cfg["street"]["extent_margin_m"]
+    mine = [o for o in objs if ext[0] - m <= o["x"] < ext[2] + m and ext[1] - m <= o["y"] < ext[3] + m]
+    (d / "street.json").write_text(json.dumps({"objects": mine}, separators=(",", ":")), "utf-8")
+    print(f"{s}: street objects {osm_street.counts(mine)}")
+
+
 def main() -> int:
     ap = base_args(__doc__.splitlines()[0])
     ap.add_argument("--osm-only", action="store_true", help="only (re)draw ground_osm.* (T36)")
@@ -302,6 +321,12 @@ def main() -> int:
             d = out_root / s
             if (d / "meta.json").exists() and (args.force or args.osm_only or not (d / "facade_styles.json").exists()):
                 write_facade_styles(cfg, s, d)
+    if cfg.get("street", {}).get("enabled"):
+        for s in squares:
+            d = out_root / s
+            if args.force or args.osm_only or not (d / "street.json").exists():
+                d.mkdir(parents=True, exist_ok=True)
+                write_street(cfg, s, d)
     if args.osm_only:
         return 0
     want = ["meta.json"] + (["trees.json"] if cfg["trees"]["cadastre"]["enabled"] else [])

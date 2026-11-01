@@ -8,6 +8,7 @@ Area = union of the squares' scene extents (common.render_frame).
   data/raw/trees/<file>.csv       Baumkataster, whole city (one 17 MB CSV, T32; cut to squares in 02)
   data/raw/osm/osm_<bbox>.json    OpenStreetMap ground features, one Overpass query per area (T36)
   data/raw/osm/buildings_<bbox>.json  OSM building outlines + tags (T38 facade styles / landmarks)
+  data/raw/osm/street_<bbox>.json  OSM street furniture, stops, cafes, piers, moorings (T39 street details)
   data/raw/osm/index.json         file -> bbox (EPSG:25832), so 02 finds the file covering a square
 """
 from __future__ import annotations
@@ -253,6 +254,7 @@ def main() -> int:
         print("OSM:")
         fetch_osm(session, cfg, area, args.force)
         fetch_osm(session, cfg, area, args.force, "buildings_query", "buildings")  # T38 facade styles
+        fetch_osm(session, cfg, area, args.force, "street_query", "street")  # T39 street details
     print("done")
     return 0
 

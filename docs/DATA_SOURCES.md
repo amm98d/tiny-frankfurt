@@ -52,6 +52,7 @@ Verified 2026-10-31. No login, no captcha, free.
   Query in config `osm.query` (roads, railways, landuse/leisure/natural areas, parking, squares, water, piers, crossing nodes).
 - 01 sends **one** query per fetch area (squares' scene extents + 50 m), caches raw JSON in `data/raw/osm/`
   (`index.json` = file -> bbox). Pilot: 11,897 elements, 7.5 MB. First try got 504 (busy) → retry/mirror.
+- T39: third query `osm.street_query` (prefix `street`): lamps, benches, bins, bollards, bike parking, stops/shelters, cafes, ad columns, piers. Pilot: 3,712 elements, 1.1 MB.
 - Alternative for big areas: Geofabrik `hessen-latest.osm.pbf` (no sign-up) — not needed yet.
 - License: **ODbL 1.0**. Credit "© OpenStreetMap contributors" (in the viewer credits). Derived tiles = "produced work":
   credit is enough; the raw OSM data stays local (not in git).

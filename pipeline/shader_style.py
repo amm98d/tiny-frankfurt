@@ -18,7 +18,7 @@ from PIL import Image, ImageFilter
 
 from common import ROOT, view_axes
 
-GROUND, ROOF, WALL, TREE, ROOFOBJ = 1, 2, 3, 4, 5  # MAT_INDEX in blender/render_square.py (ROOFOBJ: from AOV ro)
+GROUND, ROOF, WALL, TREE, ROOFOBJ, STREET = 1, 2, 3, 4, 5, 6  # MAT_INDEX in blender/render_square.py (ROOFOBJ: AOV ro, STREET: AOV so)
 LUMA = np.array([0.2126, 0.7152, 0.0722], np.float32)
 Passes = dict[str, np.ndarray]
 
@@ -46,6 +46,8 @@ def load_passes(exr: Path) -> Passes:
             out[name] = ch[f"{name}.X"]
     if "ro.X" in ch:  # T37 rooftop objects: mat = roof + ro = 1 (class ROOFOBJ set in stylize)
         out["ro"] = ch["ro.X"]
+    if "so.X" in ch:  # T39 street objects: mat = ground + so = 1 (class STREET set in stylize)
+        out["so"] = ch["so.X"]
     return out
 
 
@@ -87,7 +89,7 @@ def downsample(p: Passes, frame: dict[str, Any], f: int) -> Passes:
     out = {k: blocks(p[k]).mean(2) for k in ("albedo", "light", "depth", "normal")}
     out["normal"] /= np.maximum(np.linalg.norm(out["normal"], axis=-1, keepdims=True), 1e-6)
     m = blocks(p["mat"])
-    counts = np.stack([(m == c).sum(2) for c in (GROUND, ROOF, WALL, TREE, ROOFOBJ)], -1)
+    counts = np.stack([(m == c).sum(2) for c in (GROUND, ROOF, WALL, TREE, ROOFOBJ, STREET)], -1)
     out["mat"] = (counts.argmax(-1) + 1).astype(np.int8)  # majority class per block
     return out
 
@@ -148,7 +150,7 @@ def shade(p: Passes, v: dict[str, Any], render: dict[str, Any]) -> np.ndarray:
     if v.get("ground"):  # T34: photo colours already done by vivid_albedo()
         alb = p["albedo"]
     else:
-        own = (WALL, TREE, ROOFOBJ, GROUND) if v.get("osm_ground") else (WALL, TREE, ROOFOBJ)  # T36: OSM ground keeps its config colours
+        own = (WALL, TREE, ROOFOBJ, STREET, GROUND) if v.get("osm_ground") else (WALL, TREE, ROOFOBJ, STREET)  # T36: OSM ground keeps its config colours
         keep = np.isin(p["mat"], own)[..., None]  # walls + trees keep their config colour, only photo colours are boosted
         alb = snap_roofs(np.where(keep, p["albedo"], adjust(p["albedo"], v)), p["mat"], v["roof_palette"])
     return alb * lit[..., None] * tint
@@ -1030,6 +1032,179 @@ def roof_detail(rgb: np.ndarray, p: Passes, frame: dict[str, Any], cfg: dict[str
     return rgb
 
 
+# --- T39: street objects + sprites -------------------------------------------------------------
+
+
+def street_hexes(cfg: dict[str, Any]) -> list[str]:
+    """Every colour Blender can write on a 3D street object (AA pixels snap back to one of them)."""
+    sc = cfg["street"]
+    c = sc["cars"]
+    hx = [*c["hex"], *c["van"]["hex"], c["glass_hex"], c["wheel_hex"], *sc["shelters"]["roof_hex"], sc["shelters"]["glass_hex"],
+          *sc["columns"]["hex"], sc["columns"]["cap_hex"], *sc["parasols"]["hex"], sc["boats"]["glass_hex"]]
+    for k in ("tour", "small"):
+        b = sc["boats"][k]
+        hx += [*b["hull_hex"], b["deck_hex"], b["cabin_hex"]]
+    return list(dict.fromkeys(hx))
+
+
+def toon(light: np.ndarray, v: dict[str, Any], render: dict[str, Any]) -> tuple[np.ndarray, np.ndarray]:
+    """(light band index into band_levels, linear multiplier (N, 3)) for diffuse-light values, as shade()."""
+    amb, sun = light_levels(render)
+    s = np.clip((light - amb) / sun, 0, v["light_max"])
+    if v["bands"]:
+        s = np.round(s * v["bands"]) / v["bands"]
+    lit = v["ambient"] + (1 - v["ambient"]) * s
+    tint = 1 + (np.array(v["shadow_tint"], np.float32) - 1) * np.clip(1 - s, 0, 1)[:, None]
+    return np.abs(s[:, None] - band_levels(v)[None]).argmin(1), lit[:, None] * tint
+
+
+def nearest_colour(rgb8: np.ndarray, cand8: np.ndarray, chroma_w: float, chunk: int = 200_000) -> np.ndarray:
+    """Index of the nearest candidate colour (Oklab, chroma weighted) per pixel, no LUT (any number of colours)."""
+    w = np.array([1, chroma_w, chroma_w], np.float32)
+    c = oklab(cand8) * w
+    out = np.empty(len(rgb8), np.int64)
+    for i in range(0, len(rgb8), chunk):
+        x = oklab(rgb8[i : i + chunk]) * w
+        out[i : i + chunk] = ((x[:, None] - c[None]) ** 2).sum(-1).argmin(1)
+    return out
+
+
+def street_detail(rgb: np.ndarray, p: Passes, frame: dict[str, Any], cfg: dict[str, Any], v: dict[str, Any],
+                  sd: dict[str, Any]) -> np.ndarray:
+    """T39: 3D street objects (class STREET) drawn last, outside the palette: toon-shaded albedo snapped to the
+    nearest street colour at its light band (class_palette), drawn with sd light/chroma.
+
+    Tiny objects are mostly anti-aliased rim: rim pixels (so < pure) take the colour index of the nearest pure
+    object pixel (up to fill_px away), so cars stay flat colours instead of ground-mixed speckle. Outline only on
+    the silhouette (street pixel next to a non-street pixel), drawn as the colour's darker twin (no inner creases).
+    """
+    sel = p["mat"] == STREET
+    ys, xs = np.nonzero(sel)
+    if not len(ys):
+        return rgb
+    sc = cfg["street"]
+    match, shown, line = class_palette(street_hexes(cfg), v, sd)
+    _, k = toon(p["light"][ys, xs], v, cfg["render"])
+    shaded = (srgb(p["albedo"][ys, xs] * k) * 255 + 0.5).astype(np.uint8)
+    idx = nearest_colour(shaded, np.array([hex_rgb(h) for h in match], np.uint8), cfg["style"]["palette_chroma_weight"])
+    img = np.full(sel.shape, -1, np.int64)
+    pure = p["so"][ys, xs] >= sc["so_pure"]
+    img[ys[pure], xs[pure]] = idx[pure]
+    for _ in range(sc["fill_px"]):  # grow pure colours into the rim, 4-neighbours in fixed order (deterministic)
+        todo = sel & (img < 0)
+        if not todo.any():
+            break
+        for dy, dx in ((0, -1), (0, 1), (-1, 0), (1, 0)):
+            nb = neighbour(img, dy, dx)
+            put = todo & (img < 0) & (nb >= 0)
+            img[put] = nb[put]
+    got = img[ys, xs]
+    idx = np.where(got >= 0, got, idx)
+    px = shown[idx]
+    e = np.zeros(len(ys), bool)
+    for dy, dx in ((0, -1), (0, 1), (-1, 0), (1, 0)):
+        e |= ~neighbour(sel, dy, dx)[ys, xs]
+    px[e] = line[idx[e]]
+    rgb = rgb.copy()
+    rgb[ys, xs] = px
+    return rgb
+
+
+def street_sprites(rgb: np.ndarray, p: Passes, frame: dict[str, Any], cfg: dict[str, Any], v: dict[str, Any],
+                   sd: dict[str, Any]) -> np.ndarray:
+    """T39: 2D street things (lamps, benches, bins, bollards, bike racks, ...) from data/scene/<id>/street.json.
+
+    Each is a few 1-px columns standing on its ground point: stack colours bottom -> top, one px per row (lamps:
+    post + head). A pixel is drawn only if the EXR depth there is not nearer than the sprite point (depth_tol):
+    buildings, trees and cars in front hide it, like 3D. Colour band from the light at the sprite's ground pixel.
+    Positions are global pixels from world coords -> identical in every square.
+    """
+    f = ROOT / cfg["paths"]["scene"] / frame["square"] / "street.json"
+    if not f.exists():
+        return rgb
+    sc = cfg["street"]
+    sp, lc = sc["sprites"], sc["lamps"]
+    objs = [o for o in __import__("json").loads(f.read_text("utf-8"))["objects"] if o["k"] == "lamp" or o["k"] in sp]
+    if not objs:
+        return rgb
+    right, up, back = (np.array(a) for a in view_axes(cfg))
+    m = frame["m_per_px"]
+    x0, y0 = frame["px_window"][:2]
+    H, W = p["depth"].shape
+    g = cfg["grid"]
+    gxy = np.array([g["origin_x"], g["origin_y"]], np.float64)
+    cb = (np.array(frame["camera_location"]) - (g["origin_x"], g["origin_y"], 0.0)) @ back
+    dz = m / up[2]  # metres of height per screen row
+    hexes: dict[str, int] = {}
+
+    def hid(h: str) -> int:
+        return hexes.setdefault(h, len(hexes))
+
+    def px(P: np.ndarray) -> tuple[int, int]:
+        return int(math.floor(P @ right / m)), int(math.floor(-(P @ up) / m))
+
+    rows: list[tuple[int, int, float, int, int, int]] = []  # gx, gy, expected depth, colour id, base gx, base gy
+    for o in objs:
+        b = np.array([o["x"], o["y"]], np.float64) - gxy
+        if o["k"] == "lamp":
+            P = np.array([*b, 0.0])
+            bx, by = px(P)
+            n = max(3, round(lc["height_m"] / dz))
+            arm = np.array([o["ax"], o["ay"], 0.0]) @ right
+            hx = [bx] + ([bx + int(np.sign(arm))] if abs(arm) > 0.35 else [])
+            for k in range(n + 1):
+                Pk = P + np.array([0, 0, k * dz])
+                d = cb - Pk @ back
+                if k < n - 1:
+                    rows.append((bx, by - k, d, hid(lc["post_hex"]), bx, by))
+                else:
+                    for x in hx:
+                        rows.append((x, by - k, d, hid(lc["head_hex"][k - (n - 1)]), bx, by))
+            continue
+        s = sp[o["k"]]
+        a = math.radians(o.get("h", 0.0))
+        e = np.array([math.cos(a), math.sin(a), 0.0])
+        ln = o.get("len", s["len_m"])
+        P0 = np.array([*b, 0.0])
+        if ln > 0:
+            n = max(2, int(math.ceil(np.linalg.norm([e @ right, e @ up]) * ln / m)) + 1)
+            pts = [P0 + e * t for t in np.linspace(-ln / 2, ln / 2, n)]
+        else:
+            pts = [P0]
+        seen: list[tuple[int, int]] = []
+        base: list[np.ndarray] = []
+        for P in pts:
+            q = px(P)
+            if q not in seen:
+                seen.append(q)
+                base.append(P)
+        for i, ((bx, by), P) in enumerate(zip(seen, base)):
+            stack = s["stack"]
+            if i % s["every_px"]:
+                if "bike_hex" not in s or (o["seed"] * 31 + i * 7919) % 1000 >= s["bike_share"] * 1000:
+                    continue
+                stack = [s["stack"][0], s["bike_hex"][(o["seed"] + i) % len(s["bike_hex"])]]
+            for k, h in enumerate(stack):
+                rows.append((bx, by - k, cb - (P + np.array([0, 0, k * dz])) @ back, hid(h), bx, by))
+    a = np.array(rows, np.float64)
+    gx, gy, d, ci, bx, by = a[:, 0].astype(int) - x0, a[:, 1].astype(int) - y0, a[:, 2], a[:, 3].astype(int), a[:, 4].astype(int) - x0, a[:, 5].astype(int) - y0
+    ok = (gx >= 0) & (gx < W) & (gy >= 0) & (gy < H)
+    gx, gy, d, ci, bx, by = gx[ok], gy[ok], d[ok], ci[ok], bx[ok], by[ok]
+    vis = p["depth"][gy, gx] >= d - sc["sprite_depth_tol_m"]
+    gx, gy, d, ci, bx, by = gx[vis], gy[vis], d[vis], ci[vis], bx[vis], by[vis]
+    if not len(gx):
+        return rgb
+    inb = (bx >= 0) & (bx < W) & (by >= 0) & (by < H)
+    lt = p["light"][np.where(inb, by, gy), np.where(inb, bx, gx)]
+    band, _ = toon(lt, v, cfg["render"])
+    _, shown, _ = class_palette(list(hexes), v, sd)
+    col = shown[ci * len(band_levels(v)) + band]
+    order = np.argsort(-d, kind="stable")  # far first: nearer sprites win
+    rgb = rgb.copy()
+    rgb[gy[order], gx[order]] = col[order]
+    return rgb
+
+
 def kmeans_colours(px: np.ndarray, n: int, chroma_w: float, seed: int, iters: int = 25) -> np.ndarray:
     """k-means in Oklab with chroma weighted up, so small saturated groups (trees, red roofs) keep a colour."""
     x = oklab(px) * np.array([1, chroma_w, chroma_w], np.float32)
@@ -1072,6 +1247,11 @@ def stylize(p: Passes, frame: dict[str, Any], v: dict[str, Any], cfg: dict[str, 
     if roofs_on and "ro" in p:  # T37: AA rim of rooftop objects joins the object (gets its outline, no light halo)
         mat = p["mat"].copy()
         mat[(mat == ROOF) & (p["ro"] > cfg["roofs"]["ro_min"])] = ROOFOBJ
+        p = {**p, "mat": mat}
+    sd = v.get("street") if (cfg.get("street", {}).get("enabled")) else None
+    if sd and "so" in p:  # T39: 3D street objects (AA rim above so_min joins the object)
+        mat = p["mat"].copy()
+        mat[p["so"] > cfg["street"]["so_min"]] = STREET
         p = {**p, "mat": mat}
     o = v["outline"]
     pal = st["palettes"][v["palette"]] if v["palette"] else []
@@ -1161,6 +1341,10 @@ def stylize(p: Passes, frame: dict[str, Any], v: dict[str, Any], cfg: dict[str, 
         if f != 1 or edge_full is None:
             raise ValueError("roof_detail needs pixel: 1 and outline")
         rgb = roof_detail(rgb, p, frame, cfg, v, rd, edge_full)
+    if sd:  # T39: street objects (3D class) + 2D sprites, drawn last, full res, outside the palette
+        if f != 1 or edge_full is None:
+            raise ValueError("street needs pixel: 1 and outline")
+        rgb = street_sprites(street_detail(rgb, p, frame, cfg, v, sd), p, frame, cfg, v, sd)
     rgb = upsample(rgb, frame, shape, f)
     if og and og.get("photo_hint"):  # optional faint photo texture on the ground (T36, default off)
         g = p["mat"] == GROUND

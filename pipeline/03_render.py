@@ -41,6 +41,7 @@ def blender_render(blender: str, cfg: dict[str, Any], s: str, exr: Path, job_pat
         "trees": cfg["trees"]["mesh"] if cfg["trees"]["cadastre"]["enabled"] else None,
         "facades": cfg["facades"] if cfg["facades"]["enabled"] else None,
         "roofs": cfg["roofs"] if cfg.get("roofs", {}).get("enabled") else None,
+        "street": cfg["street"] if cfg.get("street", {}).get("enabled") else None,
     }
     job_path.write_text(json.dumps(job, indent=1), "utf-8")
     print(f"render {s} {frame['px_window'][2]}x{frame['px_window'][3]} px")

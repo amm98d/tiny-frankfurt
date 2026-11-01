@@ -2,7 +2,7 @@
 
 Run: blender -b --factory-startup -P render_square.py -- <job.json>
 job.json (written by 03_render.py) holds the scene dir, output path, camera frame and render settings.
-Output is a multi-part EXR (albedo, sun light, normal, depth, surface class AOV, T33 facade AOVs; T37 rooftop boxes: AOV 'ro'); the pixel-art look is
+Output is a multi-part EXR (albedo, sun light, normal, depth, surface class AOV, T33 facade AOVs; T37 rooftop boxes: AOV 'ro'; T39 street objects: AOV 'so'); the pixel-art look is
 made from it in pipeline/shader_style.py, so shading stays deterministic and tunable without Blender.
 """
 from __future__ import annotations
@@ -23,6 +23,7 @@ MAT_INDEX = {"ground": 1, "roof": 2, "wall": 3, "tree": 4}
 # T37: rooftop objects write mat = roof (anti-aliased edges vs the roof stay roof, never blend into wall/tree
 # values) + AOV "ro" = 1; shader_style makes them class 5 (roofobj).
 RO_AOV = "ro"
+SO_AOV = "so"  # T39 street objects (cars, shelters, parasols, boats, columns): mat = ground + so = 1 -> class street
 MAT_AOV = "mat"
 FAC_AOVS = ("fh", "ft", "fk", "fs")  # T33: building height m, tower glass index + 1; T38: style index + 1, seed (walls only)
 
@@ -453,6 +454,153 @@ def roof_objects(rc: dict, seed: int) -> int:
     return len(q) // 6
 
 
+# --- T39: street objects (3D kinds of data/scene/<id>/street.json, osm_street.py) ------------------------
+
+
+class Mesher:
+    """Flat-coloured polygons (own vertices per face) -> one mesh with a POINT colour attribute 'col'."""
+
+    def __init__(self) -> None:
+        self.v: list[np.ndarray] = []
+        self.k: list[int] = []
+        self.c: list[np.ndarray] = []
+
+    def face(self, pts: np.ndarray, col: np.ndarray) -> None:
+        self.v.append(np.asarray(pts, np.float64))
+        self.k.append(len(pts))
+        self.c.append(np.broadcast_to(col, (len(pts), 3)))
+
+    @staticmethod
+    def ccw(ring: np.ndarray) -> np.ndarray:
+        a = ring[:, 0] * np.roll(ring[:, 1], -1) - np.roll(ring[:, 0], -1) * ring[:, 1]
+        return ring[::-1] if a.sum() < 0 else ring  # counter-clockwise from above: normals point out / up
+
+    def prism(self, ring: np.ndarray, z0: float, z1: float, top: np.ndarray, side: np.ndarray) -> None:
+        """Vertical prism over a 2D ring (any winding): top face + sides, no bottom."""
+        ring = self.ccw(ring)
+        n = len(ring)
+        self.face(np.c_[ring, np.full(n, z1)], top)
+        for i in range(n):
+            p, q = ring[i], ring[(i + 1) % n]
+            self.face(np.array([(*p, z0), (*q, z0), (*q, z1), (*p, z1)]), side)
+
+    def pyramid(self, ring: np.ndarray, z0: float, apex: np.ndarray, col: np.ndarray) -> None:
+        ring = self.ccw(ring)
+        for i in range(len(ring)):
+            p, q = ring[i], ring[(i + 1) % len(ring)]
+            self.face(np.array([(*p, z0), (*q, z0), tuple(apex)]), col)
+
+    def build(self, name: str) -> bpy.types.Object | None:
+        if not self.v:
+            return None
+        v = np.concatenate(self.v)
+        k = np.array(self.k, np.int32)
+        me = bpy.data.meshes.new(name)
+        me.vertices.add(len(v))
+        me.vertices.foreach_set("co", v.astype(np.float32).ravel())
+        me.loops.add(len(v))
+        me.loops.foreach_set("vertex_index", np.arange(len(v), dtype=np.int32))
+        me.polygons.add(len(k))
+        me.polygons.foreach_set("loop_start", (np.cumsum(k) - k).astype(np.int32))
+        me.update()
+        me.validate()
+        attr = me.color_attributes.new("col", "FLOAT_COLOR", "POINT")
+        attr.data.foreach_set("color", np.c_[np.concatenate(self.c), np.ones(len(v))].astype(np.float32).ravel())
+        me.shade_flat()
+        ob = bpy.data.objects.new(name, me)
+        bpy.context.scene.collection.objects.link(ob)
+        return ob
+
+
+def box_ring(c: np.ndarray, e: np.ndarray, length: float, width: float, along: float = 0.0) -> np.ndarray:
+    """Rectangle corners around c + e * along (e = unit long axis)."""
+    f = np.array([-e[1], e[0]])
+    m = c + e * along
+    return np.array([m - e * length / 2 - f * width / 2, m + e * length / 2 - f * width / 2,
+                     m + e * length / 2 + f * width / 2, m - e * length / 2 + f * width / 2])
+
+
+def street_objects(scene_dir: Path, meta: dict, sc: dict) -> dict[str, int]:
+    """T39: cars, shelters, ad columns, parasols, boats as one flat-shaded mesh, AOV so = 1 (class street in
+    shader_style). Sizes from config street; every choice was already made globally by osm_street.py."""
+    f = scene_dir / "street.json"
+    if not f.exists():
+        return {}
+    objs = json.loads(f.read_text("utf-8"))["objects"]
+    ox, oy = meta["origin"]
+    M = Mesher()
+    lin: dict[str, np.ndarray] = {}
+
+    def col(h: str) -> np.ndarray:
+        if h not in lin:
+            lin[h] = hex_linear(h)
+        return lin[h]
+
+    cs, sh, co, pa, bo = sc["cars"], sc["shelters"], sc["columns"], sc["parasols"], sc["boats"]
+    used: dict[str, int] = {}
+    for o in objs:
+        k = o["k"]
+        if k not in ("car", "shelter", "column", "parasol", "boat"):
+            continue
+        used[k] = used.get(k, 0) + 1
+        c = np.array([o["x"] - ox, o["y"] - oy])
+        a = math.radians(o.get("h", 0.0))
+        e = np.array([math.cos(a), math.sin(a)])
+        if k == "car":
+            s = cs["size_m"]
+            body, wh = col(o["col"]), s["wheel_h"]
+            M.prism(box_ring(c, e, o["L"] * 0.84, o["W"] * 0.9), 0.0, wh, col(cs["wheel_hex"]), col(cs["wheel_hex"]))
+            top = wh + o["H"]
+            M.prism(box_ring(c, e, o["L"], o["W"]), wh, top, body, body)
+            if o["cabin"] > 0:
+                M.prism(box_ring(c, e, o["L"] * o["cabin"], o["W"] * 0.84, s["cabin_off"] * o["L"]), top, top + s["cabin_h"], body, col(cs["glass_hex"]))
+        elif k == "shelter":
+            ln, dp, ht = sh["size_m"]
+            nrm = np.array([-e[1], e[0]]) * o["side"]
+            glass = col(sh["glass_hex"])
+            M.prism(box_ring(c + nrm * (dp / 2 - 0.06), e, ln, 0.12), 0.15, ht - sh["roof_m"], glass, glass)
+            M.prism(box_ring(c + e * (ln / 2 - 0.06), e, 0.12, dp), 0.15, ht - sh["roof_m"], glass, glass)
+            M.prism(box_ring(c, e, ln, dp), ht - sh["roof_m"], ht, col(o["col"]), col(o["col"]))
+        elif k == "column":
+            n = co["sides"]
+            t = np.arange(n) * 2 * math.pi / n
+            ring = np.c_[np.cos(t), np.sin(t)]
+            M.prism(c + ring * co["radius_m"], 0.0, co["height_m"], col(o["col"]), col(o["col"]))
+            M.prism(c + ring * co["radius_m"] * 1.15, co["height_m"], co["height_m"] + co["cap_m"], col(co["cap_hex"]), col(co["cap_hex"]))
+        elif k == "parasol":
+            ring = box_ring(c, e, pa["size_m"], pa["size_m"])
+            rim, apex = pa["height_m"]
+            M.prism(ring, rim - pa["skirt_m"], rim, col(o["col"]), col(o["col"]))
+            M.pyramid(ring, rim, np.array([*c, apex]), col(o["col"]))
+        elif k == "boat":
+            b = bo[o["kind"]]
+            L, W, hh = o["L"], o["W"], bo["hull_h_m"]
+            f2 = np.array([-e[1], e[0]])
+            bow = min(W * 0.9, L * 0.25)
+            pts = [(-L / 2, -W / 2), (L / 2 - bow, -W / 2), (L / 2, 0.0), (L / 2 - bow, W / 2), (-L / 2, W / 2)]
+            M.prism(np.array([c + e * u + f2 * v for u, v in pts]), -0.3, hh, col(b["deck_hex"]), col(o["hull"]))
+            x0, x1 = -L / 2 + b["cabin"][0] * L, -L / 2 + b["cabin"][1] * L
+            mid, ln = (x0 + x1) / 2, x1 - x0
+            z = hh
+            if b["glass_m"] > 0:
+                M.prism(box_ring(c, e, ln, W * 0.82, mid), z, z + b["glass_m"], col(bo["glass_hex"]), col(bo["glass_hex"]))
+                z += b["glass_m"]
+            M.prism(box_ring(c, e, ln + 0.3, W * 0.84, mid), z, z + b["roof_m"], col(b["cabin_hex"]), col(b["cabin_hex"]))
+    ob = M.build("street")
+    if ob is None:
+        return used
+    mat = bpy.data.materials.new("street")
+    nt, bsdf = diffuse_material(mat, MAT_INDEX["ground"])  # AA edges blend with the ground value only
+    aov = nt.nodes.new("ShaderNodeOutputAOV")
+    aov.aov_name = SO_AOV
+    aov.inputs["Value"].default_value = 1.0
+    at = nt.nodes.new("ShaderNodeAttribute")
+    at.attribute_name = "col"
+    nt.links.new(at.outputs["Color"], bsdf.inputs["Color"])
+    ob.data.materials.append(mat)
+    return used
+
+
 def lights(r: dict) -> None:
     world = bpy.data.worlds.new("world")
     world.use_nodes = True
@@ -499,6 +647,8 @@ def main() -> None:
         print(f"trees: {trees(scene_dir, job['trees'])}")
     if job.get("roofs"):
         print(f"roof objects: {roof_objects(job['roofs'], job['seed'])}")
+    if job.get("street"):
+        print(f"street objects: {street_objects(scene_dir, meta, job['street'])}")
     ground_plane(scene_dir, meta)
     lights(r)
     camera(frame, meta["origin"])
@@ -512,7 +662,7 @@ def main() -> None:
     vl = sc.view_layers[0]
     for p in ("diffuse_color", "diffuse_direct", "normal", "z"):
         setattr(vl, f"use_pass_{p}", True)
-    for name in (MAT_AOV, *(FAC_AOVS if fac else ()), *((RO_AOV,) if job.get("roofs") else ())):
+    for name in (MAT_AOV, *(FAC_AOVS if fac else ()), *((RO_AOV,) if job.get("roofs") else ()), *((SO_AOV,) if job.get("street") else ())):
         aov = vl.aovs.add()
         aov.name, aov.type = name, "VALUE"
     st = sc.render.image_settings

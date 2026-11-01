@@ -240,6 +240,22 @@ def rasterize(cfg: dict[str, Any], frame: dict[str, Any], osm: Osm) -> tuple[np.
         cv.fill(geom, cid[cls])
     counts["areas"] = len(todo)
 
+    # 1b) T39 fountains: stone rim ring + water basin (ways / multipolygons + nodes with a default size)
+    fo = og.get("fountains")
+    if fo:
+        basins = [Polygon(w.xy).buffer(0) for w in osm.ways if w.closed and w.tags.get("amenity") == "fountain"]
+        basins += [g for t, g in osm.areas if t.get("amenity") == "fountain"]
+        for t, xy in osm.nodes.values():
+            if t.get("amenity") == "fountain":
+                d = parse_m(t.get("diameter")) or 2 * fo["radius_m"]
+                basins.append(shapely.Point(xy).buffer(min(d, fo["max_diameter_m"]) / 2, quad_segs=4))
+        basins = [g for g in basins if not g.is_empty and cv.visible(g)]
+        for g in basins:
+            cv.fill(g.buffer(fo["rim_m"], quad_segs=qs), cid[fo["rim_class"]])
+        for g in basins:
+            cv.fill(g, cid["water"])
+        counts["fountains"] = len(basins)
+
     # 2) roads (buffered lines) in config type order; 3) rail beds
     types = og["roads"]["types"]
     order = {k: i for i, k in enumerate(types)}
