@@ -18,7 +18,7 @@ import OpenImageIO as oiio
 
 # Surface class per material, written to the AOV pass "mat" and read back by shader_style.py.
 # (EEVEE has no material-index pass, so an AOV carries it.)
-MAT_INDEX = {"ground": 1, "roof": 2, "wall": 3}
+MAT_INDEX = {"ground": 1, "roof": 2, "wall": 3, "tree": 4}
 MAT_AOV = "mat"
 
 
@@ -115,6 +115,103 @@ def roof_colours(scene_dir: Path, meta: dict, r: dict) -> None:
             ob.color = (*srgb_to_linear(np.median(photo[row[ok], col[ok], :3], axis=0) / 255.0), 1)
 
 
+def hex_linear(h: str) -> np.ndarray:
+    return srgb_to_linear(np.array([int(h[i : i + 2], 16) for i in (1, 3, 5)], np.float64) / 255)
+
+
+def icosphere(subdiv: int) -> tuple[np.ndarray, np.ndarray]:
+    """Unit icosphere: vertices (n, 3), triangles (m, 3)."""
+    import bmesh
+
+    bm = bmesh.new()
+    bmesh.ops.create_icosphere(bm, subdivisions=subdiv, radius=1.0)
+    v = np.array([vt.co[:] for vt in bm.verts])
+    f = np.array([[vt.index for vt in fc.verts] for fc in bm.faces])
+    bm.free()
+    return v, f
+
+
+def cylinder(sides: int) -> tuple[np.ndarray, np.ndarray]:
+    """Open unit cylinder (radius 1, z 0..1), no caps (hidden in crown / ground)."""
+    a = np.arange(sides) * 2 * math.pi / sides
+    ring = np.stack([np.cos(a), np.sin(a)], -1)
+    v = np.concatenate([np.c_[ring, np.zeros(sides)], np.c_[ring, np.ones(sides)]])
+    i, j = np.arange(sides), (np.arange(sides) + 1) % sides
+    f = np.concatenate([np.stack([i, j, j + sides], -1), np.stack([i, j + sides, i + sides], -1)])
+    return v, f
+
+
+def tree_parts(d: float, h: float, seed: int, m: dict) -> list[tuple[str, np.ndarray, np.ndarray]]:
+    """Ellipsoids + trunk of one tree as (kind, centre, radii). All variation from the tree's own seed."""
+    rng = np.random.default_rng(seed)
+    r = d / 2
+    rz = min(max((h - m["trunk_min_m"]) / 2, r * m["crown_squash"]), r * m["crown_stretch"])
+    cz = max(min(h - rz, m["trunk_max_m"] + rz), m["trunk_min_m"] + rz)  # short trunk: blob, not lollipop
+    parts = [("trunk", np.array([0, 0, 0.0]), np.array([m["trunk_radius_m"], m["trunk_radius_m"], cz]))]
+    if d < m["cluster_min_crown_m"]:
+        return parts + [("crown", np.array([0, 0, cz]), np.array([r, r, rz]))]
+    k = m["lobe_scale"]
+    parts.append(("crown", np.array([0, 0, cz + 0.1 * rz]), np.array([r, r, rz]) * k * 1.2))  # core
+    n = int(rng.integers(2, 4))
+    a0 = rng.uniform(0, 2 * math.pi)
+    for i in range(n):
+        a = a0 + i * 2 * math.pi / n + rng.uniform(-0.3, 0.3)
+        off = np.array([math.cos(a), math.sin(a), 0]) * r * m["lobe_offset"]
+        off[2] = rng.uniform(-0.25, 0.15) * rz
+        parts.append(("crown", np.array([0, 0, cz]) + off, np.array([r, r, rz]) * k * rng.uniform(0.9, 1.05)))
+    return parts
+
+
+def trees(scene_dir: Path, m: dict) -> int:
+    """One mesh with every stylized tree: crown lobes (smooth icospheres) on a short trunk.
+
+    Colour per vertex (attribute 'col', linear): crown green picked by seed, trunk brown. Surface
+    class 'tree' in the AOV, so shader_style.py gives trees their own palette + outlines.
+    """
+    f = scene_dir / "trees.json"
+    if not f.exists():
+        return 0
+    rows = json.loads(f.read_text("utf-8"))["trees"]
+    if not rows:
+        return 0
+    sph, cyl = icosphere(m["ico_subdiv"]), cylinder(m["trunk_sides"])
+    greens = [hex_linear(c) for c in m["crown_hex"]]
+    trunk = hex_linear(m["trunk_hex"])
+    vs, fs, cs = [], [], []
+    n = 0
+    for x, y, d, h, seed in rows:
+        green = greens[seed % len(greens)]
+        for kind, c, rad in tree_parts(d, h, seed, m):
+            tv, tf = cyl if kind == "trunk" else sph
+            vs.append(tv * rad + c + (x, y, 0))
+            fs.append(tf + n)
+            cs.append(np.broadcast_to(trunk if kind == "trunk" else green, (len(tv), 3)))
+            n += len(tv)
+    v, fc, col = np.concatenate(vs), np.concatenate(fs), np.concatenate(cs)
+
+    me = bpy.data.meshes.new("trees")
+    me.vertices.add(len(v))
+    me.vertices.foreach_set("co", v.astype(np.float32).ravel())
+    me.loops.add(fc.size)
+    me.loops.foreach_set("vertex_index", fc.astype(np.int32).ravel())
+    me.polygons.add(len(fc))
+    me.polygons.foreach_set("loop_start", np.arange(0, fc.size, 3, dtype=np.int32))
+    me.update()
+    me.validate()
+    attr = me.color_attributes.new("col", "FLOAT_COLOR", "POINT")
+    attr.data.foreach_set("color", np.c_[col, np.ones(len(col))].astype(np.float32).ravel())
+    me.shade_smooth()
+    ob = bpy.data.objects.new("trees", me)
+    bpy.context.scene.collection.objects.link(ob)
+    mat = bpy.data.materials.new("tree")
+    nt, bsdf = diffuse_material(mat, MAT_INDEX["tree"])
+    a = nt.nodes.new("ShaderNodeAttribute")
+    a.attribute_name = "col"
+    nt.links.new(a.outputs["Color"], bsdf.inputs["Color"])
+    me.materials.append(mat)
+    return len(rows)
+
+
 def lights(r: dict) -> None:
     world = bpy.data.worlds.new("world")
     world.use_nodes = True
@@ -154,6 +251,8 @@ def main() -> None:
     bpy.ops.wm.obj_import(filepath=str(scene_dir / "buildings.obj"), forward_axis="Y", up_axis="Z")
     building_materials(r)
     roof_colours(scene_dir, meta, r)
+    if job.get("trees"):
+        print(f"trees: {trees(scene_dir, job['trees'])}")
     ground_plane(scene_dir, meta)
     lights(r)
     camera(frame, meta["origin"])

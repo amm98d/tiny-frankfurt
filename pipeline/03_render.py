@@ -34,6 +34,7 @@ def blender_render(blender: str, cfg: dict[str, Any], s: str, exr: Path, job_pat
         "render": {**cfg["render"], "material_rgb": cfg["scene"]["material_rgb"]},
         "camera": cfg["camera"],
         "seed": cfg["seed"],
+        "trees": cfg["trees"]["mesh"] if cfg["trees"]["cadastre"]["enabled"] else None,
     }
     job_path.write_text(json.dumps(job, indent=1), "utf-8")
     print(f"render {s} {frame['px_window'][2]}x{frame['px_window'][3]} px")

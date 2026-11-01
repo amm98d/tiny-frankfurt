@@ -35,6 +35,13 @@ Status: `todo` | `doing` | `done` | `blocked`. Who: `AI` = Claude, `H` = owner.
   - Gotchas: Blender 5 multilayer EXR = multi-part (read every part); EEVEE has no material-index pass (AOV instead). Seams were bad until 02 snapped the ground JPEG crop to a global 16 px grid (JPEG blocks); now x21_y16/x22_y16 overlap mean diff 0.14/255. Sun moved to 240° (150 hid shadows behind buildings).
 - T31 `done` H — Pick variant (AI recommends one; owner just says yes or picks another). deps: T30
   - Note: Owner picked **B** (toon + outlines + fixed 42-colour palette, 2026-10-31). `style.active: B`; pilot 2×2 restyled in B.
+- T32 `done` AI — Trees from Frankfurt open data: round outlined 3D trees in the render. deps: T31
+  - Baumkataster CSV (dl-de/by-2.0, DATA_SOURCES) via 01 → 02 `data/scene/<id>/trees.json` (+ DOP20 canopy blobs for courtyards, `trees.canopy`) → `render_square.py` lobed smooth spheres on short trunks, class `tree` → own toon greens + outlines (`shader_style.tree_palette`, variant key `trees`). x21_y16: 4,857 cadastre + 1,510 canopy trees.
+  - Render ~16 s/square (was ~10). Overlap x21_y16/x22_y16 mean diff 0.16/255 (was 0.15). Page `pipeline/qa_trees.py` → `out/qa/trees.html`; before renders kept in `out/qa/trees/<id>_before.png`.
+  - Gotchas: cadastre crowns often small vs photo → clamp min 4.5 m; tall thin trees capped to 3 m trunk (else lollipops). Photo canopy still shows faintly on the ground under trees.
+- T33 `todo` AI — Facades: procedural window rows per storey + varied wall colours. deps: T32
+- T34 `todo` AI — Vivid colours pass (greens, roofs, water) + re-pick palette. deps: T33
+- T35 `todo` H — Owner judges enriched B; then T43 (shader vs AI) or other source. deps: T34
 
 ## M4 AI test
 - T40 `done` AI — Install ComfyUI (portable Windows) + needed models. deps: T22
@@ -49,6 +56,7 @@ Status: `todo` | `doing` | `done` | `blocked`. Who: `AI` = Claude, `H` = owner.
   - `pipeline/qa_compare.py --tiles x21_y16` → `out/qa/compare.html` (+ crops in `out/qa/compare/`): B vs AI, 2 columns, spots Paulskirche, Towers, Dom, Tree square, River bank (config `qa.compare_crops`), 2× zoom rows (Paulskirche, Dom), overview. Never runs Blender/AI.
   - Owner verdict so far: AI adds trees/detail but building outlines get worse; far from a nice modern pixel-art look. Final call = T43.
 - T43 `todo` H — Decide shader vs AI (D4). AI recommends; owner says yes or no. deps: T42
+  - Paused until T35 (owner first enriches the open data: trees, facades, colours).
 
 ## M5 Stitch / tile / viewer
 - T50 `todo` AI — `pipeline/05_stitch.py` (pyvips, feather overlap). deps: T43

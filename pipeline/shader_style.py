@@ -16,7 +16,7 @@ import numpy as np
 import OpenEXR
 from PIL import Image, ImageFilter
 
-GROUND, ROOF, WALL = 1, 2, 3  # must match MAT_INDEX in blender/render_square.py
+GROUND, ROOF, WALL, TREE = 1, 2, 3, 4  # must match MAT_INDEX in blender/render_square.py
 LUMA = np.array([0.2126, 0.7152, 0.0722], np.float32)
 Passes = dict[str, np.ndarray]
 
@@ -79,7 +79,7 @@ def downsample(p: Passes, frame: dict[str, Any], f: int) -> Passes:
     out = {k: blocks(p[k]).mean(2) for k in ("albedo", "light", "depth", "normal")}
     out["normal"] /= np.maximum(np.linalg.norm(out["normal"], axis=-1, keepdims=True), 1e-6)
     m = blocks(p["mat"])
-    counts = np.stack([(m == c).sum(2) for c in (GROUND, ROOF, WALL)], -1)
+    counts = np.stack([(m == c).sum(2) for c in (GROUND, ROOF, WALL, TREE)], -1)
     out["mat"] = (counts.argmax(-1) + 1).astype(np.int8)  # majority class per block
     return out
 
@@ -137,8 +137,8 @@ def shade(p: Passes, v: dict[str, Any], render: dict[str, Any]) -> np.ndarray:
     lit = v["ambient"] + (1 - v["ambient"]) * s
     shadow = np.clip(1 - s, 0, 1)[..., None]
     tint = 1 + (np.array(v["shadow_tint"], np.float32) - 1) * shadow  # cool shadows
-    wall = (p["mat"] == WALL)[..., None]  # walls keep their config colour, only photo colours are boosted
-    alb = snap_roofs(np.where(wall, p["albedo"], adjust(p["albedo"], v)), p["mat"], v["roof_palette"])
+    keep = np.isin(p["mat"], (WALL, TREE))[..., None]  # walls + trees keep their config colour, only photo colours are boosted
+    alb = snap_roofs(np.where(keep, p["albedo"], adjust(p["albedo"], v)), p["mat"], v["roof_palette"])
     return alb * lit[..., None] * tint
 
 
@@ -209,14 +209,42 @@ def palette_lut(hexes: tuple[str, ...], chroma_w: float, bits: int) -> np.ndarra
     return ((x[:, None] - pal[None]) ** 2).sum(-1).argmin(1).astype(np.uint8)
 
 
-def to_palette(rgb: np.ndarray, hexes: list[str], st: dict[str, Any], show: list[int]) -> Image.Image:
-    """Nearest palette colour per pixel, no dithering ('P' image, so ModeFilter works on indices)."""
+def palette_index(rgb: np.ndarray, hexes: list[str], st: dict[str, Any]) -> np.ndarray:
+    """Nearest palette index per pixel (any leading shape), no dithering."""
     bits = st["lut_bits"]
     lut = palette_lut(tuple(hexes), st["palette_chroma_weight"], bits)
     i = (rgb.astype(np.uint32) * ((1 << bits) - 1) + 127) // 255
-    img = Image.fromarray(lut[(i[..., 0] << (2 * bits)) | (i[..., 1] << bits) | i[..., 2]], "P")
+    return lut[(i[..., 0] << (2 * bits)) | (i[..., 1] << bits) | i[..., 2]]
+
+
+def to_palette(rgb: np.ndarray, hexes: list[str], st: dict[str, Any], show: list[int]) -> Image.Image:
+    """Nearest palette colour per pixel, no dithering ('P' image, so ModeFilter works on indices)."""
+    img = Image.fromarray(palette_index(rgb, hexes, st), "P")
     img.putpalette(show)
     return img
+
+
+def to_hex(rgb8: np.ndarray) -> list[str]:
+    return ["#%02x%02x%02x" % tuple(int(x) for x in c) for c in np.reshape(rgb8, (-1, 3))]
+
+
+def tree_palette(v: dict[str, Any], tv: dict[str, Any], cfg: dict[str, Any]) -> tuple[list[str], np.ndarray, np.ndarray]:
+    """Own colours for class 'tree' (T32): every tree albedo (config trees.mesh) at every toon band.
+
+    Returns (match colours = exactly what shade() makes, shown colours = more vivid in Oklab,
+    outline colours = shown x tv.outline_darken). Fixed per config, so the same in every square.
+    """
+    m = cfg["trees"]["mesh"]
+    alb = linear(np.array([hex_rgb(h) for h in [*m["crown_hex"], m["trunk_hex"]]], np.float32) / 255)
+    s = np.unique(np.round(np.linspace(0, v["light_max"], 64) * v["bands"]) / v["bands"]) if v["bands"] else np.linspace(0, v["light_max"], 6)
+    lit = v["ambient"] + (1 - v["ambient"]) * s
+    tint = 1 + (np.array(v["shadow_tint"], np.float32) - 1) * np.clip(1 - s, 0, 1)[:, None]
+    match = (srgb(alb[:, None] * (lit[:, None] * tint)[None]) * 255 + 0.5).astype(np.uint8).reshape(-1, 3)
+    lab = oklab(match)
+    lab[:, 0] = np.clip(lab[:, 0] * tv["light"], 0, 1)
+    lab[:, 1:] *= tv["chroma"]
+    shown = oklab_to_rgb8(lab)
+    return to_hex(match), shown, (shown * tv["outline_darken"]).astype(np.uint8)
 
 
 def kmeans_colours(px: np.ndarray, n: int, chroma_w: float, seed: int, iters: int = 25) -> np.ndarray:
@@ -258,22 +286,42 @@ def stylize(p: Passes, frame: dict[str, Any], v: dict[str, Any], cfg: dict[str, 
     shape = p["depth"].shape
     f = v["pixel"]
     pal = st["palettes"][v["palette"]] if v["palette"] else []
+    tv = v.get("trees")  # own tree palette (T32); None = trees go through the main palette
     q = downsample(p, frame, f)
+    tree = q["mat"] == TREE
     rgb = (srgb(shade(q, v, cfg["render"])) * 255 + 0.5).astype(np.uint8)
+    o = v["outline"]
     if pal:
-        show = display_colours(pal, v)
-        img = to_palette(rgb, pal, st, show)
+        show = np.reshape(display_colours(pal, v), (-1, 3)).astype(np.uint8)
+        idx = palette_index(rgb, pal, st)
+        if tv:
+            t_match, t_show, t_line = tree_palette(v, tv, cfg)
+            idx[tree] = len(pal) + palette_index(rgb[tree], t_match, st)
+            show = np.concatenate([show, t_show])
+        img = Image.fromarray(idx, "P")
+        img.putpalette(show.reshape(-1).tolist())
         if v["mode_filter"]:
             img = img.filter(ImageFilter.ModeFilter(v["mode_filter"]))  # majority of 3x3: removes photo speckle
         rgb = np.asarray(img.convert("RGB"))
-    o = v["outline"]
     if o:
         rgb = rgb.copy()
         e = outline_mask(q, o)
-        rgb[e] = (rgb[e] * o["darken"]).astype(np.uint8)
+        k = np.full(tree.shape, o["darken"], np.float32)
+        if tv:
+            k[tree] = 1.0  # tree outlines: own darker colours below
+        rgb[e] = (rgb[e] * k[e][:, None]).astype(np.uint8)
         if pal:
-            # outline colour snaps into the (displayed) palette
-            rgb = np.asarray(to_palette(rgb, [f"#{c[0]:02x}{c[1]:02x}{c[2]:02x}" for c in np.reshape(show, (-1, 3))], st, show).convert("RGB"))
+            # outline colour snaps into the (displayed) palette; tree pixels into the tree colours + their outlines
+            main = show[: len(pal)]
+            out = main[palette_index(rgb, to_hex(main), st)]
+            if tv:
+                t_all = np.concatenate([t_show, t_line])
+                t_px = rgb[tree]
+                t_px = t_all[palette_index(t_px, to_hex(t_all), st)]
+                et = e[tree]
+                t_px[et] = t_line[palette_index(rgb[tree][et], to_hex(t_show), st)]  # outline = darker twin
+                out[tree] = t_px
+            rgb = out
     return Image.fromarray(upsample(rgb, frame, shape, f))
 
 

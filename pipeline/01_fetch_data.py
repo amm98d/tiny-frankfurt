@@ -1,10 +1,11 @@
-"""Fetch Hessen LoD2 (CityGML) + DOP20 (JPEG) for the given squares.
+"""Fetch Hessen LoD2 (CityGML) + DOP20 (JPEG) for the given squares, + Frankfurt tree cadastre.
 
 See docs/DATA_SOURCES.md. Output:
 Area = union of the squares' scene extents (common.render_frame).
   data/raw/lod2/<name>.gml        city-part GMLs that touch the area
   data/raw/lod2/index.json        cached GML envelopes (so each ZIP is inspected once)
   data/raw/dop20/<tile>.jpg/.jgw  1 km orthophoto tiles that touch the area
+  data/raw/trees/<file>.csv       Baumkataster, whole city (one 17 MB CSV, T32; cut to squares in 02)
 """
 from __future__ import annotations
 
@@ -170,6 +171,27 @@ def fetch_dop20(session: requests.Session, cfg: dict[str, Any], area: Bbox, forc
                 tmp.replace(out / key)
 
 
+def fetch_trees(session: requests.Session, cfg: dict[str, Any], force: bool) -> None:
+    """Frankfurt Baumkataster CSV (whole city, small). Checks the header so a changed format fails loudly."""
+    tc = cfg["trees"]["cadastre"]
+    out = path(cfg, "raw") / "trees"
+    out.mkdir(parents=True, exist_ok=True)
+    dest = out / tc["file"]
+    if dest.exists() and not force:
+        print(f"  skip {dest.name} (exists)")
+        return
+    print(f"  download {tc['url']}")
+    r = session.get(tc["url"], timeout=cfg["fetch"]["timeout_s"])
+    r.raise_for_status()
+    header = r.content.split(b"\n", 1)[0].decode("utf-8-sig").strip().split(tc["delimiter"])
+    need = [tc["columns"][k] for k in ("x", "y", "crown_m", "height_m")]
+    if any(c not in header for c in need):
+        raise RuntimeError(f"tree CSV header changed: {header}")
+    tmp = dest.with_suffix(".part")
+    tmp.write_bytes(r.content)
+    tmp.replace(dest)
+
+
 def main() -> int:
     args = base_args(__doc__.splitlines()[0]).parse_args()
     cfg = load_config()
@@ -182,6 +204,9 @@ def main() -> int:
         fetch_lod2(session, cfg, area, args.force)
         print("DOP20:")
         fetch_dop20(session, cfg, area, args.force)
+        if cfg["trees"]["cadastre"]["enabled"]:
+            print("Trees:")
+            fetch_trees(session, cfg, args.force)
     print("done")
     return 0
 

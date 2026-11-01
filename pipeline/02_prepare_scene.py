@@ -3,21 +3,26 @@
 Reads data/raw/{lod2,dop20}. Writes per square to data/scene/<id>/:
   buildings.obj/.mtl  roof + wall polygons, local coords (metres, origin = square centre, z up)
   ground.jpg          orthophoto covering the scene extent, grown to a global JPEG block grid (north up)
+  trees.json          stylized-tree list (T32): cadastre trees (+ optional DOP20 canopy blobs)
   meta.json           origin, extent, counts, params (written last = square done)
 Scene extent = ground the square's render can see, incl. tall buildings leaning in (common.render_frame).
 """
 from __future__ import annotations
 
+import csv
 import json
 import math
 import mmap
 import re
 import sys
+import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pyvips
+from PIL import Image, ImageDraw
 
 from common import Bbox, base_args, intersects, load_config, path, render_frame, resolve_squares, square_bbox, union_bbox
 
@@ -34,6 +39,7 @@ class Building:
     faces: dict[str, list[Ring]] = field(default_factory=dict)  # material -> rings
     base_z: float = 0.0
     centre: tuple[float, float] = (0.0, 0.0)
+    footprint: list[Ring] = field(default_factory=list)  # GroundSurface rings (may be empty)
 
 
 def parse_ring(raw: bytes) -> Ring:
@@ -62,6 +68,7 @@ def load_buildings(gml_files: list[Path], area: Bbox, materials: dict[str, str])
                 if not pts:
                     continue
                 b.base_z = min(p[2] for p in pts)
+                b.footprint = ground
                 b.centre = (sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts))
                 if area[0] <= b.centre[0] < area[2] and area[1] <= b.centre[1] < area[3]:
                     out.setdefault(b.gid, b)
@@ -129,6 +136,127 @@ def write_ground(
     return img.width, img.height, extent
 
 
+# --- trees (T32) ----------------------------------------------------------------------------
+Tree = tuple[float, float, float, float, int]  # x, y (EPSG:25832), crown diameter m, height m, seed
+
+
+def tree_seed(key: str) -> int:
+    """Stable per-tree seed (crc32, never Python hash): same tree = same look in every square."""
+    return zlib.crc32(key.encode("utf-8"))
+
+
+def load_cadastre(cfg: dict[str, Any], area: Bbox) -> list[Tree]:
+    """Baumkataster trees in area. Missing / zero / absurd sizes -> defaults, clamped to config ranges."""
+    t, tc = cfg["trees"], cfg["trees"]["cadastre"]
+    src = path(cfg, "raw") / "trees" / tc["file"]
+    if not src.exists():
+        raise FileNotFoundError(f"{src} missing, run 01_fetch_data.py first")
+    col = tc["columns"]
+
+    def num(v: str) -> float:
+        try:
+            return float(v.replace(",", "."))
+        except ValueError:
+            return 0.0
+
+    def size(v: str, default: float, lo_hi: list[float]) -> float:
+        f = num(v)
+        return min(max(f if f > 0 else default, lo_hi[0]), lo_hi[1])
+
+    out: list[Tree] = []
+    with src.open(encoding="utf-8-sig", newline="") as f:
+        for r in csv.DictReader(f, delimiter=tc["delimiter"]):
+            x, y = num(r[col["x"]]), num(r[col["y"]])
+            if not (area[0] <= x < area[2] and area[1] <= y < area[3]):
+                continue
+            d = size(r[col["crown_m"]], t["default_crown_m"], t["crown_m_range"])
+            h = size(r[col["height_m"]], t["default_height_m"], t["height_m_range"])
+            out.append((x, y, d, h, tree_seed("c" + r[col["id"]])))
+    return out
+
+
+def footprint_mask(buildings: list[Building], ext: Bbox, m: float) -> np.ndarray:
+    """Bool raster (row 0 = north) of building footprints over ext, m metres per pixel."""
+    w, h = math.ceil((ext[2] - ext[0]) / m), math.ceil((ext[3] - ext[1]) / m)
+    img = Image.new("1", (w, h), 0)
+    draw = ImageDraw.Draw(img)
+    for b in buildings:
+        for ring in b.footprint:
+            if len(ring) >= 3:
+                draw.polygon([((x - ext[0]) / m, (ext[3] - y) / m) for x, y, _ in ring], fill=1)
+    return np.asarray(img, bool)
+
+
+def in_mask(mask: np.ndarray, ext: Bbox, m: float, pts: list[Tree]) -> np.ndarray:
+    x, y = np.array([p[0] for p in pts]), np.array([p[1] for p in pts])
+    c, r = ((x - ext[0]) / m).astype(int), ((ext[3] - y) / m).astype(int)
+    ok = (c >= 0) & (c < mask.shape[1]) & (r >= 0) & (r < mask.shape[0])
+    hit = np.zeros(len(pts), bool)
+    hit[ok] = mask[r[ok], c[ok]]
+    return hit
+
+
+def canopy_blobs(ground: Path, gext: Bbox, sc: dict[str, Any], cc: dict[str, Any], known: list[Tree]) -> list[Tree]:
+    """Tree blobs where the photo looks like canopy and no cadastre tree is near.
+
+    Features per JPEG block (ground_jpeg_block_px on the global grid, so a block gives the same answer
+    in every square): share of green pixels, mean + std of luminance. Candidate = n x n blocks, aligned
+    to global block indices that are multiples of n, with >= min_blocks canopy blocks.
+    """
+    rgb = np.asarray(Image.open(ground).convert("RGB"), np.float32) / 255
+    bp = sc["ground_jpeg_block_px"]
+    bm = bp * sc["ground_m_per_px"]
+    hb, wb = rgb.shape[0] // bp, rgb.shape[1] // bp
+    rgb = rgb[: hb * bp, : wb * bp]
+    green = (2 * rgb[..., 1] - rgb[..., 0] - rgb[..., 2]) / (rgb.sum(-1) + 1e-6) > cc["green_exg"]
+    lum = rgb @ np.array([0.2126, 0.7152, 0.0722], np.float32)
+
+    def blocks(a: np.ndarray) -> np.ndarray:
+        return a.reshape(hb, bp, wb, bp).swapaxes(1, 2).reshape(hb, wb, bp * bp)
+
+    lb = blocks(lum)
+    canopy = (blocks(green).mean(-1) >= cc["green_frac"]) & (lb.mean(-1) <= cc["lum_max"]) & (lb.std(-1) >= cc["std_min"])
+    gx0, gy0 = round(gext[0] / bm), round(gext[3] / bm)  # global block index of column 0 / north edge
+    n = cc["block_blocks"]
+    k = np.array([(t[0], t[1], t[2] / 2) for t in known]).reshape(-1, 3)
+    out: list[Tree] = []
+    for r in range(gy0 % n, hb - n + 1, n):  # global row index = gy0 - r (counts down to the south)
+        for c in range((-gx0) % n, wb - n + 1, n):
+            if canopy[r : r + n, c : c + n].sum() < cc["min_blocks"]:
+                continue
+            x, y = (gx0 + c + n / 2) * bm, (gy0 - r - n / 2) * bm
+            if (np.hypot(k[:, 0] - x, k[:, 1] - y) < k[:, 2] + cc["clear_m"]).any():
+                continue
+            seed = tree_seed(f"g{gx0 + c}_{gy0 - r}")
+            rng = np.random.default_rng(seed)  # seeded by global cell: same blob in every square
+            j, sv = cc["jitter_m"], cc["size_var"]
+            x, y = x + rng.uniform(-j, j), y + rng.uniform(-j, j)
+            out.append((x, y, cc["crown_m"] * rng.uniform(1 - sv, 1 + sv), cc["height_m"] * rng.uniform(1 - sv, 1 + sv), seed))
+    return out
+
+
+def write_trees(cfg: dict[str, Any], cadastre: list[Tree], inside: list[Building], ext: Bbox, origin: tuple[float, float], d: Path, gext: Bbox) -> dict[str, int]:
+    """trees.json: [x, y, crown_m (drawn size), height_m, seed] in local coords, centre inside ext."""
+    t = cfg["trees"]
+    m = t["footprint_m_per_px"]
+    trees = [tr for tr in cadastre if ext[0] <= tr[0] < ext[2] and ext[1] <= tr[1] < ext[3]]
+    counts = {"cadastre": len(trees)}
+    mask = footprint_mask(inside, ext, m) if (t["drop_in_building"] or t["canopy"]["enabled"]) else None
+    if t["drop_in_building"] and trees:
+        trees = [tr for tr, hit in zip(trees, in_mask(mask, ext, m, trees)) if not hit]
+    counts["dropped_in_building"] = counts["cadastre"] - len(trees)
+    blobs: list[Tree] = []
+    if t["canopy"]["enabled"]:
+        blobs = [b for b in canopy_blobs(d / "ground.jpg", gext, cfg["scene"], t["canopy"], trees) if ext[0] <= b[0] < ext[2] and ext[1] <= b[1] < ext[3]]
+        if blobs:
+            blobs = [b for b, hit in zip(blobs, in_mask(mask, ext, m, blobs)) if not hit]
+    counts["canopy"] = len(blobs)
+    ox, oy = origin
+    rows = [[round(x - ox, 2), round(y - oy, 2), round(dd * t["crown_scale"], 2), round(h, 2), sd] for x, y, dd, h, sd in trees + blobs]
+    (d / "trees.json").write_text(json.dumps({"columns": ["x", "y", "crown_m", "height_m", "seed"], "trees": rows}), "utf-8")
+    return counts
+
+
 def main() -> int:
     args = base_args(__doc__.splitlines()[0]).parse_args()
     cfg = load_config()
@@ -136,7 +264,8 @@ def main() -> int:
     out_root = path(cfg, "scene")
 
     squares = resolve_squares(cfg, args)
-    todo = [s for s in squares if args.force or not (out_root / s / "meta.json").exists()]
+    want = ["meta.json"] + (["trees.json"] if cfg["trees"]["cadastre"]["enabled"] else [])
+    todo = [s for s in squares if args.force or not all((out_root / s / f).exists() for f in want)]
     for s in sorted(set(squares) - set(todo)):
         print(f"skip {s} (exists)")
     if not todo:
@@ -153,6 +282,8 @@ def main() -> int:
     print("LoD2:")
     buildings = load_buildings(gmls, area, sc["materials"])
     print(f"  {len(buildings)} buildings in area")
+    cadastre = load_cadastre(cfg, area) if cfg["trees"]["cadastre"]["enabled"] else []
+    print(f"  {len(cadastre)} cadastre trees in area")
 
     for s in todo:
         ext = extents[s]
@@ -161,7 +292,9 @@ def main() -> int:
         d.mkdir(parents=True, exist_ok=True)
         inside = [b for b in buildings if ext[0] <= b.centre[0] < ext[2] and ext[1] <= b.centre[1] < ext[3]]
         counts = write_obj(inside, origin, sc["flatten_buildings"], sc["material_rgb"], d)
+        (d / "meta.json").unlink(missing_ok=True)  # written last again: marks the square done
         gw, gh, gext = write_ground(path(cfg, "raw") / "dop20", ext, sc, fc["dop20_tile_m"], fc["dop20_name"], d / "ground.jpg")
+        tcounts = write_trees(cfg, cadastre, inside, ext, origin, d, gext) if cfg["trees"]["cadastre"]["enabled"] else {}
         half = ((ext[2] - ext[0]) / 2, (ext[3] - ext[1]) / 2)
         meta = {
             "square": s,
@@ -173,9 +306,10 @@ def main() -> int:
             "flatten_buildings": sc["flatten_buildings"],
             "ground": {"file": "ground.jpg", "px": [gw, gh], "m_per_px": sc["ground_m_per_px"], "extent": gext},
             **counts,
+            "trees": tcounts,
         }
         (d / "meta.json").write_text(json.dumps(meta, indent=1), "utf-8")
-        print(f"{s}: {counts['buildings']} buildings, {counts['faces']} faces, ground {gw}x{gh} px")
+        print(f"{s}: {counts['buildings']} buildings, {counts['faces']} faces, ground {gw}x{gh} px, trees {tcounts}")
     return 0
 
 

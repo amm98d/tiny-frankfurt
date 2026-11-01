@@ -1,4 +1,4 @@
-# Data sources (Hessen open geodata, HVBG)
+# Data sources (Hessen open geodata, HVBG + Frankfurt open data)
 
 Verified 2026-10-31. No login, no captcha, free.
 
@@ -29,6 +29,23 @@ Verified 2026-10-31. No login, no captcha, free.
 
 ## Helpers
 - `Shape-Kachelname_1x1km.zip` (1 km tile index) and product PDFs in the "Dokumente …" folders.
+
+## Trees: Baumkataster Frankfurt (Stadt Frankfurt, Grünflächenamt) — T32, verified 2026-11-01
+- Portal: https://offenedaten.frankfurt.de/#app/dcat/1819 ("Baumkataster OP", modified 06.02.2025).
+  Metadata JSON: `GET https://offenedaten.frankfurt.de/service/app/dcat?id=1819&locale=de`.
+- Download (stable, no date in URL): `https://offenedaten.frankfurt.de/dcat/dataset/de-he-frankfurtam-baumkataster_op/content.csv`
+- One CSV, whole city, 17 MB, 163,569 trees. UTF-8, `;` separated, decimal comma.
+- Columns: `Objelt ID` (sic), Baumnummer, `ETRS 89 Hochwert`, `ETRS 89 Rechtswert`, Lateinischer Name (species),
+  `Kronen Durchmesser in Meter`, Stamm Umfang in cm, Strasse, `Baumhöhe` (m), Stamm Durchmesser, Pflanzjahr.
+- CRS: ETRS89 / UTM 32N = EPSG:25832 (easting without zone prefix) — same as our grid.
+- Content: public trees only (streets, parks, playgrounds, cemeteries). No private / courtyard trees →
+  optional DOP20 canopy blobs (config `trees.canopy`). A few coordinate typos (e.g. y = 55556033) → dropped by bbox.
+  Pilot area: 6,857 trees; crown and height filled for all (crown 2–30 m, height 0–39 m).
+- Other services (not used): WMS `https://geowebdienste.frankfurt.de/Baumkataster` (no WFS),
+  Esri mirror (ArcGIS item 8c50110f190e43599baf50701aaff13a).
+- Old CKAN URLs (`www.offenedaten.frankfurt.de/dataset/...`) are dead since the portal moved.
+- License: **Datenlizenz Deutschland – Namensnennung 2.0** (dl-de/by-2.0). Free, attribution required:
+  "Baumkataster: Stadt Frankfurt am Main, Grünflächenamt (dl-de/by-2.0)".
 
 ## License
 - §18 HVGG (since 30.09.2021): any use allowed, no conditions

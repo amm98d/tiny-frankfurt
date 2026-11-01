@@ -87,6 +87,7 @@ style:
       palette_neutral_k: 0.6
       mode_filter: 3
       outline: {depth_m: 1.5, normal_deg: 35, material: true, darken: 0.6}
+      trees: {light: 1.0, chroma: 1.15, outline_darken: 0.5}   # T32: own tree colours (shader_style.tree_palette)
     C:
       label: "B at 2x2 px blocks (chunkier)"
       pixel: 2
@@ -186,6 +187,54 @@ scene:
   material_rgb:                 # linear. 03 uses wall as flat wall colour, roof as fallback when
     roof: [0.70, 0.35, 0.25]    # no aerial photo lies under a roof (roofs take the photo colour)
     wall: [0.85, 0.76, 0.62]
+
+# T32: trees. Cadastre = Frankfurt Baumkataster (docs/DATA_SOURCES.md): street + park trees with crown
+# diameter and height. canopy = extra blobs where the DOP20 photo shows tree canopy but the cadastre has
+# none (private / courtyard trees); colour + texture per 3.2 m JPEG block (global grid -> same in every square).
+# Canopy checked on x21_y16 (T32): +1.5k blobs, fills courtyards that were bare; thresholds from photo stats
+# (cadastre crowns: lum median 0.36, std 0.037; lawns: lum 0.45-0.54).
+# 02 writes data/scene/<id>/trees.json, render_square.py builds stylized trees (class "tree" in the EXR).
+# All per-tree variation is seeded by tree id / global cell, never random per render (seams).
+trees:
+  cadastre:
+    enabled: true
+    url: "https://offenedaten.frankfurt.de/dcat/dataset/de-he-frankfurtam-baumkataster_op/content.csv"
+    file: "baumkataster.csv"
+    delimiter: ";"
+    columns: {id: "Objelt ID", x: "ETRS 89 Rechtswert", y: "ETRS 89 Hochwert", crown_m: "Kronen Durchmesser in Meter", height_m: "Baumhöhe"}  # sic, "Objelt"
+  default_crown_m: 6            # used when a value is missing / 0
+  default_height_m: 10
+  crown_m_range: [4.5, 16]      # clamp (data has typos; tiny crowns vanish at 0.34 m/px)
+  height_m_range: [4, 30]
+  crown_scale: 1.0              # drawn crown = data crown x this
+  drop_in_building: true        # trunk inside a LoD2 footprint = cadastre typo or roof garden -> drop
+  footprint_m_per_px: 0.5       # raster for that test
+  canopy:
+    enabled: true
+    block_blocks: 2             # tree candidate = n x n JPEG blocks (2 = 6.4 m), on the global grid
+    min_blocks: 3               # ... of which at least this many look like canopy
+    green_exg: 0.04             # pixel is "green": (2G-R-B)/(R+G+B) above this
+    green_frac: 0.6             # block: share of green pixels
+    lum_max: 0.42               # block: mean luminance (sRGB 0-1) below this (lawn is brighter)
+    std_min: 0.025              # block: luminance std above this (canopy is textured, lawn/water smooth)
+    clear_m: 2.0                # no blob within cadastre crown radius + this
+    crown_m: 7                  # blob crown diameter
+    height_m: 10
+    jitter_m: 1.2               # blob moved by up to this (seeded per cell): breaks the grid look
+    size_var: 0.2               # crown + height x (1 +- this), seeded per cell
+  mesh:                         # stylized tree, built in render_square.py
+    ico_subdiv: 2               # crown sphere detail (smooth shaded)
+    cluster_min_crown_m: 6      # crowns >= this get 2-3 lobes, smaller = 1 sphere
+    lobe_scale: 0.62            # lobe radius / crown radius
+    lobe_offset: 0.5            # lobe centre distance / crown radius
+    crown_squash: 0.85          # vertical / horizontal crown radius, min ...
+    crown_stretch: 1.15         # ... and max (crown fills the tree height in between)
+    trunk_radius_m: 0.3
+    trunk_min_m: 1.5            # visible trunk below the crown, min ...
+    trunk_max_m: 3.0            # ... and max (tall thin trees get shorter: blobs, not lollipops)
+    trunk_sides: 6
+    crown_hex: ["#4f9a3a", "#5aa843", "#43873a", "#6aae45"]   # sRGB albedo, picked per tree by hash
+    trunk_hex: "#6b4a32"
 
 # QA images.
 qa:
