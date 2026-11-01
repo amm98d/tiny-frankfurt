@@ -1480,6 +1480,11 @@ def stylize(p: Passes, frame: dict[str, Any], v: dict[str, Any], cfg: dict[str, 
         e = edge_full[g] if (o and edge_full is not None) else np.zeros(len(k), bool)
         rgb = rgb.copy()
         rgb[g] = np.where(e[:, None], line[k], shown[k])
+    if v.get("z2"):  # T59: walls, roofs, ground repainted with the cleaned Google look (google_clean.py)
+        if f != 1 or edge_full is None:
+            raise ValueError("z2 needs pixel: 1 and outline")
+        from google_clean import z2_draw
+        rgb = z2_draw(rgb, p, frame, cfg, v, edge_full)
     if fdet:  # T38: walls drawn from scratch, full res, outside the palette
         if f != 1 or edge_full is None:
             raise ValueError("facade_detail needs pixel: 1 and outline")

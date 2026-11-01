@@ -51,6 +51,7 @@ style:
     vivid: ["#227615", "#353841", "#4b4c4e", "#427f37", "#5b6341", "#4d893d", "#5e5b5c", "#55a045", "#6e6866", "#60a749", "#7a756f", "#2e8bb1", "#aa6a5a", "#8d7d68", "#7c8084", "#85827a", "#808486", "#3d97b9", "#8c8a7c", "#c2973f", "#878a8a", "#459cbf", "#9f9478", "#90918e", "#99978a", "#979692", "#9c9a95", "#a2a099", "#9fa4a4", "#aea995", "#aba8a1", "#a5a9a7", "#b4a7a0", "#b1b1ab", "#bdbbb1", "#c6c3b7", "#d3c9aa", "#cdc8bb", "#d4cfc0", "#ddd9c9", "#eee8d9",
       "#b1d4a4", "#8aa782", "#2e3238", "#3b3f47", "#4a4e55", "#5a5f66"]   # T34: --make-palette 24,16,1 --variant F (x21_y16), + copper roof (lit, shade) + 4 darks
     google32: ["#0b4834", "#18592d", "#2c403f", "#2c3949", "#316e37", "#415945", "#6c3c3a", "#494f5f", "#4c802f", "#536d3d", "#697f46", "#666f5b", "#5d6172", "#6f913e", "#826461", "#a3615f", "#6f7383", "#8b8181", "#7f8393", "#d3635f", "#a27f77", "#9c9e68", "#92949c", "#ad978e", "#cf9382", "#a6a7aa", "#c3aea2", "#dfb998", "#bcbcba", "#d3cdc4", "#ebd9b9", "#e6e1d3"]   # T58 Z: google_pixel.py --make-palette --district pilot --n 32 (after the Z grade)
+    z2_48: ["#464c11", "#353b48", "#596317", "#43495a", "#6e3a40", "#5b4e50", "#497744", "#505565", "#608343", "#7f5758", "#5b6273", "#6e6165", "#9b4e4f", "#686c74", "#bc5442", "#3a76a2", "#807467", "#75777c", "#9b6767", "#8a6e76", "#71798b", "#b4685c", "#7da755", "#7e8085", "#8f7f7e", "#da694e", "#9b9e5e", "#868b91", "#9f8e7f", "#4d97c9", "#83909c", "#9d9985", "#9f978d", "#959899", "#be8b7e", "#9cc474", "#c3a170", "#aba090", "#9ca4aa", "#a4a4a4", "#c5b28f", "#aeb0ae", "#9ec4ac", "#beb0a0", "#e4c58b", "#c2c2b6", "#ccc1af", "#dcd1bf"]   # T59 Z2: google_clean.py --make-palette --district pilot --n 48 (roofs + ground, lit)
   variants:
     A:
       label: "toon + outlines, photo colours"
@@ -123,6 +124,44 @@ style:
       mode_filter: 3            # majority window after palette
       mode_passes: 2            # repeated majority: photo speckle -> flat patches
       outline: {depth_m: 1.5, normal_deg: 50, smooth_px: 2, min_run: 2, darken: 0.6}   # Google depth: jumps + creases of depth normals (box-smoothed smooth_px); min_run = min edge neighbours (drops mesh-noise dots)
+    Z2:                         # T59: Z's real Google look on OUR clean structure (pipeline/google_clean.py, called from stylize)
+      <<: *style_b
+      label: "Z2: Google look, clean edges"
+      google: vivid             # walls: GP (Google colour per building + our crisp facade detail)
+      roof_detail: null         # roofs + ground repainted by z2 (Google texture, no invented roof tiles)
+      z2:
+        parts: {wall: false, roof: true, ground: true}   # surfaces z2 repaints (wall false = GP walls with our windows)
+        ground_osm_mix: {l: 0.8, ab: 0.5}   # ground class colour = mix of Google (graded) and B's OSM class colour
+        dehaze: {t: 0.93, veil_rgb: [196, 206, 222]}   # as Z
+        kuwahara_r: 2           # edge-keeping flatten of the Google colour before the texture is taken
+        depth_tol_m: 1.5        # Google depth must match ours within this, else flat region colour (tree, car, missing mesh)
+        bins: {wall: 16, roof: 8, flat_deg: 10}   # face regions: wall normal azimuth bins; roofs flat / azimuth bins
+        stats: {file: "z2_regions.json", ref_pct: 60, lit_pct: [30, 80], min_px: 30}   # district region refs: L percentile, ab median of lit band
+        towers: true            # glass-tower walls also take Google (GP keeps invented)
+        grade:                  # ground class colours (shader_style.google_grade, part "ground")
+          cool: {hue: [200, 300], c_max: 0.06, damp: 0.6, c_cap: 0.035}
+          magenta: {hue: [300, 360], to: 35, strength: 0.6}
+          ground: {l_pivot: 0.7, l_contrast: 1.1, l_gain: 0.98, l_add: 0.0, l_range: [0.4, 0.92], ab_shift: [-0.01, 0.022], chroma_gain: 1.35, chroma_add: 0.02, chroma_c: [0.01, 0.04], chroma_max: 0.17}
+        ground_fixed: {water: "#4d97c9"}   # OSM class -> fixed hex (instead of its Google colour)
+        osm_keep: [marking, rail, kerb]   # OSM ground classes drawn as B (crisp lines)
+        texture:                # Google deviation from the face reference added to the region colour (roofs; ground: own values)
+          shadow_l: 0.03        # darker than ref - shadow_l = baked shadow: compressed by shadow_keep, no colour
+          shadow_keep: 0.15
+          l_gain: 0.8
+          l_step: 0.05          # few tones per region
+          ab_gain: 0.6
+          ground: {shadow_l: 0.02, shadow_keep: 0.0, l_gain: 0.6, l_step: 0.05, ab_gain: 0.3}
+          l_range: [-0.12, 0.08]
+          ab_max: 0.04
+          ab_step: 0.016
+          flat_classes: [water] # no texture (flat region colour)
+        palette: "z2_48"        # fixed district palette ("" = none, debug); roofs + ground snap to it
+        palette_light: 1.0
+        palette_chroma: 1.0
+        palette_neutral_c: 0.03
+        palette_neutral_k: 1.0
+        mode_passes: 3          # 3x3 majority inside each region
+        ground_outline_darken: 1.0
     C:
       label: "B at 2x2 px blocks (chunkier)"
       pixel: 2
@@ -244,7 +283,7 @@ tiles:
 # overrides the port's style. host 127.0.0.1 = this PC only (0.0.0.0 = LAN, may trigger a firewall popup).
 viewer:
   host: "127.0.0.1"
-  ports: {B: 8001, G: 8002, GP: 8003, Z: 8004}   # T57: invented vs real Google vs real + vivid colours; T58 Z: all Google
+  ports: {B: 8001, G: 8002, GP: 8003, Z: 8004, Z2: 8005}   # T57: invented vs real Google vs real + vivid colours; T58 Z: all Google
   styles:                        # label shown in the corner; tap it to switch style in place
     B0: "Before: photo ground"   # frozen pre-T36 PNGs (out/styled/B0)
     B1: "Before: no roof detail (T36)"   # frozen pre-T37 PNGs (out/styled/B1)
@@ -255,6 +294,7 @@ viewer:
     G: "G: real Google colours"
     GP: "G+: real colours, vivid"
     Z: "Z: all Google, pixel-art shader"
+    Z2: "Z2: Google look, clean edges"
   max_zoom_pixel_ratio: 4        # max zoom = 4 screen px per map px (pixelated, no smoothing)
   background: "#1b1b1b"
   credits: "Geobasisdaten © HVBG Hessen · Baumkataster: Stadt Frankfurt am Main, Grünflächenamt (dl-de/by-2.0) · © OpenStreetMap contributors (ODbL)"

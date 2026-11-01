@@ -105,6 +105,9 @@ Status: `todo` | `doing` | `done` | `blocked`. Who: `AI` = Claude, `H` = owner.
 - T58 `done` AI — Test style Z: pixel art made directly from the aligned Google render (no LoD2/OSM), pilot map on port 8004. deps: T57
   - Note: `pipeline/google_pixel.py` (called by `03_render.py --restyle --style Z`; own CLI only `--make-palette`): de-haze (fixed veil), Oklab grade (`google_grade`, one part `all`), Kuwahara r2, fixed 32-colour k-means palette `google32` (made once over pilot), 2x 3x3 majority filter, outlines from Google depth (jumps + creases of depth normals). Tunables: `style.variants.Z`. No new Google requests.
   - Overlap mean diff /255: 0.91-1.11 (GP 0.65-1.15). Verdict: looks like a posterized photo, not crisp pixel art - lumpy mesh edges, wobbly outlines, baked shadows become flat slate blobs, trees = dark green mush. Preview `out/qa/t58_B_GP_Z_preview.png`.
+- T59 `done` AI — Style Z2 "Google look, clean edges": Z's real Google colours on our clean B structure, pilot map on port 8005. deps: T58
+  - Note: `pipeline/google_clean.py` (called from `shader_style.stylize` when variant has `z2`; config `style.variants.Z2.z2`). Walls = GP (Google colour + our facade windows). Roofs (per building + face direction) and ground (per OSM class) = region colour (GP / graded Google district ref, ground mixed with B's OSM colour) + posterized Google texture only where Google depth matches ours; baked shadows lifted; our toon light, trees, street objects, water, markings, outlines; fixed palette `z2_48`, 3x3 majority per region. District refs `out/google/z2_regions.json` (auto-rebuilt when params change).
+  - Overlap mean diff /255: 0.62-1.09 (GP 0.65-1.15). Verdict: crisp like B/GP, roofs + ground get real mottled Google texture; much closer to GP than to Z. Preview `out/qa/t59_B_GP_Z_Z2_preview.png`.
 
 ## M6 Deploy — on hold (DECISIONS D9)
 - T60 `todo` AI — `pipeline/08_deploy.py` (wrangler: R2 upload + Pages). deps: T52
