@@ -8,11 +8,13 @@
                    trees.json (cadastre + photo canopy blobs)
 03_render          Blender headless, ortho camera → passes EXR, then        → out/render/{id}.exr + .png
                    shader_style.py (numpy) makes the pixel look from it
+                   --style X: variant X → out/styled/X/{id}.png (variant `blender:` key = own EXRs in out/render/X/)
 04_style           A: shader already in 03 (pass-through)                  → out/styled/{id}.png
                    B: ComfyUI img2img via API, fixed seed
-05_stitch          place squares on global canvas, feather-blend overlaps  → out/mosaic/{district}.tif
-06_tile            vips dzsave → DZI pyramid, WebP                         → out/tiles/
-07_viewer          OpenSeadragon static site                               → web/
+05_stitch          place squares on global canvas, feather-blend overlaps,  → out/mosaic/{district}_{style}.tif
+                   crop to largest fully covered rectangle
+06_tile            vips dzsave → DZI pyramid, WebP                         → out/tiles/{district}_{style}/
+07_serve           local server: web/ (OpenSeadragon) + tiles, 1 port/style → http://127.0.0.1:8001 …
 08_deploy          tiles → R2, web → Pages (owner does first login)
 qa_style_variants  all style variants on one square, side by side           → out/qa/style_variants.html
 qa_contact_sheet   grid of squares + seam crops for human/vision review    → out/qa/

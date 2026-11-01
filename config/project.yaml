@@ -91,6 +91,7 @@ style:
       outline: {depth_m: 1.5, normal_deg: 35, material: true, darken: 0.6}
       trees: {light: 1.0, chroma: 1.15, outline_darken: 0.5}   # T32: own tree colours (shader_style.class_palette)
       walls: {light: 1.0, chroma: 1.1, outline_darken: 0.6}    # T33: own wall + window colours (config facades)
+      blender: {facades: {wall_weights: [1, 1, 1, 1, 1, 1, 1, 1]}}   # T50: pre-T34 walls; 03 --style B renders own EXRs in out/render/B/
     C:
       label: "B at 2x2 px blocks (chunkier)"
       pixel: 2
@@ -193,12 +194,31 @@ water:
 # T10: reproducibility.
 seed: 42
 
+# T50: 05_stitch. Squares are pasted at frame px_window (out/render/<id>.json) and blended with a weight
+# that ramps 0 -> 1 over feather_px from each window edge (pilot overlaps: ~1150 px across, ~990 px down).
+# The mosaic is cropped to the largest rectangle fully covered by windows (no stair-step edges).
+stitch:
+  feather_px: 512
+  tiff: {compression: "deflate", tile_px: 256}
+
 # T6: Deep Zoom tiles.
 tiles:
   tile_size: 256
   overlap_px: 0
   format: "webp"
   quality: 85
+
+# T52: local viewer (web/index.html + pipeline/07_serve.py). One port per style; ?style=X in the URL
+# overrides the port's style. host 127.0.0.1 = this PC only (0.0.0.0 = LAN, may trigger a firewall popup).
+viewer:
+  host: "127.0.0.1"
+  ports: {B: 8001, F: 8002}      # B = before (trees + facades, pre-T34), F = after (T34 vivid)
+  styles:                        # label shown in the corner; tap it to switch style in place
+    B: "Before: B (trees + facades)"
+    F: "After: F (vivid colours)"
+  max_zoom_pixel_ratio: 4        # max zoom = 4 screen px per map px (pixelated, no smoothing)
+  background: "#1b1b1b"
+  credits: "Geobasisdaten © HVBG Hessen · Baumkataster: Stadt Frankfurt am Main, Grünflächenamt (dl-de/by-2.0)"
 
 # D1: districts. bbox = [min_x, min_y, max_x, max_y] in EPSG:25832, snapped to the grid.
 # Squares are derived from bbox + grid.
@@ -391,5 +411,6 @@ paths:
   render: "out/render"
   styled: "out/styled"
   mosaic: "out/mosaic"
+  web: "web"
   tiles: "out/tiles"
   qa: "out/qa"

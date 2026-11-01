@@ -63,9 +63,14 @@ Status: `todo` | `doing` | `done` | `blocked`. Who: `AI` = Claude, `H` = owner.
   - Paused until T35 (owner first enriches the open data: trees, facades, colours).
 
 ## M5 Stitch / tile / viewer
-- T50 `todo` AI — `pipeline/05_stitch.py` (pyvips, feather overlap). deps: T43
-- T51 `todo` AI — `pipeline/06_tile.py` (vips dzsave, WebP 256). deps: T50
-- T52 `todo` AI — `web/index.html` OpenSeadragon viewer, local test server. deps: T51
+- T50 `done` AI — `pipeline/05_stitch.py` (pyvips, feather overlap). deps: T43
+  - Owner (T35): "put it in the map, compare before vs after" → B vs F as two maps. `03_render.py --style X` writes `out/styled/X/<id>.png` (T41 AI `out/styled/<id>.png` untouched). B = pre-T34 look: variant key `blender:` (old uniform `wall_weights`) → own EXRs in `out/render/B/` (Blender ~75 s for 4); matches `out/qa/colours/*_before.png` pixel-exactly.
+  - `05_stitch.py --district pilot --style B|F` → `out/mosaic/pilot_<style>.tif` (+.json), 4572×2594 px, ~1 s. Weight ramp over `stitch.feather_px` from window edges; crop = largest rectangle covered by windows. Overlap mean diff 0.15–0.19/255, no visible seams.
+- T51 `done` AI — `pipeline/06_tile.py` (vips dzsave, WebP 256). deps: T50
+  - `06_tile.py --district pilot --style B|F` → `out/tiles/pilot_<style>/pilot_<style>.dzi` + `_files/`, 14 levels, 284 WebP tiles (~5.5 MB) per style, <1 s.
+- T52 `done` AI — `web/index.html` OpenSeadragon viewer, local test server. deps: T51
+  - OSD 6.1.1 vendored in `web/vendor/` (+ licence). `07_serve.py --district pilot` serves web/ + tiles, one port per style (config `viewer.ports`: B 8001, F 8002, host 127.0.0.1); `?style=X` overrides; tap the label = switch style keeping the view. Pixelated zoom (no smoothing, max 4×), credits bottom right.
+  - Phone access: host `0.0.0.0` needs a firewall rule / tunnel → owner decides.
 - T53 `todo` AI — `pipeline/qa_contact_sheet.py` + seam score. deps: T50
 
 ## M6 Deploy — on hold (DECISIONS D9)

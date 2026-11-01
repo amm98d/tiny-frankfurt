@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>tiny.frankfurt</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #1b1b1b; font-family: system-ui, sans-serif; }
+  #map { position: fixed; inset: 0; }
+  #label { position: fixed; top: max(8px, env(safe-area-inset-top)); left: 8px; z-index: 5; padding: 6px 10px;
+           border: 0; border-radius: 6px; background: rgba(0,0,0,.6); color: #fff; font-size: 14px; cursor: pointer; }
+  #credits { position: fixed; right: 4px; bottom: max(2px, env(safe-area-inset-bottom)); z-index: 5; max-width: 90vw;
+             padding: 2px 6px; border-radius: 4px; background: rgba(0,0,0,.45); color: #ddd; font-size: 10px; text-align: right; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<button id="label" title="tap: switch style"></button>
+<div id="credits"></div>
+<script src="vendor/openseadragon.min.js"></script>
+<script>
+// config.json comes from pipeline/07_serve.py (style of this port, labels, district, credits).
+// ?style=B / ?style=F overrides the port's style. Tapping the label switches style, keeping the view.
+(async () => {
+  const cfg = await (await fetch("config.json")).json();
+  const names = Object.keys(cfg.styles);
+  const params = new URLSearchParams(location.search);
+  let style = names.includes(params.get("style")) ? params.get("style") : cfg.style;
+  const dzi = s => `tiles/${cfg.district}_${s}/${cfg.district}_${s}.dzi`;
+  const label = document.getElementById("label");
+  document.getElementById("credits").textContent = cfg.credits;
+  document.body.style.background = cfg.background;
+
+  const viewer = OpenSeadragon({
+    element: document.getElementById("map"),
+    tileSources: dzi(style),
+    prefixUrl: "",
+    showNavigationControl: false,
+    imageSmoothingEnabled: false,       // pixel art: nearest neighbour when zoomed past 1:1
+    maxZoomPixelRatio: cfg.max_zoom_pixel_ratio,
+    visibilityRatio: 0.8,
+    constrainDuringPan: true,
+    gestureSettingsTouch: { pinchRotate: false, flickEnabled: true },
+  });
+  const show = () => { label.textContent = cfg.styles[style] + "  ⇄"; document.title = "tiny.frankfurt · " + style; };
+  show();
+  label.onclick = () => {
+    style = names[(names.indexOf(style) + 1) % names.length];
+    const bounds = viewer.viewport.getBounds();
+    viewer.addOnceHandler("open", () => viewer.viewport.fitBounds(bounds, true));
+    viewer.open(dzi(style));
+    params.set("style", style);
+    history.replaceState(null, "", "?" + params);
+    show();
+  };
+})();
+</script>
+</body>
+</html>
