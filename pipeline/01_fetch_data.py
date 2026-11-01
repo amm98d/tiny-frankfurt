@@ -7,6 +7,7 @@ Area = union of the squares' scene extents (common.render_frame).
   data/raw/dop20/<tile>.jpg/.jgw  1 km orthophoto tiles that touch the area
   data/raw/trees/<file>.csv       Baumkataster, whole city (one 17 MB CSV, T32; cut to squares in 02)
   data/raw/osm/osm_<bbox>.json    OpenStreetMap ground features, one Overpass query per area (T36)
+  data/raw/osm/buildings_<bbox>.json  OSM building outlines + tags (T38 facade styles / landmarks)
   data/raw/osm/index.json         file -> bbox (EPSG:25832), so 02 finds the file covering a square
 """
 from __future__ import annotations
@@ -194,8 +195,9 @@ def fetch_trees(session: requests.Session, cfg: dict[str, Any], force: bool) -> 
     tmp.replace(dest)
 
 
-def fetch_osm(session: requests.Session, cfg: dict[str, Any], area: Bbox, force: bool) -> None:
-    """One Overpass query for the whole area (be polite: cached, never per square). Skips if a cached file covers it."""
+def fetch_osm(session: requests.Session, cfg: dict[str, Any], area: Bbox, force: bool, key: str = "query", prefix: str = "osm") -> None:
+    """One Overpass query (config osm.<key>) for the whole area (be polite: cached, never per square).
+    Skips if a cached <prefix>_*.json file covers it (T38: prefix "buildings" = building outlines + tags)."""
     from pyproj import Transformer
 
     oc = cfg["osm"]
@@ -205,18 +207,18 @@ def fetch_osm(session: requests.Session, cfg: dict[str, Any], area: Bbox, force:
     index: dict[str, list[float]] = json.loads(index_path.read_text("utf-8")) if index_path.exists() else {}
     m = oc["margin_m"]
     box = (math.floor(area[0] - m), math.floor(area[1] - m), math.ceil(area[2] + m), math.ceil(area[3] + m))
-    cover = [f for f, b in index.items() if b[0] <= area[0] and b[1] <= area[1] and b[2] >= area[2] and b[3] >= area[3]]
+    cover = [f for f, b in index.items() if f.startswith(f"{prefix}_") and b[0] <= area[0] and b[1] <= area[1] and b[2] >= area[2] and b[3] >= area[3]]
     if cover and not force and (out / cover[0]).exists():
         print(f"  skip {cover[0]} (covers area)")
         return
     tr = Transformer.from_crs(cfg["crs"], "EPSG:4326", always_xy=True)
     lons, lats = tr.transform([box[0], box[2], box[0], box[2]], [box[1], box[1], box[3], box[3]])
     bb = f"{min(lats):.6f},{min(lons):.6f},{max(lats):.6f},{max(lons):.6f}"
-    name = "osm_{}_{}_{}_{}.json".format(*box)
+    name = f"{prefix}_" + "{}_{}_{}_{}.json".format(*box)
     print(f"  overpass query, bbox {bb}")
     for i, url in enumerate(oc["overpass_urls"]):  # one query; next mirror only if the server is busy / down
         try:
-            r = session.post(url, data={"data": oc["query"].replace("{bbox}", bb)},
+            r = session.post(url, data={"data": oc[key].replace("{bbox}", bb)},
                              headers={"User-Agent": oc["user_agent"]}, timeout=oc["timeout_s"])
             r.raise_for_status()
             break
@@ -250,6 +252,7 @@ def main() -> int:
             fetch_trees(session, cfg, args.force)
         print("OSM:")
         fetch_osm(session, cfg, area, args.force)
+        fetch_osm(session, cfg, area, args.force, "buildings_query", "buildings")  # T38 facade styles
     print("done")
     return 0
 

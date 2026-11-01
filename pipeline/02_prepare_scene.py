@@ -5,9 +5,10 @@ Reads data/raw/{lod2,dop20}. Writes per square to data/scene/<id>/:
   ground.jpg          orthophoto covering the scene extent, grown to a global JPEG block grid (north up)
   trees.json          stylized-tree list (T32): cadastre trees (+ optional DOP20 canopy blobs)
   ground_osm.png/.json  T36: OSM ground class ids IN THE RENDER WINDOW (osm_ground.py) + class names, counts
+  facade_styles.json  T38: building id -> [facade class/style, forced] from OSM building tags + overrides (osm_buildings.py)
   meta.json           origin, extent, counts, params (written last = square done)
 Scene extent = ground the square's render can see, incl. tall buildings leaning in (common.render_frame).
---osm-only: only (re)draw ground_osm.* (fast; buildings / photo / trees untouched).
+--osm-only: only (re)draw ground_osm.* + facade_styles.json (fast; buildings / photo / trees untouched).
 """
 from __future__ import annotations
 
@@ -25,6 +26,7 @@ from typing import Any
 import numpy as np
 import pyvips
 
+import osm_buildings
 import osm_ground
 from PIL import Image, ImageDraw
 
@@ -273,6 +275,12 @@ def write_osm_ground(cfg: dict[str, Any], s: str, d: Path) -> None:
     print(f"{s}: OSM ground {counts}")
 
 
+def write_facade_styles(cfg: dict[str, Any], s: str, d: Path) -> None:
+    """T38: facade class per building (needs buildings.obj + meta.json of this square)."""
+    src = osm_ground.find_osm(path(cfg, "raw") / "osm", render_frame(cfg, s)["ground_extent"], "buildings")
+    print(f"{s}: facade styles {osm_buildings.write(cfg, d, src)}")
+
+
 def main() -> int:
     ap = base_args(__doc__.splitlines()[0])
     ap.add_argument("--osm-only", action="store_true", help="only (re)draw ground_osm.* (T36)")
@@ -288,6 +296,12 @@ def main() -> int:
             if args.force or args.osm_only or not (out_root / s / "ground_osm.json").exists():
                 (out_root / s).mkdir(parents=True, exist_ok=True)
                 write_osm_ground(cfg, s, out_root / s)
+    fac_on = cfg["facades"]["enabled"]
+    if fac_on:
+        for s in squares:
+            d = out_root / s
+            if (d / "meta.json").exists() and (args.force or args.osm_only or not (d / "facade_styles.json").exists()):
+                write_facade_styles(cfg, s, d)
     if args.osm_only:
         return 0
     want = ["meta.json"] + (["trees.json"] if cfg["trees"]["cadastre"]["enabled"] else [])
@@ -335,6 +349,8 @@ def main() -> int:
             "trees": tcounts,
         }
         (d / "meta.json").write_text(json.dumps(meta, indent=1), "utf-8")
+        if fac_on:
+            write_facade_styles(cfg, s, d)
         print(f"{s}: {counts['buildings']} buildings, {counts['faces']} faces, ground {gw}x{gh} px, trees {tcounts}")
     return 0
 

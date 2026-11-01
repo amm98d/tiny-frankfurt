@@ -41,7 +41,7 @@ def load_passes(exr: Path) -> Passes:
         "depth": ch["Depth.Z"],
         "mat": np.rint(ch["mat.X"]).astype(np.int8),
     }
-    for name in ("fh", "ft"):  # T33 facade AOVs (wall pixels only), missing in older EXRs
+    for name in ("fh", "ft", "fk", "fs"):  # T33 + T38 facade AOVs (wall pixels only), missing in older EXRs
         if f"{name}.X" in ch:
             out[name] = ch[f"{name}.X"]
     if "ro.X" in ch:  # T37 rooftop objects: mat = roof + ro = 1 (class ROOFOBJ set in stylize)
@@ -422,7 +422,8 @@ def tree_hexes(cfg: dict[str, Any]) -> list[str]:
 
 def facade_hexes(cfg: dict[str, Any]) -> list[str]:
     fc = cfg["facades"]
-    return [*fc["wall_hex"], *fc["tower"]["wall_hex"], fc["landmarks"]["wall_hex"], *fc["glass_hex"], fc["shop_hex"], *fc["tower"]["glass_hex"]]
+    church = fc["styles"]["church"]["wall_hex"][0]  # T33 palette (T38 redraws walls outside it, facade_detail)
+    return [*fc["wall_hex"], *fc["tower"]["wall_hex"], church, *fc["glass_hex"], fc["shop_hex"], *fc["tower"]["glass_hex"]]
 
 
 # --- facades (T33) --------------------------------------------------------------------------
@@ -527,6 +528,362 @@ def facades(p: Passes, frame: dict[str, Any], cfg: dict[str, Any], edge: np.ndar
     return alb
 
 
+# --- facade detail (T38) ----------------------------------------------------------------------
+
+
+def style_table(cfg: dict[str, Any]) -> list[dict[str, Any]]:
+    """Facade styles in config order (AOV fk = index + 1), each merged over facades.style_defaults."""
+    fc = cfg["facades"]
+    return [{**fc["style_defaults"], **st} for st in fc["styles"].values()]
+
+
+def bhash(seed: np.ndarray, salt: int) -> np.ndarray:
+    """Small integer hash (int64, 0..2^32) of int arrays + a salt: every per-building / per-cell choice (no RNG)."""
+    x = (np.asarray(seed).astype(np.int64).astype(np.uint64) * np.uint64(2654435761) + np.uint64(salt * 40503 + 12345)) & np.uint64(0xFFFFFFFF)
+    x ^= x >> np.uint64(15)
+    x = (x * np.uint64(2246822519)) & np.uint64(0xFFFFFFFF)
+    return (x ^ (x >> np.uint64(13))).astype(np.int64)
+
+
+def pick(h: np.ndarray, n: int) -> np.ndarray:
+    return h % n
+
+
+def chance(h: np.ndarray, share: float) -> np.ndarray:
+    return h % 1000 < round(share * 1000)
+
+
+def facade_tables(cfg: dict[str, Any]) -> dict[str, np.ndarray]:
+    """Per (style, seed) building choices, shape (n_styles, 1024): window size / spacing + yes/no features."""
+    seeds = np.arange(1024)
+    dt = cfg["facades"]["detail"]
+    out: dict[str, list[np.ndarray]] = {}
+    lists = {"wm": ("width_m", 1), "hm": ("height_m", 2), "sp": ("spacing_m", 3)}
+    shares = ["arch", "pointed", "sill", "shutters", "pairs", "bays", "balcony", "ribbon", "lines", "shop", "plinth", "cornice"]
+    for st in style_table(cfg):
+        for key, (name, salt) in lists.items():
+            vals = np.array(st["window"][name], np.float64)
+            out.setdefault(key, []).append(vals[pick(bhash(seeds, salt), len(vals))])
+        for i, key in enumerate(shares):
+            out.setdefault(key, []).append(chance(bhash(seeds, 10 + i), st[key]))
+        for key, salt in (("bay_every", 30), ("balcony_every", 31)):
+            vals = np.array(st[key], np.int64)
+            out.setdefault(key, []).append(vals[pick(bhash(seeds, salt), len(vals))])
+        out.setdefault("col_off", []).append(pick(bhash(seeds, 32), 997))
+        out.setdefault("shutter", []).append(pick(bhash(seeds, 33), len(dt["shutter_hex"])))
+        out.setdefault("rail", []).append(pick(bhash(seeds, 34), len(dt["rail_hex"])))
+    return {k: np.stack(v) for k, v in out.items()}
+
+
+def wall_hexes(cfg: dict[str, Any]) -> list[str]:
+    """Every base wall colour Blender can write (global, tower, style lists) -> AA pixels snap back to one."""
+    fc = cfg["facades"]
+    hx = [*fc["wall_hex"], *fc["tower"]["wall_hex"]]
+    for st in style_table(cfg):
+        hx += st["wall_hex"] or []
+        if st["tower"] and "wall_hex" in st["tower"]:
+            hx.append(st["tower"]["wall_hex"])
+    return list(dict.fromkeys(hx))
+
+
+def lab_hex(hexes: list[str]) -> np.ndarray:
+    return lab_of(np.array([hex_rgb(h) for h in hexes], np.float32) / 255)
+
+
+def crossing(val: np.ndarray, g: np.ndarray | float, period: np.ndarray | float, offset: np.ndarray | float = 0.0) -> np.ndarray:
+    """Pixel spans val +- g/2: true where that range holds offset + a multiple of period -> 1-px lines."""
+    return np.floor((val - offset + g / 2) / period) != np.floor((val - offset - g / 2) / period)
+
+
+def claimed(gx: np.ndarray, gy: np.ndarray, ex: np.ndarray, ey: np.ndarray, ew: np.ndarray, eh: np.ndarray,
+            ok: np.ndarray, frame: dict[str, Any], shape: tuple[int, int], kind: np.ndarray) -> np.ndarray:
+    """Pixels whose element rectangle (ex, ey, ew, eh global px) is claimed by ALL its in-image pixels (T33 rule):
+    never cut by eaves, corners or trees, and the same answer in every square's overlap."""
+    x0, y0 = frame["px_window"][:2]
+    h, w = shape
+    ok = ok & (gx >= ex) & (gx < ex + ew) & (gy >= ey) & (gy < ey + eh)
+    area = (np.minimum(ex + ew, x0 + w) - np.maximum(ex, x0)) * (np.minimum(ey + eh, y0 + h) - np.maximum(ey, y0))
+    key = ((ex[ok] * 1_000_003 + ey[ok]) * 4096 + ew[ok] * 64 + eh[ok]) * 8 + kind[ok]
+    out = np.zeros(len(gx), bool)
+    if len(key):
+        _, inv, cnt = np.unique(key, return_inverse=True, return_counts=True)
+        out[np.flatnonzero(ok)[cnt[inv] == area[ok]]] = True
+    return out
+
+
+def top_cut(lx: np.ndarray, ly: np.ndarray, w: np.ndarray, top: np.ndarray) -> np.ndarray:
+    """Pixels of a window rectangle left as wall by its top shape: 1 = round (top corners), 2 = pointed."""
+    hw = (w - 1) / 2
+    rnd = (top == 1) & (ly == 0) & (np.abs(lx - hw) > hw - 0.5) & (w >= 3)
+    return np.where(top == 2, np.abs(lx - hw) > ly + 0.5, rnd)
+
+
+def facade_detail(rgb: np.ndarray, p: Passes, frame: dict[str, Any], cfg: dict[str, Any], v: dict[str, Any],
+                  fd: dict[str, Any], edge: np.ndarray) -> np.ndarray:
+    """T38: wall pixels drawn from scratch (outside the palette, full res), all from per-pixel world data.
+
+    Base = nearest config wall colour to the Blender albedo. On walls of buildings >= min_building_m, by style
+    (AOV fk) and per-building choices (AOV fs seed -> facade_tables): plinth, storey lines, a 2-row cornice under
+    eaves / gables (image space), punched windows (sizes, pairs, round or pointed tops, sills, shutters, stair
+    bays at half-landings, balconies = door + railing + slab + shadow), ribbon windows, shops / arcades, church
+    tiers, half-timbering, steel lattice, tower glass + mullions. Every window is a fixed pixel rectangle around
+    its projected world centre, drawn only if all its pixels claim it (crisp, seam-safe). Then toon bands like
+    shade() and fd light / chroma / outline_darken.
+    """
+    fc, dt = cfg["facades"], cfg["facades"]["detail"]
+    wall = p["mat"] == WALL
+    ys, xs = np.nonzero(wall)
+    if not len(ys):
+        return rgb
+    shape = wall.shape
+    m = frame["m_per_px"]
+    x0, y0 = frame["px_window"][:2]
+    right, up, _ = (np.array(a) for a in view_axes(cfg))
+
+    # base colour: nearest config wall colour (anti-aliased pixels snap back)
+    hx = wall_hexes(cfg)
+    cand = linear(np.array([hex_rgb(h) for h in hx], np.float32) / 255)
+    bi = ((p["albedo"][ys, xs, None, :] - cand[None]) ** 2).sum(-1).argmin(1)
+    col = lab_hex(hx)[bi].astype(np.float32)
+
+    sts = style_table(cfg)
+    T = facade_tables(cfg)
+    n2 = p["normal"][ys, xs, :2]
+    nl = np.linalg.norm(n2, axis=-1)
+    k = np.rint(p["fk"][ys, xs]).astype(np.int64) - 1
+    sd = np.clip(np.rint(p["fs"][ys, xs]).astype(np.int64), 0, 1023)
+    hb = p["fh"][ys, xs]
+    D = np.flatnonzero((k >= 0) & (k < len(sts)) & (hb >= fc["min_building_m"]) & (nl > 0.9))
+    k, sd, hb = k[D], sd[D], hb[D]
+    dy, dx = ys[D], xs[D]
+    gx, gy = dx + x0, dy + y0
+    P = world_pos(p["depth"], dy, dx, frame, cfg)
+    n = n2[D].astype(np.float64) / nl[D, None]
+    t = np.stack([-n[:, 1], n[:, 0]], -1)  # horizontal wall tangent
+    u, dd, z = (P[:, :2] * t).sum(-1), (P[:, :2] * n).sum(-1), P[:, 2]
+    tr = np.maximum(np.abs(t @ right[:2]), 1e-3)  # wall foreshortening: 1 m along the wall = tr / m px
+    gu = m / tr  # metres along the wall per px (image x)
+    gz = m / up[2]  # metres of height per px (image y)
+    gzl = np.maximum(gz, np.abs(t @ up[:2]) / up[2] * gu)  # z span of one pixel on a slanted z-line
+    near = dilate(edge | ~wall, fc["edge_gap_px"])[dy, dx]
+    c = col[D]
+    base = c.copy()
+
+    def tab(name: str) -> np.ndarray:
+        return T[name][k, sd]
+
+    def per_style(key: str, default: Any = 0.0) -> np.ndarray:
+        return np.array([st[key] if st[key] is not None else default for st in sts])[k]
+
+    def lighten(idx: np.ndarray, dl: float) -> None:
+        c[idx] = base[idx]
+        c[idx, 0] += dl
+
+    kinds = {key: np.array([st[key] is not None for st in sts])[k] for key in ("tiers", "fachwerk", "truss", "tower")}
+    storeys = ~(kinds["tiers"] | kinds["fachwerk"] | kinds["truss"] | kinds["tower"])
+    gf, sh = fc["ground_floor_m"], fc["storey_m"]
+    glass = lab_hex(fc["glass_hex"])
+
+    # plinth, storey lines, string courses (world z -> slanted 1-px lines)
+    lighten(np.flatnonzero(tab("plinth") & (z < dt["plinth_m"])), dt["plinth_dl"])
+    lines = tab("lines") & storeys & (z >= gf - gz) & crossing(z, gzl, sh, gf) & (tr > 0.3)
+    lighten(np.flatnonzero(lines), dt["line_dl"])
+    bands = per_style("bands_m")
+    lighten(np.flatnonzero((bands > 0) & crossing(z, gzl, np.where(bands > 0, bands, 1.0)) & (z > 1)), dt["line_dl"])
+
+    # cornice: the two wall rows under an eave / gable outline (roof right above at the same depth)
+    mat, dep = p["mat"], p["depth"]
+    up1 = neighbour(mat, -1, 0)
+    up2 = neighbour(up1, -1, 0)
+    mdz = dt["cornice_max_dz_m"]
+    top = wall & ~edge & (((up1 == ROOF) & (np.abs(neighbour(dep, -1, 0) - dep) < mdz))
+                          | (neighbour(edge, -1, 0) & (up1 == WALL) & (up2 == ROOF) & (np.abs(neighbour(neighbour(dep, -1, 0), -1, 0) - dep) < mdz)))
+    row2 = wall & ~edge & neighbour(top, -1, 0) & ~top
+    corn = tab("cornice")
+    lighten(np.flatnonzero(corn & top[dy, dx]), dt["cornice_dl"][0])
+    lighten(np.flatnonzero(corn & row2[dy, dx]), dt["cornice_dl"][1])
+
+    # --- punched windows (storey styles) ---
+    w_, s_ = fc["window"], fc["shop"]
+    upper = z >= gf
+    shop = ~upper & tab("shop") & (hb >= s_["min_building_m"])
+    wm, hm, sp = tab("wm"), tab("hm"), tab("sp")
+    sill = np.full(len(D), float(w_["sill_m"]))
+    wm, hm, sp, sill = (np.where(shop, s_[q], a) for q, a in (("width_m", wm), ("height_m", hm), ("spacing_m", sp), ("sill_m", sill)))
+    flo = np.where(upper, gf + np.floor((z - gf) / sh) * sh, 0.0)
+    pairs = tab("pairs") & ~shop
+    cell = np.where(pairs, 2 * sp, sp)
+    ci2 = np.floor(u / cell)
+    half = (u - ci2 * cell) >= sp
+    uc = np.where(pairs, ci2 * cell + sp + np.where(half, 1, -1) * (dt["pair_gap_m"] / 2 + wm / 2), (ci2 + 0.5) * cell)
+    ci = np.where(pairs, ci2 * 2 + half, ci2).astype(np.int64) + tab("col_off")
+    stair = upper & tab("bays") & (ci % tab("bay_every") == 0) & ~pairs & (z >= gf + sh / 2)
+    wm = np.where(stair, dt["stair"]["width_m"], wm)
+    hm = np.where(stair, dt["stair"]["height_m"], hm)
+    flo = np.where(stair, gf + sh / 2 + np.floor((z - gf - sh / 2) / sh) * sh, flo)
+    bal = upper & tab("balcony") & ~stair & (ci % tab("balcony_every") == 0)
+    zlo = np.where(bal, flo + dt["door_sill_m"], flo + sill)
+    zhi = flo + sill + hm
+    cxy = t * uc[:, None] + n * dd[:, None]
+    cx = (cxy @ right[:2]) / m
+    cy = -(cxy @ up[:2] + (zlo + zhi) / 2 * up[2]) / m
+    Wc = np.rint(wm * tr / m).astype(np.int64)
+    Hc = np.rint((zhi - zlo) * up[2] / m).astype(np.int64)
+    sx = np.floor(cx - Wc / 2 + 0.5).astype(np.int64)
+    sy = np.floor(cy - Hc / 2 + 0.5).astype(np.int64)
+    shut = tab("shutters") & upper & ~bal & ~stair
+    sil = tab("sill") & ~shop & ~bal
+    pl = np.where(shut | bal, 1, 0)
+    pb = np.where(bal, 2, np.where(sil, 1, 0))
+    ribbon = tab("ribbon") & upper
+    ok = (storeys & ~ribbon | kinds["fachwerk"] & shop) & (Wc >= fc["min_px"][0]) & (Hc >= fc["min_px"][1]) & ~near
+    kind = np.where(shop, 1, np.where(bal, 2, np.where(stair, 3, 0)))
+    sel = np.flatnonzero(claimed(gx, gy, sx - pl, sy, Wc + 2 * pl, Hc + pb, ok, frame, shape, kind))
+    lx, ly, Wv, Hv = gx[sel] - sx[sel], gy[sel] - sy[sel], Wc[sel], Hc[sel]
+    inx = (lx >= 0) & (lx < Wv)
+    core = inx & (ly >= 0) & (ly < Hv)
+    shape_top = np.where(tab("pointed")[sel] & ~shop[sel], 2, np.where(tab("arch")[sel] & ~shop[sel], 1, 0))
+    shape_top = np.where(shop[sel] & (per_style("shop_top", "")[sel] == "round"), 1, shape_top)
+    gl = core & ~top_cut(lx, ly, Wv, shape_top)
+    lightg = chance(bhash(sx[sel] * 7919 + sy[sel], 40), fc["glass_light_share"])
+    gcol = np.where(lightg[:, None], glass[-1], glass[0])
+    gcol[shop[sel]] = lab_hex([fc["shop_hex"]])[0]
+    c[sel[gl]] = gcol[gl]
+    lighten(sel[(ly == Hv) & inx & sil[sel]], dt["sill_dl"])
+    sm = shut[sel] & ((lx == -1) | (lx == Wv)) & (ly >= 0) & (ly < Hv)
+    c[sel[sm]] = lab_hex(dt["shutter_hex"])[tab("shutter")[sel]][sm]
+    b = bal[sel]
+    rail = b & (ly >= Hv - dt["rail_px"]) & (ly < Hv)
+    c[sel[rail]] = lab_hex(dt["rail_hex"])[tab("rail")[sel]][rail]
+    lighten(sel[b & (ly == Hv)], dt["slab_dl"])
+    lighten(sel[b & (ly == Hv + 1)], dt["shadow_dl"])
+
+    # ribbon windows: glass band per storey, light mullions
+    rb = storeys & ribbon & ~near & (z >= flo + sill) & (z < flo + sill + hm) & (tr > 0.3)
+    mull = crossing(u, gu, np.maximum(per_style("mullion_m", 1.5), 3 * gu))
+    c[rb & ~mull] = glass[0]
+    lighten(np.flatnonzero(rb & mull), dt["frame_dl"])
+
+    # --- tiers: big windows at fixed heights (churches; repeat_m stacks them on towers) ---
+    tw_, th_, ts_, tz_ = (np.zeros(len(D)) for _ in range(4))
+    ttop, tg = np.zeros(len(D), np.int64), np.zeros(len(D), np.int64)
+    has = np.zeros(len(D), bool)
+    for i, st in enumerate(sts):
+        if not st["tiers"]:
+            continue
+        rep = st["repeat_m"] or 0
+        zr = np.mod(z, rep) if rep else z
+        for tier in st["tiers"]:
+            hit = (k == i) & ~has & (zr >= tier["sill_m"] - 0.5) & (zr < tier["sill_m"] + tier["height_m"] + 0.5)
+            has |= hit
+            tw_[hit], th_[hit], ts_[hit] = tier["width_m"], tier["height_m"], tier["spacing_m"]
+            tz_[hit] = (z - zr)[hit] + tier["sill_m"] + tier["height_m"] / 2
+            ttop[hit] = {"round": 1, "pointed": 2}.get(tier.get("top"), 0)
+            tg[hit] = st["glass"]
+    if has.any():
+        # columns on the GLOBAL image grid (not per wall face): works on curved walls (Paulskirche) made of many
+        # facets. Size + spacing scale with the wall's foreshortening, bucketed so neighbouring facets agree.
+        sc = np.clip(np.round(tr / dt["tier_bucket"]) * dt["tier_bucket"], dt["tier_bucket"], 1.0)
+        Wt = np.maximum(np.rint(tw_ * sc / m), fc["min_px"][0]).astype(np.int64)
+        spx = np.maximum(np.rint(ts_ * sc / m), Wt + 2).astype(np.int64)
+        Ht = np.rint(th_ / gz).astype(np.int64)
+        cell = np.floor_divide(gx, spx)
+        sx = cell * spx + (spx - Wt) // 2
+        sy = np.floor(gy - (tz_ + th_ / 2 - z) / gz + 0.5).astype(np.int64)  # top row of this column (follows the wall slant)
+        lx, ly = gx - sx, gy - sy
+        ok = has & ~near & (lx >= 0) & (lx < Wt) & (ly >= 0) & (ly < Ht) & (Ht >= fc["min_px"][1])
+        key = (((cell * 64 + Wt) * 64 + np.rint(sc / dt["tier_bucket"]).astype(np.int64)) * 100003 + np.rint(tz_ * 10).astype(np.int64))[ok]
+        sel = np.flatnonzero(ok)
+        if len(sel):
+            _, inv, cnt = np.unique(key, return_inverse=True, return_counts=True)
+            hh, ww = shape
+            vis = (np.minimum(sx + Wt, x0 + ww) - np.maximum(sx, x0)) * np.minimum(Ht, np.minimum(sy + Ht, y0 + hh) - np.maximum(sy, y0))
+            sel = sel[cnt[inv] >= vis[sel]]  # every pixel of the window is wall
+            keep = sel[~top_cut(lx[sel], ly[sel], Wt[sel], ttop[sel])]
+            c[keep] = glass[np.clip(tg[keep], 0, len(glass) - 1)]
+
+    # --- half-timbering: stone ground floor (+ arcades), plaster per house segment, timber grid + braces ---
+    for i, st in enumerate(sts):
+        fw = st["fachwerk"]
+        if not fw:
+            continue
+        mi = k == i
+        face = np.rint(np.arctan2(n[:, 1], n[:, 0]) / (math.pi / 4)).astype(np.int64)
+        hs = sd * 131 + np.floor(u / fw["house_m"]).astype(np.int64) * 7 + face  # one "house" per segment
+        plaster = lab_hex(st["wall_hex"])[pick(bhash(hs, 50), len(st["wall_hex"]))]
+        timber = lab_hex(fw["timber_hex"])[pick(bhash(hs, 51), len(fw["timber_hex"]))]
+        stone = lab_hex(fw["stone_hex"])[pick(bhash(sd, 52), len(fw["stone_hex"]))]
+        lo, hi = mi & (z < gf), mi & (z >= gf)
+        drawn = np.abs(c - base).sum(-1) > 1e-6  # arcades / cornice already drawn on the ground floor
+        c[lo & ~drawn] = stone[lo & ~drawn]
+        base[lo] = stone[lo]
+        c[hi] = plaster[hi]
+        base[hi] = plaster[hi]
+        pp = np.maximum(fw["post_m"], fw["min_post_px"] * gu)
+        zf = gf + np.floor((z - gf) / sh) * sh
+        panel = np.floor(u / pp).astype(np.int64)
+        ph = sd * 100003 + panel * 101 + np.floor((z - gf) / sh).astype(np.int64)
+        lxp = (u / pp - panel) * pp / gu  # px from the panel's post
+        mg = fw["win_margin_px"]
+        win = hi & chance(bhash(ph, 53), fw["window"]) & (z > zf + fw["sill_m"]) & (z < zf + fw["head_m"])
+        win &= (lxp >= mg) & (lxp <= pp / gu - mg)
+        a, bz = u / pp - panel, (z - zf) / sh
+        f = np.where(panel % 2 == 0, a - bz, a - (1 - bz))
+        brace = hi & ~chance(bhash(ph, 53), fw["window"]) & chance(bhash(ph, 54), fw["brace"])
+        brace &= np.abs(f) <= 0.5 * np.maximum(gu / pp, gzl / sh)
+        beam = np.zeros(len(D), bool)
+        for bm in fw["beams_m"]:
+            beam |= crossing(z, gzl, sh, gf + bm)
+        line = (brace | hi & (crossing(u, gu, pp) | beam)) & ~near
+        c[win & ~near] = glass[0]
+        c[line] = timber[line]
+        lighten(np.flatnonzero(hi & top[dy, dx]), dt["cornice_dl"][0])
+
+    # --- steel lattice (Eiserner Steg): light X diagonals + posts per panel ---
+    for i, st in enumerate(sts):
+        if not st["truss"]:
+            continue
+        pm = np.maximum(st["truss"]["panel_m"], st["truss"]["min_px"] * gu)
+        a, bz = u / pm - np.floor(u / pm), z / np.maximum(hb, 1e-3)
+        g = 0.5 * np.maximum(gu / pm, gzl / np.maximum(hb, 1e-3))
+        x = (k == i) & ~near & ((np.abs(a - bz) <= g) | (np.abs(a - (1 - bz)) <= g) | crossing(u, gu, pm))
+        lighten(np.flatnonzero(x), st["truss"]["dl"])
+
+    # --- towers: glass bands per storey (spandrel = wall colour), light mullions ---
+    tc = fc["tower"]
+    tglass = lab_hex(tc["glass_hex"])
+    ftw = np.clip(np.rint(p["ft"][dy, dx]).astype(np.int64) - 1, 0, len(tglass) - 1)
+    for i, st in enumerate(sts):
+        if st["tower"] is None:
+            continue
+        tp = {**tc, **st["tower"]}
+        band = (k == i) & (np.mod(z, tp["storey_m"]) >= tp["spandrel_m"])
+        gcol = np.broadcast_to(lab_hex([tp["glass_hex"]])[0], (len(D), 3)) if isinstance(tp["glass_hex"], str) else tglass[ftw]
+        c[band] = gcol[band]
+        mm = band & ~near & crossing(u, gu, np.maximum(tp["mullion_m"], 3 * gu)) & (tr > 0.3)
+        c[mm] = gcol[mm]
+        c[mm, 0] += dt["frame_dl"]
+
+    col[D] = c
+
+    # toon bands (as shade()) + drawn light / chroma, outlines darker
+    amb, sun = light_levels(cfg["render"])
+    sv = np.clip((p["light"][ys, xs] - amb) / sun, 0, v["light_max"])
+    if v["bands"]:
+        sv = np.round(sv * v["bands"]) / v["bands"]
+    lit = v["ambient"] + (1 - v["ambient"]) * sv
+    tint = 1 + (np.array(v["shadow_tint"], np.float32) - 1) * np.clip(1 - sv, 0, 1)[:, None]
+    out = oklab(srgb(lab_to_lin(col) * (lit[:, None] * tint)) * 255)
+    out[:, 0] = np.clip(out[:, 0] * fd["light"], 0, 1)
+    out[:, 1:] *= fd["chroma"]
+    px = oklab_to_rgb8(out)
+    e = edge[ys, xs]
+    px[e] = (px[e] * fd["outline_darken"]).astype(np.uint8)
+    rgb = rgb.copy()
+    rgb[ys, xs] = px
+    return rgb
+
+
 # --- roofs (T37) ----------------------------------------------------------------------------
 
 
@@ -567,15 +924,20 @@ def roof_detail(rgb: np.ndarray, p: Passes, frame: dict[str, Any], cfg: dict[str
     lab = lab_of(srgb(adjust(p["albedo"][ys, xs], v)))
     names = list(rc["looks"])
     looks = oklab(np.array([hex_rgb(rc["looks"][k]["hex"]) for k in names]))
+    match = oklab(np.array([hex_rgb(rc["looks"][k].get("match", rc["looks"][k]["hex"])) for k in names]))  # T38: photo-like twin
     cw = cfg["style"]["palette_chroma_weight"]
     w = np.array([rc["look_l_weight"], cw, cw], np.float32)
-    d = (((lab[:, None] - looks[None]) * w) ** 2).sum(-1)
+    lm = lab.copy()
+    lm[:, 1:] += np.array(rc.get("dehaze_ab", [0.0, 0.0]), np.float32)  # T38: DOP20 haze makes every roof blue-grey
+    d = (((lm[:, None] - match[None]) * w) ** 2).sum(-1)
     on = np.array([rc["looks"][k]["use"] for k in names])
     d[np.ix_(flat, on == "pitched")] = np.inf
     d[np.ix_(~flat, on == "flat")] = np.inf
-    tgt = looks[d.argmin(1)]
+    li = d.argmin(1)
+    tgt = looks[li]
+    keep = np.array([rc["looks"][k].get("l_keep", rc["l_keep"]) for k in names], np.float32)[li]
     base = lab.copy()
-    base[:, 0] = tgt[:, 0] + (lab[:, 0] - tgt[:, 0]) * rc["l_keep"]
+    base[:, 0] = tgt[:, 0] + (lab[:, 0] - tgt[:, 0]) * keep
     base[:, 1:] = tgt[:, 1:] * rc["look_mix"] + lab[:, 1:] * (1 - rc["look_mix"])
     dl = np.zeros(len(ys), np.float32)
 
@@ -714,8 +1076,9 @@ def stylize(p: Passes, frame: dict[str, Any], v: dict[str, Any], cfg: dict[str, 
     o = v["outline"]
     pal = st["palettes"][v["palette"]] if v["palette"] else []
     walls = v.get("walls") if (cfg.get("facades", {}).get("enabled") and "fh" in p) else None
+    fdet = v.get("facade_detail") if (walls and "fk" in p) else None  # T38: walls redrawn at the end
     edge_full = outline_mask(p, o) if (o and (walls or f == 1)) else None
-    if walls:
+    if walls and not fdet:
         p = {**p, "albedo": facades(p, frame, cfg, edge_full if edge_full is not None else np.zeros(shape, bool))}
     if v.get("ground"):
         p = {**p, "albedo": vivid_albedo(p, frame, v, cfg)}
@@ -789,6 +1152,10 @@ def stylize(p: Passes, frame: dict[str, Any], v: dict[str, Any], cfg: dict[str, 
         e = edge_full[g] if (o and edge_full is not None) else np.zeros(len(k), bool)
         rgb = rgb.copy()
         rgb[g] = np.where(e[:, None], line[k], shown[k])
+    if fdet:  # T38: walls drawn from scratch, full res, outside the palette
+        if f != 1 or edge_full is None:
+            raise ValueError("facade_detail needs pixel: 1 and outline")
+        rgb = facade_detail(rgb, p, frame, cfg, v, fdet, edge_full)
     rd = v.get("roof_detail") if roofs_on else None
     if rd:  # T37: roofs drawn last, full res, outside the palette
         if f != 1 or edge_full is None:

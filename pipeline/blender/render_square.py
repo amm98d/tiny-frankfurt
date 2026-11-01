@@ -24,7 +24,7 @@ MAT_INDEX = {"ground": 1, "roof": 2, "wall": 3, "tree": 4}
 # values) + AOV "ro" = 1; shader_style makes them class 5 (roofobj).
 RO_AOV = "ro"
 MAT_AOV = "mat"
-FAC_AOVS = ("fh", "ft")  # T33: building height m, tower glass index + 1 (wall pixels only)
+FAC_AOVS = ("fh", "ft", "fk", "fs")  # T33: building height m, tower glass index + 1; T38: style index + 1, seed (walls only)
 
 
 def diffuse_material(mat: bpy.types.Material, index: int) -> tuple[bpy.types.NodeTree, bpy.types.Node]:
@@ -85,41 +85,37 @@ def building_materials(r: dict, fac: dict | None) -> None:
                 nt.links.new(a.outputs["Fac"], aov.inputs["Value"])
 
 
-def landmark_objects(fac: dict, origin: list[float]) -> dict[str, str]:
-    """Object name -> landmark name: smallest building xy bbox around each config point (local coords)."""
-    found: dict[str, str] = {}
-    for name, (x, y) in fac["landmarks"]["at"].items():
-        x, y = x - origin[0], y - origin[1]
-        best, area = None, math.inf
-        for ob in bpy.data.objects:
-            if ob.type != "MESH" or not len(ob.data.vertices):
-                continue
-            co = np.zeros(len(ob.data.vertices) * 3, np.float32)
-            ob.data.vertices.foreach_get("co", co)
-            lo, hi = co.reshape(-1, 3)[:, :2].min(0), co.reshape(-1, 3)[:, :2].max(0)
-            a = float(np.prod(hi - lo))
-            if lo[0] <= x <= hi[0] and lo[1] <= y <= hi[1] and a < area:
-                best, area = ob.name, a
-        if best:
-            found[best] = name
-    return found
+def facade_style(fac: dict, entry: list | None, tower: bool, flat: bool) -> str:
+    """T38: override > tower > OSM class (+ "_flat" on mostly flat roofs, if that style exists) > plain."""
+    styles = fac["styles"]
+    if entry and entry[1]:
+        return entry[0]
+    if tower:
+        return "tower"
+    cls = entry[0] if entry else "plain"
+    if flat and f"{cls}_flat" in styles:
+        return f"{cls}_flat"
+    return cls if cls in styles else "plain"
 
 
-def facade_props(fac: dict, origin: list[float]) -> None:
-    """Per building (T33): ob["wall_rgb"] (linear albedo), ob["fh"] = height m (0 = no windows),
-    ob["ft"] = tower glass index + 1 (0 = no tower).
+def facade_props(fac: dict, scene_dir: Path) -> None:
+    """Per building (T33/T38): ob["wall_rgb"] (linear albedo), ob["fh"] = height m, ob["ft"] = tower glass index + 1
+    (0 = no tower), ob["fk"] = facade style index + 1 (config facades.styles), ob["fs"] = seed 0..1023,
+    ob["no_roofobj"] = style forbids T37 rooftop boxes.
 
-    Colours = crc32(building id) (weighted by wall_weights) -> same in every square. Tower = tall + mostly flat roof (glass curtain wall).
-    Landmarks (churches): sandstone, no windows.
+    Style from 02's facade_styles.json (OSM tags + overrides) + geometry (tower = tall + mostly flat roof).
+    Colours = crc32(building id) -> same in every square: style wall_hex list, tower wall_hex, else the
+    weighted global wall_hex.
     """
-    marks = landmark_objects(fac, origin)
-    print(f"landmarks: {marks}")
-    stone = hex_linear(fac["landmarks"]["wall_hex"])
+    f = scene_dir / "facade_styles.json"
+    table = json.loads(f.read_text("utf-8")) if f.exists() else {}
+    names = list(fac["styles"])
     t = fac["tower"]
     walls, towers = [hex_linear(h) for h in fac["wall_hex"]], [hex_linear(h) for h in t["wall_hex"]]
     weights = fac.get("wall_weights") or [1] * len(walls)  # T34: wall colour i is picked weights[i] times as often
     pick = [i for i, w in enumerate(weights) for _ in range(int(w))]
     cos_flat = math.cos(math.radians(t["flat_deg"]))
+    used: dict[str, int] = {}
     for ob in bpy.data.objects:
         if ob.type != "MESH":
             continue
@@ -134,13 +130,26 @@ def facade_props(fac: dict, origin: list[float]) -> None:
         me.polygons.foreach_get("normal", nrm)
         roof = np.isin(mi, [i for i, m in enumerate(me.materials) if m and m.name == "roof"])
         flat = float(area[roof & (np.abs(nrm[2::3]) >= cos_flat)].sum() / max(area[roof].sum(), 1e-6))
-        tower = h >= t["min_height_m"] and flat >= t["flat_roof_min"]
-        k = zlib.crc32(ob.name.split(".")[0].encode("utf-8"))
-        ob["wall_rgb"] = [float(c) for c in (towers[k % len(towers)] if tower else walls[pick[k % len(pick)]])]
+        gid = ob.name.split(".")[0]
+        k = zlib.crc32(gid.encode("utf-8"))
+        tall = h >= t["min_height_m"] and flat >= t["flat_roof_min"]
+        name = facade_style(fac, table.get(gid), tall, flat >= t["flat_roof_min"])
+        st = {**fac["style_defaults"], **fac["styles"][name]}
+        tower = st["tower"] is not None
+        if st["wall_hex"]:
+            rgb = hex_linear(st["wall_hex"][k % len(st["wall_hex"])])
+        elif tower:
+            rgb = hex_linear(st["tower"]["wall_hex"]) if "wall_hex" in st["tower"] else towers[k % len(towers)]
+        else:
+            rgb = walls[pick[k % len(pick)]]
+        ob["wall_rgb"] = [float(c) for c in rgb]
         ob["fh"] = h
         ob["ft"] = float(1 + (k // 7) % len(t["glass_hex"])) if tower else 0.0
-        if ob.name in marks:
-            ob["wall_rgb"], ob["fh"], ob["ft"] = [float(c) for c in stone], 0.0, 0.0
+        ob["fk"] = float(names.index(name) + 1)
+        ob["fs"] = float(k % 1024)
+        ob["no_roofobj"] = not st["roof_objects"]
+        used[name] = used.get(name, 0) + 1
+    print(f"facade styles: {used}")
 
 
 def srgb_to_linear(c: np.ndarray) -> np.ndarray:
@@ -391,7 +400,7 @@ def roof_objects(rc: dict, seed: int) -> int:
     cos_flat = math.cos(math.radians(rc["flat_deg"]))
     vs, qs, cs = [], [], []
     n = 0
-    for ob in [o for o in bpy.data.objects if o.type == "MESH"]:
+    for ob in [o for o in bpy.data.objects if o.type == "MESH" and not o.get("no_roofobj")]:
         me = ob.data
         slots = [i for i, m in enumerate(me.materials) if m and m.name == "roof"]
         if not slots:
@@ -484,7 +493,7 @@ def main() -> None:
     fac = job.get("facades")
     building_materials(r, fac)
     if fac:
-        facade_props(fac, meta["origin"])
+        facade_props(fac, scene_dir)
     roof_colours(scene_dir, meta, r)
     if job.get("trees"):
         print(f"trees: {trees(scene_dir, job['trees'])}")

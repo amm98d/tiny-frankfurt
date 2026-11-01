@@ -1,8 +1,8 @@
-"""Before/after phone page for one enrichment step (T32 trees, T33 facades): --page trees|facades.
+"""Before/after phone page for one enrichment step (T32 trees, T33 facades, ...): --page <key>.
 
 Reads out/qa/<page>/<id>_before.png (B render copied by hand BEFORE the step, never overwritten) and
 out/render/<id>.png (current render). Writes crops to out/qa/<page>/ and the page out/qa/<page>.html.
-Spots (config qa.compare_crops + qa.style_crops) come from the first square of --tiles/--district;
+Spots (config qa.before_after.<page>.spots, else qa.compare_crops + qa.style_crops) come from the first square of --tiles/--district;
 every square gets an overview row. Texts per page: config qa.before_after.
 """
 from __future__ import annotations
@@ -37,7 +37,7 @@ def main() -> int:
         print(f"skip, up to date: {page}")
         return 0
 
-    spots = {**q["compare_crops"], **q["style_crops"]}
+    spots = pc.get("spots") or {**q["compare_crops"], **q["style_crops"]}  # T38: a page may list its own spots
     k = q["style_full_scale"]
     sections: dict[str, list[tuple[str, str, str]]] = {}  # title -> [(label, img src, link)]
     for n, (s, pair) in enumerate(srcs.items()):

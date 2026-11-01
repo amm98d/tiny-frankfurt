@@ -81,12 +81,12 @@ def load_osm(src: Path, crs: str) -> Osm:
     return Osm(ways, areas, nodes)
 
 
-def find_osm(raw_osm: Path, ext: Bbox) -> Path:
-    """Cached Overpass file whose bbox covers ext (index.json written by 01)."""
+def find_osm(raw_osm: Path, ext: Bbox, prefix: str = "osm") -> Path:
+    """Cached Overpass file <prefix>_*.json whose bbox covers ext (index.json written by 01)."""
     idx = raw_osm / "index.json"
     index = json.loads(idx.read_text("utf-8")) if idx.exists() else {}
     for name, b in index.items():
-        if b[0] <= ext[0] and b[1] <= ext[1] and b[2] >= ext[2] and b[3] >= ext[3] and (raw_osm / name).exists():
+        if name.startswith(f"{prefix}_") and b[0] <= ext[0] and b[1] <= ext[1] and b[2] >= ext[2] and b[3] >= ext[3] and (raw_osm / name).exists():
             return raw_osm / name
     raise FileNotFoundError(f"no OSM file in {raw_osm} covers {ext}, run 01_fetch_data.py first")
 

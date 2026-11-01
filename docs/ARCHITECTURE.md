@@ -3,10 +3,11 @@
 ## Pipeline
 ```
 01_fetch_data      Hessen LoD2 (CityGML) + DOP20 (JPEG) for a bbox,        → data/raw/
-                   Frankfurt tree cadastre CSV (whole city), OSM via Overpass (1 query/area)
+                   Frankfurt tree cadastre CSV (whole city), OSM via Overpass (ground + buildings, 1 query each/area)
 02_prepare_scene   CityGML → mesh (OBJ), ortho → ground texture,           → data/scene/
                    trees.json (cadastre + photo canopy blobs),
-                   ground_osm.png (OSM ground class ids in the render window, T36)
+                   ground_osm.png (OSM ground class ids in the render window, T36),
+                   facade_styles.json (building id -> facade style from OSM tags + overrides, T38)
 03_render          Blender headless, ortho camera → passes EXR, then        → out/render/{id}.exr + .png
                    shader_style.py (numpy) makes the pixel look from it
                    --style X: variant X → out/styled/X/{id}.png (variant `blender:` key = own EXRs in out/render/X/)
@@ -19,7 +20,7 @@
 08_deploy          tiles → R2, web → Pages (owner does first login)
 qa_style_variants  all style variants on one square, side by side           → out/qa/style_variants.html
 qa_contact_sheet   grid of squares + seam crops for human/vision review    → out/qa/
-qa_before_after    before/after phone page (--page trees|facades)            → out/qa/<page>.html
+qa_before_after    before/after phone page (--page <key> in qa.before_after) → out/qa/<page>.html
 qa_comfy_smoke     start ComfyUI headless, 1 SDXL txt2img via API          → out/qa/comfy_smoke.png
 ```
 
