@@ -16,7 +16,7 @@
 08_deploy          tiles → R2, web → Pages (owner does first login)
 qa_style_variants  all style variants on one square, side by side           → out/qa/style_variants.html
 qa_contact_sheet   grid of squares + seam crops for human/vision review    → out/qa/
-qa_trees           before/after trees, phone page                           → out/qa/trees.html
+qa_before_after    before/after phone page (--page trees|facades)            → out/qa/<page>.html
 qa_comfy_smoke     start ComfyUI headless, 1 SDXL txt2img via API          → out/qa/comfy_smoke.png
 ```
 

@@ -16,6 +16,8 @@ import numpy as np
 import OpenEXR
 from PIL import Image, ImageFilter
 
+from common import view_axes
+
 GROUND, ROOF, WALL, TREE = 1, 2, 3, 4  # must match MAT_INDEX in blender/render_square.py
 LUMA = np.array([0.2126, 0.7152, 0.0722], np.float32)
 Passes = dict[str, np.ndarray]
@@ -32,13 +34,17 @@ def load_passes(exr: Path) -> Passes:
     def rgb(name: str, keys: str = "RGB") -> np.ndarray:
         return np.stack([ch[f"{name}.{c}"] for c in keys], -1)
 
-    return {
+    out = {
         "albedo": rgb("Diffuse Color"),
         "light": rgb("Diffuse Direct") @ LUMA,
         "normal": rgb("Normal", "XYZ"),
         "depth": ch["Depth.Z"],
         "mat": np.rint(ch["mat.X"]).astype(np.int8),
     }
+    for name in ("fh", "ft"):  # T33 facade AOVs (wall pixels only), missing in older EXRs
+        if f"{name}.X" in ch:
+            out[name] = ch[f"{name}.X"]
+    return out
 
 
 def srgb(c: np.ndarray) -> np.ndarray:
@@ -228,14 +234,13 @@ def to_hex(rgb8: np.ndarray) -> list[str]:
     return ["#%02x%02x%02x" % tuple(int(x) for x in c) for c in np.reshape(rgb8, (-1, 3))]
 
 
-def tree_palette(v: dict[str, Any], tv: dict[str, Any], cfg: dict[str, Any]) -> tuple[list[str], np.ndarray, np.ndarray]:
-    """Own colours for class 'tree' (T32): every tree albedo (config trees.mesh) at every toon band.
+def class_palette(hexes: list[str], v: dict[str, Any], tv: dict[str, Any]) -> tuple[list[str], np.ndarray, np.ndarray]:
+    """Own colours for one surface class (trees T32, walls T33): every albedo at every toon band.
 
-    Returns (match colours = exactly what shade() makes, shown colours = more vivid in Oklab,
+    Returns (match colours = exactly what shade() makes, shown colours = tv light/chroma in Oklab,
     outline colours = shown x tv.outline_darken). Fixed per config, so the same in every square.
     """
-    m = cfg["trees"]["mesh"]
-    alb = linear(np.array([hex_rgb(h) for h in [*m["crown_hex"], m["trunk_hex"]]], np.float32) / 255)
+    alb = linear(np.array([hex_rgb(h) for h in hexes], np.float32) / 255)
     s = np.unique(np.round(np.linspace(0, v["light_max"], 64) * v["bands"]) / v["bands"]) if v["bands"] else np.linspace(0, v["light_max"], 6)
     lit = v["ambient"] + (1 - v["ambient"]) * s
     tint = 1 + (np.array(v["shadow_tint"], np.float32) - 1) * np.clip(1 - s, 0, 1)[:, None]
@@ -245,6 +250,118 @@ def tree_palette(v: dict[str, Any], tv: dict[str, Any], cfg: dict[str, Any]) -> 
     lab[:, 1:] *= tv["chroma"]
     shown = oklab_to_rgb8(lab)
     return to_hex(match), shown, (shown * tv["outline_darken"]).astype(np.uint8)
+
+
+def tree_hexes(cfg: dict[str, Any]) -> list[str]:
+    m = cfg["trees"]["mesh"]
+    return [*m["crown_hex"], m["trunk_hex"]]
+
+
+def facade_hexes(cfg: dict[str, Any]) -> list[str]:
+    fc = cfg["facades"]
+    return [*fc["wall_hex"], *fc["tower"]["wall_hex"], fc["landmarks"]["wall_hex"], *fc["glass_hex"], fc["shop_hex"], *fc["tower"]["glass_hex"]]
+
+
+# --- facades (T33) --------------------------------------------------------------------------
+
+
+def hex_lin(h: str) -> np.ndarray:
+    return linear(np.array(hex_rgb(h), np.float32) / 255)
+
+
+def dilate(mask: np.ndarray, r: int) -> np.ndarray:
+    """Square dilation by r px (r = 0: unchanged)."""
+    if r <= 0:
+        return mask
+    pad = np.pad(mask, r)
+    out = np.zeros_like(mask)
+    for dy in range(2 * r + 1):
+        for dx in range(2 * r + 1):
+            out |= pad[dy : dy + mask.shape[0], dx : dx + mask.shape[1]]
+    return out
+
+
+def world_pos(depth: np.ndarray, ys: np.ndarray, xs: np.ndarray, frame: dict[str, Any], cfg: dict[str, Any]) -> np.ndarray:
+    """World position (grid-origin coords, float64) of pixel centres from the ortho depth pass (float32 EXR).
+
+    Image plane through the grid origin: u = (gx + 0.5) * m, v = -(gy + 0.5) * m (common.render_frame);
+    depth = distance along the view axis from the camera, so P . back = C . back - depth.
+    """
+    right, up, back = (np.array(a) for a in view_axes(cfg))
+    m = frame["m_per_px"]
+    x0, y0 = frame["px_window"][:2]
+    g = cfg["grid"]
+    cam = np.array(frame["camera_location"]) - (g["origin_x"], g["origin_y"], 0.0)
+    u, v = (xs + x0 + 0.5) * m, -(ys + y0 + 0.5) * m
+    s = cam @ back - depth[ys, xs].astype(np.float64)
+    return u[:, None] * right + v[:, None] * up + s[:, None] * back
+
+
+def facades(p: Passes, frame: dict[str, Any], cfg: dict[str, Any], edge: np.ndarray) -> np.ndarray:
+    """Wall albedo with windows (linear). Needs the 'fh' + 'ft' AOVs; edge = outline mask (full res).
+
+    Punched windows: one per storey row x column cell along the wall (u = world xy . wall tangent in grid
+    coords, so the pattern is the same in every square). Each window = W x H px rectangle around the
+    projected centre of its cell; drawn only if all its in-image pixels are wall pixels (off outlines by
+    edge_gap_px) that claim the same window -> crisp, never cut by eaves, corners or trees.
+    Towers: glass bands per storey (curtain wall), spandrel keeps the wall colour.
+    """
+    fc, alb = cfg["facades"], p["albedo"].copy()
+    m = frame["m_per_px"]
+    x0, y0 = frame["px_window"][:2]
+    hgt, tower = p["fh"], np.rint(p["ft"]).astype(np.int64)  # tower = glass index + 1, 0 = none
+    n2 = p["normal"][..., :2]
+    nl = np.linalg.norm(n2, axis=-1)
+    wall = (p["mat"] == WALL) & (hgt >= fc["min_building_m"]) & (nl > 0.9)  # vertical wall faces only
+    ys, xs = np.nonzero(wall)
+    P = world_pos(p["depth"], ys, xs, frame, cfg)
+    n = n2[ys, xs].astype(np.float64) / nl[ys, xs, None]
+    t = np.stack([-n[:, 1], n[:, 0]], -1)  # horizontal wall tangent
+    u, d, z = (P[:, :2] * t).sum(-1), (P[:, :2] * n).sum(-1), P[:, 2]
+    hb, ti = hgt[ys, xs], tower[ys, xs]
+    tw = ti > 0
+
+    # towers: glass bands; glass colour per building (index from Blender)
+    tc = fc["tower"]
+    tg = np.array([hex_lin(h) for h in tc["glass_hex"]])
+    band = tw & (np.mod(z, tc["storey_m"]) >= tc["spandrel_m"])
+    alb[ys[band], xs[band]] = tg[np.clip(ti[band] - 1, 0, len(tg) - 1)]
+
+    # punched windows: per-pixel window params (shopfront on the ground floor of big enough buildings)
+    w, s = fc["window"], fc["shop"]
+    gf, sh = fc["ground_floor_m"], fc["storey_m"]
+    shop = (z < gf) & (hb >= s["min_building_m"])
+    base = np.where(z < gf, 0.0, gf + np.floor((z - gf) / sh) * sh)
+
+    def pick(k: str) -> np.ndarray:
+        return np.where(shop, s[k], w[k])
+
+    wm, hm, sill, sp = pick("width_m"), pick("height_m"), pick("sill_m"), pick("spacing_m")
+    uc = (np.floor(u / sp) + 0.5) * sp  # cell centre along the wall
+    zc = base + sill + hm / 2
+    right, up, _ = (np.array(a) for a in view_axes(cfg))
+    c = t * uc[:, None] + n * d[:, None]  # window centre (xy) on the wall plane
+    cx = (c @ right[:2]) / m  # global px (common.render_frame)
+    cy = -(c @ up[:2] + zc * up[2]) / m
+    W = np.rint(wm * np.abs(t @ right[:2]) / m).astype(np.int64)
+    H = np.rint(hm * up[2] / m).astype(np.int64)
+    sx, sy = np.floor(cx - W / 2 + 0.5).astype(np.int64), np.floor(cy - H / 2 + 0.5).astype(np.int64)
+    gx, gy = xs + x0, ys + y0
+    near = dilate(edge | ~wall, fc["edge_gap_px"])
+    ok = ~tw & (W >= fc["min_px"][0]) & (H >= fc["min_px"][1]) & ~near[ys, xs]
+    ok &= (gx >= sx) & (gx < sx + W) & (gy >= sy) & (gy < sy + H)
+    # draw a window only if all its in-image pixels claim it (border windows: same answer in both squares)
+    hh, ww = wall.shape
+    area = (np.minimum(sx + W, x0 + ww) - np.maximum(sx, x0)) * (np.minimum(sy + H, y0 + hh) - np.maximum(sy, y0))
+    key = (sx[ok] * 1_000_003 + sy[ok]) * 4096 + W[ok] * 64 + H[ok]
+    _, inv, cnt = np.unique(key, return_inverse=True, return_counts=True)
+    sel = np.flatnonzero(ok)[cnt[inv] == area[ok]]
+    glass = np.array([hex_lin(h) for h in fc["glass_hex"]])
+    light = (sx[sel] * 73856093 ^ sy[sel] * 19349663) % 1000 < fc["glass_light_share"] * 1000
+    col = glass[np.where(light, len(glass) - 1, 0)]
+    col[shop[sel]] = hex_lin(fc["shop_hex"])
+    alb[ys[sel], xs[sel]] = col
+    return alb
 
 
 def kmeans_colours(px: np.ndarray, n: int, chroma_w: float, seed: int, iters: int = 25) -> np.ndarray:
@@ -285,42 +402,57 @@ def stylize(p: Passes, frame: dict[str, Any], v: dict[str, Any], cfg: dict[str, 
     st = cfg["style"]
     shape = p["depth"].shape
     f = v["pixel"]
-    pal = st["palettes"][v["palette"]] if v["palette"] else []
-    tv = v.get("trees")  # own tree palette (T32); None = trees go through the main palette
-    q = downsample(p, frame, f)
-    tree = q["mat"] == TREE
-    rgb = (srgb(shade(q, v, cfg["render"])) * 255 + 0.5).astype(np.uint8)
     o = v["outline"]
+    pal = st["palettes"][v["palette"]] if v["palette"] else []
+    walls = v.get("walls") if (cfg.get("facades", {}).get("enabled") and "fh" in p) else None
+    edge_full = outline_mask(p, o) if (o and (walls or f == 1)) else None
+    if walls:
+        p = {**p, "albedo": facades(p, frame, cfg, edge_full if edge_full is not None else np.zeros(shape, bool))}
+    q = downsample(p, frame, f)
+    # own colour sets per class (T32 trees, T33 walls): (mask, match hexes, shown, outline colours, mode filter on)
+    own: list[tuple[np.ndarray, list[str], np.ndarray, np.ndarray, bool]] = []
+    if v.get("trees"):
+        own.append((q["mat"] == TREE, *class_palette(tree_hexes(cfg), v, v["trees"]), True))
+    if walls:
+        own.append((q["mat"] == WALL, *class_palette(facade_hexes(cfg), v, walls), False))  # no filter: keeps windows
+    rgb = (srgb(shade(q, v, cfg["render"])) * 255 + 0.5).astype(np.uint8)
     if pal:
         show = np.reshape(display_colours(pal, v), (-1, 3)).astype(np.uint8)
         idx = palette_index(rgb, pal, st)
-        if tv:
-            t_match, t_show, t_line = tree_palette(v, tv, cfg)
-            idx[tree] = len(pal) + palette_index(rgb[tree], t_match, st)
-            show = np.concatenate([show, t_show])
+        for mask, match, shown, _, _ in own:
+            idx[mask] = len(show) + palette_index(rgb[mask], match, st)
+            show = np.concatenate([show, shown])
         img = Image.fromarray(idx, "P")
         img.putpalette(show.reshape(-1).tolist())
         if v["mode_filter"]:
             img = img.filter(ImageFilter.ModeFilter(v["mode_filter"]))  # majority of 3x3: removes photo speckle
+            keep = np.zeros(idx.shape, bool)
+            for mask, *_, filt in own:
+                if not filt:
+                    keep |= mask
+            if keep.any():
+                fi = np.array(img)
+                fi[keep] = idx[keep]
+                img = Image.fromarray(fi, "P")
+                img.putpalette(show.reshape(-1).tolist())
         rgb = np.asarray(img.convert("RGB"))
     if o:
         rgb = rgb.copy()
-        e = outline_mask(q, o)
-        k = np.full(tree.shape, o["darken"], np.float32)
-        if tv:
-            k[tree] = 1.0  # tree outlines: own darker colours below
+        e = edge_full if (f == 1 and edge_full is not None) else outline_mask(q, o)
+        k = np.full(e.shape, o["darken"], np.float32)
+        for mask, *_ in own:
+            k[mask] = 1.0  # own classes: own darker outline colours below
         rgb[e] = (rgb[e] * k[e][:, None]).astype(np.uint8)
         if pal:
-            # outline colour snaps into the (displayed) palette; tree pixels into the tree colours + their outlines
+            # outline colour snaps into the (displayed) palette; own-class pixels into their colours + outlines
             main = show[: len(pal)]
             out = main[palette_index(rgb, to_hex(main), st)]
-            if tv:
-                t_all = np.concatenate([t_show, t_line])
-                t_px = rgb[tree]
-                t_px = t_all[palette_index(t_px, to_hex(t_all), st)]
-                et = e[tree]
-                t_px[et] = t_line[palette_index(rgb[tree][et], to_hex(t_show), st)]  # outline = darker twin
-                out[tree] = t_px
+            for mask, _, shown, line, _ in own:
+                both = np.concatenate([shown, line])
+                px = both[palette_index(rgb[mask], to_hex(both), st)]
+                em = e[mask]
+                px[em] = line[palette_index(rgb[mask][em], to_hex(shown), st)]  # outline = darker twin
+                out[mask] = px
             rgb = out
     return Image.fromarray(upsample(rgb, frame, shape, f))
 

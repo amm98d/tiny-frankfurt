@@ -2,7 +2,7 @@
 
 Run: blender -b --factory-startup -P render_square.py -- <job.json>
 job.json (written by 03_render.py) holds the scene dir, output path, camera frame and render settings.
-Output is a multi-part EXR (albedo, sun light, normal, depth, surface class AOV); the pixel-art look is
+Output is a multi-part EXR (albedo, sun light, normal, depth, surface class AOV, T33 facade AOVs); the pixel-art look is
 made from it in pipeline/shader_style.py, so shading stays deterministic and tunable without Blender.
 """
 from __future__ import annotations
@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import math
 import sys
+import zlib
 from pathlib import Path
 
 import bpy
@@ -20,6 +21,7 @@ import OpenImageIO as oiio
 # (EEVEE has no material-index pass, so an AOV carries it.)
 MAT_INDEX = {"ground": 1, "roof": 2, "wall": 3, "tree": 4}
 MAT_AOV = "mat"
+FAC_AOVS = ("fh", "ft")  # T33: building height m, tower glass index + 1 (wall pixels only)
 
 
 def diffuse_material(mat: bpy.types.Material, index: int) -> tuple[bpy.types.NodeTree, bpy.types.Node]:
@@ -59,15 +61,81 @@ def ground_plane(scene_dir: Path, meta: dict) -> None:
     g.data.materials.append(mat)
 
 
-def building_materials(r: dict) -> None:
-    """Walls: flat colour. Roofs: per-building colour via Object Info (set in roof_colours)."""
+def building_materials(r: dict, fac: dict | None) -> None:
+    """Walls: flat colour, or (T33) per-building colour + facade AOVs. Roofs: per-building colour via Object Info."""
     for name in ("roof", "wall"):
         nt, bsdf = diffuse_material(bpy.data.materials[name], MAT_INDEX[name])
         if name == "roof":
             info = nt.nodes.new("ShaderNodeObjectInfo")
             nt.links.new(info.outputs["Color"], bsdf.inputs["Color"])
-        else:
+        elif not fac:
             bsdf.inputs["Color"].default_value = (*r["material_rgb"]["wall"], 1)
+        else:
+            col = nt.nodes.new("ShaderNodeAttribute")
+            col.attribute_type, col.attribute_name = "OBJECT", "wall_rgb"
+            nt.links.new(col.outputs["Color"], bsdf.inputs["Color"])
+            for prop in FAC_AOVS:  # EEVEE AOVs are half floats: small values only (world pos comes from depth)
+                a = nt.nodes.new("ShaderNodeAttribute")
+                a.attribute_type, a.attribute_name = "OBJECT", prop
+                aov = nt.nodes.new("ShaderNodeOutputAOV")
+                aov.aov_name = prop
+                nt.links.new(a.outputs["Fac"], aov.inputs["Value"])
+
+
+def landmark_objects(fac: dict, origin: list[float]) -> dict[str, str]:
+    """Object name -> landmark name: smallest building xy bbox around each config point (local coords)."""
+    found: dict[str, str] = {}
+    for name, (x, y) in fac["landmarks"]["at"].items():
+        x, y = x - origin[0], y - origin[1]
+        best, area = None, math.inf
+        for ob in bpy.data.objects:
+            if ob.type != "MESH" or not len(ob.data.vertices):
+                continue
+            co = np.zeros(len(ob.data.vertices) * 3, np.float32)
+            ob.data.vertices.foreach_get("co", co)
+            lo, hi = co.reshape(-1, 3)[:, :2].min(0), co.reshape(-1, 3)[:, :2].max(0)
+            a = float(np.prod(hi - lo))
+            if lo[0] <= x <= hi[0] and lo[1] <= y <= hi[1] and a < area:
+                best, area = ob.name, a
+        if best:
+            found[best] = name
+    return found
+
+
+def facade_props(fac: dict, origin: list[float]) -> None:
+    """Per building (T33): ob["wall_rgb"] (linear albedo), ob["fh"] = height m (0 = no windows),
+    ob["ft"] = tower glass index + 1 (0 = no tower).
+
+    Colours = crc32(building id) -> same in every square. Tower = tall + mostly flat roof (glass curtain wall).
+    Landmarks (churches): sandstone, no windows.
+    """
+    marks = landmark_objects(fac, origin)
+    print(f"landmarks: {marks}")
+    stone = hex_linear(fac["landmarks"]["wall_hex"])
+    t = fac["tower"]
+    walls, towers = [hex_linear(h) for h in fac["wall_hex"]], [hex_linear(h) for h in t["wall_hex"]]
+    cos_flat = math.cos(math.radians(t["flat_deg"]))
+    for ob in bpy.data.objects:
+        if ob.type != "MESH":
+            continue
+        me = ob.data
+        n = len(me.polygons)
+        co = np.zeros(len(me.vertices) * 3, np.float32)
+        me.vertices.foreach_get("co", co)
+        h = float(co[2::3].max()) if len(co) else 0.0
+        mi, area, nrm = np.zeros(n, np.int32), np.zeros(n, np.float32), np.zeros(n * 3, np.float32)
+        me.polygons.foreach_get("material_index", mi)
+        me.polygons.foreach_get("area", area)
+        me.polygons.foreach_get("normal", nrm)
+        roof = np.isin(mi, [i for i, m in enumerate(me.materials) if m and m.name == "roof"])
+        flat = float(area[roof & (np.abs(nrm[2::3]) >= cos_flat)].sum() / max(area[roof].sum(), 1e-6))
+        tower = h >= t["min_height_m"] and flat >= t["flat_roof_min"]
+        k = zlib.crc32(ob.name.split(".")[0].encode("utf-8"))
+        ob["wall_rgb"] = [float(c) for c in (towers[k % len(towers)] if tower else walls[k % len(walls)])]
+        ob["fh"] = h
+        ob["ft"] = float(1 + (k // 7) % len(t["glass_hex"])) if tower else 0.0
+        if ob.name in marks:
+            ob["wall_rgb"], ob["fh"], ob["ft"] = [float(c) for c in stone], 0.0, 0.0
 
 
 def srgb_to_linear(c: np.ndarray) -> np.ndarray:
@@ -249,7 +317,10 @@ def main() -> None:
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.wm.obj_import(filepath=str(scene_dir / "buildings.obj"), forward_axis="Y", up_axis="Z")
-    building_materials(r)
+    fac = job.get("facades")
+    building_materials(r, fac)
+    if fac:
+        facade_props(fac, meta["origin"])
     roof_colours(scene_dir, meta, r)
     if job.get("trees"):
         print(f"trees: {trees(scene_dir, job['trees'])}")
@@ -266,8 +337,9 @@ def main() -> None:
     vl = sc.view_layers[0]
     for p in ("diffuse_color", "diffuse_direct", "normal", "z"):
         setattr(vl, f"use_pass_{p}", True)
-    aov = vl.aovs.add()
-    aov.name, aov.type = MAT_AOV, "VALUE"
+    for name in (MAT_AOV, *(FAC_AOVS if fac else ())):
+        aov = vl.aovs.add()
+        aov.name, aov.type = name, "VALUE"
     st = sc.render.image_settings
     if hasattr(st, "media_type"):  # Blender 5: pick the media type first, else the enum is missing
         st.media_type = "MULTI_LAYER_IMAGE"

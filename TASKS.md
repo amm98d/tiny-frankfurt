@@ -37,9 +37,11 @@ Status: `todo` | `doing` | `done` | `blocked`. Who: `AI` = Claude, `H` = owner.
   - Note: Owner picked **B** (toon + outlines + fixed 42-colour palette, 2026-10-31). `style.active: B`; pilot 2×2 restyled in B.
 - T32 `done` AI — Trees from Frankfurt open data: round outlined 3D trees in the render. deps: T31
   - Baumkataster CSV (dl-de/by-2.0, DATA_SOURCES) via 01 → 02 `data/scene/<id>/trees.json` (+ DOP20 canopy blobs for courtyards, `trees.canopy`) → `render_square.py` lobed smooth spheres on short trunks, class `tree` → own toon greens + outlines (`shader_style.tree_palette`, variant key `trees`). x21_y16: 4,857 cadastre + 1,510 canopy trees.
-  - Render ~16 s/square (was ~10). Overlap x21_y16/x22_y16 mean diff 0.16/255 (was 0.15). Page `pipeline/qa_trees.py` → `out/qa/trees.html`; before renders kept in `out/qa/trees/<id>_before.png`.
+  - Render ~16 s/square (was ~10). Overlap x21_y16/x22_y16 mean diff 0.16/255 (was 0.15). Page `pipeline/qa_before_after.py --page trees` (was qa_trees.py) → `out/qa/trees.html`; before renders kept in `out/qa/trees/<id>_before.png`.
   - Gotchas: cadastre crowns often small vs photo → clamp min 4.5 m; tall thin trees capped to 3 m trunk (else lollipops). Photo canopy still shows faintly on the ground under trees.
-- T33 `todo` AI — Facades: procedural window rows per storey + varied wall colours. deps: T32
+- T33 `done` AI — Facades: procedural window rows per storey + varied wall colours. deps: T32
+  - Wall colour per building (config `facades.wall_hex`, crc32 of id, Blender albedo); towers (≥40 m, flat roof) = glass bands; churches (`facades.landmarks` points) = sandstone, no windows. Windows drawn in `shader_style.facades()`: world pos from depth, fixed px rectangles per storey/cell, only if fully on one wall face → crisp, seam-safe. Walls have own colours (`class_palette`, variant key `walls`), skip the 3×3 mode filter.
+  - ~19 s/square. Overlap x21_y16/x22_y16 mean diff 0.149/255. Page `pipeline/qa_before_after.py --page facades --tiles x21_y16,...` → `out/qa/facades.html` (befores in `out/qa/facades/`). Gotcha: EEVEE AOVs are half floats + colour AOVs zeroed the value AOV `mat` → only small value AOVs (`fh`, `ft`).
 - T34 `todo` AI — Vivid colours pass (greens, roofs, water) + re-pick palette. deps: T33
 - T35 `todo` H — Owner judges enriched B; then T43 (shader vs AI) or other source. deps: T34
 

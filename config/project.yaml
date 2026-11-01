@@ -87,7 +87,8 @@ style:
       palette_neutral_k: 0.6
       mode_filter: 3
       outline: {depth_m: 1.5, normal_deg: 35, material: true, darken: 0.6}
-      trees: {light: 1.0, chroma: 1.15, outline_darken: 0.5}   # T32: own tree colours (shader_style.tree_palette)
+      trees: {light: 1.0, chroma: 1.15, outline_darken: 0.5}   # T32: own tree colours (shader_style.class_palette)
+      walls: {light: 1.0, chroma: 1.1, outline_darken: 0.6}    # T33: own wall + window colours (config facades)
     C:
       label: "B at 2x2 px blocks (chunkier)"
       pixel: 2
@@ -236,6 +237,43 @@ trees:
     crown_hex: ["#4f9a3a", "#5aa843", "#43873a", "#6aae45"]   # sRGB albedo, picked per tree by hash
     trunk_hex: "#6b4a32"
 
+# T33: facades. Wall colour per building = wall_hex[crc32(building id) % n] (Blender albedo). Windows are
+# drawn by shader_style.py on wall pixels, point-sampled from world position (from the depth pass) at storey
+# rows; each window is a fixed-size pixel rectangle around its projected centre (crisp, same in every
+# square) and only drawn if the whole rectangle lies on one wall face (no cut windows, no tiny walls).
+# Sizes: 0.342 m/px, pitch 30 deg -> 1 m vertical = 2.5 px, 1 m along a camera-facing wall = 2.9 px.
+facades:
+  enabled: true
+  wall_hex: ["#efe4c9", "#f3f0e8", "#f0dd9c", "#dcae68", "#b4584b", "#cfcdc6", "#eac2b2", "#c9d6c6"]
+  # cream, white, light yellow, ochre, red Main sandstone, light grey, pale pink, pale sage
+  min_building_m: 4.0           # lower buildings (garages, sheds): blank walls
+  ground_floor_m: 4.2           # z of the first upper storey
+  storey_m: 3.0
+  min_px: [2, 3]                # window w, h in px: smaller (grazing walls) -> no window
+  edge_gap_px: 1                # window keeps this many px off outlines (wall edges, eaves)
+  window: {width_m: 1.1, height_m: 1.5, sill_m: 0.9, spacing_m: 2.6}
+  shop: {width_m: 2.2, height_m: 2.4, sill_m: 0.5, spacing_m: 3.4, min_building_m: 7.0}   # ground floor
+  glass_hex: ["#34445a", "#4b6884"]   # punched windows: dark blue-grey, lighter reflection
+  glass_light_share: 0.2        # share of windows with the lighter glass (hash of window position)
+  shop_hex: "#2a3442"
+  tower:                        # glass curtain wall: bands of glass + spandrel (wall colour)
+    min_height_m: 40
+    flat_roof_min: 0.5          # ... and at least this share of roof area flat (Dom spire stays stone)
+    flat_deg: 12
+    wall_hex: ["#dfe3e4", "#b9c4cb", "#eef0ec"]
+    glass_hex: ["#4f86b0", "#3f8f95", "#5d7fa6"]   # blue, teal, steel; per building by height hash
+    storey_m: 3.6
+    spandrel_m: 1.0
+  landmarks:                    # churches: own wall colour, no punched windows (office grid looks wrong)
+    wall_hex: "#b0574a"         # red Main sandstone
+    at:                         # EPSG:25832 point inside the building (smallest building bbox around it wins)
+      Dom: [477497, 5550980]
+      Dom tower: [477473, 5550980]
+      Paulskirche: [477179, 5551063]
+      Alte Nikolaikirche: [477306, 5550939]
+      Leonhardskirche: [477150, 5550805]
+      Katharinenkirche: [477101, 5551343]
+
 # QA images.
 qa:
   preview_m_per_px: 1.0
@@ -254,6 +292,9 @@ qa:
     Tree square: [780, 560, 300, 200]    # Rossmarkt/Goetheplatz tree rows
     River bank: [1500, 1340, 300, 200]   # Mainkai lawns: AI adds trees
   compare_zoom: {spots: ["Paulskirche", "Dom"], factor: 2}   # extra rows: centre of each spot, nearest-upscaled
+  before_after:                 # qa_before_after.py --page <key>: out/qa/<key>/<id>_before.png vs current render
+    trees: {title: "Trees", after: "After (trees)", hint: "Before = shader B. After = B + 3D trees from the Frankfurt tree cadastre (+ photo canopy blobs)."}
+    facades: {title: "Facades", after: "After (facades)", hint: "Before = B (+ trees on x21_y16 only). After = wall colours per building, window rows per storey, glass towers, sandstone churches (+ trees everywhere)."}
 
 # T9 + T40: local AI redraw via ComfyUI HTTP API (M4). Installed outside the repo (portable 7z,
 # no admin). Paths with {LOCALAPPDATA} are expanded by tools.comfy_dir(). Never run Blender and
