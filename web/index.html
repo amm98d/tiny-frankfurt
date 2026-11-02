@@ -108,7 +108,9 @@
   const style = cfg.styles.includes(params.get("style")) ? params.get("style") : cfg.style;
   const dzi = s => (cfg.dzi || {})[s] || `tiles/${cfg.district}_${s}/${cfg.district}_${s}.dzi`;
   const G = cfg.gestures, P = OpenSeadragon.Point;
-  document.getElementById("credits").textContent = cfg.credits;
+  { const cr = document.getElementById("credits"); cr.textContent = cfg.credits;
+    if (cfg.credits_link) { const a = document.createElement("a"); a.href = "about.html#credits"; a.textContent = cfg.credits_link;
+      a.style.color = "inherit"; cr.append(" · ", a); } }
 
   // #6 gestures, Google-Maps-like: a single click/tap never zooms; double-click/double-tap = zoom in at the pointer
   // (shift + double-click = out); drag = pan with gentle inertia; wheel / trackpad pinch / Safari gesture = smooth zoom

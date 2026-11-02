@@ -435,7 +435,8 @@ viewer:
     key_pan: 0.2                 # arrow keys pan this share of the viewport
   # #6 launch: Google Maps Platform policy for Photorealistic 3D Tiles = show the tiles' data attribution (glTF asset.copyright,
   # all cached tiles say "Google") + "Google Maps" (logo, or text when space is short) and say which part is Google's.
-  credits: "Map data ©2026 Google (Google Maps 3D Tiles: colours) · Geobasisdaten © HVBG Hessen · Baumkataster: Stadt Frankfurt am Main, Grünflächenamt (dl-de/by-2.0) · © OpenStreetMap contributors (ODbL)"
+  credits: "Map data ©2026 Google · © OpenStreetMap contributors · Geobasisdaten © HVBG"   # short on-map line (legal minimum); full list on about.html#credits
+  credits_link: "credits"
 
 # D1: districts. bbox = [min_x, min_y, max_x, max_y] in EPSG:25832, snapped to the grid.
 # Squares are derived from bbox + grid.

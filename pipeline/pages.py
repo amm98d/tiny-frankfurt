@@ -103,7 +103,7 @@ def about_body(cfg: dict[str, Any], district: str) -> str:
         if s.get("steps"):
             out.append("<ol>" + "".join(f"<li>{inline(x)}</li>" for x in s["steps"]) + "</ol>")
         if s.get("list"):
-            out.append('<ul class="credits">' + "".join(f"<li>{inline(x)}</li>" for x in s["list"]) + "</ul>")
+            out.append('<ul class="credits" id="credits">' + "".join(f"<li>{inline(x)}</li>" for x in s["list"]) + "</ul>")
     links = " · ".join(f'<a href="{html.escape(l["url"])}" target="_blank" rel="noopener">{html.escape(l["text"])}</a>'
                        for l in a.get("links", []))
     out.append(f'<footer><p>{made_by(a)}</p>{f"<p>{links}</p>" if links else ""}'
