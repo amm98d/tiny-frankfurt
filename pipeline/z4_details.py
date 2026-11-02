@@ -29,8 +29,8 @@ from shapely.geometry import Point, Polygon
 from common import ROOT, base_args, load_config, path, resolve_squares, view_axes
 from osm_ground import Canvas, find_osm, load_osm
 from osm_layers import layers
-from shader_style import (GROUND, ROOF, STREET, WALL, hex_rgb, linear, light_levels, nearest_colour, neighbour,
-                          oklab, srgb, street_sprites, style_table, stylize, world_pos)
+from shader_style import (GROUND, ROOF, STREET, WALL, building_id_image, hex_rgb, linear, light_levels, nearest_colour, neighbour,
+                          oklab, oklab_to_rgb8, srgb, street_sprites, style_table, stylize, world_pos)
 
 Item = tuple[str, np.ndarray, np.ndarray, np.ndarray, int]  # name, ys, xs, rgb (n, 3) uint8, stamp alpha
 UP, FLAT = 255, 128
@@ -231,6 +231,43 @@ def b_items(c: Ctx, B: np.ndarray) -> None:
     if d["roofobj"] and "ro" in p:
         m = (p["mat"] == ROOF) & (p["ro"] > c.cfg["roofs"]["ro_min"])
         c.add("roofobj", m, c.snap(B[m]) if m.any() else B, UP)
+
+
+def towers(c: Ctx, B: np.ndarray) -> None:
+    """#1 glass towers: Google shows much tower glass as dark sky reflection (black slabs at the default zoom). Our
+    LoD2 tower walls (AOV ft > 0, facades.tower) of DARK, grey towers (median Google L / chroma per building, so red
+    granite + white towers keep their real colour) keep Google's texture as lightness, lifted into l_range, hue pulled
+    `tint` of the way to B's glass colour; share w per building fades in between the dark / chroma limits. Snapped to
+    Z's palette + `hex`. Outline px stay."""
+    t = c.d.get("towers")
+    if not t or "ft" not in c.p or "bid" not in c.p:
+        return
+    m = (c.p["mat"] == WALL) & (np.rint(c.p["ft"]) > 0) & ~c.edge
+    if not m.any():
+        return
+    lz, lb = oklab(c.out[m]), oklab(B[m])
+    bi = building_id_image(c.p)[m]
+    u, inv = np.unique(bi, return_inverse=True)
+    w = np.zeros(len(u), np.float32)
+    (l0, l1), (c0, c1) = t["dark_l"], t["grey_c"]
+    chroma = np.hypot(lz[:, 1], lz[:, 2])
+    for i in range(len(u)):
+        k = inv == i
+        L, C = float(np.median(lz[k, 0])), float(np.median(chroma[k]))
+        w[i] = np.clip((l1 - L) / (l1 - l0), 0, 1) * np.clip((c1 - C) / (c1 - c0), 0, 1)
+    w = w[inv][:, None]
+    lo, hi = t["l_range"]
+    lift = np.empty_like(lz)
+    lift[:, 0] = lo + (hi - lo) * np.clip(lz[:, 0], 0, 1)
+    lift[:, 1:] = lz[:, 1:] * (1 - t["tint"]) + lb[:, 1:] * t["tint"]
+    lab = lz + w * (lift - lz)
+    rgb = oklab_to_rgb8(np.clip(lab, [0, -0.4, -0.4], [1, 0.4, 0.4]))
+    cand = np.concatenate([c.cand, hexes(t["hex"])])
+    snap = cand[nearest_colour(rgb.reshape(-1, 3), cand, c.cw)]
+    keep = w[:, 0] > 0
+    ys, xs = np.nonzero(m)
+    if keep.any():
+        c.items.append(("towers", ys[keep], xs[keep], snap[keep], FLAT))
 
 
 def sprites(c: Ctx, Bv: dict[str, Any]) -> None:
@@ -531,6 +568,7 @@ def z4_details(out: np.ndarray, p: dict[str, np.ndarray], frame: dict[str, Any],
     lay = layers(cfg, (ext[0], ext[1], ext[2], ext[3]))
     bike(c, lay)
     b_items(c, B)
+    towers(c, B)
     bridges(c)
     landmarks(c)
     models(c)

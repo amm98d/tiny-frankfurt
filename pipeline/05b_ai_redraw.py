@@ -14,6 +14,9 @@ Method (config ai_map):
   Water is shifted to one colour (water_rgb) in every window; at the end all OSM water -> water_rgb
   + faint AI ripples (water_final), so the river has one shape and colour.
 Work files (big for a city) in ai_map.workdir/<district>/. Skips finished windows unless --force.
+District key `ai_base` (#1): the base district's finished windows (its work dir) are replayed onto the canvas as
+fixed context at its place in this mosaic; only windows that reach outside it are drawn (checkerboard as usual),
+so the base map's AI pixels stay as they are and the new area joins them without a seam.
 --modal (#3): same run on a Modal cloud GPU (pipeline/modal_redraw.py serve: ComfyUI behind a Modal tunnel, fp8
 weights from ai_redraw.modal.weights, conditioning .pt files stay in the container). Needs MODAL_TOKEN_* env vars.
 """
@@ -312,6 +315,10 @@ def paste(canvas: np.ndarray, known: np.ndarray, wi: Win, out: np.ndarray, regen
 
 
 def overlap_diffs(wins: list[Win], tiles: dict[str, np.ndarray]) -> list[float]:
+    return [d for _, _, d in overlap_pairs(wins, tiles)]
+
+
+def overlap_pairs(wins: list[Win], tiles: dict[str, np.ndarray]) -> list[tuple[str, str, float]]:
     out = []
     for i, a in enumerate(wins):
         for b in wins[i + 1:]:
@@ -324,7 +331,7 @@ def overlap_diffs(wins: list[Win], tiles: dict[str, np.ndarray]) -> list[float]:
                 continue
             ca = tiles[a["id"]][oy0 - a["y0"]:oy1 - a["y0"], ox0 - a["x0"]:ox1 - a["x0"]].astype(np.float32)
             cb = tiles[b["id"]][oy0 - b["y0"]:oy1 - b["y0"], ox0 - b["x0"]:ox1 - b["x0"]].astype(np.float32)
-            out.append(round(float(np.abs(ca - cb).mean()), 2))
+            out.append((a["id"], b["id"], round(float(np.abs(ca - cb).mean()), 2)))
     return out
 
 
@@ -340,6 +347,27 @@ def naive_blend(wins: list[Win], tiles: dict[str, np.ndarray], h: int, w: int, f
         acc[y0:y0 + n, x0:x0 + n] += t * wt[..., None]
         ws[y0:y0 + n, x0:x0 + n] += wt
     return (acc / np.maximum(ws, 1e-6)[..., None] + 0.5).astype(np.uint8)
+
+
+def base_canvas(cfg: dict[str, Any], base: str) -> tuple[np.ndarray, np.ndarray, list[int]]:
+    """Replay the base district's AI windows (same pastes as its run) -> canvas before the water pass, known mask,
+    and its mosaic origin_px (global image)."""
+    m = cfg["ai_map"]
+    n, blend = m["window_px"], m["blend_px"]
+    mos = path(cfg, "mosaic")
+    src = np.asarray(Image.open(mos / f"{base}_{m['source_style']}.tif").convert("RGB"))
+    work = Path(m["workdir"]) / base
+    bwins = json.loads((work / "meta.json").read_text("utf-8"))["windows"]
+    h, w = src.shape[:2]
+    canvas, known = src.copy(), np.zeros((h, w), bool)
+    for wi in bwins:
+        x0, y0 = wi["x0"], wi["y0"]
+        k = known[y0:y0 + n, x0:x0 + n]
+        regen = ~(box(k, blend) >= 0.999) if k.any() else np.ones((n, n), bool)
+        out = np.asarray(Image.open(work / "tiles" / f"{wi['id']}.png").convert("RGB"))
+        paste(canvas, known, wi, out, regen, blend)
+    origin = json.loads((mos / f"{base}_{m['source_style']}.json").read_text("utf-8"))["origin_px"]
+    return canvas, known, origin
 
 
 def main() -> int:
@@ -394,6 +422,23 @@ def run(cfg: dict[str, Any], args: Any) -> int:
     wins = windows(cfg, w, h)
     if args.limit:
         wins = wins[: args.limit]
+    # #1 ai_base: base district's finished AI pixels = fixed context; windows fully inside it are not drawn
+    canvas = src.copy()
+    known = np.zeros((h, w), bool)
+    base = cfg["districts"][args.district].get("ai_base")
+    if base:
+        bc, bk, bo = base_canvas(cfg, base)
+        so = json.loads((mos / f"{args.district}_{m['source_style']}.json").read_text("utf-8"))["origin_px"]
+        bx, by = bo[0] - so[0], bo[1] - so[1]
+        bh, bw = bc.shape[:2]
+        assert bx >= 0 and by >= 0 and bx + bw <= w and by + bh <= h, "base mosaic must lie inside this one"
+        canvas[by:by + bh, bx:bx + bw][bk] = bc[bk]
+        known[by:by + bh, bx:bx + bw] |= bk
+        for wi in wins:
+            k = known[wi["y0"]:wi["y0"] + n, wi["x0"]:wi["x0"] + n]
+            wi["base"] = bool((box(k, blend) >= 0.999).all())
+        print(f"ai_base {base}: at ({bx}, {by}), {sum(wi['base'] for wi in wins)} of {len(wins)} windows taken from it")
+    draw = [wi for wi in wins if not wi.get("base")]
     work = Path(m["workdir"]) / args.district
     for sub in ("in", "cond", "raw", "tiles", "indep", "logs"):
         (work / sub).mkdir(parents=True, exist_ok=True)
@@ -418,7 +463,7 @@ def run(cfg: dict[str, Any], args: Any) -> int:
         wi["water"] = round(float(wmask[wi["y0"]:wi["y0"] + n, wi["x0"]:wi["x0"] + n].mean()), 4)
         wi["prompt"] = "prompt_dry" if wi["water"] < m["dry_water_max"] else m["prompt"]
     cdir = PurePosixPath("/tmp/cond") if cfg.get("_modal") else work / "cond"  # Modal: .pt stay in the container
-    todo = wins if cfg.get("_modal") else [wi for wi in wins if not (work / "cond" / f"{wi['id']}_dry.pt").exists()]
+    todo = draw if cfg.get("_modal") else [wi for wi in draw if not (work / "cond" / f"{wi['id']}_dry.pt").exists()]
     if todo:
         s = sA = Session(cfg, work / "logs" / "comfy_A.log")
         t0 = time.time()
@@ -442,8 +487,6 @@ def run(cfg: dict[str, Any], args: Any) -> int:
                           "comfy_start_s": s.starts, "crashes": s.crashes}
 
     # session B: diffusion model only, checkerboard rounds
-    canvas = src.copy()
-    known = np.zeros((h, w), bool)
     if m["one_session"] and todo:
         s = sA  # same ComfyUI: encode all -> /free -> diffuse all
     else:
@@ -451,7 +494,7 @@ def run(cfg: dict[str, Any], args: Any) -> int:
     jobs: list[float] = []
     t0 = time.time()
     try:
-        for wi in wins:
+        for wi in draw:
             tid = wi["id"]
             tp = work / "tiles" / f"{tid}.png"
             x0, y0 = wi["x0"], wi["y0"]
@@ -510,7 +553,7 @@ def run(cfg: dict[str, Any], args: Any) -> int:
 
         # "before": rounds 2-4 windows drawn alone (no context), for the seam numbers + naive mosaic
         if m["measure_seams"]:
-            for wi in wins:
+            for wi in draw:
                 ip = work / "indep" / f"{wi['id']}.png"
                 if wi["round"] == 0 or ip.exists():
                     continue
@@ -533,18 +576,25 @@ def run(cfg: dict[str, Any], args: Any) -> int:
         meta["run_seconds"] = round(time.time() - t_all, 1)
 
     # seams: overlap mean diff /255 between neighbouring windows, alone vs with context
-    final = {wi["id"]: np.asarray(Image.open(work / "tiles" / f"{wi['id']}.png").convert("RGB")) for wi in wins}
+    final = {wi["id"]: np.asarray(Image.open(work / "tiles" / f"{wi['id']}.png").convert("RGB")) for wi in draw}
+    final |= {wi["id"]: canvas[wi["y0"]:wi["y0"] + n, wi["x0"]:wi["x0"] + n] for wi in wins if wi.get("base")}
     alone = {wi["id"]: np.asarray(Image.open(work / ("raw" if wi["round"] == 0 else "indep") /
                                              (f"{wi['id']}_a0.png" if wi["round"] == 0 else f"{wi['id']}.png"))
-                                  .convert("RGB")) for wi in wins
+                                  .convert("RGB")) for wi in draw
              if (work / "indep" / f"{wi['id']}.png").exists() or wi["round"] == 0}
-    before, after = overlap_diffs(wins, alone), overlap_diffs(wins, final)
+    bid = {wi["id"] for wi in wins if wi.get("base")}  # base-base pairs are the base's own seams: not counted
+    pairs = [(a, b, d) for a, b, d in overlap_pairs(wins, final) if not (a in bid and b in bid)]
+    before, after = overlap_diffs(draw, alone), [d for _, _, d in pairs]
     meta["seams"] = {"before_alone": before, "after_checkerboard": after,
                      "before_mean": round(float(np.mean(before)), 2) if before else None,
                      "after_mean": round(float(np.mean(after)), 2) if after else None}
+    if base:  # seams of new windows against the base district's windows only
+        vs = [d for a, b, d in pairs if (a in bid) != (b in bid)]
+        meta["seams"]["vs_base"] = vs
+        meta["seams"]["vs_base_mean"] = round(float(np.mean(vs)), 2) if vs else None
     meta["windows"] = wins
     meta_p.write_text(json.dumps(meta, indent=1), "utf-8")
-    if len(alone) == len(wins):
+    if len(alone) == len(wins) and not base:
         Image.fromarray(naive_blend(wins, alone, h, w, m["min_overlap_px"] // 2)).save(work / "naive.png")
 
     canvas = osm_water(canvas, cls, src, cfg)
