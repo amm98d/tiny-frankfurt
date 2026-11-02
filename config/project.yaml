@@ -1479,7 +1479,17 @@ progress:
 
 # #2 + #3 viewer UI (web/labels.js, web/progress.js). All shown text lives here (copied into poi.json / progress.json).
 ui:
-  fonts: {label: "Pixelify Sans", district: "Silkscreen"}   # self-hosted in web/vendor/fonts (OFL)
+  fonts:                        # all self-hosted in web/vendor/fonts (SIL OFL, small Latin woff2 subsets)
+    label: "Pixelify Sans"      # pixel font for short display text: map labels, card titles, buttons, title chip
+    district: "Silkscreen"      # pixel caps: quarter names, about headings
+    body: atkinson              # running text (about page, info card text, tagline): inter | atkinson | plex | vt323
+                                # live comparison without a rebuild: ?font=a|b|c|d or ?font=<name> (kept for the session; ?font=default resets)
+    # scale: size factor vs the base px sizes in the pages (VT323 is small for its px size, Plex Mono wide)
+    body_options:
+      inter:    {name: "Inter", key: a, family: "Inter", files: {400: inter-400.woff2, 700: inter-700.woff2}, fallback: "system-ui, sans-serif", scale: 1.0}
+      atkinson: {name: "Atkinson Hyperlegible", key: b, family: "Atkinson Hyperlegible", files: {400: atkinson-400.woff2, 700: atkinson-700.woff2}, fallback: "system-ui, sans-serif", scale: 1.0}
+      plex:     {name: "IBM Plex Mono", key: c, family: "TF Mono", files: {400: plex-mono-400.woff2, 700: plex-mono-700.woff2}, fallback: "ui-monospace, monospace", scale: 0.9}   # IBM Plex Mono, renamed (reserved font name)
+      vt323:    {name: "VT323", key: d, family: "VT323", files: {400: vt323.woff2}, fallback: "ui-monospace, monospace", scale: 1.3}
   colours: {paper: "#f6f0df", ink: "#20232b", muted: "#6b6a66", pin: "#d8452f", district: "#fffaf0"}
   labels:
     button: ["labels: on", "labels: off"]   # [on, off] (a list: YAML reads on/off keys as true/false)
@@ -1537,7 +1547,7 @@ ui:
           - "Baumkataster: [Stadt Frankfurt am Main, Grünflächenamt](https://offenedaten.frankfurt.de/#app/dcat/1819) ([dl-de/by-2.0](https://www.govdata.de/dl-de/by-2-0))."
           - "© [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL 1.0)."
           - "AI model: [Qwen-Image-Edit](https://huggingface.co/Qwen/Qwen-Image-Edit-2509) (Qwen team, Apache-2.0) + Lightning LoRA (lightx2v)."
-          - "Viewer: [OpenSeadragon](https://openseadragon.github.io) (BSD-3-Clause). Fonts: Pixelify Sans, Silkscreen (SIL OFL)."
+          - "Viewer: [OpenSeadragon](https://openseadragon.github.io) (BSD-3-Clause). Fonts: Pixelify Sans, Silkscreen, {body_font} (SIL OFL)."   # {body_font} = name of ui.fonts.body
       - h: "Thanks"
         p:
           - "[tiny.london](https://tiny.london) and [isometric.nyc](https://isometric.nyc) showed the way. More tiny cities: [tiny-world](https://github.com/PennyroyalTea/tiny-world)."

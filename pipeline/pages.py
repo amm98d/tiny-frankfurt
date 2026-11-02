@@ -44,6 +44,31 @@ def og_rel(cfg: dict[str, Any], district: str) -> tuple[str, Path]:
     return f"tiles/{district}_ui/{f}", path(cfg, "tiles") / f"{district}_ui" / f
 
 
+def body_font(cfg: dict[str, Any]) -> dict[str, Any]:
+    F = cfg["ui"]["fonts"]
+    return F["body_options"][F["body"]]
+
+
+def fonts_head(cfg: dict[str, Any]) -> list[str]:
+    """Running-text font (ui.fonts.body): @font-face for every option (browsers only fetch the one in use), the chosen one as
+    CSS vars --tf-body (family) + --tf-bs (size factor), preloaded. ?font=a|b|c|d|<name> swaps it live (kept in sessionStorage)."""
+    F = cfg["ui"]["fonts"]
+    faces, live = [], {}
+    for name, o in F["body_options"].items():
+        for w, f in o["files"].items():
+            faces.append(f'@font-face {{ font-family: "{o["family"]}"; src: url(vendor/fonts/{f}) format("woff2"); '
+                         f'font-weight: {w}; font-display: swap; }}')
+        live[name] = live[str(o["key"])] = [f'"{o["family"]}", {o["fallback"]}', o["scale"]]
+    fam, sc = live[F["body"]]
+    first = next(iter(body_font(cfg)["files"].values()))
+    js = ("(function(){try{var F=" + json.dumps(live) + ",q=new URLSearchParams(location.search).get('font'),S=sessionStorage;"
+          "if(q!==null){if(F[q])S.setItem('tf_font',q);else S.removeItem('tf_font');}var k=S.getItem('tf_font'),f=F[k];"
+          "if(f){var r=document.documentElement.style;r.setProperty('--tf-body',f[0]);r.setProperty('--tf-bs',f[1]);}}catch(e){}})();")
+    return [f'<link rel="preload" href="vendor/fonts/{first}" as="font" type="font/woff2" crossorigin>',
+            "<style>\n" + "\n".join(faces) + f"\n:root {{ --tf-body: {fam}; --tf-bs: {sc}; }}\n</style>",
+            f"<script>{js}</script>"]
+
+
 def head(cfg: dict[str, Any], district: str, page: str) -> str:
     a, sh, site = cfg["ui"]["about"], cfg["ui"]["share"], cfg["deploy"]["site_url"].rstrip("/")
     bg = cfg["ui"]["background"]
@@ -79,6 +104,7 @@ def head(cfg: dict[str, Any], district: str, page: str) -> str:
         f'<meta name="twitter:image" content="{e(img)}">',
         f'<meta name="twitter:image:alt" content="{e(a["hero_alt"])}">',
         f'<style>:root {{ --tf-bg: {e(bg_col)}; }}</style>',
+        *fonts_head(cfg),
     ]
     return "\n" + "\n".join(tags) + "\n"
 
@@ -97,13 +123,14 @@ def about_body(cfg: dict[str, Any], district: str) -> str:
         txt = a["progress"].replace("{done}", str(pr["done"])).replace("{total}", str(pr["total"])).replace("{pct}", str(pr["pct"]))
         pct = max(0.0, min(100.0, float(pr["pct"])))
         out.append(f'<p class="prog">{inline(txt)}</p><div class="bar"><i style="width:{pct}%"></i></div>')
+    bf = body_font(cfg)["name"]
     for s in a["sections"]:
         out.append(f'<h2>{inline(s["h"])}</h2>')
         out += [f"<p>{inline(p)}</p>" for p in s.get("p", [])]
         if s.get("steps"):
             out.append("<ol>" + "".join(f"<li>{inline(x)}</li>" for x in s["steps"]) + "</ol>")
         if s.get("list"):
-            out.append('<ul class="credits" id="credits">' + "".join(f"<li>{inline(x)}</li>" for x in s["list"]) + "</ul>")
+            out.append('<ul class="credits" id="credits">' + "".join(f"<li>{inline(x.replace('{body_font}', bf))}</li>" for x in s["list"]) + "</ul>")
     links = " · ".join(f'<a href="{html.escape(l["url"])}" target="_blank" rel="noopener">{html.escape(l["text"])}</a>'
                        for l in a.get("links", []))
     out.append(f'<footer><p>{made_by(a)}</p>{f"<p>{links}</p>" if links else ""}'

@@ -27,15 +27,15 @@ window.TinyLabels = (() => {
         letter-spacing: .12em; text-shadow: 1px 0 ${C.ink}, -1px 0 ${C.ink}, 0 1px ${C.ink}, 0 -1px ${C.ink}, 1px 1px ${C.ink}, -1px -1px ${C.ink}, 1px -1px ${C.ink}, -1px 1px ${C.ink}, 2px 2px ${C.ink}; }
       #card { position: fixed; z-index: 6; left: 8px; bottom: calc(max(2px, env(safe-area-inset-bottom)) + 26px); width: min(320px, calc(100vw - 16px));
         box-sizing: border-box; padding: 9px 11px 10px; background: ${C.paper}; color: ${C.ink}; border: 2px solid ${C.ink};
-        box-shadow: 3px 3px 0 ${C.ink}; font: 15px/1.25 "${U.fonts.label}", ui-monospace, monospace; }
+        box-shadow: 3px 3px 0 ${C.ink}; font: calc(14.5px * var(--tf-bs, 1))/1.45 var(--tf-body, "${U.fonts.label}", ui-monospace, monospace); }
       #card h3 { margin: 0 22px 4px 0; font: 400 19px/1.1 "${U.fonts.label}", ui-monospace, monospace; }
       #card p { margin: 0 0 8px; }
       #card .row { display: flex; gap: 8px; }
-      #card a, #card button.act { padding: 3px 8px 4px; border: 2px solid ${C.ink}; background: ${C.paper}; color: ${C.ink}; font: inherit;
+      #card a, #card button.act { padding: 3px 8px 4px; border: 2px solid ${C.ink}; background: ${C.paper}; color: ${C.ink}; font: 14px/1.15 "${U.fonts.label}", ui-monospace, monospace;
         text-decoration: none; cursor: pointer; box-shadow: 2px 2px 0 ${C.ink}; }
       #card a:active, #card button.act:active { transform: translate(2px,2px); box-shadow: none; }
       #card .x { position: absolute; top: 4px; right: 6px; border: 0; background: none; color: ${C.ink}; font: 20px/1 "${U.fonts.label}", monospace; cursor: pointer; padding: 2px 4px; }
-      @media (max-width: ${U.phone_px}px) { #card { left: 8px; right: 8px; width: auto; font-size: 14px; bottom: calc(max(2px, env(safe-area-inset-bottom)) + 40px); } }
+      @media (max-width: ${U.phone_px}px) { #card { left: 8px; right: 8px; width: auto; font-size: calc(14px * var(--tf-bs, 1)); bottom: calc(max(2px, env(safe-area-inset-bottom)) + 40px); } }
     `;
     document.head.appendChild(css);
     // pixel tail (pointer) under the chip: ink outline, paper fill, tip = anchor
