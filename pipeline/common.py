@@ -156,11 +156,11 @@ def render_frame(cfg: dict[str, Any], square_id: str) -> dict[str, Any]:
     }
 
 
-def viewer_page_config(cfg: dict[str, Any], district: str, style: str, cycle: list[str],
+def viewer_page_config(cfg: dict[str, Any], district: str, style: str,
                        allowed: list[str] | None = None, **extra: Any) -> dict[str, Any]:
     """config.json the viewer (web/index.html) reads: made live by 07_serve, written as a file by 08_deploy.
-    cycle = styles the label tap cycles through; allowed = styles ?style=X may pick (default: all in viewer.styles)."""
-    v = cfg["viewer"]
-    return {"style": style, "district": district, "styles": {s: v["styles"][s] for s in (allowed or v["styles"])},
-            "cycle": cycle, "credits": v["credits"], "max_zoom_pixel_ratio": v["max_zoom_pixel_ratio"],
-            "background": v["background"], **extra}
+    allowed = styles ?style=X may pick (no UI; default: the served style only). #6: one public style, no switch."""
+    v, u = cfg["viewer"], cfg["ui"]
+    return {"style": style, "district": district, "styles": list(allowed or [style]),
+            "credits": v["credits"], "max_zoom_pixel_ratio": v["max_zoom_pixel_ratio"],
+            "gestures": v["gestures"], "ui_background": u["background"], **extra}

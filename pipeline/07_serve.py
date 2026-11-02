@@ -1,7 +1,7 @@
 """Local viewer server (T52): serves web/ + out/tiles/ on one port per style (config viewer.ports).
 
-http://<viewer.host>:<port>/ shows that port's style; ?style=X overrides. /config.json is made here
-(style of the port, labels, district, credits); /tiles/... maps to out/tiles/. Runs until Ctrl+C.
+http://<viewer.host>:<port>/ shows that port's style (#6: AIC3 only, no switch). /config.json is made here
+(style, district, credits, gestures, background); /tiles/... maps to out/tiles/. Runs until Ctrl+C.
 Default host 127.0.0.1 (this PC only). Never touches the firewall.
 """
 from __future__ import annotations
@@ -70,7 +70,7 @@ def main() -> int:
         return 1
     servers = []
     for s in styles:
-        page_cfg = json.dumps(viewer_page_config(cfg, args.district, s, styles))
+        page_cfg = json.dumps(viewer_page_config(cfg, args.district, s))
         h = partial(Handler, web=path(cfg, "web"), tiles=tiles, page_cfg=page_cfg.encode("utf-8"))
         srv = ThreadingHTTPServer((v["host"], v["ports"][s]), h)
         servers.append(srv)

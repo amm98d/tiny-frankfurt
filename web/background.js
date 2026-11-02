@@ -1,0 +1,172 @@
+// #6 background beyond the map edge, one of config ui.background.styles (?bg=<name> overrides):
+//   paper  = paper + dotted grid + dashed "coming soon" squares (the #3 baseline)
+//   sketch = the rest of Frankfurt as a pencil drawing (OSM, pipeline/12_sketch.py -> bg_sketch.png)
+//   clouds = sky gradient + chunky pixel clouds around the map (floating diorama)
+//   night  = dark city with tiny street lights and windows (bg_night.png)
+//   atlas  = muted low-res colour preview of the rest of the city (bg_atlas.png)
+// Everything is static: redrawn only when the view changes (one canvas pass + one CSS transform), never per frame.
+"use strict";
+window.TinyBackground = (() => {
+  function rng(seed) { let s = seed >>> 0 || 1; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
+
+  // one pixel cloud: a few overlapping blobs on a coarse grid, shaded (light top, shade bottom, 1-cell outline)
+  function cloudSprite(r, w, K) {
+    const cols = Math.max(6, Math.round(w)), rows = Math.max(4, Math.round(cols * (0.32 + 0.12 * r())));
+    const m = new Uint8Array(cols * rows), blobs = 3 + Math.floor(r() * 4);
+    for (let b = 0; b < blobs; b++) {
+      const cx = cols * (0.18 + 0.64 * r()), rx = cols * (0.16 + 0.16 * r()), ry = rows * (0.32 + 0.22 * r());
+      const cy = rows - ry - 1;
+      for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++)
+        if (((x + .5 - cx) / rx) ** 2 + ((y + .5 - cy) / ry) ** 2 <= 1) m[y * cols + x] = 1;
+    }
+    for (let x = 0; x < cols; x++) for (let y = Math.floor(rows * .62); y < rows - 1; y++)   // flat bottom
+      if (m[(y - 1) * cols + x]) m[y * cols + x] = 1;
+    const cv = document.createElement("canvas");
+    cv.width = cols + 2; cv.height = rows + 2;
+    const g = cv.getContext("2d"), at = (x, y) => x >= 0 && y >= 0 && x < cols && y < rows && m[y * cols + x];
+    for (let y = -1; y <= rows; y++) for (let x = -1; x <= cols; x++) {
+      let c = null;
+      if (at(x, y)) {
+        const top = !at(x, y - 1) || !at(x, y - 2), bot = !at(x, y + 1) || !at(x, y + 2);
+        c = bot ? K.shade : top ? K.light : K.mid;
+      } else if (at(x - 1, y) || at(x + 1, y) || at(x, y - 1) || at(x, y + 1)) c = K.line;
+      if (c) { g.fillStyle = c; g.fillRect(x + 1, y + 1, 1, 1); }
+    }
+    return cv;
+  }
+
+  function init(prog, viewer, B, name, base) {
+    const S = B.styles[name] || B.styles[B.style], U = prog.ui, C = U.colours, W = prog.size[0], H = prog.size[1];
+    const phoneW = 600;
+    document.body.style.background = S.dots ? `${S.bg} radial-gradient(${S.dots} 1px, transparent 1.2px) 0 0 / 8px 8px` : S.bg;
+    document.body.style.backgroundAttachment = "fixed";
+    document.documentElement.style.background = S.bg.startsWith("#") ? S.bg : "";
+    document.getElementById("map").style.zIndex = 1;
+    const layer = (z, tag = "canvas") => {
+      const el = document.createElement(tag);
+      el.style.cssText = `position:fixed;left:0;top:0;pointer-events:none;z-index:${z}`;
+      if (tag === "canvas") el.style.width = el.style.height = "100%";
+      document.body.prepend(el);
+      return el;
+    };
+    const bg = layer(0), g = bg.getContext("2d");
+    let img = null, meta = null;
+    if (S.image) {   // pre-drawn OSM picture in mosaic px (bg.json: origin, scale), moved by one CSS transform
+      fetch(`${base}/bg.json`).then(r => r.ok ? r.json() : Promise.reject(r.status)).then(m => {
+        meta = m;
+        img = layer(0, "img");
+        img.style.cssText += ";transform-origin:0 0;image-rendering:pixelated;will-change:transform";
+        img.onload = req;
+        img.onerror = () => { img.remove(); img = null; };
+        img.src = `${base}/bg_${S.image}.png`;
+        bg.style.zIndex = 0; document.body.insertBefore(img, bg);   // picture under the grid lines
+      }).catch(e => console.warn("no background picture:", e));
+    }
+    // soft map edge: a CSS mask on the map (and the life canvas) fades the last halo_px to transparent, so the
+    // background (also the OSM picture under the map edge) shows through. Moved by mask-position only (cheap).
+    const h = U.halo_px, ramp = d => `linear-gradient(to ${d}, transparent, #000 ${h}px, #000 calc(100% - ${h}px), transparent)`;
+    const masked = () => [document.getElementById("map"), ...[...document.querySelectorAll("canvas")].filter(c => c.style.zIndex === "2")];
+    for (const el of masked()) Object.assign(el.style, { maskImage: `${ramp("right")}, ${ramp("bottom")}`, webkitMaskImage: `${ramp("right")}, ${ramp("bottom")}`,
+      maskComposite: "intersect", webkitMaskComposite: "source-in", maskRepeat: "no-repeat", webkitMaskRepeat: "no-repeat" });
+    let maskedEls = masked(), lastMask = "";
+
+    // clouds: sprites placed once on a ring around the map edge (map px), drawn above the map edge
+    let clouds = [], cg = null, ccv = null;
+    if (S.clouds) {
+      const K = B.clouds, r = rng(K.seed);
+      ccv = document.createElement("canvas");
+      ccv.style.cssText = "position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:3";
+      document.body.appendChild(ccv);
+      cg = ccv.getContext("2d");
+      const per = 2 * (W + H);
+      for (let i = 0; i < K.count; i++) {
+        const t = (i + r() * 0.8) / K.count * per, d = K.ring_px[0] + (K.ring_px[1] - K.ring_px[0]) * r() ** 1.6;
+        const w = K.size_px[0] + (K.size_px[1] - K.size_px[0]) * r();
+        // place the cloud so its inner edge is d from the map edge (d < 0 = overlaps the map by -d)
+        const sp = cloudSprite(r, w / K.cell_px, K.colours), cw = sp.width * K.cell_px, ch = sp.height * K.cell_px;
+        let x, y;
+        if (t < W) { x = t - cw / 2; y = -d - ch; } else if (t < W + H) { x = W + d; y = t - W - ch / 2; }
+        else if (t < 2 * W + H) { x = W - (t - W - H) - cw / 2; y = H + d; } else { x = -d - cw; y = H - (t - 2 * W - H) - ch / 2; }
+        clouds.push({ x, y, sp });
+      }
+      clouds.sort((a, b) => a.y - b.y);
+    }
+
+    let raf = 0;
+    function draw() {
+      raf = 0;
+      const ti = viewer.world.getItemAt(0);
+      const dpr = devicePixelRatio || 1, cw = innerWidth, ch = innerHeight;
+      for (const c of [bg, ccv]) if (c && (c.width !== Math.round(cw * dpr) || c.height !== Math.round(ch * dpr))) { c.width = Math.round(cw * dpr); c.height = Math.round(ch * dpr); }
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.clearRect(0, 0, bg.width, bg.height);
+      if (!ti) return;
+      const o = ti.imageToViewerElementCoordinates(new OpenSeadragon.Point(0, 0), true);
+      const e = ti.imageToViewerElementCoordinates(new OpenSeadragon.Point(W, H), true);
+      const s = (e.x - o.x) / W;
+      const mk = `${o.x}px ${o.y}px|${e.x - o.x}px ${e.y - o.y}px`;
+      if (mk !== lastMask) {
+        if (maskedEls.length < 2) { maskedEls = masked(); for (const el of maskedEls) if (!el.style.maskImage) Object.assign(el.style, { maskImage: maskedEls[0].style.maskImage, webkitMaskImage: maskedEls[0].style.webkitMaskImage, maskComposite: "intersect", webkitMaskComposite: "source-in", maskRepeat: "no-repeat", webkitMaskRepeat: "no-repeat" }); }
+        const [pos, size] = mk.split("|");
+        for (const el of maskedEls) { el.style.maskPosition = el.style.webkitMaskPosition = pos; el.style.maskSize = el.style.webkitMaskSize = size; }
+        lastMask = mk;
+      }
+      if (img && meta) img.style.transform = `translate(${o.x + meta.origin[0] * s}px,${o.y + meta.origin[1] * s}px) scale(${s / meta.scale})`;
+      if (cg) {
+        cg.setTransform(1, 0, 0, 1, 0, 0);
+        cg.clearRect(0, 0, ccv.width, ccv.height);
+        cg.imageSmoothingEnabled = false;
+        const q = Math.max(1, Math.round(B.clouds.cell_px * s * dpr));   // whole device px per cloud pixel: crisp
+        for (const c of clouds) cg.drawImage(c.sp, Math.round((o.x + c.x * s) * dpr), Math.round((o.y + c.y * s) * dpr), c.sp.width * q, c.sp.height * q);
+      }
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (s < U.soon_min_scale) return;
+      const X = x => o.x + x * s, Y = y => o.y + y * s;
+      const labels = [];
+      if (S.grid > 0 || S.soon_text) {
+        g.globalAlpha = S.grid;
+        g.lineWidth = 1;
+        g.setLineDash([4, 4]);
+        g.strokeStyle = C.soon;
+        g.beginPath();
+        for (const q of prog.soon) {
+          const xs = [X(q[0]), X(q[2]), X(q[4]), X(q[6])], ys = [Y(q[1]), Y(q[3]), Y(q[5]), Y(q[7])];
+          if (Math.max(...xs) < 0 || Math.min(...xs) > cw || Math.max(...ys) < 0 || Math.min(...ys) > ch) continue;
+          g.moveTo(Math.round(xs[0]) + .5, Math.round(ys[0]) + .5);
+          for (let i = 1; i < 4; i++) g.lineTo(Math.round(xs[i]) + .5, Math.round(ys[i]) + .5);
+          g.closePath();
+          const cx = (xs[0] + xs[2]) / 2, cy = (ys[0] + ys[2]) / 2;
+          if (cx > 0 && cx < cw && cy > 0 && cy < ch && (cx < o.x || cx > e.x || cy < o.y || cy > e.y)) labels.push([cx, cy, Math.abs(xs[1] - xs[0])]);
+        }
+        if (S.grid > 0) g.stroke();
+        g.globalAlpha = 1;
+      }
+      if (S.city) {
+        g.setLineDash([2, 3]);
+        g.strokeStyle = S.city_colour || C.city;
+        g.lineWidth = 2;
+        g.beginPath();
+        for (const r of prog.city) { g.moveTo(X(r[0]), Y(r[1])); for (let i = 2; i < r.length; i += 2) g.lineTo(X(r[i]), Y(r[i + 1])); }
+        g.stroke();
+      }
+      g.setLineDash([]);
+      if (S.soon_text) {   // "coming soon" in the squares around the map, when they are big enough to hold the words
+        const fs = innerWidth < phoneW ? 8 : 16;
+        g.font = `${fs}px "${U.fonts.district}", monospace`;
+        g.textAlign = "center"; g.textBaseline = "middle";
+        g.fillStyle = C.soon;
+        g.globalAlpha = Math.max(0.55, S.grid);
+        for (const [cx, cy, w] of labels) if (w > g.measureText(U.soon).width * 1.4) g.fillText(U.soon.toUpperCase(), Math.round(cx), Math.round(cy));
+        g.globalAlpha = 1;
+      }
+    }
+    const req = () => { if (!raf) raf = requestAnimationFrame(draw); };
+    viewer.addHandler("update-viewport", req);
+    viewer.addHandler("open", req);
+    addEventListener("resize", req);
+    if (document.fonts) document.fonts.load(`16px "${U.fonts.district}"`).catch(() => 0).then(req);
+    req();
+    return { draw, name };
+  }
+  return { init };
+})();

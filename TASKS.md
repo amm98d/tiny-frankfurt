@@ -16,7 +16,9 @@ Order agreed with owner 2026-11-02 (claim-first plan): launch + tiny-world listi
   - Gotcha: R2 mode uploads 1 file per wrangler call (8 parallel, resumable) -> city (~30k files) takes ~1-2 h.
 - #5 `todo` H — Cloudflare sign-up + `wrangler login` "Allow" click; deploy (was T61).
   - Note: owner owns the domain tinyfrankfurt.de (bought 2026-11-02, likely at Porkbun) → connect it to Cloudflare Pages as custom domain. tiny-frankfurt.de (with dash) belongs to someone else.
-- #6 `todo` AI+H — Quick design review round before launch (owner).
+- #6 `doing` AI+H — Quick design review round before launch (owner).
+  - Round 1 (AI done, owner reviews): style label/switch removed (also in 08 static build); life/labels = pixel toggles in one row. Gestures Google-Maps-like (own wheel/pinch/touch-pinch/two-finger-tap/keys, +/- buttons bottom right, min zoom 0.55x, map cannot be lost), config `viewer.gestures`, check `out/qa/gestures/gesture_test.py` -> `result.md`.
+  - Backgrounds a-e: `web/background.js`, config `ui.background.style` (default still `paper`), try live with `?bg=paper|sketch|clouds|night|atlas`. OSM pictures: `pipeline/12_sketch.py --district <d>` (run it for `test` too). Sheet `out/qa/bg_options.png`, shots + scripts in `out/qa/bg_options/`. Waiting for owner's pick.
 - #7 `todo` AI+H — Launch early: put the current map (test area + skyline) online with a progress indicator ("X of Y squares done", unfinished areas shown as coming soon), then grow. Owner decides timing.
 - #8 `todo` H+AI — Claim the listing: add tiny-frankfurt to https://github.com/PennyroyalTea/tiny-world/blob/main/maps.json (PR; owner approves before anything is posted).
 - #9 `todo` AI — Dice button: jump to a random interesting spot.

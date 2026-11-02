@@ -5,17 +5,24 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>tiny.frankfurt</title>
 <style>
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #1b1b1b; font-family: system-ui, sans-serif; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #e6dfcc; font-family: system-ui, sans-serif; }
   /* #2: self-hosted pixel fonts (OFL, web/vendor/fonts) */
   @font-face { font-family: "Pixelify Sans"; src: url(vendor/fonts/pixelify-sans.woff2) format("woff2"); font-weight: 400 700; font-display: swap; }
   @font-face { font-family: "Silkscreen"; src: url(vendor/fonts/silkscreen-400.woff2) format("woff2"); font-weight: 400; font-display: swap; }
   @font-face { font-family: "Silkscreen"; src: url(vendor/fonts/silkscreen-700.woff2) format("woff2"); font-weight: 700; font-display: swap; }
   #map { position: fixed; inset: 0; }
-  #tools { position: fixed; top: max(8px, env(safe-area-inset-top)); left: 8px; z-index: 5; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
-  #tools button { padding: 3px 8px 4px; border: 2px solid #20232b; border-radius: 0; background: #f6f0df; color: #20232b; box-shadow: 2px 2px 0 rgba(20,22,28,.55);
-                  font: 13px/1.15 "Pixelify Sans", ui-monospace, monospace; cursor: pointer; }
-  #tools button:active { transform: translate(2px, 2px); box-shadow: none; }
+  #map, #map * { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+  #tools { position: fixed; top: max(8px, env(safe-area-inset-top)); left: 8px; z-index: 5; display: flex; gap: 6px; }
+  #tools button, #zoom button { padding: 3px 8px 4px; border: 2px solid #20232b; border-radius: 0; background: #f6f0df; color: #20232b; box-shadow: 2px 2px 0 rgba(20,22,28,.55);
+                  font: 13px/1.15 "Pixelify Sans", ui-monospace, monospace; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+  #tools button:active, #zoom button:active { transform: translate(2px, 2px); box-shadow: none; }
+  #tools .dot { display: inline-block; width: 6px; height: 6px; margin-right: 5px; border: 2px solid #20232b; vertical-align: -1px; background: #f6f0df; }
+  #tools .on .dot { background: #d8452f; }
   #life, #labelsBtn { display: none; }
+  /* #6 zoom buttons bottom right, just above the credits (hidden on touch-only phones, like Google Maps) */
+  #zoom { position: fixed; right: 8px; bottom: 30px; z-index: 5; display: flex; flex-direction: column; gap: 6px; }
+  #zoom button { width: 32px; height: 32px; padding: 0 0 2px; font-size: 22px; line-height: 1; }
+  @media (hover: none) and (pointer: coarse) { #zoom { display: none; } }
   #credits { position: fixed; right: 4px; bottom: max(2px, env(safe-area-inset-bottom)); z-index: 5; max-width: 90vw;
              padding: 2px 6px; border-radius: 0; background: rgba(32,35,43,.6); color: #eee; font-size: 10px; text-align: right; }
   @media (max-width: 600px) { #tools button { font-size: 11px; padding: 2px 6px 3px; } }
@@ -26,71 +33,156 @@
 <link rel="preload" href="vendor/fonts/pixelify-sans.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="vendor/fonts/silkscreen-400.woff2" as="font" type="font/woff2" crossorigin>
 <div id="tools">
-<button id="label" title="tap: switch style"></button>
-<button id="life" title="tap: animated street life on/off"></button>
-<button id="labelsBtn" title="tap: map labels on/off"></button>
+<button id="life" title="animated street life on/off"></button>
+<button id="labelsBtn" title="map labels on/off"></button>
 </div>
+<div id="zoom"><button id="zin" title="zoom in (+)" aria-label="zoom in">+</button><button id="zout" title="zoom out (-)" aria-label="zoom out">&minus;</button></div>
 <div id="credits"></div>
 <script src="vendor/openseadragon.min.js"></script>
 <script src="life.js"></script>
 <script src="labels.js"></script>
 <script src="progress.js"></script>
+<script src="background.js"></script>
 <script>
-// config.json comes from pipeline/07_serve.py (style of this port, labels, district, credits) or is a static file
+// config.json comes from pipeline/07_serve.py (style, district, credits, gestures, background) or is a static file
 // written by pipeline/08_deploy.py (public site: cfg.dzi = per-style DZI URL, cfg.cross_origin = tiles on another host).
-// ?style=B / ?style=F overrides the port's style. Tapping the label switches style, keeping the view.
+// One public style (#6: no style switch); ?style=X only for styles in cfg.styles. ?bg=<name> picks the background.
 (async () => {
   const cfg = await (await fetch("config.json")).json();
-  const names = cfg.cycle || Object.keys(cfg.styles);  // tap cycles through the served styles only
   const params = new URLSearchParams(location.search);
-  let style = Object.keys(cfg.styles).includes(params.get("style")) ? params.get("style") : cfg.style;
+  const style = cfg.styles.includes(params.get("style")) ? params.get("style") : cfg.style;
   const dzi = s => (cfg.dzi || {})[s] || `tiles/${cfg.district}_${s}/${cfg.district}_${s}.dzi`;
-  const label = document.getElementById("label");
+  const G = cfg.gestures, P = OpenSeadragon.Point;
   document.getElementById("credits").textContent = cfg.credits;
-  document.body.style.background = cfg.background;
 
+  // #6 gestures, Google-Maps-like: a single click/tap never zooms; double-click/double-tap = zoom in at the pointer
+  // (shift + double-click = out); drag = pan with gentle inertia; wheel / trackpad pinch / Safari gesture = smooth zoom
+  // at the cursor (own handler: OSD's wheel is throttled to one step per 50 ms and ignores the delta size); touch:
+  // pinch + two-finger pan, double-tap-drag zoom, two-finger tap = zoom out; +/- buttons and keys +, -, arrows, 0.
+  const flick = { flickEnabled: true, flickMinSpeed: G.flick_min_speed, flickMomentum: G.flick_momentum };
+  const off = { clickToZoom: false, dblClickToZoom: true, scrollToZoom: false, pinchToZoom: true, dragToPan: true, ...flick };
   const viewer = OpenSeadragon({
     element: document.getElementById("map"),
     tileSources: dzi(style),
     prefixUrl: "",
     ...(cfg.cross_origin ? { crossOriginPolicy: "Anonymous" } : {}),
     showNavigationControl: false,
+    keyboardNavEnabled: false,          // own key handler below (works without focusing the map first)
     imageSmoothingEnabled: false,       // pixel art: nearest neighbour when zoomed past 1:1
     maxZoomPixelRatio: cfg.max_zoom_pixel_ratio,
-    visibilityRatio: 0.8,
+    minZoomImageRatio: G.min_zoom_ratio,
+    visibilityRatio: G.visibility_ratio,
     constrainDuringPan: true,
-    gestureSettingsTouch: { pinchRotate: false, flickEnabled: true },
+    animationTime: G.animation_s,
+    springStiffness: G.spring,
+    zoomPerClick: G.zoom_per_click,
+    gestureSettingsMouse: { ...off, dblClickDragToZoom: false },
+    gestureSettingsTouch: { ...off, dblClickDragToZoom: true, pinchToZoom: false },   // pinch: own handler below,
+    gestureSettingsPen: { ...off },
     ...(params.get("drawer") ? { drawer: params.get("drawer") } : {}),   // ?drawer=canvas|webgl (headless checks)
   });
+  const vp = viewer.viewport, mapEl = viewer.element;
+  // zoom by f around client point (cx, cy), clamped to min/max zoom (no bounce at the limits)
+  const zoomAt = (f, cx, cy, now) => {
+    const z = vp.getZoom(false), t = Math.min(vp.getMaxZoom(), Math.max(vp.getMinZoom(), z * f));
+    if (Math.abs(t / z - 1) < 1e-4) return;
+    const r = mapEl.getBoundingClientRect();
+    vp.zoomTo(t, vp.pointFromPixel(new P(cx - r.left, cy - r.top), true), now);
+    vp.applyConstraints(now);
+  };
+  const centre = () => { const r = mapEl.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+  let gestureAt = 0, tt = null;   // Safari: trackpad pinch = gesture* events (then ignore ctrl+wheel for a moment)
+  mapEl.addEventListener("wheel", e => {
+    e.preventDefault(); e.stopPropagation();      // capture phase: OSD's own (throttled) wheel never sees it
+    const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1);
+    if (e.ctrlKey) {                              // trackpad pinch (Chrome/Edge/Firefox): follows the fingers
+      if (performance.now() - gestureAt > 500) zoomAt(Math.exp(-dy * G.pinch_per_px), e.clientX, e.clientY, true);
+      return;
+    }
+    const smooth = e.deltaMode === 0 && Math.abs(dy) < 50;   // trackpad two-finger scroll: many small steps, direct
+    zoomAt(Math.exp(-dy / 100 * Math.log(G.wheel_per_100px)), e.clientX, e.clientY, smooth);
+  }, { capture: true, passive: false });
+  let gs = 1;
+  mapEl.addEventListener("gesturestart", e => { e.preventDefault(); gs = 1; gestureAt = performance.now(); });
+  mapEl.addEventListener("gesturechange", e => {
+    e.preventDefault(); gestureAt = performance.now();
+    if (tt) return;                               // iOS touch pinch: OSD handles it
+    zoomAt(e.scale / gs, e.clientX, e.clientY, true); gs = e.scale;
+  });
+  mapEl.addEventListener("gestureend", e => e.preventDefault());
+  // two-finger tap = zoom out (two fingers down and up quickly, without moving). Touch ids are not reliable after
+  // OSD's double tap, so positions are matched to the nearest start point. Listeners on window (capture): run first.
+  const xy = l => [...l].map(t => [t.clientX, t.clientY]);
+  // Pinch + two-finger pan: own handler too (OSD 6.1.1 drops every other pinch in Edge touch tests and then drags):
+  // the map point under the two fingers' midpoint stays under it, zoom = start zoom x finger distance ratio.
+  let pz = null, pzEnd = 0;
+  const two = e => { const [a, b] = xy(e.touches); const r = mapEl.getBoundingClientRect();
+    return { d: Math.hypot(a[0] - b[0], a[1] - b[1]), m: new P((a[0] + b[0]) / 2 - r.left, (a[1] + b[1]) / 2 - r.top) }; };
+  addEventListener("touchstart", e => {
+    if (!mapEl.contains(e.target)) { tt = null; return; }
+    if (!tt || e.touches.length === e.changedTouches.length) tt = { t: performance.now(), p: [], moved: false };
+    if (e.touches.length > tt.p.length) tt.p = xy(e.touches);
+    if (e.touches.length === 2) { const g = two(e); pz = { d0: Math.max(g.d, 1), z0: vp.getZoom(true), p: vp.pointFromPixel(g.m, true) }; }
+    else pz = null;
+  }, { passive: true, capture: true });
+  addEventListener("touchmove", e => {
+    if (tt) for (const [x, y] of xy(e.touches)) if (Math.min(...tt.p.map(s => Math.hypot(x - s[0], y - s[1]))) > G.tap_move_px) tt.moved = true;
+    if (!pz || e.touches.length !== 2 || (tt && !tt.moved)) return;
+    const g = two(e), z = Math.min(vp.getMaxZoom(), Math.max(vp.getMinZoom() * 0.9, pz.z0 * g.d / pz.d0));
+    vp.zoomTo(z, null, true);
+    vp.panBy(pz.p.minus(vp.pointFromPixel(g.m, true)), true);
+  }, { passive: true, capture: true });
+  viewer.addHandler("canvas-drag", e => { if (pz || performance.now() - pzEnd < 250) e.preventDefaultAction = true; });
+  viewer.addHandler("canvas-drag-end", e => { if (pz || performance.now() - pzEnd < 250) e.preventDefaultAction = true; });
+  addEventListener("touchend", e => {
+    if (pz && e.touches.length < 2) { pz = null; pzEnd = performance.now(); vp.applyConstraints(); }
+    if (!tt || e.touches.length) return;
+    const p = tt.p;
+    if (p.length === 2 && !tt.moved && performance.now() - tt.t < G.two_finger_tap_ms)
+      zoomAt(1 / G.zoom_per_click, (p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2, false);
+    tt = null;
+  }, { passive: true, capture: true });
+  addEventListener("touchcancel", () => { tt = pz = null; vp.applyConstraints(); }, { passive: true, capture: true });
+  // +/- buttons and keys (not while typing; ctrl/cmd + key stays browser zoom)
+  document.getElementById("zin").onclick = () => zoomAt(G.zoom_per_click, ...centre(), false);
+  document.getElementById("zout").onclick = () => zoomAt(1 / G.zoom_per_click, ...centre(), false);
+  addEventListener("keydown", e => {
+    if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+    const b = vp.getBounds(), k = G.key_pan;
+    const pan = { ArrowLeft: [-b.width * k, 0], ArrowRight: [b.width * k, 0], ArrowUp: [0, -b.height * k], ArrowDown: [0, b.height * k] }[e.key];
+    if (pan) { vp.panBy(new P(...pan)); vp.applyConstraints(); }
+    else if (e.key === "+" || e.key === "=") zoomAt(G.zoom_per_click, ...centre(), false);
+    else if (e.key === "-" || e.key === "_") zoomAt(1 / G.zoom_per_click, ...centre(), false);
+    else if (e.key === "0") vp.goHome();
+    else return;
+    e.preventDefault();
+  });
+  // zoom buttons sit just above the credits (which wrap on narrow screens)
+  const place = () => { document.getElementById("zoom").style.bottom = document.getElementById("credits").offsetHeight + 10 + "px"; };
+  place(); addEventListener("resize", place);
+
   // ?at=x,y,s = centre on map px (x, y) at s screen px per map px (shareable view, headless checks)
   const at = (params.get("at") || "").split(",").map(Number);
   if (at.length === 3 && at.every(Number.isFinite)) viewer.addOnceHandler("open", () => {
-    const w = viewer.world.getItemAt(0).source.dimensions.x, vp = viewer.viewport;
+    const w = viewer.world.getItemAt(0).source.dimensions.x;
     vp.zoomTo(at[2] * w / vp.getContainerSize().x, null, true);
-    vp.panTo(new OpenSeadragon.Point(at[0] / w, at[1] / w), true);
+    vp.panTo(new P(at[0] / w, at[1] / w), true);
   });
-  const show = () => { label.textContent = cfg.styles[style] + "  ⇄"; document.title = "tiny.frankfurt · " + style; };
-  show();
-  if (names.length < 2) label.style.display = "none";   // one public style: nothing to switch
-  label.onclick = () => {
-    style = names[(names.indexOf(style) + 1) % names.length];
-    const bounds = viewer.viewport.getBounds();
-    viewer.addOnceHandler("open", () => viewer.viewport.fitBounds(bounds, true));
-    viewer.open(dzi(style));
-    params.set("style", style);
-    history.replaceState(null, "", "?" + params);
-    show();
-  };
+  window.tinyViewer = viewer;   // headless checks
 
-  // #2 labels + #3 progress (web/labels.js, web/progress.js; data from pipeline/10_poi.py + 11_progress.py, text from
-  // config ui). Not awaited: the map and life do not wait for them. ?labels=0 starts labels off; choice is remembered.
+  // #2 labels + #3 progress + #6 background (web/labels.js, progress.js, background.js; data from pipeline/10_poi.py,
+  // 11_progress.py, 12_sketch.py). Not awaited: the map and life do not wait for them. ?labels=0 starts labels off.
   const uiBase = `tiles/${cfg.district}_ui`;
-  fetch(`${uiBase}/progress.json`).then(r => r.ok ? r.json() : Promise.reject(r.status))
-    .then(d => { window.tinyProgress = TinyProgress.init(d, viewer); }).catch(e => console.warn("no progress:", e));
+  fetch(`${uiBase}/progress.json`).then(r => r.ok ? r.json() : Promise.reject(r.status)).then(d => {
+    window.tinyProgress = TinyProgress.init(d, viewer);
+    const B = cfg.ui_background, bg = B.styles[params.get("bg")] ? params.get("bg") : B.style;
+    window.tinyBackground = TinyBackground.init(d, viewer, B, bg, uiBase);
+  }).catch(e => console.warn("no progress:", e));
+  const toggle = (btn, on, text) => { btn.innerHTML = '<i class="dot"></i>'; btn.append(text); btn.classList.toggle("on", on); };
   fetch(`${uiBase}/poi.json`).then(r => r.ok ? r.json() : Promise.reject(r.status)).then(d => {
     const labels = window.tinyLabels = TinyLabels.init(d, viewer);
     const btn = document.getElementById("labelsBtn"), B = d.ui.button;
-    const apply = v => { labels.set(v); btn.textContent = B[v ? 0 : 1]; localStorage.setItem("tf_labels", v ? "1" : "0"); };
+    const apply = v => { labels.set(v); toggle(btn, v, B[v ? 0 : 1]); localStorage.setItem("tf_labels", v ? "1" : "0"); };
     btn.onclick = () => apply(!labels.on);
     btn.style.display = "block";
     apply((params.get("labels") ?? localStorage.getItem("tf_labels") ?? "1") !== "0");
@@ -111,7 +203,7 @@
       if (pr.length >= 2) document.body.dataset.lifeProbe = JSON.stringify(life.probe(pr[0], pr[1], pr[2] || 40));
     }, +(params.get("bench_ms") || 5000));
     const want = params.get("life") ?? localStorage.getItem("tf_life") ?? "1";
-    const apply = v => { life.set(v); lifeBtn.textContent = v ? "life: on" : "life: off"; localStorage.setItem("tf_life", v ? "1" : "0"); };
+    const apply = v => { life.set(v); toggle(lifeBtn, v, v ? "life: on" : "life: off"); localStorage.setItem("tf_life", v ? "1" : "0"); };
     lifeBtn.onclick = () => apply(!life.on);
     lifeBtn.style.display = "block";
     // map first, then life: start once the first map view is fully loaded (or after life.view.start_wait_ms)

@@ -170,6 +170,7 @@ style:
             stone_grow_m: 2.0
             stone_hex: ["#a27467", "#86605a", "#66504e"]   # lit, mid, shade (muted red sandstone)
             steg: {style: steg, deck_z_m: 8.65, girder_m: 1.6, girder_hex: ["#5d6470", "#4a505b", "#3a3f48"], water_hex: "#323c49"}   # LoD2 box below the deck girder -> Z4b water (ai_map.water_final.src_rgb)
+          towers: {dark_l: [0.42, 0.62], grey_c: [0.04, 0.06], l_range: [0.5, 0.88], tint: 0.6, hex: ["#7f9fb8", "#6a8aa6", "#93b2c6", "#5d7f9a", "#a9bfcc"]}   # #1 glass towers (dark + grey ones only: building median Oklab L in dark_l, chroma in grey_c fade 1 -> 0): Google L -> l_range, a/b tint share of B's glass hue; + these glass hexes for the snap
           model_step_m: 0.12    # 3D models: surface sample spacing (screen px ~ 0.34 m)
           depth_tol_m: 0.3      # model point drawn if our scene there is not nearer than this
           face_cut: [0.5, 0.1]  # n . sun above -> lit, mid, else shade
@@ -210,8 +211,8 @@ style:
               pattern: ["BBBBB", "BWBWB", "BWBWB", "BWWWB", "BBBBB", "  P  ", "  P  ", "  P  "]}   # blue U (U-Bahn entrance)
             stops: {layer: stops, colours: {Y: "#e2c24a", G: "#3f7a4c", P: "#4a4f57"},
               pattern: ["GYG", "GGG", "GYG", " P ", " P ", " P ", " P "]}   # green H on yellow (Haltestelle)
-          order: [ballast, road_red, bike, kerb, rail, marking, pier, fountain_rim, bridges, street, roofobj, landmarks, piers, monuments, truss, cables, locks, lamps, sprites, subway, stops]
-          pre: [ballast, road_red, bike, kerb, rail, marking, pier, fountain_rim, bridges, street, roofobj, landmarks, piers, monuments, truss, cables]
+          order: [ballast, road_red, bike, kerb, rail, marking, pier, fountain_rim, bridges, towers, street, roofobj, landmarks, piers, monuments, truss, cables, locks, lamps, sprites, subway, stops]
+          pre: [ballast, road_red, bike, kerb, rail, marking, pier, fountain_rim, bridges, towers, street, roofobj, landmarks, piers, monuments, truss, cables]
           stamp: [marking, rail, bike, piers, street, lamps, sprites, subway, stops, locks, truss, cables, monuments]   # after the AI: it drops thin lines, the river pass paints over piers, parasols turn to blobs
     Z2:                         # T59: Z's real Google look on OUR clean structure (pipeline/google_clean.py, called from stylize)
       <<: *style_b
@@ -418,7 +419,20 @@ viewer:
     AIC3: "AI-C3: AIC2 + Z4b water"
     AIC3old: "AI-C3 before #3 details"   # frozen copy of the pre-#3 AIC3 tiles (no port, compare only)
   max_zoom_pixel_ratio: 4        # max zoom = 4 screen px per map px (pixelated, no smoothing)
-  background: "#1b1b1b"
+  # #6 gestures (web/index.html, OpenSeadragon 6.1.1 + own wheel/pinch/keys): Google-Maps-like.
+  gestures:
+    animation_s: 0.6             # zoom/pan animation (OSD animationTime)
+    spring: 7.0                  # OSD springStiffness (higher = snappier ease-out)
+    zoom_per_click: 2            # double-click / double-tap / +/- / two-finger tap factor
+    wheel_per_100px: 1.6         # mouse wheel: zoom factor per 100 px of wheel delta (one notch on most mice)
+    pinch_per_px: 0.012          # Mac trackpad pinch (ctrl+wheel): ln(zoom) per px of delta
+    min_zoom_ratio: 0.55         # min zoom = this x the whole-map view (map never a tiny dot)
+    visibility_ratio: 0.5        # at least this share of the viewport/map stays overlapped (map cannot be lost)
+    flick_momentum: 0.2          # gentle inertia after a drag (mouse + touch)
+    flick_min_speed: 120         # px/s needed to flick
+    two_finger_tap_ms: 300       # two fingers down + up within this, moving < tap_move_px -> zoom out
+    tap_move_px: 12
+    key_pan: 0.2                 # arrow keys pan this share of the viewport
   credits: "Geobasisdaten © HVBG Hessen · Baumkataster: Stadt Frankfurt am Main, Grünflächenamt (dl-de/by-2.0) · © OpenStreetMap contributors (ODbL)"
 
 # D1: districts. bbox = [min_x, min_y, max_x, max_y] in EPSG:25832, snapped to the grid.
@@ -1481,3 +1495,82 @@ ui:
     cell_px: 2                  # mini-outline: CSS px per square (desktop; phone = cell_px_phone)
     cell_px_phone: 2
     soon_min_scale: 0.03        # dashed "coming soon" squares beyond the map edge from this zoom on
+  # #6 background beyond the map edge (web/background.js). style = default; ?bg=<name> overrides in the browser.
+  # Assets of sketch/night/atlas: pipeline/12_sketch.py -> out/tiles/<district>_ui/bg_<name>.png (OSM around the map).
+  background:
+    style: paper
+    styles:
+      paper:  {bg: "#e6dfcc", dots: "#c4baa2", grid: 1.0, soon_text: true, city: true}
+      sketch: {bg: "#ece6d4", dots: "", grid: 0.35, soon_text: true, city: true, image: sketch}
+      clouds: {bg: "linear-gradient(#a9cbe0, #d6e6ec 55%, #eef1e6)", dots: "", grid: 0, soon_text: false, city: false, clouds: true}
+      night:  {bg: "#151b2c", dots: "", grid: 0.0, soon_text: false, city: true, city_colour: "#3c4766", image: night}
+      atlas:  {bg: "#e9e3d2", dots: "", grid: 0.3, soon_text: true, city: true, image: atlas}
+    clouds:                     # c: pixel clouds around the map (map px units; drawn only when the view changes)
+      seed: 7
+      count: 46                 # clouds on a ring around the map edge
+      ring_px: [-90, 3000]     # from this far inside the edge (negative = over the map) to this far outside
+      size_px: [400, 1400]      # cloud width (map px)
+      cell_px: 30               # cloud pixel size (map px) -> chunky pixel clouds
+      colours: {light: "#ffffff", mid: "#eef3f6", shade: "#c9d9e4", line: "#a7bccb"}
+
+# #6 12_sketch.py: the rest of the city around the map as background pictures (OSM, cached Overpass query, prefix
+# "sketch"), in the map's own projection (mosaic px, buildings extruded). One PNG per style, scale px per mosaic px.
+sketch:
+  query: >-
+    [out:json][timeout:600];
+    (
+    way["building"]({bbox});
+    way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|pedestrian|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"]({bbox});
+    way["railway"~"^(rail|tram|light_rail|subway)$"]["tunnel"!~"yes"]({bbox});
+    nwr["natural"~"^(water|wood)$"]({bbox});
+    way["waterway"="riverbank"]({bbox});
+    nwr["leisure"~"^(park|garden)$"]({bbox});
+    nwr["landuse"~"^(grass|forest|meadow|cemetery|allotments|recreation_ground)$"]({bbox});
+    );
+    out tags geom;
+  margin_px: [3200, 4200]       # mosaic px around the map ([x, y]); phone portrait shows ~3600 px above/below at default
+  png_colours: 96               # palette size of the PNGs (alpha fade included)
+  scale: 0.25                   # PNG px per mosaic px (1 PNG px = 4 map px; shown pixelated)
+  level_m: 3.2                  # building height from building:levels ...
+  default_height_m: 11          # ... else this
+  fade_px: 900                  # last mosaic px before the PNG edge fade out (no hard border)
+  lamp_m: 28                    # night: one street light per this many metres of street
+  window_share: 0.22            # night: share of lit window dots on building fronts
+  glow: 0.8                     # night: strength of the soft glow around street lights
+  hide_inset_px: 700            # buildings this far inside the map edge are skipped (hidden under the map)
+  styles:
+    sketch:                     # b: pencil drawing on paper
+      bg: "#ece6d4"
+      water: "#d9dcd6"
+      water_line: "#a9ae9f"
+      green: "#e2e2cc"
+      street: "#b5ab93"
+      street_major: "#9d937b"
+      rail: "#a39a84"
+      wall: "#e3dccb"
+      roof: "#f3eee0"
+      line: "#8f8670"
+    atlas:                      # e: muted low-res colour preview of the city
+      bg: "#e9e3d2"
+      water: "#8f9aa6"
+      water_line: "#7d8894"
+      green: "#c9cfae"
+      street: "#d7d1c0"
+      street_major: "#cfc6ae"
+      rail: "#b9b09b"
+      wall: "#c9bfad"
+      roof: "#ddd4c2"
+      line: "#b0a691"
+    night:                      # d: dark city, tiny lights
+      bg: "#151b2c"
+      water: "#10152a"
+      water_line: "#1f2742"
+      green: "#161e2b"
+      street: "#222a40"
+      street_major: "#2a3350"
+      rail: "#232b42"
+      wall: "#1d2438"
+      roof: "#232b40"
+      line: "#2c3550"
+      lamp: "#f2c46d"
+      window: "#e8b75a"

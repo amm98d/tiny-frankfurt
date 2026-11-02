@@ -113,11 +113,14 @@ def build(cfg: dict[str, Any], district: str, host: str, force: bool) -> dict[st
         dzi = {s: f"{base}/{h}/{district}_{s}.dzi" for s, (_, _, h) in pyramids.items()}
     else:
         dzi = {s: f"tiles/{h}/{district}_{s}.dzi" for s, (_, _, h) in pyramids.items()}
-    page_cfg = viewer_page_config(cfg, district, styles[0], styles, allowed=styles, dzi=dzi, cross_origin=host == "r2")
+    page_cfg = viewer_page_config(cfg, district, styles[0], allowed=styles, dzi=dzi, cross_origin=host == "r2")
 
     plan: list[tuple[Path, str]] = [(p, p.relative_to(web).as_posix()) for p in files_of(web, skip)]
+    bg = cfg["ui"]["background"]
+    bg_png = f"bg_{bg['styles'][bg['style']].get('image', '')}.png"   # #6: only the public background picture
     for d in data_dirs:
-        plan += [(p, f"tiles/{d.name}/{p.relative_to(d).as_posix()}") for p in files_of(d, skip)]
+        plan += [(p, f"tiles/{d.name}/{p.relative_to(d).as_posix()}") for p in files_of(d, skip)
+                 if not (p.name.startswith("bg_") and p.suffix == ".png" and p.name != bg_png)]
     r2: list[tuple[Path, str]] = []
     for s, (src, fs, h) in pyramids.items():
         items = [(p, f"{h}/{p.relative_to(src).as_posix()}") for p in fs]
