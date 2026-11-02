@@ -166,6 +166,7 @@ addEventListener("DOMContentLoaded", async () => {
   const flick = { flickEnabled: true, flickMinSpeed: G.flick_min_speed, flickMomentum: G.flick_momentum };
   const off = { clickToZoom: false, dblClickToZoom: true, scrollToZoom: false, pinchToZoom: true, dragToPan: true, ...flick };
   const viewer = OpenSeadragon({
+    tileRetryMax: 4, tileRetryDelay: 1500,   // a failed tile (network blip) is fetched again instead of staying blank
     element: document.getElementById("map"),
     tileSources: TF.source && style === TF.style ? TF.source : dzi(style),   // inline DZI from config (no .dzi request)
     immediateRender: true,              // first view: only the needed level (no blurry levels first); off once drawn
@@ -335,14 +336,17 @@ addEventListener("DOMContentLoaded", async () => {
   // Round 3: the big background picture waits for the first view (TF.ready), so it never competes with the first tiles.
   // #7b cache busting: every data file gets ?v=<hash of its dir> (config.json "v", made by common.data_dir_versions)
   const ver = dir => (cfg.v || {})[dir] ? `?v=${cfg.v[dir]}` : "";
+  // fetch with retries: a network blip must not leave the page without labels/progress
+  const getJSON = (u, n = 4) => fetch(u).then(r => r.ok ? r.json() : Promise.reject(r.status))
+    .catch(e => n > 1 ? new Promise(res => setTimeout(res, 1500)).then(() => getJSON(u, n - 1)) : Promise.reject(e));
   const uiBase = `tiles/${cfg.district}_ui`, uiQ = ver(uiBase);
-  fetch(`${uiBase}/progress.json${uiQ}`).then(r => r.ok ? r.json() : Promise.reject(r.status)).then(d => {
+  getJSON(`${uiBase}/progress.json${uiQ}`).then(d => {
     window.tinyProgress = TinyProgress.init(d, viewer);
     const B = cfg.ui_background, bg = B.styles[params.get("bg")] ? params.get("bg") : B.style;
     window.tinyBackground = TinyBackground.init(d, viewer, B, bg, uiBase, TF.ready, uiQ);
   }).catch(e => console.warn("no progress:", e));
   const toggle = (btn, on, text) => { btn.innerHTML = '<i class="dot"></i>'; btn.append(text); btn.classList.toggle("on", on); };
-  fetch(`${uiBase}/poi.json${uiQ}`).then(r => r.ok ? r.json() : Promise.reject(r.status)).then(d => {
+  getJSON(`${uiBase}/poi.json${uiQ}`).then(d => {
     const labels = window.tinyLabels = TinyLabels.init(d, viewer);
     const btn = document.getElementById("labelsBtn"), B = d.ui.button;
     const apply = v => { labels.set(v); toggle(btn, v, B[v ? 0 : 1]); localStorage.setItem("tf_labels", v ? "1" : "0"); };
