@@ -1516,9 +1516,9 @@ ui:
     card: {wiki: "Wikipedia", zoom: "Zoom in", close: "Close", wiki_base: "https://en.wikipedia.org/wiki/", zoom_to: 1.5}
   progress:
     # #6 owner: must read as "work in progress, grows over time", never as "still loading"
-    line: "work in progress · {pct} % of frankfurt built"
+    line: "work in progress"
     line2: "{done} of {total} squares · more added over time"   # 2nd, smaller line (desktop only)
-    line_phone: "wip · {pct} % built"   # phone: compact progress chip (one line)
+    line_phone: "work in progress"   # phone: compact progress chip (one line)
     sub: "Frankfurt, square by square. More coming soon."
     soon: "coming soon"
     colours: {bg: "#e6dfcc", grid: "#c4baa2", soon: "#9d937b", done: "#d8452f", todo: "#cdc3ab", city: "#8a806a"}
@@ -1554,7 +1554,6 @@ ui:
           - "**A 3D Frankfurt** from open data: every building with its real roof shape, plus streets, the river, parks and trees."
           - "**Real colours** from Google Maps."
           - "**Pixel art**: the 3D city is turned into pixel art, then redrawn by an AI ([Qwen-Image-Edit](https://huggingface.co/Qwen/Qwen-Image-Edit-2509)) so it looks hand-drawn."
-          - "**A little life** on top: cars, trams, boats, bikes and people move around live in your browser."
       - h: "Credits & licences"
         list:   # OpenSeadragon (BSD-3) + fonts (OFL/CC0) need no on-page credit: their licence files ship in web/vendor/
           - "Map data ©2026 Google: [Google Maps](https://www.google.com/maps) Photorealistic 3D Tiles (used for the colours and shapes of the buildings)."
@@ -1582,14 +1581,14 @@ ui:
       impressum:
         title: "impressum · tiny frankfurt"
         h1: "Impressum"
-        note: "Legal notice (German law asks for it in German)."
+        note: "Legal notice."
         sections:
           - h: "Angaben gemäß § 5 DDG"
             p: ["{name}<br>{address}"]
           - h: "Kontakt"
             p: ["E-Mail: {email}"]
           - h: "Verantwortlich für den Inhalt nach § 18 Abs. 2 MStV"
-            p: ["{name}<br>{address}"]
+            p: ["{name}, Anschrift wie oben."]
           - h: "Hinweis"
             p: ["tiny frankfurt ist ein privates, nicht-kommerzielles Hobbyprojekt: keine Werbung, keine Einnahmen, kein Verkauf."]
           - h: "Haftung für Inhalte"
@@ -1601,7 +1600,7 @@ ui:
       datenschutz:
         title: "datenschutz · tiny frankfurt"
         h1: "Datenschutz­erklärung"
-        note: "Privacy policy (in German, as German law asks). Short version: no cookies, no tracking profiles, no ads."
+        note: "Privacy policy. Short version: no cookies, no tracking profiles, no ads."
         sections:
           - h: "Verantwortlicher"
             p: ["{name}<br>{address}<br>E-Mail: {email}"]
@@ -1629,7 +1628,7 @@ ui:
           - h: "Links zu anderen Websites"
             p: ["Links zu Wikipedia, OpenStreetMap, GitHub, Hugging Face und anderen Seiten öffnen sich erst, wenn Sie sie anklicken. Vorher wird nichts an diese Anbieter übertragen; danach gilt deren Datenschutzerklärung."]
           - h: "Kontakt per E-Mail"
-            p: ["Wenn Sie mir eine E-Mail schreiben, verarbeite ich Ihre Adresse und Ihre Nachricht, um zu antworten. Die Mail wird über Cloudflare (Email Routing) an mein privates Postfach bei Google (Gmail, Google Ireland Limited) weitergeleitet und dort gespeichert. Rechtsgrundlage: Art. 6 Abs. 1 lit. f DSGVO (berechtigtes Interesse, Anfragen zu beantworten), bzw. Art. 6 Abs. 1 lit. b DSGVO, wenn es um eine Vereinbarung mit Ihnen geht. Ich lösche die Mail, wenn die Anfrage erledigt ist und keine gesetzliche Aufbewahrungspflicht besteht."]
+            p: ["Wenn Sie mir eine E-Mail schreiben, verarbeite ich Ihre E-Mail-Adresse und Ihre Nachricht, um zu antworten. Die Mail wird über Cloudflare (Email Routing) an mein privates Postfach bei Google (Gmail, Google Ireland Limited) weitergeleitet und dort gespeichert. Rechtsgrundlage: Art. 6 Abs. 1 lit. f DSGVO (berechtigtes Interesse, Anfragen zu beantworten), bzw. Art. 6 Abs. 1 lit. b DSGVO, wenn es um eine Vereinbarung mit Ihnen geht. Ich lösche die Mail, wenn die Anfrage erledigt ist und keine gesetzliche Aufbewahrungspflicht besteht."]
           - h: "Ihre Rechte"
             p:
               - "Sie haben das Recht auf Auskunft (Art. 15 DSGVO), Berichtigung (Art. 16), Löschung (Art. 17), Einschränkung der Verarbeitung (Art. 18), Datenübertragbarkeit (Art. 20) und Widerspruch gegen Verarbeitungen auf Grundlage berechtigter Interessen (Art. 21). Eine E-Mail an {email} genügt."
