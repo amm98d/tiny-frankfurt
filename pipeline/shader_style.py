@@ -1485,6 +1485,11 @@ def stylize(p: Passes, frame: dict[str, Any], v: dict[str, Any], cfg: dict[str, 
             raise ValueError("z2 needs pixel: 1 and outline")
         from google_clean import z2_draw
         rgb = z2_draw(rgb, p, frame, cfg, v, edge_full)
+    if v.get("z3"):  # T5A: Z's per-pixel Google colours snapped to our regions (google_sharp.py)
+        if f != 1 or edge_full is None:
+            raise ValueError("z3 needs pixel: 1 and outline")
+        from google_sharp import z3_draw
+        rgb = z3_draw(rgb, p, frame, cfg, v, edge_full)
     if fdet:  # T38: walls drawn from scratch, full res, outside the palette
         if f != 1 or edge_full is None:
             raise ValueError("facade_detail needs pixel: 1 and outline")

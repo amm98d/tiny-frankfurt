@@ -162,6 +162,31 @@ style:
         palette_neutral_k: 1.0
         mode_passes: 3          # 3x3 majority inside each region
         ground_outline_darken: 1.0
+    Z3:                         # T5A: Z's colours (per pixel) on our clean regions (pipeline/google_sharp.py, called from stylize)
+      <<: *style_b
+      label: "Z3: Z colours, sharp"
+      facade_detail: null       # walls, roofs, ground, trees repainted by z3 (street objects, markings stay B)
+      roof_detail: null
+      z3:
+        from: "Z"               # de-haze, grade, palette + drawn palette taken from this variant
+        stats_from: "Z2"        # district region refs (z2 region file) for regions Google never sees
+        bins: {wall: 16, roof: 8, flat_deg: 10}   # regions: building x wall/roof x face direction (as Z2)
+        depth_tol_m: 1.5        # Google sample used only where its depth matches ours
+        shadow_l: 0.08          # sample darker than the region's district ref by this = baked shadow (kept, not used to fill holes)
+        erode_px: 2             # samples kept this far inside their region (no bleed / wobble at edges)
+        smooth_r: 2             # region-limited mean (denoise) radius px
+        tree_smooth_r: 4
+        fill_iters: 40          # holes filled from the same region's nearest samples (px steps), then district ref
+        flat_classes: [water]   # one Z colour: the class district ref (Z grade)
+        osm_keep: [marking, rail, kerb]   # crisp OSM lines drawn as B
+        trees: {sample_a_max: -0.03, sample_l_min: 0.5, light_ref: 1.0, l_gain: 1.0, l_add: 0.03, chroma: 1.2}   # tree = Z canopy colour (Google green px on our tree) x our light bands
+        tones: 2                # max palette tones per building face
+        ground_tones: 0         # per OSM ground class (0 = off: classes span squares, per-square tones seam)
+        tree_tones: 4
+        tone_share: 0.08        # tones under this share of their region are dropped
+        mode_passes: 3          # 3x3 majority inside each region
+        ground_outline_darken: 1.0
+        tree_outline_darken: 0.6
     C:
       label: "B at 2x2 px blocks (chunkier)"
       pixel: 2
@@ -283,7 +308,7 @@ tiles:
 # overrides the port's style. host 127.0.0.1 = this PC only (0.0.0.0 = LAN, may trigger a firewall popup).
 viewer:
   host: "127.0.0.1"
-  ports: {B: 8001, G: 8002, GP: 8003, Z: 8004, Z2: 8005}   # T57: invented vs real Google vs real + vivid colours; T58 Z: all Google
+  ports: {B: 8001, G: 8002, GP: 8003, Z: 8004, Z2: 8005, Z3: 8006}   # T57: invented vs real Google vs real + vivid colours; T58 Z: all Google
   styles:                        # label shown in the corner; tap it to switch style in place
     B0: "Before: photo ground"   # frozen pre-T36 PNGs (out/styled/B0)
     B1: "Before: no roof detail (T36)"   # frozen pre-T37 PNGs (out/styled/B1)
@@ -295,6 +320,7 @@ viewer:
     GP: "G+: real colours, vivid"
     Z: "Z: all Google, pixel-art shader"
     Z2: "Z2: Google look, clean edges"
+    Z3: "Z3: Z colours, sharp"
   max_zoom_pixel_ratio: 4        # max zoom = 4 screen px per map px (pixelated, no smoothing)
   background: "#1b1b1b"
   credits: "Geobasisdaten © HVBG Hessen · Baumkataster: Stadt Frankfurt am Main, Grünflächenamt (dl-de/by-2.0) · © OpenStreetMap contributors (ODbL)"
