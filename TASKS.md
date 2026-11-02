@@ -13,7 +13,9 @@ Numbering (owner request 2026-11-02): plain numbers #1, #2, … in the order the
 - #7 `todo` H — Owner compares LoRA vs AIC3. deps: #6
 - #8 `done` H — Raise Google "3D Tiles renderer requests per day" quota to 500k; root cap stays 30/day.
   - Note: done 2026-11-02; $1 budget alert. Per Google docs only root requests are billed (1,000/month free).
-- #9 `doing` AI — Animated street life + water in the viewer (overlay, not baked): cars on roads, trams on tracks, boats on the Main, people, moving river streaks; build on the test area so it scales to the city (was T54). deps: —
+- #9 `done` AI — Animated street life + water in the viewer (overlay, not baked): cars on roads, trams on tracks, boats on the Main, people, moving river streaks; build on the test area so it scales to the city (was T54). deps: —
+  - Note: `pipeline/09_life.py --district pilot [--qa]` → `out/tiles/pilot_life/life.json` (95 KB: car lanes keep right, trams, footpaths + plaza strolls, boat + glint lanes, water, bridge decks; mosaic px, ~6 s) + 15 one-bit mask chunks (Google depth > `life.mask.z_min_m` = buildings/trees in front hide life). Bridges + river get their real height from the depth (decks ~5-9 m, Main -3 m). Config `life`.
+  - Viewer: `web/life.js` (canvas over OSD, map-px offscreen + nearest upscale, seeded, culled, thinned/hidden when zoomed out), button "life: on/off" (remembered; `?life=0`), `?life=debug` = paths + mask + ms/frame, `?at=x,y,s` = open at map px. ~2-3.5 ms/frame in software-only headless Edge. Align check: `out/qa/life_align.png`. #12 deploy must upload `pilot_life/` too.
 - #10 `todo` AI — City centre (~45 squares): data, render, Google, Z4b, AI redraw on Modal, AIC3, stitch, tile. deps: #4, #7
 - #11 `todo` AI — Seam check sheet for the whole area (was T53). deps: #10
 - #12 `todo` AI — `pipeline/08_deploy.py` (wrangler: R2 + Pages) (was T60). deps: #10

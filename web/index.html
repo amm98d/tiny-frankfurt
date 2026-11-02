@@ -9,6 +9,8 @@
   #map { position: fixed; inset: 0; }
   #label { position: fixed; top: max(8px, env(safe-area-inset-top)); left: 8px; z-index: 5; padding: 6px 10px;
            border: 0; border-radius: 6px; background: rgba(0,0,0,.6); color: #fff; font-size: 14px; cursor: pointer; }
+  #life { position: fixed; top: calc(max(8px, env(safe-area-inset-top)) + 38px); left: 8px; z-index: 5; padding: 5px 10px;
+          border: 0; border-radius: 6px; background: rgba(0,0,0,.6); color: #fff; font-size: 13px; cursor: pointer; display: none; }
   #credits { position: fixed; right: 4px; bottom: max(2px, env(safe-area-inset-bottom)); z-index: 5; max-width: 90vw;
              padding: 2px 6px; border-radius: 4px; background: rgba(0,0,0,.45); color: #ddd; font-size: 10px; text-align: right; }
 </style>
@@ -16,8 +18,10 @@
 <body>
 <div id="map"></div>
 <button id="label" title="tap: switch style"></button>
+<button id="life" title="tap: animated street life on/off"></button>
 <div id="credits"></div>
 <script src="vendor/openseadragon.min.js"></script>
+<script src="life.js"></script>
 <script>
 // config.json comes from pipeline/07_serve.py (style of this port, labels, district, credits).
 // ?style=B / ?style=F overrides the port's style. Tapping the label switches style, keeping the view.
@@ -42,6 +46,13 @@
     constrainDuringPan: true,
     gestureSettingsTouch: { pinchRotate: false, flickEnabled: true },
   });
+  // ?at=x,y,s = centre on map px (x, y) at s screen px per map px (shareable view, headless checks)
+  const at = (params.get("at") || "").split(",").map(Number);
+  if (at.length === 3 && at.every(Number.isFinite)) viewer.addOnceHandler("open", () => {
+    const w = viewer.world.getItemAt(0).source.dimensions.x, vp = viewer.viewport;
+    vp.zoomTo(at[2] * w / vp.getContainerSize().x, null, true);
+    vp.panTo(new OpenSeadragon.Point(at[0] / w, at[1] / w), true);
+  });
   const show = () => { label.textContent = cfg.styles[style] + "  ⇄"; document.title = "tiny.frankfurt · " + style; };
   show();
   label.onclick = () => {
@@ -53,6 +64,23 @@
     history.replaceState(null, "", "?" + params);
     show();
   };
+
+  // #9 street life overlay (web/life.js, data from pipeline/09_life.py). ?life=0 starts it off; choice is remembered.
+  const lifeBtn = document.getElementById("life");
+  try {
+    const base = `tiles/${cfg.district}_life`;
+    const res = await fetch(`${base}/life.json`);
+    if (!res.ok) throw new Error(res.status);
+    const life = TinyLife.init(await res.json(), viewer, { base, debug: params.get("life") === "debug" });
+    const want = params.get("life") ?? localStorage.getItem("tf_life") ?? "1";
+    const apply = v => { life.set(v); lifeBtn.textContent = v ? "life: on" : "life: off"; localStorage.setItem("tf_life", v ? "1" : "0"); };
+    lifeBtn.onclick = () => apply(!life.on);
+    lifeBtn.style.display = "block";
+    apply(want !== "0");
+    window.tinyLife = life;  // debugging / headless checks
+  } catch (e) {
+    console.warn("no street life:", e);
+  }
 })();
 </script>
 </body>
