@@ -13,6 +13,9 @@ Method (config ai_recolour), all in Oklab:
 - AI's shading kept on top: L = Z4b region L + (AI L - AI region L); a/b detail only k_ab, clamped.
   Small regions: L detail clamped to [detail_lo, detail_hi] (dark lines stay dark, no white specks).
 - water: AI pixels close to ai_map.water_rgb (dense) keep the AI pixels (ripples, one river colour).
+- variants with `src_water` (AIC3): water -> the source's (Z4b) water colour + AI ripples as lightness
+  (config ai_recolour.src_water). Mask = 05b's OSM water mask (same alpha), applied as a colour shift so
+  bank anti-aliasing stays clean; AI's white rims next to Z4b water (bridges) are painted as water too.
 """
 from __future__ import annotations
 
@@ -85,6 +88,44 @@ def water_alpha(ai: np.ndarray, rgb: list[int], c: dict[str, Any]) -> np.ndarray
     return box(box(m, c["grow_px"]) > 0, c["feather_px"])
 
 
+def water_mask(img: np.ndarray, c: dict[str, Any]) -> np.ndarray:
+    """Same as 05b_ai_redraw.water_mask (blue-ish dense areas of the class mosaic)."""
+    a = img.astype(np.int16)
+    m = (a[..., 2] - a[..., 0] >= c["b_minus_r"]) & (a[..., 2] - a[..., 1] >= c["b_minus_g"])
+    return m & (box(m, c["density_r"]) >= c["density"])
+
+
+def src_water(out: np.ndarray, ai: np.ndarray, wa: np.ndarray, src: np.ndarray, cls: np.ndarray,
+              cfg: dict[str, Any]) -> np.ndarray:
+    """Water -> source water colour + AI ripple lightness. `out` float RGB (a variant after the AI-water blend),
+    wa = AI-water alpha (water_alpha)."""
+    m, c = cfg["ai_map"], cfg["ai_recolour"]["src_water"]
+    w = m["water_final"]
+    # alpha 05b used to paint water_rgb (05b_ai_redraw.osm_water), so AI = land * (1 - a) + water * a
+    osm = water_mask(cls, m["checks"]["water_in"])
+    zw_raw = (src == np.array(w["src_rgb"], np.uint8)).all(-1)
+    zw = zw_raw & (box(zw_raw, 7) >= 0.6) & (box(osm, w["near_px"]) > 0)
+    a = box(box(osm | zw, w["erode_px"]) >= 0.999, w["feather_px"])[..., None]
+    wrgb, zrgb = np.array(m["water_rgb"], np.float32), np.array(w["src_rgb"], np.float32)
+    t = np.clip(ai.astype(np.float32) - wrgb, -w["texture_max"], w["texture_max"])
+    ripple = c["texture"] * t.mean(-1, keepdims=True)  # lightness only, no AI blue tint
+    out = np.where(a >= 0.999, ai.astype(np.float32), out)  # AIC2 core px the AI-water blend missed
+    o = out + a * (zrgb - wrgb + ripple - t)  # shift: rim px (mix of land + water) keep their land part
+    # AI water outside the OSM mask (Google's bridge / bank geometry) on Z4b water -> painted too
+    near = (box(a[..., 0] > 0.5, c["extra_r"]) > 0) & (box(zw_raw, 1) > 0)
+    e = wa * near[..., None] * (1 - a)
+    o = o * (1 - e) + (zrgb + ripple) * e
+    # AI white rims (bridge piers / banks where our geometry differs from Google's) on Z4b water
+    # = px on the line water_rgb -> white (AI's soft white rim), a bit lighter than water
+    dv = 255.0 - wrgb
+    f = ai.astype(np.float32) - wrgb
+    sv = (f @ dv) / (dv @ dv)
+    white = (sv >= c["halo_s"]) & (np.linalg.norm(f - sv[..., None] * dv, axis=-1) <= c["halo_tol"])
+    halo = white & (box(np.maximum(a, e)[..., 0] > 0.5, c["halo_r"]) > 0) & (box(zw_raw, 1) > 0)
+    h = box(box(halo, c["halo_grow"]) > 0, c["halo_feather"])[..., None]
+    return o * (1 - h) + (zrgb + ripple) * h
+
+
 def recolour(src: np.ndarray, ai: np.ndarray, cfg: dict[str, Any]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Variant-independent part: per-pixel Z4b / AI base colours (Oklab), AI Oklab, big-region mask."""
     r = cfg["ai_recolour"]
@@ -114,10 +155,10 @@ def variant(base: np.ndarray, la: np.ndarray, big: np.ndarray, v: dict[str, Any]
     return out
 
 
-def preview(cfg: dict[str, Any], d: str, ims: list[tuple[str, np.ndarray]]) -> None:
+def preview(cfg: dict[str, Any], d: str, ims: list[tuple[str, np.ndarray]], spots: dict[str, list[int]],
+            stem: str) -> None:
     r = cfg["ai_recolour"]
     n, s = r["preview_px"], r["preview_scale"]
-    spots = r["preview_spots"]
     side = n * s
     sheet = Image.new("RGB", (len(ims) * (side + 6), len(spots) * (side + 22)), (30, 30, 30))
     dr = ImageDraw.Draw(sheet)
@@ -126,7 +167,7 @@ def preview(cfg: dict[str, Any], d: str, ims: list[tuple[str, np.ndarray]]) -> N
             px, py = j * (side + 6), i * (side + 22)
             dr.text((px + 4, py + 5), f"{name}: {lbl}", fill=(240, 240, 240))
             sheet.paste(Image.fromarray(im[y:y + n, x:x + n]).resize((side, side), Image.NEAREST), (px, py + 20))
-    out = path(cfg, "qa") / f"aic_preview_{d}.png"
+    out = path(cfg, "qa") / f"{stem}_{d}.png"
     sheet.save(out)
     print(out)
 
@@ -142,7 +183,9 @@ def main() -> int:
     mos = path(cfg, "mosaic")
     d = args.district
     src_tif, ai_tif = mos / f"{d}_{r['source_style']}.tif", mos / f"{d}_AI.tif"
-    for p in (src_tif, ai_tif):
+    cls_tif = mos / f"{d}_{cfg['ai_map']['class_style']}.tif"  # OSM water mask for src_water variants
+    need_cls = any(v.get("src_water") for v in r["variants"].values())
+    for p in (src_tif, ai_tif, *([cls_tif] if need_cls else [])):
         if not p.exists():
             print(f"missing {p}: run 05_stitch.py / 05b_ai_redraw.py first")
             return 1
@@ -157,12 +200,16 @@ def main() -> int:
     h, w = ai.shape[:2]
     base, la, big = recolour(src, ai, cfg)
     wa = water_alpha(ai, cfg["ai_map"]["water_rgb"], r["water"])[..., None]
+    cls = np.asarray(Image.open(cls_tif).convert("RGB")) if need_cls else None
     meta = json.loads((mos / f"{d}_AI.json").read_text("utf-8"))
     ims = [(r["source_style"], src), ("AI", ai)]
     t = cfg["stitch"]["tiff"]
     for k, v in r["variants"].items():
         out = to_rgb(variant(base, la, big, v)).astype(np.float32)
-        out = np.clip(out * (1 - wa) + ai * wa + 0.5, 0, 255).astype(np.uint8)
+        out = out * (1 - wa) + ai * wa
+        if v.get("src_water"):
+            out = src_water(out, ai, wa, src, cls, cfg)
+        out = np.clip(out + 0.5, 0, 255).astype(np.uint8)
         ims.append((k, out))
         if k not in todo:
             continue
@@ -177,7 +224,11 @@ def main() -> int:
              "origin_px": meta["origin_px"], "size_px": [w, h], "big_region_share": round(float(big.mean()), 3)},
             indent=1), "utf-8")
         print(f"{tif.name}: {w}x{h}")
-    preview(cfg, d, ims)
+    preview(cfg, d, ims, r["preview_spots"], "aic_preview")
+    sw = [k for k, v in r["variants"].items() if v.get("src_water")]
+    if sw:  # water check: source | the variant before it | src_water variants, river spots only
+        keep = {r["source_style"], *r["src_water"]["preview_base"], *sw}
+        preview(cfg, d, [im for im in ims if im[0] in keep], r["src_water"]["preview_spots"], "aic3_preview")
     return 0
 
 

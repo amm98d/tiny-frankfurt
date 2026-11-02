@@ -136,6 +136,9 @@ Status: `todo` | `doing` | `done` | `blocked`. Who: `AI` = Claude, `H` = owner.
   - `pipeline/05c_ai_recolour.py --district pilot` (config `ai_recolour`, ~26 s) -> `out/mosaic/pilot_AIC.tif` + `pilot_AIC2.tif` (a bit more vivid) -> `06_tile.py`; ports 8010 / 8011. Preview `out/qa/aic_preview_pilot.png` (Z4b | AI | AIC | AIC2, 2x nearest).
   - Method (picked from 3 on crops): AI image cut into flat-colour regions (quantized Oklab + pyvips labelregions); each region gets Z4b's median colour, AI's lightness detail on top; small regions (lines, windows) take neighbours' colour; AI water kept. Lab high-pass and guided filter gave colour smears + dark halos at the river.
   - Gotchas: Z4b's red bike lanes / odd patches show as red streaks on some streets; trees take Z4b's brighter greens.
+- T5M `done` AI — Style `AIC3` "AI-C3: AIC2 + Z4b water": AIC2, but water in Z4b's colour; AI ripples kept as faint lightness (animation idea). deps: T5L
+  - `05c_ai_recolour.py` variant flag `src_water` (config `ai_recolour.src_water`) -> `out/mosaic/pilot_AIC3.tif` -> tiles, port 8012. Preview `out/qa/aic3_preview_pilot.png` (Z4b | AIC2 | AIC3, 3 river spots).
+  - Mask = 05b's OSM water alpha, applied as a colour shift (bank AA px keep their land part) + AI water outside it on Z4b water + AI's white rims (bridge piers) -> water. Water mean = Z4b (50,60,73), ripple std ~3.
 
 ## M6 Deploy — on hold (DECISIONS D9)
 - T60 `todo` AI — `pipeline/08_deploy.py` (wrangler: R2 upload + Pages). deps: T52

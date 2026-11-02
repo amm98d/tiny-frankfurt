@@ -330,7 +330,7 @@ tiles:
 # overrides the port's style. host 127.0.0.1 = this PC only (0.0.0.0 = LAN, may trigger a firewall popup).
 viewer:
   host: "127.0.0.1"
-  ports: {Z4b: 8008, AIC2: 8011}   # owner 2026-11-02 shortlist; all other styles hidden (files kept in out/)
+  ports: {Z4b: 8008, AIC2: 8011, AIC3: 8012}   # owner 2026-11-02 shortlist; all other styles hidden (files kept in out/)
   styles:                        # label shown in the corner; tap it to switch style in place
     B0: "Before: photo ground"   # frozen pre-T36 PNGs (out/styled/B0)
     B1: "Before: no roof detail (T36)"   # frozen pre-T37 PNGs (out/styled/B1)
@@ -348,6 +348,7 @@ viewer:
     AI: "AI: Qwen redraw of Z4b"
     AIC: "AI-C: AI sharpness + Z4b colours"
     AIC2: "AI-C2: AI-C, a bit more vivid"
+    AIC3: "AI-C3: AIC2 + Z4b water"
   max_zoom_pixel_ratio: 4        # max zoom = 4 screen px per map px (pixelated, no smoothing)
   background: "#1b1b1b"
   credits: "Geobasisdaten © HVBG Hessen · Baumkataster: Stadt Frankfurt am Main, Grünflächenamt (dl-de/by-2.0) · © OpenStreetMap contributors (ODbL)"
@@ -1159,6 +1160,13 @@ ai_recolour:
   variants:                     # lift = Oklab L added, chroma = Z4b a/b scale, k_ab = AI a/b detail kept
     AIC: {lift: 0.0, chroma: 1.0, k_ab: 0.3, ab_max: 0.03, detail_lo: -0.7, detail_hi: 0.12, l_max: 0.99}
     AIC2: {lift: 0.02, chroma: 1.2, k_ab: 0.3, ab_max: 0.03, detail_lo: -0.7, detail_hi: 0.12, l_max: 0.99}   # a bit more vivid
+    AIC3: {lift: 0.02, chroma: 1.2, k_ab: 0.3, ab_max: 0.03, detail_lo: -0.7, detail_hi: 0.12, l_max: 0.99, src_water: true}   # AIC2 + Z4b water
+  # AIC3 water: Z4b water colour (ai_map.water_final.src_rgb) + AI ripples (rgb diff to water_rgb, +-texture_max) x texture,
+  # as lightness. extra_r: AI-water px (water.tol) this close to OSM water, on Z4b water, also painted. halo_*: AI px on the line water_rgb -> white
+  # (>= halo_s of the way, <= halo_tol rgb off it) within halo_r of water, on Z4b water -> water (white rims at bridges).
+  src_water: {texture: 1.0, halo_s: 0.08, halo_tol: 12, halo_r: 4, halo_grow: 1, halo_feather: 1,
+              extra_r: 12,
+              preview_base: [AIC2], preview_spots: {bridge: [2780, 930], park_river: [900, 1300], east: [3900, 850]}}
   preview_px: 300
   preview_scale: 2              # nearest upscale
   preview_spots: {oldtown: [1650, 400], river: [2650, 950], south: [3200, 1700], park_river: [900, 1300]}
