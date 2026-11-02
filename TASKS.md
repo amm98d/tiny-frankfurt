@@ -28,6 +28,7 @@ Numbering (owner request 2026-11-02): plain numbers #1, #2, … in the order the
   - Note: "game scale" (DECISIONS T22): sprites grow when zoomed out (`life.view.game`/`gain`, G≈2.9 desktop default, 4 phone, 1 from ~1.2 px/map px), bright cars + dark outline, busier main roads, crowds on plazas + river promenade, boat V-wakes, bigger glints + slow shimmer bands, boats 1.4→2.0/km (5→7). Nothing hidden at the default view any more.
   - Tram bug: trams were hidden at default (min_scale 0.3 ≈ default 0.31 → only ~15 % drawn, ~1.5 px wide) and ~75 % of pilot track is behind buildings in the oblique view (Braubachstr., Battonnstr., Allerheiligenstr.). Now life spawns by the visible share of each path (`life.json` `vis`); clearly visible trams: Kurt-Schumacher-Str. + the N-S line over the Main (lon 8.693).
   - Perf (software headless Edge, real time): ~8 ms/frame default desktop (capped 30 fps zoomed out), ~4-5 ms phone, 1-5 ms zoomed in. Map first: life starts once the first view is loaded. QA: `out/qa/life_v2_default.png`, shots + CDP tools in `out/qa/life_v2/` (`--screenshot` resizes at capture and misaligns; use `cdp_shot.py`, `?drawer=canvas`). Owner: hard-refresh (old life.js may be cached).
+- #16 `doing` AI — Street life v3: fewer cars vs more people, sharp hand-made pixel sprites (no soft halos), cyclists on OSM bike lanes. deps: #15
 
 ---
 # History (old IDs)
