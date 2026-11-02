@@ -433,7 +433,9 @@ viewer:
     two_finger_tap_ms: 300       # two fingers down + up within this, moving < tap_move_px -> zoom out
     tap_move_px: 12
     key_pan: 0.2                 # arrow keys pan this share of the viewport
-  credits: "Geobasisdaten © HVBG Hessen · Baumkataster: Stadt Frankfurt am Main, Grünflächenamt (dl-de/by-2.0) · © OpenStreetMap contributors (ODbL)"
+  # #6 launch: Google Maps Platform policy for Photorealistic 3D Tiles = show the tiles' data attribution (glTF asset.copyright,
+  # all cached tiles say "Google") + "Google Maps" (logo, or text when space is short) and say which part is Google's.
+  credits: "Map data ©2026 Google (Google Maps 3D Tiles: colours) · Geobasisdaten © HVBG Hessen · Baumkataster: Stadt Frankfurt am Main, Grünflächenamt (dl-de/by-2.0) · © OpenStreetMap contributors (ODbL)"
 
 # D1: districts. bbox = [min_x, min_y, max_x, max_y] in EPSG:25832, snapped to the grid.
 # Squares are derived from bbox + grid.
@@ -1370,6 +1372,7 @@ life:
 # site/ = web/ + static config.json + public style pyramids + data dirs out/tiles/<district>_<x> (x not a style).
 deploy:
   site: "out/site"              # built static folder (Cloudflare Pages uploads this)
+  site_url: "https://tinyfrankfurt.de"   # #6 public address: absolute og:image / canonical URLs (no trailing slash)
   styles: [AIC3]                # public styles, first = default; others stay local only
   tiles_host: "pages"           # pages = tiles inside site/ | r2 = style pyramids in the R2 bucket (big areas)
   pages_project: "tinyfrankfurt"   # <project>.pages.dev; custom domain tinyfrankfurt.de set in the dashboard
@@ -1495,6 +1498,88 @@ ui:
     cell_px: 2                  # mini-outline: CSS px per square (desktop; phone = cell_px_phone)
     cell_px_phone: 2
     soon_min_scale: 0.03        # dashed "coming soon" squares beyond the map edge from this zoom on
+  # #6 launch polish: title chip + about page (web/about.html), link previews, loader, opening glide.
+  # Pages are filled from here by common.render_page (07_serve live, 08_deploy as files). Text links: [text](url).
+  about:
+    title: "tiny frankfurt"
+    tagline: "Frankfurt as a tiny pixel-art city, square by square."
+    author: "amm98d"
+    link: "https://github.com/amm98d"   # link on the author name
+    made_by: "made with ❤️ by {author}"   # {author} = linked name; shown in the chip (desktop) + about page footer
+    links: []                   # extra links under the footer: [{text: "...", url: "https://..."}]
+    chip_about: "?"             # small button in the title chip (opens the about page)
+    chip_about_label: "about tiny frankfurt / how it was made"
+    page_title: "about · tiny frankfurt"
+    back: "← back to the map"
+    hero_alt: "Frankfurt's banking towers, the Main and the Altstadt as pixel art"
+    progress: "So far: **{done} of {total} squares** ({pct} %): Altstadt, Innenstadt, Sachsenhausen and the banking towers. Growing district by district."
+    sections:
+      - h: "What is this?"
+        p:
+          - "An isometric pixel-art map of Frankfurt am Main. Zoom in, pan around, watch the trams, boats, bikes and people."
+          - "A weekend hobby project. Free, no ads, no tracking."
+      - h: "How it was made"
+        steps:
+          - "**3D city** from open data: Hessen's LoD2 3D buildings (real roof shapes), OpenStreetMap streets, water and parks, and every public tree from Frankfurt's Baumkataster."
+          - "**Real colours** from Google Photorealistic 3D Tiles, shot with the same fixed camera (30° down, turned 15°)."
+          - "**Pixel-art shader** (own Python code): outlines, a small palette, windows, roof tiles, lamps, benches and bike lanes."
+          - "**AI redraw** with Qwen-Image-Edit on Modal GPUs, in overlapping windows and 4 checkerboard rounds, so there are no seams."
+          - "**Recolour**: the sharp AI drawing gets our colours back; water, rails and the tiniest details are stamped on again."
+          - "**Life**: cars, trams, boats, bikes and people are an animated overlay, drawn live in your browser on OpenStreetMap roads, tracks and paths."
+          - "**Viewer**: OpenSeadragon deep-zoom tiles on a static site."
+      - h: "Credits & licences"
+        list:
+          - "Map data ©2026 Google: [Google Maps](https://www.google.com/maps) Photorealistic 3D Tiles (building colours and shapes used for the render)."
+          - "Geobasisdaten © [Hessische Verwaltung für Bodenmanagement und Geoinformation (HVBG)](https://gds.hessen.de): LoD2 3D buildings, DOP20 aerial photos."
+          - "Baumkataster: [Stadt Frankfurt am Main, Grünflächenamt](https://offenedaten.frankfurt.de/#app/dcat/1819) ([dl-de/by-2.0](https://www.govdata.de/dl-de/by-2-0))."
+          - "© [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL 1.0)."
+          - "AI model: [Qwen-Image-Edit](https://huggingface.co/Qwen/Qwen-Image-Edit-2509) (Qwen team, Apache-2.0) + Lightning LoRA (lightx2v)."
+          - "Viewer: [OpenSeadragon](https://openseadragon.github.io) (BSD-3-Clause). Fonts: Pixelify Sans, Silkscreen (SIL OFL)."
+      - h: "Thanks"
+        p:
+          - "[tiny.london](https://tiny.london) and [isometric.nyc](https://isometric.nyc) showed the way. More tiny cities: [tiny-world](https://github.com/PennyroyalTea/tiny-world)."
+  # link previews (Open Graph + Twitter) + icons: pipeline/13_share.py --district <d> makes og.png (from the AIC3 mosaic)
+  # into out/tiles/<d>_ui/ and the favicons into web/icons/ (+ web/favicon.ico).
+  share:
+    description: "An isometric pixel-art map of Frankfurt am Main: zoom in, watch trams, boats and people. Growing square by square."
+    theme_colour: "#ece6d4"
+    og:
+      file: "og.png"
+      style: AIC3
+      size: [1200, 630]
+      crop_px: [0, 150, 3700, 1943]   # mosaic px [x, y, w, h]: skyline + Main + Eiserner Steg (scaled to size, same aspect)
+      chip: {title_px: 64, tagline_px: 30, url_px: 22, pad_px: 22, border_px: 4, shadow_px: 6, margin_px: 32}
+    icon:                         # 16x16 pixel Römer (3 stepped gables); . = transparent
+      grid:
+        - "................"
+        - ".......kk......."
+        - "......kook......"
+        - "..k...kook...k.."
+        - ".krk.kowwok.krk."
+        - ".krk.kooook.krk."
+        - "krrrkkoooookrrrk"
+        - "krrrrkowwookrrrk"
+        - "krwrrkoooookrwrk"
+        - "krrrrkoooookrrrk"
+        - "krrrrkowwookrrrk"
+        - "krwrrkoooookrwrk"
+        - "krrrrkoooookrrrk"
+        - "krkrrkokkookrkrk"
+        - "krkrrkokkookrkrk"
+        - "kkkkkkkkkkkkkkkk"
+      colours: {k: "#20232b", r: "#d8452f", o: "#e9a24a", w: "#f6f0df"}
+      sizes: [16, 32, 48]       # favicon.ico + icon-<n>.png (integer nearest scale of the grid)
+      touch: {px: 180, bg: "#f6f0df", scale: 10}   # apple-touch-icon: grid x scale on a paper square
+  loader:                       # shown from the first byte until the first map view is drawn (CSS in index.html)
+    text: "drawing frankfurt…"
+    cells: 7                    # squares that fill in one by one
+    fade_ms: 450
+    max_wait_ms: 9000           # hide anyway after this
+  intro:                        # opening glide: start zoomed out (some sketch around), glide into the default view
+    enabled: true
+    start_zoom: 0.72            # x the default (home) zoom (>= viewer.gestures.min_zoom_ratio)
+    delay_ms: 250               # after the loader starts fading
+    duration_ms: 2000
   # #6 background beyond the map edge (web/background.js). style = default; ?bg=<name> overrides in the browser.
   # Assets of sketch/night/atlas: pipeline/12_sketch.py -> out/tiles/<district>_ui/bg_<name>.png (OSM around the map).
   background:

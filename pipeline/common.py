@@ -163,4 +163,5 @@ def viewer_page_config(cfg: dict[str, Any], district: str, style: str,
     v, u = cfg["viewer"], cfg["ui"]
     return {"style": style, "district": district, "styles": list(allowed or [style]),
             "credits": v["credits"], "max_zoom_pixel_ratio": v["max_zoom_pixel_ratio"],
-            "gestures": v["gestures"], "ui_background": u["background"], **extra}
+            "gestures": v["gestures"], "ui_background": u["background"],
+            "ui_loader": u["loader"], "ui_intro": u["intro"], **extra}

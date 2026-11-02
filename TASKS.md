@@ -22,22 +22,24 @@ Order agreed with owner 2026-11-02 (claim-first plan): launch + tiny-world listi
 - #6 `doing` AI+H — Quick design review round before launch (owner).
   - Round 1 (AI done, owner reviews): style label/switch removed (also in 08 static build); life/labels = pixel toggles in one row. Gestures Google-Maps-like (own wheel/pinch/touch-pinch/two-finger-tap/keys, +/- buttons bottom right, min zoom 0.55x, map cannot be lost), config `viewer.gestures`, check `out/qa/gestures/gesture_test.py` -> `result.md`.
   - Backgrounds a-e: `web/background.js`, config `ui.background.style` (default still `paper`), try live with `?bg=paper|sketch|clouds|night|atlas`. OSM pictures: `pipeline/12_sketch.py --district <d>` (run it for `test` too). Sheet `out/qa/bg_options.png`, shots + scripts in `out/qa/bg_options/`. Waiting for owner's pick.
-- #7 `todo` AI+H — Launch early: put the current map (test area + skyline) online with a progress indicator ("X of Y squares done", unfinished areas shown as coming soon), then grow. Owner decides timing.
-- #8 `todo` H+AI — Claim the listing: add tiny-frankfurt to https://github.com/PennyroyalTea/tiny-world/blob/main/maps.json (PR; owner approves before anything is posted).
-- #9 `todo` AI — Dice button: jump to a random interesting spot.
-- #10 `todo` AI — Cute pixel cursor.
-- #11 `todo` AI — Minimap (overview with current view box).
-- #12 `todo` AI — Lines on the map: toggleable U-Bahn/S-Bahn/tram lines in their colours (OSM route relations).
-- #13 `todo` H — Owner approves LoRA example pairs.
-- #14 `todo` AI — Train style LoRA on Modal; redraw the test area with it.
-- #15 `todo` H — Owner compares LoRA vs AIC3.
-- #16 `todo` AI+H — Website design review rounds for launch (viewer UI, intro, labels, mobile); owner reviews.
-- #17 `todo` AI — Snow mode (and maybe rain/night): overlay toggle, snow on roofs via roof mask.
-- #18 `todo` AI — City centre (~45 squares): data, render, Google, Z4b, AI redraw on Modal, AIC3, stitch, tile.
-- #19 `todo` AI — Seam check sheet for the whole area (was T53).
-- #20 `todo` AI — "In view" list: landmarks visible in the current view.
-- #21 `todo` AI — History layer: year built / history notes per building or landmark (OSM start_date, Hessen Denkmal list, Wikipedia), e.g. Altstadt rebuilt 2018, war damage 1944.
-- #22 `todo` AI — Rest of Frankfurt.
+- #7 `todo` AI+H — Impressum + Datenschutzerklärung pages (owner gives name/address; mention Cloudflare hosting + analytics) + Cloudflare Web Analytics (cookieless) on, before launch.
+- #8 `todo` AI+H — Launch early: put the current map (test area + skyline) online with a progress indicator ("X of Y squares done", unfinished areas shown as coming soon), then grow. Owner decides timing.
+- #9 `todo` H+AI — Claim the listing: add tiny-frankfurt to https://github.com/PennyroyalTea/tiny-world/blob/main/maps.json (PR; owner approves before anything is posted).
+- #10 `todo` AI+H — GoatCounter (free, cookieless) for events like label taps / life toggles, before the LinkedIn post; owner signs up.
+- #11 `todo` AI — Dice button: jump to a random interesting spot.
+- #12 `todo` AI — Cute pixel cursor.
+- #13 `todo` AI — Minimap (overview with current view box).
+- #14 `todo` AI — Lines on the map: toggleable U-Bahn/S-Bahn/tram lines in their colours (OSM route relations).
+- #15 `todo` H — Owner approves LoRA example pairs.
+- #16 `todo` AI — Train style LoRA on Modal; redraw the test area with it.
+- #17 `todo` H — Owner compares LoRA vs AIC3.
+- #18 `todo` AI+H — Website design review rounds for launch (viewer UI, intro, labels, mobile); owner reviews.
+- #19 `todo` AI — Snow mode (and maybe rain/night): overlay toggle, snow on roofs via roof mask.
+- #20 `todo` AI — City centre (~45 squares): data, render, Google, Z4b, AI redraw on Modal, AIC3, stitch, tile.
+- #21 `todo` AI — Seam check sheet for the whole area (was T53).
+- #22 `todo` AI — "In view" list: landmarks visible in the current view.
+- #23 `todo` AI — History layer: year built / history notes per building or landmark (OSM start_date, Hessen Denkmal list, Wikipedia), e.g. Altstadt rebuilt 2018, war damage 1944.
+- #24 `todo` AI — Rest of Frankfurt.
 
 ---
 # Done (2026-11-02, old numbers)
