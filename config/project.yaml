@@ -419,6 +419,8 @@ viewer:
     AIC3: "AI-C3: AIC2 + Z4b water"
     AIC3old: "AI-C3 before #3 details"   # frozen copy of the pre-#3 AIC3 tiles (no port, compare only)
   max_zoom_pixel_ratio: 4        # max zoom = 4 screen px per map px (pixelated, no smoothing)
+  min_pixel_ratio: 0.5           # OSD minPixelRatio: a level is drawn once its px are >= this many device px (OSD default);
+                                 # the loader's first-view tile prefetch uses the same rule
   # #6 gestures (web/index.html, OpenSeadragon 6.1.1 + own wheel/pinch/keys): Google-Maps-like.
   gestures:
     animation_s: 0.6             # zoom/pan animation (OSD animationTime)
@@ -1486,7 +1488,7 @@ ui:
                                 # live comparison without a rebuild: ?font=<key>|<name> (kept for the session; ?font=default resets)
     # per option: scale = size factor vs the base px sizes in the pages; lh = line-height factor; ls = letter-spacing (em);
     # snap = round every running-text size to a multiple of this (px) so pixel fonts land on their pixel grid (0 = off);
-    # licence = shown in the about-page credits. All fonts: small Latin woff2 subsets, licence files next to them.
+    # licence = for the about-page credits if a line uses {body_font} (round 3: no font line any more). All fonts: small Latin woff2 subsets, licence files next to them.
     body_options:
       inter:     {name: "Inter", key: a, family: "Inter", files: {400: inter-400.woff2, 700: inter-700.woff2}, fallback: "system-ui, sans-serif", scale: 1.0, lh: 1.0, ls: 0, snap: 0, licence: "SIL OFL"}
       atkinson:  {name: "Atkinson Hyperlegible", key: b, family: "Atkinson Hyperlegible", files: {400: atkinson-400.woff2, 700: atkinson-700.woff2}, fallback: "system-ui, sans-serif", scale: 1.0, lh: 1.0, ls: 0, snap: 0, licence: "SIL OFL"}
@@ -1509,14 +1511,13 @@ ui:
     card: {wiki: "Wikipedia", zoom: "Zoom in", close: "Close", wiki_base: "https://en.wikipedia.org/wiki/", zoom_to: 1.5}
   progress:
     line: "{done} of {total} squares · {pct} %"
-    line_phone: "{done} of {total} squares"   # phone: the info card body (the % is in its title row)
-    short: "{pct} %"            # phone: collapsed info card shows this next to the title
+    line_phone: "{done} of {total} · {pct} %"   # phone: compact progress chip
     sub: "Frankfurt, square by square. More coming soon."
     soon: "coming soon"
     colours: {bg: "#e6dfcc", grid: "#c4baa2", soon: "#9d937b", done: "#d8452f", todo: "#cdc3ab", city: "#8a806a"}
     halo_px: 26                 # soft fade from the map edge into the paper (CSS px)
     cell_px: 2                  # mini-outline: CSS px per square (desktop; phone = cell_px_phone)
-    cell_px_phone: 2
+    cell_px_phone: 1             # round 3: compact phone chip (34 px outline)
     soon_min_scale: 0.03        # dashed "coming soon" squares beyond the map edge from this zoom on
   # #6 launch polish: title chip + about page (web/about.html), link previews, loader, opening glide.
   # Pages are filled from here by common.render_page (07_serve live, 08_deploy as files). Text links: [text](url).
@@ -1525,39 +1526,34 @@ ui:
     tagline: "Frankfurt as a tiny pixel-art city, square by square."
     author: "amm98d"
     link: "https://github.com/amm98d"   # link on the author name
-    made_by: "made with ❤️ by {author}"   # {author} = linked name; shown in the info card + about page footer
+    made_by: "made with ❤️ by {author}"   # {author} = linked name; shown in the title card (bottom left) + about page footer
     links: []                   # extra links under the footer: [{text: "...", url: "https://..."}]
-    chip_about: "?"             # small button in the info card (top right) (opens the about page)
+    chip_about: "?"             # small button in the title card (bottom left) (opens the about page)
     chip_about_label: "about tiny frankfurt / how it was made"
     page_title: "about · tiny frankfurt"
     back: "← back to the map"
     hero_alt: "Frankfurt's banking towers, the Main and the Altstadt as pixel art"
-    progress: "So far: **{done} of {total} squares** ({pct} %): Altstadt, Innenstadt, Sachsenhausen and the banking towers. Growing district by district."
+    progress: "So far: **{done} of {total} squares** ({pct}\u00a0%): Altstadt, Innenstadt, Sachsenhausen and the banking towers. Growing district by district."
     sections:
       - h: "What is this?"
         p:
-          - "An isometric pixel-art map of Frankfurt am Main. Zoom in, pan around, watch the trams, boats, bikes and people."
-          - "A weekend hobby project. Free, no ads, no tracking."
-      - h: "How it was made"
+          - "An isometric pixel-art map of Frankfurt am Main. Zoom in, pan around, and watch the trams, boats, bikes and people."
+          - "A weekend hobby project. Free, no ads, no cookies."
+      - h: "How it was made"         # round 3 (owner): written for visitors, no engineering details
         steps:
-          - "**3D city** from open data: Hessen's LoD2 3D buildings (real roof shapes), OpenStreetMap streets, water and parks, and every public tree from Frankfurt's Baumkataster."
-          - "**Real colours** from Google Photorealistic 3D Tiles, shot with the same fixed camera (30° down, turned 15°)."
-          - "**Pixel-art shader** (own Python code): outlines, a small palette, windows, roof tiles, lamps, benches and bike lanes."
-          - "**AI redraw** with Qwen-Image-Edit on Modal GPUs, in overlapping windows and 4 checkerboard rounds, so there are no seams."
-          - "**Recolour**: the sharp AI drawing gets our colours back; water, rails and the tiniest details are stamped on again."
-          - "**Life**: cars, trams, boats, bikes and people are an animated overlay, drawn live in your browser on OpenStreetMap roads, tracks and paths."
-          - "**Viewer**: OpenSeadragon deep-zoom tiles on a static site."
+          - "**A 3D Frankfurt** from open data: every building with its real roof shape, plus streets, the river, parks and trees."
+          - "**Real colours** from Google Maps."
+          - "**Pixel art**: the 3D city is turned into pixel art, then redrawn by an AI ([Qwen-Image-Edit](https://huggingface.co/Qwen/Qwen-Image-Edit-2509)) so it looks hand-drawn."
+          - "**A little life** on top: cars, trams, boats, bikes and people move around live in your browser."
       - h: "Credits & licences"
-        list:
-          - "Map data ©2026 Google: [Google Maps](https://www.google.com/maps) Photorealistic 3D Tiles (building colours and shapes used for the render)."
-          - "Geobasisdaten © [Hessische Verwaltung für Bodenmanagement und Geoinformation (HVBG)](https://gds.hessen.de): LoD2 3D buildings, DOP20 aerial photos."
-          - "Baumkataster: [Stadt Frankfurt am Main, Grünflächenamt](https://offenedaten.frankfurt.de/#app/dcat/1819) ([dl-de/by-2.0](https://www.govdata.de/dl-de/by-2-0))."
-          - "© [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL 1.0)."
-          - "AI model: [Qwen-Image-Edit](https://huggingface.co/Qwen/Qwen-Image-Edit-2509) (Qwen team, Apache-2.0) + Lightning LoRA (lightx2v)."
-          - "Viewer: [OpenSeadragon](https://openseadragon.github.io) (BSD-3-Clause). Fonts: Pixelify Sans, Silkscreen (SIL OFL), {body_font}."   # {body_font} = name (licence) of ui.fonts.body
+        list:   # OpenSeadragon (BSD-3) + fonts (OFL/CC0) need no on-page credit: their licence files ship in web/vendor/
+          - "Map data ©2026 Google: [Google Maps](https://www.google.com/maps) Photorealistic 3D Tiles (used for the colours and shapes of the buildings)."
+          - "Geobasisdaten © [Hessische Verwaltung für Bodenmanagement und Geoinformation (HVBG)](https://gds.hessen.de): 3D buildings and aerial photos."
+          - "Trees: Baumkataster, [Stadt Frankfurt am Main, Grünflächenamt](https://offenedaten.frankfurt.de/#app/dcat/1819) ([dl-de/by-2.0](https://www.govdata.de/dl-de/by-2-0))."
+          - "© [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL 1.0): streets, water, parks."
       - h: "Thanks"
         p:
-          - "[tiny.london](https://tiny.london) and [isometric.nyc](https://isometric.nyc) showed the way. More tiny cities: [tiny-world](https://github.com/PennyroyalTea/tiny-world)."
+          - "[tiny.london](https://tiny.london), [isometric.nyc](https://isometric.nyc) and [Pixel Berlin](https://pixelberlin.com) showed the way. More tiny cities: [tiny-world](https://github.com/PennyroyalTea/tiny-world)."
   # link previews (Open Graph + Twitter) + icons: pipeline/13_share.py --district <d> makes og.png (from the AIC3 mosaic)
   # into out/tiles/<d>_ui/ and the favicons into web/icons/ (+ web/favicon.ico).
   share:
@@ -1593,9 +1589,11 @@ ui:
       touch: {px: 180, bg: "#f6f0df", scale: 10}   # apple-touch-icon: grid x scale on a paper square
   loader:                       # shown from the first byte until the first map view is drawn (CSS in index.html)
     text: "drawing frankfurt…"
-    cells: 7                    # squares that fill in one by one
+    cells: 7                    # fill with real progress (map script + first-view tiles, TF in index.html <head>); last = map drawn
+    script_weight: 4            # the map script (OpenSeadragon, ~100 KB compressed) counts as this many first-view tiles
+    full_hold_ms: 120           # all cells lit this long before the fade starts
     fade_ms: 450
-    max_wait_ms: 9000           # hide anyway after this
+    max_wait_ms: 9000           # hide anyway this long after navigation start
   intro:                        # opening glide: start zoomed out (some sketch around), glide into the default view
     enabled: true
     start_zoom: 0.72            # x the default (home) zoom (>= viewer.gestures.min_zoom_ratio)
@@ -1605,6 +1603,7 @@ ui:
   # Assets of sketch/night/atlas: pipeline/12_sketch.py -> out/tiles/<district>_ui/bg_<name>.png (OSM around the map).
   background:
     style: sketch   # owner pick 2026-11-02
+    fade_in_ms: 500 # the picture loads after the first map view (round 3) and fades in
     styles:
       paper:  {bg: "#e6dfcc", dots: "#c4baa2", grid: 1.0, soon_text: true, city: true}
       sketch: {bg: "#ece6d4", dots: "", grid: 0.35, soon_text: true, city: true, image: sketch}
@@ -1635,7 +1634,8 @@ sketch:
     );
     out tags geom;
   margin_px: [3200, 4200]       # mosaic px around the map ([x, y]); phone portrait shows ~3600 px above/below at default
-  png_colours: 96               # palette size of the PNGs (alpha fade included)
+  png_colours: 96               # palette size of the pictures (alpha fade included)
+  format: webp                  # webp (lossless, ~15 % smaller) | png. Lower scale was tested: lines get heavy, not worth it
   scale: 0.25                   # PNG px per mosaic px (1 PNG px = 4 map px; shown pixelated)
   level_m: 3.2                  # building height from building:levels ...
   default_height_m: 11          # ... else this

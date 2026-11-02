@@ -1,4 +1,4 @@
-"""Background pictures of the rest of the city around the map (#6) -> out/tiles/<district>_ui/bg_<style>.png.
+"""Background pictures of the rest of the city around the map (#6) -> out/tiles/<district>_ui/bg_<style>.<sketch.format>.
 
 OSM around the served map (config sketch.query, one cached Overpass query, prefix "sketch") drawn in the map's own
 projection (mosaic px, 09_life Proj; buildings extruded from building:levels), so streets, the river and blocks
@@ -162,11 +162,12 @@ def main() -> int:
         fetch.fetch_osm(session, fcfg, area, False, "sketch_query", "sketch")
     from osm_ground import find_osm
     src = find_osm(path(cfg, "raw") / "osm", area, "sketch")
+    ext = sk["format"]
     key = hashlib.sha1(json.dumps([sk, origin, size, src.name], sort_keys=True).encode()).hexdigest()[:12]
     meta_p = out_dir / "bg.json"
     names = list(sk["styles"])
     if meta_p.exists() and not args.force and json.loads(meta_p.read_text("utf-8")).get("key") == key \
-            and all((out_dir / f"bg_{n}.png").exists() for n in names) and meta_p.stat().st_mtime > Path(__file__).stat().st_mtime:
+            and all((out_dir / f"bg_{n}.{ext}").exists() for n in names) and meta_p.stat().st_mtime > Path(__file__).stat().st_mtime:
         print(f"skip {meta_p} (up to date)")
         return 0
     els = poi.load_elements(src, cfg["crs"])
@@ -183,10 +184,15 @@ def main() -> int:
     for n in names:
         im = render(n, sk["styles"][n], els, pr, org, k, png_size, (0, 0, W, H), sk).convert("RGBA")
         im.putalpha(alpha)
-        dst = out_dir / f"bg_{n}.png"
-        im.quantize(sk["png_colours"], method=Image.Quantize.FASTOCTREE).save(dst, optimize=True)   # palette PNG: ~3x smaller
+        q = im.quantize(sk["png_colours"], method=Image.Quantize.FASTOCTREE)   # palette: ~3x smaller
+        dst = out_dir / f"bg_{n}.{ext}"
+        if ext == "webp":   # lossless (lossy smears the 1 px lines and is bigger): ~15 % smaller than the PNG
+            q.convert("RGBA").save(dst, lossless=True, quality=100, method=6)
+        else:
+            q.save(dst, optimize=True)
+        (out_dir / f"bg_{n}.{'png' if ext == 'webp' else 'webp'}").unlink(missing_ok=True)   # old format
         print(f"  {dst} {png_size[0]}x{png_size[1]} ({dst.stat().st_size / 1e6:.1f} MB)")
-    meta_p.write_text(json.dumps({"key": key, "origin": org.tolist(), "scale": k, "size": list(png_size)}), "utf-8")
+    meta_p.write_text(json.dumps({"key": key, "origin": org.tolist(), "scale": k, "size": list(png_size), "ext": ext}), "utf-8")
     return 0
 
 

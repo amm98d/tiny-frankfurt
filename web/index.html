@@ -26,45 +26,35 @@
   #credits { position: fixed; right: 4px; bottom: max(2px, env(safe-area-inset-bottom)); z-index: 5; max-width: 90vw;
              padding: 2px 6px; border-radius: 0; background: rgba(32,35,43,.6); color: #eee; font-size: 10px; text-align: right; }
   @media (max-width: 600px) { #tools button { font-size: 11px; padding: 2px 6px 3px; } }
-  /* #6 one pixel card top right: title + ?, tagline, progress (mini outline, line, bar; filled by progress.js), made by.
-     Phones: collapsed to "title · pct ?"; tap the title row to open (the body then takes the header's width). */
-  #hud { position: fixed; z-index: 5; top: max(8px, env(safe-area-inset-top)); right: 8px; box-sizing: border-box; max-width: calc(100vw - 16px);
-         padding: 5px 6px 6px 8px; background: #f6f0df; color: #20232b; border: 2px solid #20232b; box-shadow: 2px 2px 0 rgba(20,22,28,.55);
+  /* #6 round 3: two boxes again. Title card bottom left (title + ?, tagline, made by); progress chip top right (mini outline,
+     line, bar; filled by progress.js). The title card moves up above the credits when they would touch (place() below). */
+  .box { position: fixed; z-index: 5; box-sizing: border-box; background: #f6f0df; color: #20232b; border: 2px solid #20232b;
+         box-shadow: 2px 2px 0 rgba(20,22,28,.55);
          font: calc(13px * var(--tf-bs, 1))/calc(1.35 * var(--tf-lh, 1)) var(--tf-body, "Pixelify Sans", ui-monospace, monospace);
-         font-size: round(calc(13px * var(--tf-bs, 1)), var(--tf-snap, .01px)); }  /* body font vars: see about.html */
-  #hud .tag, #hud .ln, #hud .by { letter-spacing: var(--tf-ls, 0); }
-  #hud a { color: inherit; }
-  #hud .hd { display: flex; align-items: center; gap: 8px; }
-  #hud .tg { all: unset; flex: 1; display: flex; align-items: baseline; gap: 6px; cursor: default; white-space: nowrap; }
-  #hud .nm { font: 700 15px/1 "Pixelify Sans", ui-monospace, monospace; letter-spacing: .01em; }
-  #hud .pc { display: none; color: #d8452f; font: 700 13px/1 "Pixelify Sans", ui-monospace, monospace; }
-  #hud .q { display: grid; place-items: center; flex: none; width: 18px; height: 18px; background: #20232b; color: #f6f0df; text-decoration: none;
-            font: 700 12px/1 "Silkscreen", ui-monospace, monospace; }
-  #hud .q:active { transform: translate(1px, 1px); }
-  #hud .tag { display: block; margin-top: 3px; color: #6b6a66; white-space: nowrap; }
-  #hud .pr { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
-  #hud .pr canvas { image-rendering: pixelated; display: block; flex: none; }
-  #hud .pt { flex: 1; min-width: 0; }
-  #hud .ln { display: block; white-space: nowrap; }
-  #hud .bar { display: block; margin: 3px 0 5px; height: 6px; border: 2px solid #20232b; background: #cdc3ab; box-sizing: border-box; }
-  #hud .bar i { display: block; height: 100%; background: #d8452f; min-width: 2px; }
-  #hud .by { display: block; color: #6b6a66; white-space: nowrap; }
-  #hud .by:empty { display: none; }
-  #hud:not(.has-pr) canvas, #hud:not(.has-pr) .ln, #hud:not(.has-pr) .bar, #hud:not(.has-pr) .pc { display: none; }
-  @media (max-width: 600px) {
-    #hud { padding: 3px 3px 3px 6px; font-size: calc(12.5px * var(--tf-bs, 1)); font-size: round(calc(12.5px * var(--tf-bs, 1)), var(--tf-snap, .01px)); }
-    #hud .tg { cursor: pointer; } #hud .tg::after { content: ""; align-self: center; border: 4px solid transparent; border-top: 4px solid #6b6a66; border-bottom: 0; margin-left: -2px; }
-    #hud.open .tg::after { border-top: 0; border-bottom: 4px solid #6b6a66; }
-    #hud .nm { font-size: 13px; } #hud .pc { font-size: 12px; } #hud.has-pr .pc { display: inline; }
-    #hud .q { width: 18px; height: 18px; }
-    #hud .bd { display: none; width: 0; min-width: 100%; padding: 2px 3px 3px 0; }
-    #hud.open .bd { display: block; }
-    #hud .tag, #hud .ln, #hud .by { white-space: normal; }
-    #hud .pr { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: center; }
-    #hud .pt { display: contents; } #hud .pr canvas { grid-row: 1 / span 2; }
-    #hud .ln { align-self: end; } #hud .bar { align-self: start; margin-bottom: 0; } #hud .by { grid-column: 1 / -1; margin-top: 5px; }
+         font-size: round(calc(13px * var(--tf-bs, 1)), var(--tf-snap, .01px)); letter-spacing: var(--tf-ls, 0); }  /* body font vars: see about.html */
+  .box a { color: inherit; }
+  #title { left: 8px; bottom: max(8px, env(safe-area-inset-bottom)); max-width: calc(100vw - 16px); padding: 5px 8px 6px; }
+  #title .hd { display: flex; align-items: center; gap: 10px; }
+  #title .nm { flex: 1; font: 700 15px/1 "Pixelify Sans", ui-monospace, monospace; letter-spacing: .01em; text-decoration: none; white-space: nowrap; }
+  #title .q { display: grid; place-items: center; flex: none; width: 18px; height: 18px; background: #20232b; color: #f6f0df; text-decoration: none;
+              font: 700 12px/1 "Silkscreen", ui-monospace, monospace; }
+  #title .q:active { transform: translate(1px, 1px); }
+  #title .tag, #title .by { display: block; margin-top: 3px; color: #6b6a66; white-space: nowrap; }
+  #title .by:empty { display: none; }
+  #prog { top: max(8px, env(safe-area-inset-top)); right: 8px; display: flex; gap: 8px; align-items: center; padding: 5px 8px 5px 6px; }
+  #prog[hidden] { display: none; }
+  #prog canvas { image-rendering: pixelated; display: block; flex: none; }
+  #prog .ln { display: block; white-space: nowrap; }
+  #prog .bar { display: block; margin-top: 4px; height: 6px; border: 2px solid #20232b; background: #cdc3ab; box-sizing: border-box; }
+  #prog .bar i { display: block; height: 100%; background: #d8452f; min-width: 2px; }
+  @media (max-width: 600px) {   /* phones: compact; the tagline stays on the about page */
+    .box { font-size: calc(11px * var(--tf-bs, 1)); font-size: round(calc(11px * var(--tf-bs, 1)), var(--tf-snap, .01px)); }
+    #title { padding: 3px 4px 4px 6px; } #title .nm { font-size: 13px; } #title .tag { display: none; } #title .by { margin-top: 2px; }
+    #prog { padding: 3px 6px 4px 4px; gap: 6px; } #prog .bar { margin-top: 3px; height: 5px; }
   }
-  /* #6 loader: covers the page from the first byte until the first map view is drawn, then fades (no layout jump) */
+  /* #6 loader: covers the page from the first byte until the first map view is drawn, then fades (no layout jump).
+     Round 3: the cells fill with REAL progress (TF in <head>: map script + first-view tiles) and never loop; the next
+     cell blinks, so a slow connection still looks alive. */
   #loader { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: var(--tf-bg, #ece6d4);
             transition: opacity .45s ease; pointer-events: none; }
   #loader.done { opacity: 0; }
@@ -72,15 +62,64 @@
                   border: 2px solid #20232b; box-shadow: 3px 3px 0 rgba(20,22,28,.55); color: #20232b; }
   #loader .nm { font: 700 15px/1 "Silkscreen", ui-monospace, monospace; letter-spacing: .04em; }
   #loader .cells { display: flex; gap: 3px; padding: 3px; border: 2px solid #20232b; background: #cdc3ab; }
-  #loader .cells i { width: 10px; height: 10px; background: #f6f0df; animation: tf-fill 1.75s steps(1, end) infinite; }
+  #loader .cells i { width: 10px; height: 10px; background: #f6f0df; }
+  #loader .cells i.on { background: #d8452f; }
+  #loader .cells i.nx { animation: tf-next .9s steps(1, end) infinite; }
   #loader .tx { font: 12px/1 "Pixelify Sans", ui-monospace, monospace; color: #6b6a66; }
-  @keyframes tf-fill { 0% { background: #f6f0df; } 50% { background: #d8452f; } 100% { background: #f6f0df; } }
-  #loader .cells i:nth-child(2) { animation-delay: .125s; } #loader .cells i:nth-child(3) { animation-delay: .25s; }
-  #loader .cells i:nth-child(4) { animation-delay: .375s; } #loader .cells i:nth-child(5) { animation-delay: .5s; }
-  #loader .cells i:nth-child(6) { animation-delay: .625s; } #loader .cells i:nth-child(7) { animation-delay: .75s; }
-  #loader .cells i:nth-child(n+8) { animation-delay: .875s; }
-  @media (prefers-reduced-motion: reduce) { #loader .cells i { animation: none; } #loader .cells i:nth-child(odd) { background: #d8452f; } #loader { transition: none; } }
+  @keyframes tf-next { 0% { background: #f6f0df; } 50% { background: #eca596; } }
+  @media (prefers-reduced-motion: reduce) { #loader .cells i.nx { animation: none; } #loader { transition: none; } }
 </style>
+<script>
+// #6 round 3: fast first view. Runs in <head>, before the (deferred) scripts: fetches config.json at once and starts the
+// tiles of the first map view (the set OpenSeadragon will ask for: one level, the whole map; size from config dzi_info)
+// while the big map script still loads. Also drives the loader cells with real progress (map script + those tiles).
+window.TF = (() => {
+  const T = { osd: false, w: 2, tiles: 0, got: 0, cfgOk: false, hidden: false, log: [], imgs: [], source: null };
+  const q = new URLSearchParams(location.search);
+  T.ready = new Promise(r => { T.markReady = r; });   // resolves when the first view is drawn (loader gone)
+  T.draw = () => {
+    const p = T.hidden ? 1 : T.cfgOk ? ((T.osd ? T.w : 0) + T.got) / (T.w + T.tiles) : 0;
+    T.log.push([Math.round(performance.now()), +p.toFixed(3)]);
+    const cells = document.querySelectorAll("#loader .cells i");
+    const lit = T.hidden ? cells.length : Math.min(cells.length - 1, Math.floor(p * cells.length));   // last cell = map drawn
+    cells.forEach((c, i) => { c.className = i < lit ? "on" : i === lit ? "nx" : ""; });
+  };
+  T.osdLoaded = () => { T.osd = true; T.draw(); };
+  T.cfg = fetch("config.json").then(r => r.json()).then(cfg => {
+    const style = T.style = cfg.styles.includes(q.get("style")) ? q.get("style") : cfg.style;
+    const url = (cfg.dzi || {})[style] || `tiles/${cfg.district}_${style}/${cfg.district}_${style}.dzi`;
+    const D = (cfg.dzi_info || {})[style], IN = cfg.ui_intro;
+    T.w = cfg.ui_loader.script_weight || 4; T.cfgOk = true;   // || 4: older config.json (server not restarted)
+    if (D) {
+      const base = url.replace(/\.dzi$/, "_files/");
+      T.source = { Image: { xmlns: "http://schemas.microsoft.com/deepzoom/2008", Url: base, Format: D.fmt, Overlap: D.overlap,
+                            TileSize: D.tile, Size: { Width: D.w, Height: D.h } } };
+      // OSD picks the highest level whose pixels are >= min_pixel_ratio device px on screen. The map opens fitted (home)
+      // x intro.start_zoom (same rule as the glide in the main script), so every tile of that level is in view.
+      const glide = IN.enabled && !matchMedia("(prefers-reduced-motion: reduce)").matches && q.get("intro") !== "0";
+      if (!q.get("at")) {
+        const cw = innerWidth, ch = innerHeight, asp = D.w / D.h;
+        const disp = (asp > cw / ch ? cw : ch * asp) * (glide ? IN.start_zoom : 1) * (devicePixelRatio || 1);
+        const maxL = Math.ceil(Math.log2(Math.max(D.w, D.h)));
+        const lv = Math.max(0, Math.min(maxL, Math.floor(Math.log2(disp * 2 ** maxL / D.w / (cfg.min_pixel_ratio || 0.5)) + 1e-9)));
+        const f = 2 ** (maxL - lv), cols = Math.ceil(Math.ceil(D.w / f) / D.tile), rows = Math.ceil(Math.ceil(D.h / f) / D.tile);
+        T.tiles = cols * rows; T.level = lv;
+        for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+          const im = new Image();
+          if (cfg.cross_origin) im.crossOrigin = "anonymous";   // must match OSD's own request, else no cache hit
+          im.fetchPriority = "high";
+          im.onload = im.onerror = () => { T.got++; T.draw(); };
+          im.src = `${base}${lv}/${x}_${y}.${D.fmt}`;
+          T.imgs.push(im);
+        }
+      }
+    }
+    T.draw();
+    return cfg;
+  });
+  return T;
+})();
+</script>
 </head>
 <body>
 <div id="loader" role="status" aria-live="polite"><div class="card"><span class="nm"><!--tf:title-->tiny frankfurt<!--/tf--></span><span class="cells"><!--tf:loader_cells--><i></i><i></i><i></i><i></i><i></i><i></i><i></i><!--/tf--></span><span class="tx"><!--tf:loader_text-->drawing frankfurt…<!--/tf--></span></div></div>
@@ -93,19 +132,20 @@
 </div>
 <div id="zoom"><button id="zin" title="zoom in (+)" aria-label="zoom in">+</button><button id="zout" title="zoom out (-)" aria-label="zoom out">&minus;</button></div>
 <div id="credits"></div>
-<div id="hud"><div class="hd"><button class="tg" type="button" aria-expanded="false" aria-controls="hudBd"><span class="nm"><!--tf:title-->tiny frankfurt<!--/tf--></span><span class="pc"></span></button><a class="q" href="about.html" title="<!--tf:chip_label-->about<!--/tf-->" aria-label="<!--tf:chip_label-->about<!--/tf-->"><!--tf:chip_about-->?<!--/tf--></a></div>
-<div class="bd" id="hudBd"><span class="tag"><!--tf:tagline-->Frankfurt as a tiny pixel-art city, square by square.<!--/tf--></span><div class="pr"><canvas></canvas><span class="pt"><span class="ln"></span><span class="bar"><i></i></span><span class="by"><!--tf:made_by--><!--/tf--></span></span></div></div></div>
-<script src="vendor/openseadragon.min.js"></script>
-<script src="life.js"></script>
-<script src="labels.js"></script>
-<script src="progress.js"></script>
-<script src="background.js"></script>
+<div id="title" class="box"><div class="hd"><a class="nm" href="about.html"><!--tf:title-->tiny frankfurt<!--/tf--></a><a class="q" href="about.html" title="<!--tf:chip_label-->about<!--/tf-->" aria-label="<!--tf:chip_label-->about<!--/tf-->"><!--tf:chip_about-->?<!--/tf--></a></div><span class="tag"><!--tf:tagline-->Frankfurt as a tiny pixel-art city, square by square.<!--/tf--></span><span class="by"><!--tf:made_by--><!--/tf--></span></div>
+<div id="prog" class="box" hidden><canvas></canvas><span class="pt"><span class="ln"></span><span class="bar"><i></i></span></span></div>
+<script defer src="vendor/openseadragon.min.js" fetchpriority="high" onload="TF.osdLoaded()"></script>
+<script defer src="labels.js"></script>
+<script defer src="progress.js"></script>
+<script defer src="background.js"></script>
+<script defer src="life.js"></script>
 <script>
 // config.json comes from pipeline/07_serve.py (style, district, credits, gestures, background) or is a static file
 // written by pipeline/08_deploy.py (public site: cfg.dzi = per-style DZI URL, cfg.cross_origin = tiles on another host).
 // One public style (#6: no style switch); ?style=X only for styles in cfg.styles. ?bg=<name> picks the background.
-(async () => {
-  const cfg = await (await fetch("config.json")).json();
+// Round 3: runs after the deferred scripts (DOMContentLoaded); config.json + first tiles were started by TF in <head>.
+addEventListener("DOMContentLoaded", async () => {
+  const cfg = await TF.cfg;
   const params = new URLSearchParams(location.search);
   const style = cfg.styles.includes(params.get("style")) ? params.get("style") : cfg.style;
   const dzi = s => (cfg.dzi || {})[s] || `tiles/${cfg.district}_${s}/${cfg.district}_${s}.dzi`;
@@ -122,7 +162,9 @@
   const off = { clickToZoom: false, dblClickToZoom: true, scrollToZoom: false, pinchToZoom: true, dragToPan: true, ...flick };
   const viewer = OpenSeadragon({
     element: document.getElementById("map"),
-    tileSources: dzi(style),
+    tileSources: TF.source && style === TF.style ? TF.source : dzi(style),   // inline DZI from config (no .dzi request)
+    immediateRender: true,              // first view: only the needed level (no blurry levels first); off once drawn
+    minPixelRatio: cfg.min_pixel_ratio || 0.5,
     prefixUrl: "",
     ...(cfg.cross_origin ? { crossOriginPolicy: "Anonymous" } : {}),
     showNavigationControl: false,
@@ -216,12 +258,15 @@
     else return;
     e.preventDefault();
   });
-  // zoom buttons sit just above the credits (which wrap on narrow screens)
-  const place = () => { document.getElementById("zoom").style.bottom = document.getElementById("credits").offsetHeight + 10 + "px"; };
-  // #6 info card (top right): on phones the title row opens / closes the body
-  const hud = document.getElementById("hud"), hudTg = hud.querySelector(".tg");
-  hudTg.onclick = () => { if (!matchMedia("(max-width: 600px)").matches) return;
-    hudTg.setAttribute("aria-expanded", String(hud.classList.toggle("open"))); };
+  // zoom buttons sit just above the credits (which wrap on narrow screens); the title card (bottom left) moves up above
+  // the credits only when they would touch it (phones: the credits wrap and reach the left edge)
+  const place = () => {
+    const cr = document.getElementById("credits"), tc = document.getElementById("title"), gap = 6;
+    document.getElementById("zoom").style.bottom = cr.offsetHeight + 10 + "px";
+    tc.style.bottom = "";
+    const c = cr.getBoundingClientRect(), t = tc.getBoundingClientRect();
+    if (t.right + gap > c.left && t.bottom + gap > c.top) tc.style.bottom = innerHeight - c.top + gap + "px";
+  };
   place(); addEventListener("resize", place); document.fonts.ready.then(place);
 
   // ?at=x,y,s = centre on map px (x, y) at s screen px per map px (shareable view, headless checks)
@@ -258,27 +303,36 @@
   const hideLoader = () => {
     if (hidden) return;
     hidden = true;
-    loaderEl.classList.add("done");
-    setTimeout(() => loaderEl.remove(), reduced ? 0 : LD.fade_ms + 50);
+    TF.hidden = true; TF.draw();                  // all cells lit for a moment, then fade
+    const ti = viewer.world.getItemAt(0);
+    if (ti) { ti.immediateRender = false; ti.source.minLevel = minLevel0; }   // from now on OSD default: blurry levels first
+    setTimeout(() => loaderEl.classList.add("done"), reduced ? 0 : (LD.full_hold_ms || 0));
+    setTimeout(() => loaderEl.remove(), reduced ? 0 : (LD.full_hold_ms || 0) + LD.fade_ms + 50);
     document.body.dataset.loaded = "1";
-    if (glide) setTimeout(startGlide, IN.delay_ms);
+    TF.markReady();                               // life + background picture start loading now (off the critical path)
+    if (glide) setTimeout(startGlide, (LD.full_hold_ms || 0) + IN.delay_ms);
   };
+  let minLevel0 = 0;
   viewer.addOnceHandler("open", () => {
     if (glide) vp.zoomTo(vp.getHomeZoom() * IN.start_zoom, null, true);
     const ti = viewer.world.getItemAt(0);
+    // first view: only the prefetched level (else OSD also asks for the level below while the prefetched tiles decode)
+    minLevel0 = ti.source.minLevel || 0;
+    if (TF.level != null && TF.tiles) ti.source.minLevel = TF.level;
     if (ti.getFullyLoaded()) hideLoader();
     else ti.addHandler("fully-loaded-change", e => { if (e.fullyLoaded) hideLoader(); });
   });
   viewer.addOnceHandler("open-failed", hideLoader);
-  setTimeout(hideLoader, LD.max_wait_ms);
+  setTimeout(hideLoader, Math.max(0, LD.max_wait_ms - performance.now()));   // counted from navigation start
 
   // #2 labels + #3 progress + #6 background (web/labels.js, progress.js, background.js; data from pipeline/10_poi.py,
   // 11_progress.py, 12_sketch.py). Not awaited: the map and life do not wait for them. ?labels=0 starts labels off.
+  // Round 3: the big background picture waits for the first view (TF.ready), so it never competes with the first tiles.
   const uiBase = `tiles/${cfg.district}_ui`;
   fetch(`${uiBase}/progress.json`).then(r => r.ok ? r.json() : Promise.reject(r.status)).then(d => {
     window.tinyProgress = TinyProgress.init(d, viewer);
     const B = cfg.ui_background, bg = B.styles[params.get("bg")] ? params.get("bg") : B.style;
-    window.tinyBackground = TinyBackground.init(d, viewer, B, bg, uiBase);
+    window.tinyBackground = TinyBackground.init(d, viewer, B, bg, uiBase, TF.ready);
   }).catch(e => console.warn("no progress:", e));
   const toggle = (btn, on, text) => { btn.innerHTML = '<i class="dot"></i>'; btn.append(text); btn.classList.toggle("on", on); };
   fetch(`${uiBase}/poi.json`).then(r => r.ok ? r.json() : Promise.reject(r.status)).then(d => {
@@ -291,8 +345,10 @@
   }).catch(e => console.warn("no labels:", e));
 
   // #9 street life overlay (web/life.js, data from pipeline/09_life.py). ?life=0 starts it off; choice is remembered.
+  // Round 3: life data (~170 KB + masks) loads only after the first view is drawn (it starts after that anyway).
   const lifeBtn = document.getElementById("life");
   try {
+    await TF.ready;
     const base = `tiles/${cfg.district}_life`;
     const res = await fetch(`${base}/life.json`);
     if (!res.ok) throw new Error(res.status);
@@ -320,7 +376,7 @@
   } catch (e) {
     console.warn("no street life:", e);
   }
-})();
+});
 </script>
 </body>
 </html>

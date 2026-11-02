@@ -121,10 +121,10 @@ def build(cfg: dict[str, Any], district: str, host: str, force: bool) -> dict[st
                                     or p.parent != web]
     pages = {pg: render_page(cfg, district, pg) for pg in PAGES}   # #6: written, not linked
     bg = cfg["ui"]["background"]
-    bg_png = f"bg_{bg['styles'][bg['style']].get('image', '')}.png"   # #6: only the public background picture
+    bg_png = f"bg_{bg['styles'][bg['style']].get('image', '')}.{cfg['sketch']['format']}"   # #6: only the public background picture
     for d in data_dirs:
         plan += [(p, f"tiles/{d.name}/{p.relative_to(d).as_posix()}") for p in files_of(d, skip)
-                 if not (p.name.startswith("bg_") and p.suffix == ".png" and p.name != bg_png)]
+                 if not (p.name.startswith("bg_") and p.suffix in (".png", ".webp") and p.name != bg_png)]
     r2: list[tuple[Path, str]] = []
     for s, (src, fs, h) in pyramids.items():
         items = [(p, f"{h}/{p.relative_to(src).as_posix()}") for p in fs]

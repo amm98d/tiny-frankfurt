@@ -35,7 +35,8 @@ window.TinyBackground = (() => {
     return cv;
   }
 
-  function init(prog, viewer, B, name, base) {
+  // after = promise: the picture loads only once it resolves (#6 round 3: after the first map view; it fades in)
+  function init(prog, viewer, B, name, base, after = Promise.resolve()) {
     const S = B.styles[name] || B.styles[B.style], U = prog.ui, C = U.colours, W = prog.size[0], H = prog.size[1];
     const phoneW = 600;
     document.body.style.background = S.dots ? `${S.bg} radial-gradient(${S.dots} 1px, transparent 1.2px) 0 0 / 8px 8px` : S.bg;
@@ -52,13 +53,13 @@ window.TinyBackground = (() => {
     const bg = layer(0), g = bg.getContext("2d");
     let img = null, meta = null;
     if (S.image) {   // pre-drawn OSM picture in mosaic px (bg.json: origin, scale), moved by one CSS transform
-      fetch(`${base}/bg.json`).then(r => r.ok ? r.json() : Promise.reject(r.status)).then(m => {
+      after.then(() => fetch(`${base}/bg.json`)).then(r => r.ok ? r.json() : Promise.reject(r.status)).then(m => {
         meta = m;
         img = layer(0, "img");
-        img.style.cssText += ";transform-origin:0 0;image-rendering:pixelated;will-change:transform";
-        img.onload = req;
+        img.style.cssText += `;transform-origin:0 0;image-rendering:pixelated;will-change:transform;opacity:0;transition:opacity ${B.fade_in_ms || 0}ms`;
+        img.onload = () => { req(); requestAnimationFrame(() => { img.style.opacity = 1; }); };
         img.onerror = () => { img.remove(); img = null; };
-        img.src = `${base}/bg_${S.image}.png`;
+        img.src = `${base}/bg_${S.image}.${m.ext || "png"}`;
         bg.style.zIndex = 0; document.body.insertBefore(img, bg);   // picture under the grid lines
       }).catch(e => console.warn("no background picture:", e));
     }

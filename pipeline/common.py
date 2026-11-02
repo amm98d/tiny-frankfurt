@@ -161,7 +161,20 @@ def viewer_page_config(cfg: dict[str, Any], district: str, style: str,
     """config.json the viewer (web/index.html) reads: made live by 07_serve, written as a file by 08_deploy.
     allowed = styles ?style=X may pick (no UI; default: the served style only). #6: one public style, no switch."""
     v, u = cfg["viewer"], cfg["ui"]
-    return {"style": style, "district": district, "styles": list(allowed or [style]),
+    styles = list(allowed or [style])
+    return {"style": style, "district": district, "styles": styles,
             "credits": v["credits"], "credits_link": v.get("credits_link", ""), "max_zoom_pixel_ratio": v["max_zoom_pixel_ratio"],
+            "min_pixel_ratio": v["min_pixel_ratio"],
             "gestures": v["gestures"], "ui_background": u["background"],
-            "ui_loader": u["loader"], "ui_intro": u["intro"], **extra}
+            "ui_loader": u["loader"], "ui_intro": u["intro"],
+            "dzi_info": {s: dzi_info(path(cfg, "tiles") / f"{district}_{s}" / f"{district}_{s}.dzi") for s in styles}, **extra}
+
+
+def dzi_info(f: Path) -> dict[str, Any] | None:
+    """#6 round 3: DZI header (size, tile size, overlap, format) inlined into config.json, so the viewer skips the .dzi
+    request and can start the first-view tiles straight away."""
+    if not f.exists():
+        return None
+    t = f.read_text(encoding="utf-8")
+    g = lambda k: re.search(rf'{k}="([^"]+)"', t)[1]  # noqa: E731
+    return {"w": int(g("Width")), "h": int(g("Height")), "tile": int(g("TileSize")), "overlap": int(g("Overlap")), "fmt": g("Format")}
