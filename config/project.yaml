@@ -330,7 +330,7 @@ tiles:
 # overrides the port's style. host 127.0.0.1 = this PC only (0.0.0.0 = LAN, may trigger a firewall popup).
 viewer:
   host: "127.0.0.1"
-  ports: {G: 8002, Z4b: 8008, AI: 8009, AIC: 8010, AIC2: 8011}   # owner 2026-11-02 kept G, Z4b, AI; others hidden (tiles kept in out/)
+  ports: {Z4b: 8008, AIC2: 8011}   # owner 2026-11-02 shortlist; all other styles hidden (files kept in out/)
   styles:                        # label shown in the corner; tap it to switch style in place
     B0: "Before: photo ground"   # frozen pre-T36 PNGs (out/styled/B0)
     B1: "Before: no roof detail (T36)"   # frozen pre-T37 PNGs (out/styled/B1)
