@@ -3,18 +3,21 @@
 Status: `todo` | `doing` | `done` | `blocked`. Who: `AI` = Claude, `H` = owner.
 Numbering (owner request 2026-11-02): plain numbers #1, #2, … in the order they happen. New tasks get the next free number. Finished tasks stay where they are, marked `done`. Old IDs (T01…T5M) are kept below as history, because commits and code comments use them.
 
-- #1 `doing` AI — Detail audit: zoom through the pilot (AIC3 + Z4b) vs Google Earth Frankfurt; picture list of missing / wrong / OK details (rooftops, street markings, tram tracks, footpaths, bike lanes, crossings, lamps, benches, Litfaßsäulen, bridges incl. Eiserner Steg truss + love locks, Holbeinsteg cables, bridge supports, ships, quays, fountains, Schrebergärten, landmarks). Owner picks. deps: —
-- #2 `todo` AI — Build the picked details into Z4b (OSM + our 3D objects, reuse B street details) so the AI redraw draws them; regenerate AI + AIC3 for the pilot. deps: #1
-- #3 `todo` AI — Add 2–3 skyline squares (banking towers) to the test area; full chain incl. AIC3. deps: #2
-- #4 `todo` AI+H — LoRA test: example pairs (owner approves) → train on Modal → pilot again; owner compares with AIC3. deps: #2
-- #5 `done` H — Raise Google "3D Tiles renderer requests per day" quota (e.g. 500k); keep root cap 30/day. deps: —
-  - Note: owner set renderer cap to 500k/day on 2026-11-02; root cap stays 30/day; $1 budget alert. Per Google docs only root requests are billed (1,000/month free).
-- #6 `todo` AI — City centre (~45 squares): data, render, Google, Z4b, AI redraw on Modal, AIC3, stitch, tile. deps: #3, #5
-- #7 `todo` AI — Seam check sheet for the whole area (was T53). deps: #6
-- #8 `todo` AI — `pipeline/08_deploy.py` (wrangler: R2 + Pages) (was T60). deps: #6
-- #9 `todo` H — Cloudflare sign-up + `wrangler login` "Allow" click; deploy (was T61). deps: #8
-- #10 `todo` AI — Animated street life + water in the viewer: cars, trams, boats, people, moving river streaks (was T54). deps: #6
-- #11 `todo` AI — Rest of Frankfurt. deps: #6
+- #1 `doing` AI — Detail audit: zoom through the pilot (AIC3 + Z4b) vs Google Earth Frankfurt; picture list of missing / wrong / OK details (rooftops, street markings, tram tracks, footpaths, bike lanes, crossings, lamps, benches, Litfaßsäulen, bridges incl. Eiserner Steg truss + love locks, Holbeinsteg cables, bridge supports, ships, quays, fountains, Schrebergärten, landmarks). deps: —
+- #2 `todo` H — Owner picks which details to add. deps: #1
+- #3 `todo` AI — Build the picked details into Z4b (OSM + our 3D objects, reuse B street details) so the AI redraw draws them; regenerate AI + AIC3 for the pilot. deps: #2
+- #4 `todo` AI — Add 2–3 skyline squares (banking towers) to the test area; full chain incl. AIC3. deps: #3
+- #5 `todo` H — Owner approves LoRA example pairs. deps: #3
+- #6 `todo` AI — Train style LoRA on Modal; redraw the test area with it. deps: #5
+- #7 `todo` H — Owner compares LoRA vs AIC3. deps: #6
+- #8 `done` H — Raise Google "3D Tiles renderer requests per day" quota to 500k; root cap stays 30/day.
+  - Note: done 2026-11-02; $1 budget alert. Per Google docs only root requests are billed (1,000/month free).
+- #9 `todo` AI — Animated street life + water in the viewer (overlay, not baked): cars on roads, trams on tracks, boats on the Main, people, moving river streaks; build on the test area so it scales to the city (was T54). deps: —
+- #10 `todo` AI — City centre (~45 squares): data, render, Google, Z4b, AI redraw on Modal, AIC3, stitch, tile. deps: #4, #7
+- #11 `todo` AI — Seam check sheet for the whole area (was T53). deps: #10
+- #12 `todo` AI — `pipeline/08_deploy.py` (wrangler: R2 + Pages) (was T60). deps: #10
+- #13 `todo` H — Cloudflare sign-up + `wrangler login` "Allow" click; deploy (was T61). deps: #12
+- #14 `todo` AI — Rest of Frankfurt. deps: #13
 
 ---
 # History (old IDs)
@@ -108,8 +111,8 @@ Numbering (owner request 2026-11-02): plain numbers #1, #2, … in the order the
 - T52 `done` AI — `web/index.html` OpenSeadragon viewer, local test server. deps: T51
   - OSD 6.1.1 vendored in `web/vendor/` (+ licence). `07_serve.py --district pilot` serves web/ + tiles, one port per style (config `viewer.ports`: B 8001, F 8002, host 127.0.0.1); `?style=X` overrides; tap the label = switch style keeping the view. Pixelated zoom (no smoothing, max 4×), credits bottom right.
   - Phone access: host `0.0.0.0` needs a firewall rule / tunnel → owner decides.
-- T53 `→ #7` AI — `pipeline/qa_contact_sheet.py` + seam score. deps: T50
-- T54 `→ #10` AI — Animated street life (later, owner idea 2026-11-01): moving cars on OSM roads, trams on tram tracks, boats on the Main, walking people — small pixel sprites drawn as an overlay in the viewer (canvas on top of OpenSeadragon, positions projected with common.render_frame math), not baked into tiles. deps: T52, T39
+- T53 `→ #11` AI — `pipeline/qa_contact_sheet.py` + seam score. deps: T50
+- T54 `→ #13` AI — Animated street life (later, owner idea 2026-11-01): moving cars on OSM roads, trams on tram tracks, boats on the Main, walking people — small pixel sprites drawn as an overlay in the viewer (canvas on top of OpenSeadragon, positions projected with common.render_frame math), not baked into tiles. deps: T52, T39
   - Owner idea 2026-11-02: animated water. AI draws faint white streaks on the river; animate moving highlights/streaks as a viewer overlay on the OSM water mask (keep baked streaks subtle so they don't clash).
 - T55 `done` AI — Google 3D tiles colour test, part A: fetch Google Photorealistic 3D Tiles for 1 square (x21_y15), render them with our frozen camera to an aligned colour image (`pipeline/google_tiles.py`, `pipeline/blender/render_google.py`). Key in `.secrets/google_maps_key.txt` (gitignored). Owner set quotas: 30 root req/day, 20k renderer req/day. deps: T39
   - Note: `google_tiles.py --tiles x21_y15` -> out/google/<id>.png, _depth.exr (Depth.Z like ours), _overlay.png, _align.json, _preview.png. 1571 leaf tiles (finest = geomErr 2.0 m), cached in data/google/. ECEF -> ITRF2020@2026.8 -> ETRF2000 -> UTM32 + GCG2016, minus terrain from LoD2 base heights (we flatten); + 0.38 m constant shift (config `google.shift_m`). Align 0.16 px global; local height windows up to ~±4 px.
@@ -158,5 +161,5 @@ Numbering (owner request 2026-11-02): plain numbers #1, #2, … in the order the
   - Mask = 05b's OSM water alpha, applied as a colour shift (bank AA px keep their land part) + AI water outside it on Z4b water + AI's white rims (bridge piers) -> water. Water mean = Z4b (50,60,73), ripple std ~3.
 
 ## M6 Deploy — on hold (DECISIONS D9)
-- T60 `→ #8` AI — `pipeline/08_deploy.py` (wrangler: R2 upload + Pages). deps: T52
-- T61 `→ #9` AI — Run `wrangler login` + deploy. Owner only signs up / clicks "Allow" in the browser once. deps: T60
+- T60 `→ #12` AI — `pipeline/08_deploy.py` (wrangler: R2 upload + Pages). deps: T52
+- T61 `→ #13` AI — Run `wrangler login` + deploy. Owner only signs up / clicks "Allow" in the browser once. deps: T60
