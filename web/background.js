@@ -51,25 +51,26 @@ window.TinyBackground = (() => {
       return el;
     };
     const bg = layer(0), g = bg.getContext("2d");
+    const TF = window.TF, lo0 = document.getElementById("bglo");
+    if (lo0) document.body.prepend(lo0);   // #6 first frame: low-res picture (TF in index.html) stays under the grid lines
     let img = null, meta = null;
     if (S.image) {   // pre-drawn OSM picture in mosaic px (bg.json: origin, scale), moved by one CSS transform
       after.then(() => fetch(`${base}/bg.json${q}`)).then(r => r.ok ? r.json() : Promise.reject(r.status)).then(m => {
         meta = m;
         img = layer(0, "img");
         img.style.cssText += `;transform-origin:0 0;image-rendering:pixelated;will-change:transform;opacity:0;transition:opacity ${B.fade_in_ms || 0}ms`;
-        img.onload = () => { req(); requestAnimationFrame(() => { img.style.opacity = 1; }); };
+        img.onload = () => { req(); requestAnimationFrame(() => { img.style.opacity = 1; });
+          // crossfade from the low-res first-frame picture: drop it once the full one is opaque
+          setTimeout(() => { if (TF.lo) { TF.lo.el.remove(); TF.lo = null; } }, (B.fade_in_ms || 0) + 100); };
         img.onerror = () => { img.remove(); img = null; };
         img.src = `${base}/bg_${S.image}.${m.ext || "png"}${q}`;
         bg.style.zIndex = 0; document.body.insertBefore(img, bg);   // picture under the grid lines
       }).catch(e => console.warn("no background picture:", e));
     }
-    // soft map edge: a CSS mask on the map (and the life canvas) fades the last halo_px to transparent, so the
-    // background (also the OSM picture under the map edge) shows through. Moved by mask-position only (cheap).
-    const h = U.halo_px, ramp = d => `linear-gradient(to ${d}, transparent, #000 ${h}px, #000 calc(100% - ${h}px), transparent)`;
-    const masked = () => [document.getElementById("map"), ...[...document.querySelectorAll("canvas")].filter(c => c.style.zIndex === "2")];
-    for (const el of masked()) Object.assign(el.style, { maskImage: `${ramp("right")}, ${ramp("bottom")}`, webkitMaskImage: `${ramp("right")}, ${ramp("bottom")}`,
-      maskComposite: "intersect", webkitMaskComposite: "source-in", maskRepeat: "no-repeat", webkitMaskRepeat: "no-repeat" });
-    let maskedEls = masked(), lastMask = "";
+    // soft map edge: one CSS mask (TF.maskEl / TF.place in index.html, set from the first frame on the map + preview)
+    // fades the last halo_px to transparent, so the background shows through. Here: the life canvas (z 2) joins it.
+    const maskLife = () => { for (const c of document.querySelectorAll("canvas")) if (c.style.zIndex === "2") TF.maskEl(c); };
+    maskLife();
 
     // clouds: sprites placed once on a ring around the map edge (map px), drawn above the map edge
     let clouds = [], cg = null, ccv = null;
@@ -105,13 +106,8 @@ window.TinyBackground = (() => {
       const o = ti.imageToViewerElementCoordinates(new OpenSeadragon.Point(0, 0), true);
       const e = ti.imageToViewerElementCoordinates(new OpenSeadragon.Point(W, H), true);
       const s = (e.x - o.x) / W;
-      const mk = `${o.x}px ${o.y}px|${e.x - o.x}px ${e.y - o.y}px`;
-      if (mk !== lastMask) {
-        if (maskedEls.length < 2) { maskedEls = masked(); for (const el of maskedEls) if (!el.style.maskImage) Object.assign(el.style, { maskImage: maskedEls[0].style.maskImage, webkitMaskImage: maskedEls[0].style.webkitMaskImage, maskComposite: "intersect", webkitMaskComposite: "source-in", maskRepeat: "no-repeat", webkitMaskRepeat: "no-repeat" }); }
-        const [pos, size] = mk.split("|");
-        for (const el of maskedEls) { el.style.maskPosition = el.style.webkitMaskPosition = pos; el.style.maskSize = el.style.webkitMaskSize = size; }
-        lastMask = mk;
-      }
+      if (TF.masked.length < 3) maskLife();   // life canvas made later
+      TF.place(o.x, o.y, e.x - o.x, e.y - o.y);
       if (img && meta) img.style.transform = `translate(${o.x + meta.origin[0] * s}px,${o.y + meta.origin[1] * s}px) scale(${s / meta.scale})`;
       if (cg) {
         cg.setTransform(1, 0, 0, 1, 0, 0);

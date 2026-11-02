@@ -166,6 +166,12 @@ def head(cfg: dict[str, Any], district: str, page: str) -> str:
         f'<style>:root {{ --tf-bg: {e(bg_col)}; }}</style>',
         *fonts_head(cfg),
     ]
+    if page == "index.html":   # #6 first frame: page colour of the default background + its low-res picture right away
+        img = bg["styles"][bg["style"]].get("image")
+        lo = path(cfg, "tiles") / f"{district}_ui" / f"bg_{img}_lo.webp"
+        tags.append(f'<style>html, body {{ background: {e(bg_col if bg_col.startswith("#") else "#ece6d4")}; }}</style>')
+        if img and lo.exists():   # TF (index.html) takes this exact URL (incl. ?v=) for #bglo
+            tags.append(f'<link rel="preload" as="image" href="tiles/{district}_ui/{lo.name}" fetchpriority="high" data-tf="bglo">')
     return "\n" + "\n".join(tags) + "\n"
 
 
@@ -203,7 +209,7 @@ def parts(cfg: dict[str, Any], district: str, page: str) -> dict[str, str]:
     p = {"head": head(cfg, district, page), "title": html.escape(a["title"]), "tagline": inline(a["tagline"]),
          "made_by": made_by(a), "chip_about": html.escape(a["chip_about"]),
          "chip_label": html.escape(a["chip_about_label"]), "loader_text": html.escape(L["text"]),
-         "loader_delay": str(int(L["show_after_ms"])), "recenter_title": html.escape(cfg["ui"]["recenter"]["title"]), "legal_links": legal_links(cfg)}
+         "loader_pass": str(int(L["pass_ms"])), "recenter_title": html.escape(cfg["ui"]["recenter"]["title"]), "legal_links": legal_links(cfg)}
     if page == "about.html":
         p["about"] = about_body(cfg, district)
     if page in LEGAL:

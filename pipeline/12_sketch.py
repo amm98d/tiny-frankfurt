@@ -5,6 +5,8 @@ projection (mosaic px, 09_life Proj; buildings extruded from building:levels), s
 continue past the map edge. One PNG per style in config sketch.styles (sketch = pencil on paper, atlas = muted
 colour preview, night = dark city with tiny lights), sketch.scale PNG px per mosaic px, edges fade out (alpha).
 Placement for the viewer (web/background.js): bg.json {origin, scale, size} in mosaic px.
+#6 first frame: also a small lossy copy bg_<style>_lo.webp (sketch.lo: 1/factor size, ~50 KB) that the page shows from
+the very first frame (critical path, next to the map preview); the full picture crossfades in after the sharp view.
 """
 from __future__ import annotations
 
@@ -162,12 +164,12 @@ def main() -> int:
         fetch.fetch_osm(session, fcfg, area, False, "sketch_query", "sketch")
     from osm_ground import find_osm
     src = find_osm(path(cfg, "raw") / "osm", area, "sketch")
-    ext = sk["format"]
+    ext, lo = sk["format"], sk["lo"]
     key = hashlib.sha1(json.dumps([sk, origin, size, src.name], sort_keys=True).encode()).hexdigest()[:12]
     meta_p = out_dir / "bg.json"
     names = list(sk["styles"])
     if meta_p.exists() and not args.force and json.loads(meta_p.read_text("utf-8")).get("key") == key \
-            and all((out_dir / f"bg_{n}.{ext}").exists() for n in names) and meta_p.stat().st_mtime > Path(__file__).stat().st_mtime:
+            and all((out_dir / f"bg_{n}.{ext}").exists() and (out_dir / f"bg_{n}_lo.webp").exists() for n in names) and meta_p.stat().st_mtime > Path(__file__).stat().st_mtime:
         print(f"skip {meta_p} (up to date)")
         return 0
     els = poi.load_elements(src, cfg["crs"])
@@ -192,7 +194,14 @@ def main() -> int:
             q.save(dst, optimize=True)
         (out_dir / f"bg_{n}.{'png' if ext == 'webp' else 'webp'}").unlink(missing_ok=True)   # old format
         print(f"  {dst} {png_size[0]}x{png_size[1]} ({dst.stat().st_size / 1e6:.1f} MB)")
-    meta_p.write_text(json.dumps({"key": key, "origin": org.tolist(), "scale": k, "size": list(png_size), "ext": ext}), "utf-8")
+        # low-res copy for the first frame: box-averaged (thin lines turn into faint grey), lossy (it is shown blurred)
+        lo_size = (round(png_size[0] / lo["factor"]), round(png_size[1] / lo["factor"]))
+        lo_dst = out_dir / f"bg_{n}_lo.webp"
+        q.convert("RGBA").resize(lo_size, Image.Resampling.BOX).save(
+            lo_dst, quality=lo["quality"], alpha_quality=lo["alpha_quality"], method=6)
+        print(f"  {lo_dst} {lo_size[0]}x{lo_size[1]} ({lo_dst.stat().st_size / 1e3:.0f} KB)")
+    meta_p.write_text(json.dumps({"key": key, "origin": org.tolist(), "scale": k, "size": list(png_size), "ext": ext,
+                                  "lo_scale": k / lo["factor"]}), "utf-8")
     return 0
 
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import math
 import re
 from pathlib import Path
@@ -167,9 +168,19 @@ def viewer_page_config(cfg: dict[str, Any], district: str, style: str,
             "credits": v["credits"], "credits_link": v.get("credits_link", ""), "max_zoom_pixel_ratio": v["max_zoom_pixel_ratio"],
             "min_pixel_ratio": v["min_pixel_ratio"],
             "gestures": v["gestures"], "ui_background": u["background"],
-            "ui_loader": u["loader"], "ui_intro": u["intro"], "ui_recenter": u["recenter"],
+            "ui_loader": u["loader"], "ui_intro": u["intro"], "ui_recenter": u["recenter"], "ui_layout": u["layout"],
             "dzi_info": {s: dzi_info(path(cfg, "tiles") / f"{district}_{s}" / f"{district}_{s}.dzi") for s in styles},
+            "halo_px": u["progress"]["halo_px"], "bg_info": bg_info(path(cfg, "tiles") / f"{district}_ui" / "bg.json"),
             "v": data_dir_versions(cfg, district), **extra}
+
+
+def bg_info(f: Path) -> dict[str, Any] | None:
+    """#6 first frame: background picture placement (12_sketch bg.json) inlined into config.json, so the page can place
+    the low-res background picture in the first frame without another request."""
+    if not f.exists():
+        return None
+    m = json.loads(f.read_text(encoding="utf-8"))
+    return {k: m[k] for k in ("origin", "scale", "ext", "lo_scale") if k in m}
 
 
 # ---------- #7b cache busting: content hashes for ?v= URLs ----------

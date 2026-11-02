@@ -1669,7 +1669,9 @@ ui:
       touch: {px: 180, bg: "#f6f0df", scale: 10}   # apple-touch-icon: grid x scale on a paper square
   loader:                       # #6 loader v2 (index.html): pixel tram card + low-res preview; no progress bar (owner: felt stuck)
     text: "drawing frankfurt"   # dots are animated after it
-    show_after_ms: 400          # the card fades in only when loading takes this long (fast loads: preview -> map, no card)
+    pass_ms: 1300               # one tram pass across the card (owner: always show it, at least one full pass, not slow)
+    min_passes: 1               # the handoff waits until the tram did this many passes (slow loads: it keeps looping)
+    reduced_show_ms: 600        # prefers-reduced-motion: no tram ride, the card just shows this long (from navigation start)
     first_view_ratio: 1.0       # first view uses the level whose px are >= this many device px (OSD min_pixel_ratio rule):
                                 # coarser than viewer.min_pixel_ratio -> 8 instead of 21 tiles; the glide loads the sharp level
     preview: true               # whole-map preview under the loader (DZI level preview_drop below the first view, pixelated)
@@ -1680,6 +1682,13 @@ ui:
     fade_ms: 350                # loader fade-out
     max_wait_ms: 6000           # hand off anyway this long after navigation start (preview stays under the map)
     extras_after_ms: 2500       # life + background picture wait for the sharp view, at most this long after the handoff
+    bg_lo_wait_ms: 1500         # first frame: the preview waits for the low-res background picture at most this long (both appear together)
+  layout:                       # #6 owner: about box top left (compact), all controls in one column bottom right
+    edge_px: 8                  # distance of the boxes from the screen edge
+    gap_px: 6                   # between buttons / boxes
+    above_credits_px: 10        # control column bottom: this far above the credits line
+    title_max_px: 220           # about box (top left) max width
+    card_w_px: 320              # info card (bottom left) width; narrower when the control column is close (phones)
   recenter:                     # #6 owner: button in the zoom stack (also on phones) + "0" key: back to the exact start view
     title: "back to start"      # tooltip + aria-label
     duration_ms: 700            # one eased move (zoom + centre together)
@@ -1726,6 +1735,7 @@ sketch:
   png_colours: 96               # palette size of the pictures (alpha fade included)
   format: webp                  # webp (lossless, ~15 % smaller) | png. Lower scale was tested: lines get heavy, not worth it
   scale: 0.25                   # PNG px per mosaic px (1 PNG px = 4 map px; shown pixelated)
+  lo: {factor: 6, quality: 55, alpha_quality: 30}   # #6 first frame: bg_<style>_lo.webp = 1/factor size, lossy (~30 KB), shown at once
   level_m: 3.2                  # building height from building:levels ...
   default_height_m: 11          # ... else this
   fade_px: 900                  # last mosaic px before the PNG edge fade out (no hard border)

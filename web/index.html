@@ -5,22 +5,26 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <!--tf:head--><title>tiny frankfurt</title><!--/tf-->
 <style>
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #e6dfcc; font-family: system-ui, sans-serif; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #ece6d4; font-family: system-ui, sans-serif; }
   /* #2: self-hosted pixel fonts (OFL, web/vendor/fonts) */
   @font-face { font-family: "Pixelify Sans"; src: url(vendor/fonts/pixelify-sans.woff2) format("woff2"); font-weight: 400 700; font-display: swap; }
   @font-face { font-family: "Silkscreen"; src: url(vendor/fonts/silkscreen-400.woff2) format("woff2"); font-weight: 400; font-display: swap; }
   @font-face { font-family: "Silkscreen"; src: url(vendor/fonts/silkscreen-700.woff2) format("woff2"); font-weight: 700; font-display: swap; }
   #map { position: fixed; inset: 0; z-index: 1; }   /* above the background layers (z 0) and after #pv (same z) */
   #map, #map * { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
-  #tools { position: fixed; top: max(8px, env(safe-area-inset-top)); left: 8px; z-index: 5; display: flex; gap: 6px; }
+  /* #6 layout (config ui.layout -> CSS vars, set by TF): every control in one column bottom right (life/labels toggles
+     above recenter/+/-), about box top left, info card (labels.js) bottom left */
+  #ctrl { position: fixed; right: var(--tf-edge, 8px); bottom: 30px; z-index: 5; display: flex; flex-direction: column; align-items: flex-end; gap: var(--tf-gap, 6px); }
+  #tools { display: flex; flex-direction: column; align-items: stretch; gap: var(--tf-gap, 6px); }
   #tools button, #zoom button { padding: 3px 8px 4px; border: 2px solid #20232b; border-radius: 0; background: #f6f0df; color: #20232b; box-shadow: 2px 2px 0 rgba(20,22,28,.55);
                   font: 13px/1.15 "Pixelify Sans", ui-monospace, monospace; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
   #tools button:active, #zoom button:active { transform: translate(2px, 2px); box-shadow: none; }
+  #tools button { text-align: left; white-space: nowrap; }
   #tools .dot { display: inline-block; width: 6px; height: 6px; margin-right: 5px; border: 2px solid #20232b; vertical-align: -1px; background: #f6f0df; }
   #tools .on .dot { background: #d8452f; }
   #life, #labelsBtn { display: none; }
   /* #6 zoom buttons bottom right, just above the credits (+/- hidden on touch-only phones, like Google Maps); #home = back to the start view */
-  #zoom { position: fixed; right: 8px; bottom: 30px; z-index: 5; display: flex; flex-direction: column; gap: 6px; }
+  #zoom { display: flex; flex-direction: column; gap: var(--tf-gap, 6px); }
   #zoom button { width: 32px; height: 32px; padding: 0 0 2px; font-size: 22px; line-height: 1; }
   @media (hover: none) and (pointer: coarse) { #zin, #zout { display: none; } }   /* recenter (#home) stays: phones have no "0" key */
   #credits { position: fixed; right: 4px; bottom: max(2px, env(safe-area-inset-bottom)); z-index: 5; max-width: 90vw;
@@ -33,15 +37,16 @@
          font: calc(13px * var(--tf-bs, 1))/calc(1.35 * var(--tf-lh, 1)) var(--tf-body, "Pixelify Sans", ui-monospace, monospace);
          font-size: round(calc(13px * var(--tf-bs, 1)), var(--tf-snap, .01px)); letter-spacing: var(--tf-ls, 0); }  /* body font vars: see about.html */
   .box a { color: inherit; }
-  #title { left: 8px; bottom: max(8px, env(safe-area-inset-bottom)); max-width: calc(100vw - 16px); padding: 5px 8px 6px; }
+  #title { left: var(--tf-edge, 8px); top: max(var(--tf-edge, 8px), env(safe-area-inset-top)); max-width: min(var(--tf-title-max, 220px), calc(100vw - 16px)); padding: 4px 7px 5px; }
   #title .hd { display: flex; align-items: center; gap: 10px; }
   #title .nm { flex: 1; font: 700 15px/1 "Pixelify Sans", ui-monospace, monospace; letter-spacing: .01em; text-decoration: none; white-space: nowrap; }
   #title .q { display: grid; place-items: center; flex: none; width: 18px; height: 18px; background: #20232b; color: #f6f0df; text-decoration: none;
               font: 700 12px/1 "Silkscreen", ui-monospace, monospace; }
   #title .q:active { transform: translate(1px, 1px); }
-  #title .tag, #title .by { display: block; margin-top: 3px; color: #6b6a66; white-space: nowrap; }
+  #title .tag { display: none; }   /* #6 layout: compact box; the tagline lives on the about page */
+  #title .by { display: block; margin-top: 3px; color: #6b6a66; white-space: nowrap; }
   #title .by:empty { display: none; }
-  #title .lg b { font-weight: inherit; }
+  #title .lg { display: block; margin-top: 1px; } #title .lg b { display: none; }   /* legal links: own line */
   #title .lg a { text-decoration-color: rgba(107,106,102,.5); }   /* #7 impressum · datenschutz (small, after "made by") */
   #prog { top: max(8px, env(safe-area-inset-top)); right: 8px; display: flex; gap: 8px; align-items: center; padding: 5px 8px 5px 6px; }
   #prog[hidden] { display: none; }
@@ -54,13 +59,13 @@
   #prog .bar i { display: block; height: 100%; background: #d8452f; min-width: 2px; }
   @media (max-width: 600px) {   /* phones: compact; the tagline stays on the about page */
     .box { font-size: calc(11px * var(--tf-bs, 1)); font-size: round(calc(11px * var(--tf-bs, 1)), var(--tf-snap, .01px)); }
-    #title { padding: 3px 4px 4px 6px; } #title .nm { font-size: 13px; } #title .tag { display: none; } #title .by { margin-top: 2px; }
-    #title .lg { display: block; margin-top: 1px; } #title .lg b { display: none; }   /* #7: legal links on their own line */
+    #title { padding: 3px 4px 4px 6px; } #title .nm { font-size: 13px; } #title .by { margin-top: 2px; }
     #prog { padding: 3px 6px 4px 4px; gap: 6px; } #prog .bar { margin-top: 3px; height: 5px; }
   }
   /* #6 loader v2 (owner: the progress bar felt stuck at the end). An endless little pixel tram (CSS transform only, so it
-     keeps moving while the page is busy) + "drawing frankfurt...". The card only shows when loading takes a while
-     (animation delay = ui.loader.show_after_ms). The paper backdrop clears as soon as the preview (#pv) is there. */
+     keeps moving while the page is busy) + "drawing frankfurt...". Always shown; the handoff waits for at least
+     ui.loader.min_passes tram passes (pass = ui.loader.pass_ms). The paper backdrop clears as soon as the first frame
+     (preview #pv + low-res background picture, both with the soft map edge) is there. */
   #loader { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background-color: var(--tf-bg, #ece6d4);
             transition: opacity .35s ease, background-color .35s ease; pointer-events: none; }
   #loader.pv { background-color: transparent; }
@@ -70,7 +75,7 @@
   #loader .nm { font: 700 15px/1 "Pixelify Sans", ui-monospace, monospace; letter-spacing: .02em; }
   #loader .scene { position: relative; width: 120px; height: 32px; overflow: hidden; }
   #loader .scene svg { position: absolute; left: 0; top: 0; display: block; shape-rendering: crispEdges; }
-  #loader .scene .tram { top: 14px; will-change: transform; animation: tf-tram 3.2s steps(76, end) infinite; }
+  #loader .scene .tram { top: 14px; will-change: transform; animation: tf-tram 1.3s steps(76, end) infinite; }
   #loader .tx { font: 12px/1 "Pixelify Sans", ui-monospace, monospace; color: #6b6a66; }
   #loader .dots { display: inline-block; width: 3ch; overflow: hidden; vertical-align: bottom; text-align: left; animation: tf-dots 1.6s steps(4, jump-none) infinite; }
   @keyframes tf-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
@@ -79,7 +84,10 @@
   @media (prefers-reduced-motion: reduce) { #loader .scene .tram { animation: none; transform: translateX(44px); } #loader .dots { animation: none; } }
   /* loader v2: low-res preview of the whole map (a few KB: the DZI level ui.loader.preview_drop below the first view),
      pixelated, under the map at the first view's place; follows the map until the sharp view is loaded, then fades */
-  #pv { position: fixed; left: 0; top: 0; z-index: 1; pointer-events: none; transform-origin: 0 0; transition: opacity .5s ease; }
+  #pvw { position: fixed; inset: 0; z-index: 1; pointer-events: none; overflow: hidden; }   /* holds #pv, carries the edge mask */
+  #pv { position: absolute; left: 0; top: 0; transform-origin: 0 0; transition: opacity .5s ease; }
+  /* #6 first frame: low-res background picture (12_sketch bg_<style>_lo.webp), smooth (it is faint), under the map */
+  #bglo { position: fixed; left: 0; top: 0; z-index: 0; pointer-events: none; transform-origin: 0 0; transition: opacity .3s ease; }
   #pv img { position: absolute; display: block; image-rendering: pixelated; }
   #pv.gone { opacity: 0; }
 </style>
@@ -96,11 +104,40 @@ window.TF = (() => {
   T.sharp = new Promise(r => { T.markSharp = r; });   // later: sharp view loaded (or a cap) -> life, background picture
   T.osdLoaded = () => { T.osd = true; T.mark("osd_script"); };
   const whenBody = f => document.getElementById("map") ? f() : addEventListener("DOMContentLoaded", f);
+  // #6 first frame: soft map edge from the very first frame. One CSS mask (halo_px ramp on all 4 sides) on the map, the
+  // preview wrapper and the life canvas; T.place(x, y, w, h) = map rect in CSS px moves the masks + low-res background.
+  T.masked = []; T.lo = null; T.rect = null; let mask = "", placed = "";
+  T.maskEl = el => { if (!mask || T.masked.includes(el)) return;
+    Object.assign(el.style, { maskImage: mask, webkitMaskImage: mask, maskComposite: "intersect", webkitMaskComposite: "source-in",
+                              maskRepeat: "no-repeat", webkitMaskRepeat: "no-repeat" });
+    T.masked.push(el); placed = ""; if (T.rect) T.place(...T.rect); };
+  T.place = (x, y, w, h) => {
+    T.rect = [x, y, w, h];
+    const k = `${x}|${y}|${w}|${h}`; if (k === placed) return; placed = k;
+    for (const el of T.masked) { el.style.maskPosition = el.style.webkitMaskPosition = `${x}px ${y}px`;
+                                 el.style.maskSize = el.style.webkitMaskSize = `${w}px ${h}px`; }
+    if (T.lo) { const s = w / T.lo.w, o = T.lo.origin;
+      T.lo.el.style.transform = `translate(${x + o[0] * s}px,${y + o[1] * s}px) scale(${s / T.lo.scale})`; }
+  };
   T.cfg = fetch("config.json").then(r => r.json()).then(cfg => {
     const style = T.style = cfg.styles.includes(q.get("style")) ? q.get("style") : cfg.style;
     const url = (cfg.dzi || {})[style] || `tiles/${cfg.district}_${style}/${cfg.district}_${style}.dzi`;
     const D = (cfg.dzi_info || {})[style], IN = cfg.ui_intro, LD = cfg.ui_loader;
     T.mark("config");
+    const UL = cfg.ui_layout;
+    if (UL) for (const [k, v] of [["--tf-edge", UL.edge_px], ["--tf-gap", UL.gap_px], ["--tf-title-max", UL.title_max_px]])
+      if (v != null) document.documentElement.style.setProperty(k, v + "px");
+    // background style (?bg=) colour from the start (before: plain paper until the deferred background.js ran)
+    const B = cfg.ui_background, bgName = T.bgName = B && B.styles[q.get("bg")] ? q.get("bg") : B && B.style, S = B && B.styles[bgName];
+    if (S) {
+      const hex = S.bg.startsWith("#"), st = document.createElement("style");
+      st.textContent = `html{background:${hex ? S.bg : "#ece6d4"}}body{background:${S.dots ? `${S.bg} radial-gradient(${S.dots} 1px, transparent 1.2px) 0 0 / 8px 8px` : S.bg};background-attachment:fixed}` +
+                       `#loader{--tf-bg:${hex ? S.bg : "transparent"}}`;
+      document.head.append(st);
+    }
+    const h = cfg.halo_px || 0, ramp = d => `linear-gradient(to ${d}, transparent, #000 ${h}px, #000 calc(100% - ${h}px), transparent)`;
+    if (h) mask = `${ramp("right")}, ${ramp("bottom")}`;
+    whenBody(() => T.maskEl(document.getElementById("map")));
     if (!D) return cfg;
     const base = url.replace(/\.dzi$/, "_files/");
     T.source = { Image: { xmlns: "http://schemas.microsoft.com/deepzoom/2008", Url: base, Format: D.fmt, Overlap: D.overlap,
@@ -125,32 +162,69 @@ window.TF = (() => {
       T.imgs.push(im);
       return im;
     };
+    T.place((cw - zw) / 2, (ch - zh) / 2, zw, zh);   // first view's map rect (OSD opens there; then update-viewport)
+    // (0) #6 first frame: low-res background picture (~50 KB), fetched next to the preview; both appear together
+    const BI = cfg.bg_info, ver = (cfg.v || {})[`tiles/${cfg.district}_ui`];
+    let lo = null;
+    if (S && S.image && BI && BI.lo_scale) {
+      lo = new Image(); lo.id = "bglo"; lo.alt = ""; lo.setAttribute("aria-hidden", "true"); lo.fetchPriority = "high";
+      const url = `tiles/${cfg.district}_ui/bg_${S.image}_lo.webp`, pre = document.querySelector('link[data-tf="bglo"]');
+      lo.src = pre && pre.getAttribute("href").split("?")[0] === url ? pre.href : url + (ver ? `?v=${ver}` : "");   // preloaded by pages.py
+      T.lo = { el: lo, w: D.w, origin: BI.origin, scale: BI.lo_scale }; T.place(...T.rect);
+    }
+    // first frame = preview + low-res background (or the cap ui.loader.bg_lo_wait_ms after the preview), shown together;
+    // the loader backdrop then fades away. A background picture that comes later fades in.
+    let need = 0, shown = false;
+    const show = () => whenBody(() => {
+      if (shown) return; shown = true;
+      if (lo && lo.complete && lo.naturalWidth) document.body.prepend(lo);
+      if (T.pv && !T.done) { document.getElementById("map").before(T.pv.wrap); T.mark("preview"); }
+      T.mark("first_frame");
+      if (T.startTiles) T.startTiles();
+      const ld = document.getElementById("loader"); if (ld) ld.classList.add("pv");
+    });
+    const part = () => { if (--need <= 0) show(); };
+    if (lo) {
+      need++;
+      lo.onload = () => { T.mark("bg_lo");
+        if (shown && !lo.isConnected) { lo.style.opacity = 0; whenBody(() => { document.body.prepend(lo);
+          requestAnimationFrame(() => requestAnimationFrame(() => { lo.style.opacity = 1; })); }); }
+        (lo.decode ? lo.decode() : Promise.resolve()).catch(() => 0).then(part); };
+      lo.onerror = () => { T.lo = null; part(); };
+    }
     // (1) preview: the whole map at a low level (1-2 tiles, ~10-40 KB), pixelated, where the first view will be
     const pl = lv - (LD.preview_drop ?? 2);
     if (LD.preview && pl >= 0 && pl < lv) {
-      const g = grid(pl), box = document.createElement("div");
-      T.pvLevel = pl; T.pv = { el: box, w: g.w };
-      box.id = "pv"; box.setAttribute("aria-hidden", "true");
+      const g = grid(pl), box = document.createElement("div"), wrap = document.createElement("div");
+      T.pvLevel = pl; T.pv = { el: box, wrap, w: g.w };
+      wrap.id = "pvw"; wrap.setAttribute("aria-hidden", "true"); wrap.append(box);
+      box.id = "pv";
       box.style.cssText = `width:${g.w}px;height:${g.h}px;transform:translate(${(cw - zw) / 2}px,${(ch - zh) / 2}px) scale(${zw / g.w})`;
+      T.maskEl(wrap);
+      need++;
       let n = 0;
       for (let y = 0; y < g.rows; y++) for (let x = 0; x < g.cols; x++) {
         const im = load(pl, x, y, e => {
           if (e.type === "error") im.remove();
           if (++n < g.cols * g.rows) return;
-          whenBody(() => { if (T.done) return;
-            document.getElementById("map").before(box); T.mark("preview");
-            const ld = document.getElementById("loader"); if (ld) ld.classList.add("pv"); });
+          setTimeout(show, LD.bg_lo_wait_ms ?? 1500);   // never wait long for the background picture
+          part();
         });
         im.alt = "";
         im.style.left = x * D.tile - (x ? D.overlap : 0) + "px"; im.style.top = y * D.tile - (y ? D.overlap : 0) + "px";
         box.append(im);
       }
     }
-    // (2) first view: every tile of level lv (OSD asks for the same URLs and gets them from the memory cache)
+    if (!need) show();
+    // (2) first view: every tile of level lv (OSD asks for the same URLs and gets them from the memory cache). They start
+    // once the first frame is up (or the bg_lo_wait_ms cap), so on slow links the small first-frame files come first.
     const g = grid(lv);
     T.tiles = g.cols * g.rows;
-    for (let y = 0; y < g.rows; y++) for (let x = 0; x < g.cols; x++)
-      load(lv, x, y, () => { if (++T.got === T.tiles) T.mark("tiles"); });
+    let started = false;
+    T.startTiles = () => { if (started) return; started = true;
+      for (let y = 0; y < g.rows; y++) for (let x = 0; x < g.cols; x++)
+        load(lv, x, y, () => { if (++T.got === T.tiles) T.mark("tiles"); }); };
+    if (shown) T.startTiles(); else setTimeout(T.startTiles, LD.bg_lo_wait_ms ?? 1500);
     return cfg;
   });
   return T;
@@ -158,14 +232,14 @@ window.TF = (() => {
 </script>
 </head>
 <body>
-<div id="loader" role="status" aria-live="polite"><div class="card" style="animation-delay:<!--tf:loader_delay-->400<!--/tf-->ms"><span class="nm"><!--tf:title-->tiny frankfurt<!--/tf--></span><span class="scene"><svg width="120" height="32" viewBox="0 0 60 16" aria-hidden="true"><g fill="#cdc3ab"><rect x="3" y="7" width="5" height="7"/><rect x="9" y="3" width="3" height="11"/><rect x="10" y="1" width="1" height="2"/><rect x="13" y="10" width="7" height="4"/><rect x="21" y="6" width="3" height="8"/><rect x="22" y="3" width="1" height="3"/><rect x="25" y="9" width="8" height="5"/><rect x="34" y="5" width="4" height="9"/><rect x="39" y="1" width="4" height="13"/><rect x="40" y="0" width="2" height="1"/><rect x="44" y="8" width="6" height="6"/><rect x="51" y="4" width="3" height="10"/><rect x="55" y="10" width="5" height="4"/></g><rect y="14" width="60" height="1" fill="#20232b"/><path d="M1 15h1v1h-1zM5 15h1v1h-1zM9 15h1v1h-1zM13 15h1v1h-1zM17 15h1v1h-1zM21 15h1v1h-1zM25 15h1v1h-1zM29 15h1v1h-1zM33 15h1v1h-1zM37 15h1v1h-1zM41 15h1v1h-1zM45 15h1v1h-1zM49 15h1v1h-1zM53 15h1v1h-1zM57 15h1v1h-1z" fill="#9d937b"/></svg><svg class="tram" width="32" height="14" viewBox="0 0 16 7" aria-hidden="true"><rect x="7" y="0" width="3" height="1" fill="#20232b"/><rect x="0" y="1" width="16" height="5" fill="#20232b"/><rect x="1" y="2" width="14" height="3" fill="#d8452f"/><path d="M2 2h2v1h-2zM5 2h2v1h-2zM9 2h2v1h-2zM12 2h2v1h-2z" fill="#f6f0df"/><rect x="7" y="2" width="1" height="3" fill="#20232b"/><path d="M2 6h2v1h-2zM12 6h2v1h-2z" fill="#20232b"/></svg></span><span class="tx"><!--tf:loader_text-->drawing frankfurt<!--/tf--><span class="dots">...</span></span></div></div>
+<div id="loader" role="status" aria-live="polite"><div class="card"><span class="nm"><!--tf:title-->tiny frankfurt<!--/tf--></span><span class="scene"><svg width="120" height="32" viewBox="0 0 60 16" aria-hidden="true"><g fill="#cdc3ab"><rect x="3" y="7" width="5" height="7"/><rect x="9" y="3" width="3" height="11"/><rect x="10" y="1" width="1" height="2"/><rect x="13" y="10" width="7" height="4"/><rect x="21" y="6" width="3" height="8"/><rect x="22" y="3" width="1" height="3"/><rect x="25" y="9" width="8" height="5"/><rect x="34" y="5" width="4" height="9"/><rect x="39" y="1" width="4" height="13"/><rect x="40" y="0" width="2" height="1"/><rect x="44" y="8" width="6" height="6"/><rect x="51" y="4" width="3" height="10"/><rect x="55" y="10" width="5" height="4"/></g><rect y="14" width="60" height="1" fill="#20232b"/><path d="M1 15h1v1h-1zM5 15h1v1h-1zM9 15h1v1h-1zM13 15h1v1h-1zM17 15h1v1h-1zM21 15h1v1h-1zM25 15h1v1h-1zM29 15h1v1h-1zM33 15h1v1h-1zM37 15h1v1h-1zM41 15h1v1h-1zM45 15h1v1h-1zM49 15h1v1h-1zM53 15h1v1h-1zM57 15h1v1h-1z" fill="#9d937b"/></svg><svg class="tram" style="animation-duration:<!--tf:loader_pass-->1300<!--/tf-->ms" width="32" height="14" viewBox="0 0 16 7" aria-hidden="true"><rect x="7" y="0" width="3" height="1" fill="#20232b"/><rect x="0" y="1" width="16" height="5" fill="#20232b"/><rect x="1" y="2" width="14" height="3" fill="#d8452f"/><path d="M2 2h2v1h-2zM5 2h2v1h-2zM9 2h2v1h-2zM12 2h2v1h-2z" fill="#f6f0df"/><rect x="7" y="2" width="1" height="3" fill="#20232b"/><path d="M2 6h2v1h-2zM12 6h2v1h-2z" fill="#20232b"/></svg></span><span class="tx"><!--tf:loader_text-->drawing frankfurt<!--/tf--><span class="dots">...</span></span></div></div>
 <div id="map"></div>
 <link rel="preload" href="vendor/fonts/pixelify-sans.woff2" as="font" type="font/woff2" crossorigin>
-<div id="tools">
+<div id="ctrl"><div id="tools">
 <button id="life" title="animated street life on/off"></button>
 <button id="labelsBtn" title="map labels on/off"></button>
 </div>
-<div id="zoom"><button id="home" title="<!--tf:recenter_title-->back to start<!--/tf-->" aria-label="<!--tf:recenter_title-->back to start<!--/tf-->"><svg width="18" height="18" viewBox="0 0 9 9" aria-hidden="true" style="display:block;margin:auto;shape-rendering:crispEdges"><path d="M4 0h1v2h-1zM4 7h1v2h-1zM0 4h2v1h-2zM7 4h2v1h-2zM2 2h5v1h-5zM2 6h5v1h-5zM2 3h1v3h-1zM6 3h1v3h-1zM4 4h1v1h-1z" fill="currentColor"/></svg></button><button id="zin" title="zoom in (+)" aria-label="zoom in">+</button><button id="zout" title="zoom out (-)" aria-label="zoom out">&minus;</button></div>
+<div id="zoom"><button id="home" title="<!--tf:recenter_title-->back to start<!--/tf-->" aria-label="<!--tf:recenter_title-->back to start<!--/tf-->"><svg width="18" height="18" viewBox="0 0 9 9" aria-hidden="true" style="display:block;margin:auto;shape-rendering:crispEdges"><path d="M4 0h1v2h-1zM4 7h1v2h-1zM0 4h2v1h-2zM7 4h2v1h-2zM2 2h5v1h-5zM2 6h5v1h-5zM2 3h1v3h-1zM6 3h1v3h-1zM4 4h1v1h-1z" fill="currentColor"/></svg></button><button id="zin" title="zoom in (+)" aria-label="zoom in">+</button><button id="zout" title="zoom out (-)" aria-label="zoom out">&minus;</button></div></div>
 <div id="credits"></div>
 <div id="title" class="box"><div class="hd"><a class="nm" href="about.html"><!--tf:title-->tiny frankfurt<!--/tf--></a><a class="q" href="about.html" title="<!--tf:chip_label-->about<!--/tf-->" aria-label="<!--tf:chip_label-->about<!--/tf-->"><!--tf:chip_about-->?<!--/tf--></a></div><span class="tag"><!--tf:tagline-->Frankfurt as a tiny pixel-art city, square by square.<!--/tf--></span><span class="by"><!--tf:made_by--><!--/tf--><span class="lg"><b> · </b><!--tf:legal_links--><a href="impressum.html">impressum</a> · <a href="datenschutz.html">datenschutz</a><!--/tf--></span></span></div>
 <div id="prog" class="box" hidden><canvas></canvas><span class="pt"><span class="ln"></span><span class="ln2"></span><span class="ln3"></span><span class="bar"><i></i></span></span></div>
@@ -295,16 +369,20 @@ addEventListener("DOMContentLoaded", async () => {
     else return;
     e.preventDefault();
   });
-  // zoom buttons sit just above the credits (which wrap on narrow screens); the title card (bottom left) moves up above
-  // the credits only when they would touch it (phones: the credits wrap and reach the left edge)
+  // #6 layout (config ui.layout): the control column sits just above the credits (which wrap on narrow screens). The
+  // info card (labels.js, bottom left) gets its room as CSS vars: above the credits when they reach under it, and never
+  // wider than the space left of the control column.
+  const UL = cfg.ui_layout || {}, edge = UL.edge_px ?? 8, gap = UL.gap_px ?? 6;
   const place = () => {
-    const cr = document.getElementById("credits"), tc = document.getElementById("title"), gap = 6;
-    document.getElementById("zoom").style.bottom = cr.offsetHeight + 10 + "px";
-    tc.style.bottom = "";
-    const c = cr.getBoundingClientRect(), t = tc.getBoundingClientRect();
-    if (t.right + gap > c.left && t.bottom + gap > c.top) tc.style.bottom = innerHeight - c.top + gap + "px";
+    const cr = document.getElementById("credits"), ctrl = document.getElementById("ctrl"), rs = document.documentElement.style;
+    ctrl.style.bottom = cr.offsetHeight + (UL.above_credits_px ?? 10) + "px";
+    const c = cr.getBoundingClientRect(), k = ctrl.getBoundingClientRect();
+    const w = Math.max(0, Math.min(UL.card_w_px ?? 320, (k.width ? k.left : innerWidth) - gap - edge));
+    rs.setProperty("--tf-card-w", w + "px");
+    rs.setProperty("--tf-card-b", (c.width && c.left < edge + w + gap ? innerHeight - c.top + gap : Math.max(edge, innerHeight - c.bottom + gap)) + "px");
   };
   place(); addEventListener("resize", place); document.fonts.ready.then(place);
+  if (window.ResizeObserver) { const ro = new ResizeObserver(() => place()); ro.observe(document.getElementById("credits")); ro.observe(document.getElementById("ctrl")); }
 
   // ?at=x,y,s = centre on map px (x, y) at s screen px per map px (shareable view, headless checks)
   const at = (params.get("at") || "").split(",").map(Number);
@@ -342,18 +420,31 @@ addEventListener("DOMContentLoaded", async () => {
   const startGlide = () => { if (glide) flyHome(IN.duration_ms, () => { glide = false; document.body.dataset.intro = "done"; }); };
   window.tinyHome = () => { glide = false; flyHome(reduced ? 1 : cfg.ui_recenter.duration_ms); };
   const ti0 = () => viewer.world.getItemAt(0);
-  // preview (#pv, TF in <head>) follows the map until the sharp view is loaded, then fades out
-  const pvSync = () => {
-    const ti = ti0(); if (!TF.pv || !ti) return;
-    const a = ti.imageToViewerElementCoordinates(new P(0, 0)), b = ti.imageToViewerElementCoordinates(new P(ti.source.dimensions.x, 0));
-    TF.pv.el.style.transform = `translate(${a.x}px,${a.y}px) scale(${(b.x - a.x) / TF.pv.w})`;
+  // soft map edge (masks) + low-res background picture follow the map (TF.place); the preview (#pv, TF in <head>) too,
+  // until the sharp view is loaded, then it fades out
+  const edgeSync = () => {
+    const ti = ti0(); if (!ti) return;
+    const a = ti.imageToViewerElementCoordinates(new P(0, 0)), b = ti.imageToViewerElementCoordinates(ti.source.dimensions);
+    TF.place(a.x, a.y, b.x - a.x, b.y - a.y);
+    if (TF.pv) TF.pv.el.style.transform = `translate(${a.x}px,${a.y}px) scale(${(b.x - a.x) / TF.pv.w})`;
   };
-  viewer.addHandler("update-viewport", pvSync);
-  const pvDrop = () => { if (!TF.pv) return; const el = TF.pv.el; TF.pv = null; viewer.removeHandler("update-viewport", pvSync);
-    el.classList.add("gone"); setTimeout(() => el.remove(), 600); };
+  viewer.addHandler("update-viewport", edgeSync);
+  const pvDrop = () => { if (!TF.pv) return; const { el, wrap } = TF.pv; TF.pv = null;
+    el.classList.add("gone"); setTimeout(() => { wrap.remove(); TF.masked = TF.masked.filter(m => m !== wrap); }, 600); };
   let lv0 = null;   // the source's own min/max level (pinned to TF.level for the first view)
   const sharp = () => { TF.mark("sharp"); pvDrop(); TF.markSharp(); };
+  // #6 owner: the loader always shows and the tram finishes at least min_passes passes before the handoff
+  // (reduced motion: no ride, the card shows reduced_show_ms from navigation start)
+  let pending = false;
   const hideLoader = () => {
+    if (hidden || pending) return;
+    pending = true;
+    const tram = loaderEl.querySelector(".tram"), an = !reduced && tram && tram.getAnimations ? tram.getAnimations()[0] : null;
+    const left = reduced ? (LD.reduced_show_ms || 0) - performance.now()
+      : an && an.currentTime != null ? (LD.pass_ms || 0) * (LD.min_passes ?? 1) - an.currentTime : 0;
+    if (left > 0) setTimeout(doHide, left); else doHide();
+  };
+  const doHide = () => {
     if (hidden) return;
     hidden = true; TF.done = true; TF.mark("handoff");
     const ti = ti0();
@@ -383,7 +474,7 @@ addEventListener("DOMContentLoaded", async () => {
     TF.mark("osd_open");
     if (glide) vp.zoomTo(vp.getHomeZoom() * IN.start_zoom, null, true);
     const ti = ti0();
-    pvSync();
+    edgeSync();
     if (TF.level == null || !TF.tiles) {   // ?at= or no inline DZI: old rule (whole view loaded)
       if (ti.getFullyLoaded()) hideLoader(); else ti.addHandler("fully-loaded-change", e => { if (e.fullyLoaded) hideLoader(); });
       return;
