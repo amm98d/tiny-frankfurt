@@ -112,7 +112,7 @@ Numbering (owner request 2026-11-02): plain numbers #1, #2, … in the order the
   - OSD 6.1.1 vendored in `web/vendor/` (+ licence). `07_serve.py --district pilot` serves web/ + tiles, one port per style (config `viewer.ports`: B 8001, F 8002, host 127.0.0.1); `?style=X` overrides; tap the label = switch style keeping the view. Pixelated zoom (no smoothing, max 4×), credits bottom right.
   - Phone access: host `0.0.0.0` needs a firewall rule / tunnel → owner decides.
 - T53 `→ #11` AI — `pipeline/qa_contact_sheet.py` + seam score. deps: T50
-- T54 `→ #13` AI — Animated street life (later, owner idea 2026-11-01): moving cars on OSM roads, trams on tram tracks, boats on the Main, walking people — small pixel sprites drawn as an overlay in the viewer (canvas on top of OpenSeadragon, positions projected with common.render_frame math), not baked into tiles. deps: T52, T39
+- T54 `→ #9` AI — Animated street life (later, owner idea 2026-11-01): moving cars on OSM roads, trams on tram tracks, boats on the Main, walking people — small pixel sprites drawn as an overlay in the viewer (canvas on top of OpenSeadragon, positions projected with common.render_frame math), not baked into tiles. deps: T52, T39
   - Owner idea 2026-11-02: animated water. AI draws faint white streaks on the river; animate moving highlights/streaks as a viewer overlay on the OSM water mask (keep baked streaks subtle so they don't clash).
 - T55 `done` AI — Google 3D tiles colour test, part A: fetch Google Photorealistic 3D Tiles for 1 square (x21_y15), render them with our frozen camera to an aligned colour image (`pipeline/google_tiles.py`, `pipeline/blender/render_google.py`). Key in `.secrets/google_maps_key.txt` (gitignored). Owner set quotas: 30 root req/day, 20k renderer req/day. deps: T39
   - Note: `google_tiles.py --tiles x21_y15` -> out/google/<id>.png, _depth.exr (Depth.Z like ours), _overlay.png, _align.json, _preview.png. 1571 leaf tiles (finest = geomErr 2.0 m), cached in data/google/. ECEF -> ITRF2020@2026.8 -> ETRF2000 -> UTM32 + GCG2016, minus terrain from LoD2 base heights (we flatten); + 0.38 m constant shift (config `google.shift_m`). Align 0.16 px global; local height windows up to ~±4 px.
@@ -149,9 +149,9 @@ Numbering (owner request 2026-11-02): plain numbers #1, #2, … in the order the
 - T5F `dropped (Modal is 20× faster)` AI — Speed test: Qwen-Image-Edit Q2_K vs Q3_K_M on the T5C crops (s/tile + side-by-side for owner). deps: T5D
 - T5G `dropped (Modal is 20× faster)` AI — Overlap test: smaller tile overlap on pilot, measure tile count saved + seam score, show owner. deps: T5D
 - T5H `done (owner added card, spend limit $1)` H — Owner adds a card on Modal + spending limit (EUR 10); unblocks T5E. deps: -
-- T5I `→ #4` AI — Train style LoRA on Modal (example pairs from best AI outputs; owner approves pairs first). deps: T5E, T5H
-- T5J `→ #4` AI — Pilot AI map again with the LoRA; owner compares. deps: T5I
-- T5K `→ #6` AI — Full-city run (data, render, Z4b, AI redraw on PC + Modal, stitch, tile). deps: T5J
+- T5I `→ #6` AI — Train style LoRA on Modal (example pairs from best AI outputs; owner approves pairs first). deps: T5E, T5H
+- T5J `→ #6` AI — Pilot AI map again with the LoRA; owner compares. deps: T5I
+- T5K `→ #10` AI — Full-city run (data, render, Z4b, AI redraw on PC + Modal, stitch, tile). deps: T5J
 - T5L `done` AI — Style `AIC` "AI-C: AI sharpness + Z4b colours": AI map's lines/detail recoloured with Z4b's colours (owner: AI too white, Z4b/G feel like Frankfurt). No new AI run. deps: T5D
   - `pipeline/05c_ai_recolour.py --district pilot` (config `ai_recolour`, ~26 s) -> `out/mosaic/pilot_AIC.tif` + `pilot_AIC2.tif` (a bit more vivid) -> `06_tile.py`; ports 8010 / 8011. Preview `out/qa/aic_preview_pilot.png` (Z4b | AI | AIC | AIC2, 2x nearest).
   - Method (picked from 3 on crops): AI image cut into flat-colour regions (quantized Oklab + pyvips labelregions); each region gets Z4b's median colour, AI's lightness detail on top; small regions (lines, windows) take neighbours' colour; AI water kept. Lab high-pass and guided filter gave colour smears + dark halos at the river.
