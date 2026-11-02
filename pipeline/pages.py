@@ -19,6 +19,8 @@ from typing import Any
 from common import file_hash, path
 
 MARK = re.compile(r"<!--tf:(\w+)-->.*?<!--/tf-->", re.S)
+# a mark inside an attribute value (title="...", style="...") is replaced by the bare value (a comment there is literal text)
+ATTR_MARK = re.compile(r"(=\"[^\"<>]*)<!--tf:(\w+)-->[^\"]*?<!--/tf-->")
 PAGES = ("index.html", "about.html", "impressum.html", "datenschutz.html")
 LEGAL = {"impressum.html": "impressum", "datenschutz.html": "datenschutz"}   # page -> ui.legal.pages key
 REF = re.compile(r"""((?:src|href)=")([^"#?:]+)(")|(url\()([^)"'?:]+)(\))""")   # local refs only (no scheme, no query yet)
@@ -201,7 +203,7 @@ def parts(cfg: dict[str, Any], district: str, page: str) -> dict[str, str]:
     p = {"head": head(cfg, district, page), "title": html.escape(a["title"]), "tagline": inline(a["tagline"]),
          "made_by": made_by(a), "chip_about": html.escape(a["chip_about"]),
          "chip_label": html.escape(a["chip_about_label"]), "loader_text": html.escape(L["text"]),
-         "loader_cells": "<i></i>" * int(L["cells"]), "legal_links": legal_links(cfg)}
+         "loader_delay": str(int(L["show_after_ms"])), "recenter_title": html.escape(cfg["ui"]["recenter"]["title"]), "legal_links": legal_links(cfg)}
     if page == "about.html":
         p["about"] = about_body(cfg, district)
     if page in LEGAL:
@@ -212,5 +214,6 @@ def parts(cfg: dict[str, Any], district: str, page: str) -> dict[str, str]:
 def render_page(cfg: dict[str, Any], district: str, page: str) -> str:
     src = (path(cfg, "web") / page).read_text(encoding="utf-8")
     P = parts(cfg, district, page)
-    out = MARK.sub(lambda m: f"<!--tf:{m[1]}-->{P[m[1]]}<!--/tf-->" if m[1] in P else m[0], src)
+    out = ATTR_MARK.sub(lambda m: m[1] + P[m[2]] if m[2] in P else m[0], src)
+    out = MARK.sub(lambda m: f"<!--tf:{m[1]}-->{P[m[1]]}<!--/tf-->" if m[1] in P else m[0], out)
     return version_refs(cfg, out)

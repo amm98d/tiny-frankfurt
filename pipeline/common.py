@@ -167,7 +167,7 @@ def viewer_page_config(cfg: dict[str, Any], district: str, style: str,
             "credits": v["credits"], "credits_link": v.get("credits_link", ""), "max_zoom_pixel_ratio": v["max_zoom_pixel_ratio"],
             "min_pixel_ratio": v["min_pixel_ratio"],
             "gestures": v["gestures"], "ui_background": u["background"],
-            "ui_loader": u["loader"], "ui_intro": u["intro"],
+            "ui_loader": u["loader"], "ui_intro": u["intro"], "ui_recenter": u["recenter"],
             "dzi_info": {s: dzi_info(path(cfg, "tiles") / f"{district}_{s}" / f"{district}_{s}.dzi") for s in styles},
             "v": data_dir_versions(cfg, district), **extra}
 

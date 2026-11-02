@@ -1517,7 +1517,8 @@ ui:
   progress:
     # #6 owner: must read as "work in progress, grows over time", never as "still loading"
     line: "work in progress"
-    line2: "{done} of {total} squares · more added over time"   # 2nd, smaller line (desktop only)
+    line2: "{done} of {total} squares"   # 2nd, smaller line (desktop only)
+    line3: "more added over time"        # 3rd, smallest muted line (desktop only; own line keeps the chip narrow)
     line_phone: "work in progress"   # phone: compact progress chip (one line)
     sub: "Frankfurt, square by square. More coming soon."
     soon: "coming soon"
@@ -1666,17 +1667,26 @@ ui:
       colours: {k: "#20232b", r: "#d8452f", o: "#e9a24a", w: "#f6f0df"}
       sizes: [16, 32, 48]       # favicon.ico + icon-<n>.png (integer nearest scale of the grid)
       touch: {px: 180, bg: "#f6f0df", scale: 10}   # apple-touch-icon: grid x scale on a paper square
-  loader:                       # shown from the first byte until the first map view is drawn (CSS in index.html)
-    text: "drawing frankfurt…"
-    cells: 7                    # fill with real progress (map script + first-view tiles, TF in index.html <head>); last = map drawn
-    script_weight: 4            # the map script (OpenSeadragon, ~100 KB compressed) counts as this many first-view tiles
-    full_hold_ms: 120           # all cells lit this long before the fade starts
-    fade_ms: 450
-    max_wait_ms: 9000           # hide anyway this long after navigation start
+  loader:                       # #6 loader v2 (index.html): pixel tram card + low-res preview; no progress bar (owner: felt stuck)
+    text: "drawing frankfurt"   # dots are animated after it
+    show_after_ms: 400          # the card fades in only when loading takes this long (fast loads: preview -> map, no card)
+    first_view_ratio: 1.0       # first view uses the level whose px are >= this many device px (OSD min_pixel_ratio rule):
+                                # coarser than viewer.min_pixel_ratio -> 8 instead of 21 tiles; the glide loads the sharp level
+    preview: true               # whole-map preview under the loader (DZI level preview_drop below the first view, pixelated)
+    preview_drop: 2             # 2 = 1 tile, ~10 KB for the test area
+    preview_max_ms: 15000       # remove the preview after this even if the sharp view never fully loads
+    ready_share: 0.9            # handoff once this share of first-view tiles is drawn (stragglers fade in later; preview fills holes)
+    blend_s: 0.35               # after the handoff new tiles fade in (OSD blendTime)
+    fade_ms: 350                # loader fade-out
+    max_wait_ms: 6000           # hand off anyway this long after navigation start (preview stays under the map)
+    extras_after_ms: 2500       # life + background picture wait for the sharp view, at most this long after the handoff
+  recenter:                     # #6 owner: button in the zoom stack (also on phones) + "0" key: back to the exact start view
+    title: "back to start"      # tooltip + aria-label
+    duration_ms: 700            # one eased move (zoom + centre together)
   intro:                        # opening glide: start zoomed out (some sketch around), glide into the default view
     enabled: true
     start_zoom: 0.72            # x the default (home) zoom (>= viewer.gestures.min_zoom_ratio)
-    delay_ms: 250               # after the loader starts fading
+    delay_ms: 80                # after the handoff (the loader fades while the glide starts)
     duration_ms: 2000
   # #6 background beyond the map edge (web/background.js). style = default; ?bg=<name> overrides in the browser.
   # Assets of sketch/night/atlas: pipeline/12_sketch.py -> out/tiles/<district>_ui/bg_<name>.png (OSM around the map).

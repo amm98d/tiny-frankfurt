@@ -9,13 +9,16 @@ window.TinyProgress = (() => {
     const box = document.getElementById("prog");
     const fill = t => t.replace("{done}", data.done).replace("{total}", data.total).replace("{pct}", data.pct);
     const txt = fill(U.line), ln = box.querySelector(".ln");
+    // desktop: 3 short lines (narrow chip): line, line2 (squares), line3 (muted, smaller); phone: line_phone only
     const ln2 = box.querySelector(".ln2"), txt2 = U.line2 ? fill(U.line2) : "";
-    const line = () => { const ph = innerWidth <= phoneW; ln.textContent = ph ? fill(U.line_phone || U.line) : txt; if (ln2) ln2.textContent = ph ? "" : txt2; };
+    const ln3 = box.querySelector(".ln3"), txt3 = U.line3 ? fill(U.line3) : "";
+    const line = () => { const ph = innerWidth <= phoneW; ln.textContent = ph ? fill(U.line_phone || U.line) : txt;
+      if (ln2) ln2.textContent = ph ? "" : txt2; if (ln3) ln3.textContent = ph ? "" : txt3; };
     line();
     box.querySelector(".bar i").style.width = Math.max(0, Math.min(100, +data.pct)) + "%";
     box.title = U.sub;
     box.setAttribute("role", "img");
-    box.setAttribute("aria-label", `${txt}. ${txt2 ? txt2 + ". " : ""}${U.sub}`);
+    box.setAttribute("aria-label", [txt, txt2, txt3, U.sub].filter(Boolean).join(". "));
     box.hidden = false;
 
     // mini outline: one cell = cell_px CSS px, drawn at device resolution (crisp)
