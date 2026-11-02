@@ -1025,3 +1025,54 @@ google:
     min_peak: 0.02
     preview_crop: [1850, 750, 300, 200]   # Paulskirche
     preview_scale: 2
+
+# T5C: local AI redraw test (pipeline/qa_t5c_redraw.py). Qwen-Image-Edit-2509 GGUF + 4-step Lightning LoRA.
+ai_redraw:
+  workflow: "comfy/qwen_edit_redraw.json"
+  unet: "Qwen-Image-Edit-2509-Q3_K_M.gguf"          # models/unet/ (QuantStack, 9.8 GB; 8 GB GPU -> partial offload)
+  clip: "Qwen2.5-VL-7B-Instruct-Q4_K_M.gguf"        # models/text_encoders/ (unsloth) + matching mmproj-F16
+  vae: "qwen_image_vae.safetensors"                 # models/vae/ (Comfy-Org)
+  lora: "Qwen-Image-Edit-2509-Lightning-4steps-V1.0-bf16.safetensors"  # models/loras/ (lightx2v)
+  steps: 4
+  shift: 3.0
+  comfy_args: ["--disable-pinned-memory"]   # 16 GB RAM: GGUF model swap crashed (access violation) with pinned memory
+  crop_px: 1024
+  crops:                        # name: [mosaic style, x0, y0] in pilot mosaic px
+    oldtown: [Z4b, 1300, 250]
+    park: [Z4b, 3000, 0]
+    river: [Z4b, 2400, 700]
+    south: [Z4b, 3000, 1500]
+    oldtown_B: [B, 1300, 250]
+    oldtown_shift: [Z4b, 1812, 250]   # half-window shift of oldtown: seam test on the 512 px overlap
+  refs:                         # style refs, local test only (not in git)
+    berlin: "C:/Users/ahmed/.t3/userdata/attachments/8db3909f-acfd-4b33-90ec-799039118d07-e59d785b-0969-4fcf-bca7-5419e33c6e21.png"
+    london: "C:/Users/ahmed/.t3/userdata/attachments/8db3909f-acfd-4b33-90ec-799039118d07-debd3d71-39b5-47a0-97f3-45b9df41bd09.png"
+  prompt: >-
+    Edit Picture 1. Keep everything in Picture 1 exactly where it is: the same buildings, streets, trees,
+    river, camera angle and layout. Do not copy any content, buildings or layout from Picture 2; use Picture 2
+    only as a reference for the drawing style. Redraw Picture 1 as a clean hand-drawn isometric illustrated map:
+    crisp dark outlines on all building edges, flat shaded faces with a lit side and a shadow side, neat rows of
+    windows, rounded cartoon tree clusters with outlines, clean streets with lane markings, vivid but natural
+    colours. No text, no labels.
+  prompt_noref: >-
+    Redraw this image as a clean hand-drawn isometric illustrated city map, like a modern game map illustration.
+    Keep the exact same layout, camera angle, geometry and position of every building, street, tree and the river;
+    keep the colour family. Crisp dark outlines on all building edges, flat shaded faces with a lit side
+    and a shadow side, neat rows of windows, rounded cartoon tree clusters with outlines, clean streets with lane
+    markings, vivid but natural colours. No text, no labels.
+  prompt_ink: >-
+    Redraw this image as a detailed hand-drawn isometric city illustration with pen-and-ink linework.
+    Keep the exact same layout, camera angle, geometry and position of every building, street, tree and the river.
+    Fine dark ink outlines on every building edge and roof ridge, flat soft-shaded faces with a lit side and a
+    shadow side, neat regular rows of windows, roofs in slate grey and terracotta, trees as rounded dark-green
+    cloud-like clusters with ink outlines, light grey streets with thin white lane markings, calm muted
+    natural colours with a warm tone. No text, no labels.
+  variants:                     # name: [ref or null, denoise, prompt key]
+    berlin_d100: [berlin, 1.0, prompt]
+    berlin_d075: [berlin, 0.75, prompt]
+    london_d100: [london, 1.0, prompt]
+    noref_d100: [null, 1.0, prompt_noref]
+    noref_d090: [null, 0.9, prompt_noref]
+    ink_d100: [null, 1.0, prompt_ink]
+  edge_tol_px: 2                # faithfulness: input edges with an output edge within this many px
+  edge_top_frac: 0.12           # strongest X of Sobel magnitude count as edges

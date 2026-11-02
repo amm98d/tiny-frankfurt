@@ -42,7 +42,7 @@ def comfy_alive(cfg: dict) -> dict | None:
         return None
 
 
-def start_comfy(cfg: dict, log: Path | None = None) -> subprocess.Popen | None:
+def start_comfy(cfg: dict, log: Path | None = None, extra: list[str] | None = None) -> subprocess.Popen | None:
     """Start ComfyUI headless (embedded Python) unless already running; wait until it answers.
 
     Returns the process (caller stops it with stop_comfy) or None if a server was already up.
@@ -55,7 +55,7 @@ def start_comfy(cfg: dict, log: Path | None = None) -> subprocess.Popen | None:
         raise FileNotFoundError(f"ComfyUI not found at {root} (see INIT.md setup)")
     c = cfg["comfy"]
     cmd = [str(py), "-s", "ComfyUI/main.py", "--listen", c["host"], "--port", str(c["port"]),
-           "--disable-auto-launch", "--windows-standalone-build"]
+           "--disable-auto-launch", "--windows-standalone-build", *(extra or [])]
     out = open(log, "w", encoding="utf-8") if log else subprocess.DEVNULL
     proc = subprocess.Popen(cmd, cwd=root, stdout=out, stderr=subprocess.STDOUT)
     deadline = time.time() + c["start_timeout_s"]
