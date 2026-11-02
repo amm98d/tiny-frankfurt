@@ -14,6 +14,8 @@ Method (config ai_map):
   Water is shifted to one colour (water_rgb) in every window; at the end all OSM water -> water_rgb
   + faint AI ripples (water_final), so the river has one shape and colour.
 Work files (big for a city) in ai_map.workdir/<district>/. Skips finished windows unless --force.
+--modal (#3): same run on a Modal cloud GPU (pipeline/modal_redraw.py serve: ComfyUI behind a Modal tunnel, fp8
+weights from ai_redraw.modal.weights, conditioning .pt files stay in the container). Needs MODAL_TOKEN_* env vars.
 """
 from __future__ import annotations
 
@@ -25,6 +27,7 @@ import sys
 import time
 import uuid
 from pathlib import Path
+from pathlib import PurePosixPath
 from typing import Any
 
 import numpy as np
@@ -209,6 +212,8 @@ class Session:
     def ensure(self) -> None:
         if comfy_alive(self.cfg):
             return
+        if self.cfg.get("_modal"):
+            raise requests.ConnectionError("Modal ComfyUI does not answer")
         if self.proc is not None:
             self.crashes += 1
             stop_comfy(self.proc)
@@ -229,22 +234,29 @@ class Session:
 
     def free(self) -> None:
         """Unload all models (text encoder done -> room for the diffusion model)."""
-        if comfy_alive(self.cfg):
+        if comfy_alive(self.cfg) and not self.cfg.get("_modal"):  # Modal L40S: both fit
             requests.post(comfy_url(self.cfg) + "/free", json={"unload_models": True, "free_memory": True}, timeout=60)
             time.sleep(2)
 
     def close(self) -> None:
-        stop_comfy(self.proc)
+        if self.proc is not None:
+            stop_comfy(self.proc)
 
 
 def graph(cfg: dict[str, Any], key: str) -> dict[str, Any]:
     return json.loads((ROOT / cfg["ai_map"][key]).read_text("utf-8"))
 
 
+def modal_names(cfg: dict[str, Any]) -> dict[str, str]:
+    return {k: PurePosixPath(v[1]).name for k, v in cfg["ai_redraw"]["modal"]["weights"].items()}
+
+
 def encode_graph(cfg: dict[str, Any], img: str, out_pt: Path, prompt: str) -> dict[str, Any]:
     a = cfg["ai_redraw"]
     g = graph(cfg, "encode_workflow")
     g["clip"]["inputs"]["clip_name"] = a["clip"]
+    if cfg.get("_modal"):  # fp8 safetensors instead of GGUF (same model)
+        g["clip"] = {"class_type": "CLIPLoader", "inputs": {"clip_name": modal_names(cfg)["text_encoders"], "type": "qwen_image"}}
     g["vae"]["inputs"]["vae_name"] = a["vae"]
     g["img"]["inputs"]["image"] = img
     g["pos"]["inputs"]["prompt"] = a[prompt]
@@ -258,6 +270,10 @@ def sample_graph(cfg: dict[str, Any], cond: Path, canvas: str, mask: str, seed: 
     g["unet"]["inputs"]["unet_name"] = a["unet"]
     g["lora"]["inputs"]["lora_name"] = a["lora"]
     g["vae"]["inputs"]["vae_name"] = a["vae"]
+    if cfg.get("_modal"):
+        w = modal_names(cfg)
+        g["unet"] = {"class_type": "UNETLoader", "inputs": {"unet_name": w["diffusion_models"], "weight_dtype": "default"}}
+        g["lora"]["inputs"]["lora_name"] = w["loras"]
     g["shift"]["inputs"]["shift"] = a["shift"]
     g["pos"]["inputs"]["path"] = str(cond)
     g["img"]["inputs"]["image"] = canvas
@@ -329,11 +345,39 @@ def naive_blend(wins: list[Win], tiles: dict[str, np.ndarray], h: int, w: int, f
 def main() -> int:
     ap = base_args(__doc__.splitlines()[0])
     ap.add_argument("--limit", type=int, default=0, help="only the first N windows (test)")
+    ap.add_argument("--modal", action="store_true", help="run ComfyUI on a Modal cloud GPU (tunnel)")
     args = ap.parse_args()
     if not args.district:
         print("05b_ai_redraw needs --district (works on a stitched mosaic)")
         return 1
     cfg = load_config()
+    if not args.modal:
+        return run(cfg, args)
+    import modal
+
+    from modal_redraw import app, serve
+    t0 = time.time()
+    with modal.enable_output(), app.run(), modal.Dict.ephemeral() as state:
+        call = serve.spawn(state)
+        while "url" not in state:
+            if time.time() - t0 > 900:
+                raise TimeoutError("Modal ComfyUI did not start")
+            time.sleep(2)
+        cfg["comfy"]["url"], cfg["_modal"] = state["url"], True
+        print(f"Modal ComfyUI at {state['url']} after {time.time() - t0:.0f} s", flush=True)
+        try:
+            return run(cfg, args)
+        finally:
+            state["stop"] = True
+            try:
+                call.get(timeout=120)
+            except Exception as e:  # noqa: BLE001  (timeout / cancelled: make sure the GPU stops)
+                print("serve end:", e)
+                call.cancel()
+            print(f"Modal wall time {time.time() - t0:.0f} s")
+
+
+def run(cfg: dict[str, Any], args: Any) -> int:
     resolve_squares(cfg, args)
     m = cfg["ai_map"]
     n, blend = m["window_px"], m["blend_px"]
@@ -361,8 +405,9 @@ def main() -> int:
     meta: dict[str, Any] = json.loads(meta_p.read_text("utf-8")) if meta_p.exists() and not args.force else {}
     meta.setdefault("tiles", {})
     t_all = time.time()
-    install_node(cfg)
-    if comfy_alive(cfg):
+    if not cfg.get("_modal"):
+        install_node(cfg)
+    if not cfg.get("_modal") and comfy_alive(cfg):
         print(f"a ComfyUI already answers on {comfy_url(cfg)}: stop it first (this script needs its own flags)")
         return 1
 
@@ -372,7 +417,8 @@ def main() -> int:
     for wi in wins:
         wi["water"] = round(float(wmask[wi["y0"]:wi["y0"] + n, wi["x0"]:wi["x0"] + n].mean()), 4)
         wi["prompt"] = "prompt_dry" if wi["water"] < m["dry_water_max"] else m["prompt"]
-    todo = [wi for wi in wins if not (work / "cond" / f"{wi['id']}_dry.pt").exists()]
+    cdir = PurePosixPath("/tmp/cond") if cfg.get("_modal") else work / "cond"  # Modal: .pt stay in the container
+    todo = wins if cfg.get("_modal") else [wi for wi in wins if not (work / "cond" / f"{wi['id']}_dry.pt").exists()]
     if todo:
         s = sA = Session(cfg, work / "logs" / "comfy_A.log")
         t0 = time.time()
@@ -382,8 +428,8 @@ def main() -> int:
                 ref = crop(src, wi["x0"] - sx, wi["y0"] - sy, n)
                 t = time.time()
                 rp = save_png(ref, work / "in" / f"{wi['id']}_ref.png")
-                for key, pt in ((wi["prompt"], work / "cond" / f"{wi['id']}.pt"),
-                                ("prompt_dry", work / "cond" / f"{wi['id']}_dry.pt")):
+                for key, pt in ((wi["prompt"], cdir / f"{wi['id']}.pt"),
+                                ("prompt_dry", cdir / f"{wi['id']}_dry.pt")):
                     s.run(lambda: encode_graph(cfg, up(cfg, rp), pt, key))
                 times.append(round(time.time() - t, 1))
                 print(f"encode {wi['id']}: {times[-1]} s", flush=True)
@@ -416,7 +462,7 @@ def main() -> int:
                 ctx = np.where(k[..., None], canvas[y0:y0 + n, x0:x0 + n], inp)
                 cp = save_png(ctx, work / "in" / f"{tid}_canvas.png")
                 mp = save_png((regen * 255).astype(np.uint8), work / "in" / f"{tid}_mask.png")
-                cond = work / "cond" / f"{tid}.pt"
+                cond = cdir / f"{tid}.pt"
                 tries = []
                 best = None
                 dn = 1.0
@@ -444,7 +490,7 @@ def main() -> int:
                     fmp = save_png((fm * 255).astype(np.uint8), work / "in" / f"{tid}_fixmask.png")
                     seed = cfg["seed"] + wi["index"] * 100 + m["fix_seed"]
                     t = time.time()
-                    out2 = fetch(cfg, s.run(lambda: sample_graph(cfg, work / "cond" / f"{tid}_dry.pt", up(cfg, fp),
+                    out2 = fetch(cfg, s.run(lambda: sample_graph(cfg, cdir / f"{tid}_dry.pt", up(cfg, fp),
                                                                  up(cfg, fmp), seed, 1.0)))
                     jobs.append(round(time.time() - t, 1))
                     Image.fromarray(out2).save(work / "raw" / f"{tid}_fix.png")
@@ -474,7 +520,7 @@ def main() -> int:
                 mp = save_png(np.full((n, n), 255, np.uint8), work / "in" / "full_mask.png")
                 seed = cfg["seed"] + wi["index"] * 100
                 t = time.time()
-                out = fetch(cfg, s.run(lambda: sample_graph(cfg, work / "cond" / f"{wi['id']}.pt", up(cfg, cp),
+                out = fetch(cfg, s.run(lambda: sample_graph(cfg, cdir / f"{wi['id']}.pt", up(cfg, cp),
                                                             up(cfg, mp), seed, 1.0)))
                 jobs.append(round(time.time() - t, 1))
                 print(f"alone {wi['id']}: {jobs[-1]} s", flush=True)

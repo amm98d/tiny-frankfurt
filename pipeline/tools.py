@@ -30,16 +30,24 @@ def comfy_dir(cfg: dict) -> Path:
 
 
 def comfy_url(cfg: dict) -> str:
+    if cfg["comfy"].get("url"):  # #3: remote ComfyUI (Modal tunnel, 05b_ai_redraw.py --modal)
+        return cfg["comfy"]["url"].rstrip("/")
     return f"http://{cfg['comfy']['host']}:{cfg['comfy']['port']}"
 
 
 def comfy_alive(cfg: dict) -> dict | None:
     """GET /system_stats, or None if no server answers."""
-    try:
-        with urllib.request.urlopen(comfy_url(cfg) + "/system_stats", timeout=5) as r:
-            return json.load(r)
-    except (OSError, ValueError):
-        return None
+    remote = bool(cfg["comfy"].get("url"))
+    req = urllib.request.Request(comfy_url(cfg) + "/system_stats", headers={"User-Agent": "tiny-frankfurt"})
+    for _ in range(5 if remote else 1):  # Modal tunnel: first requests can be slow / refused for a moment
+        try:
+            with urllib.request.urlopen(req, timeout=30 if remote else 5) as r:
+                return json.load(r)
+        except (OSError, ValueError) as e:
+            if remote:
+                print("  comfy_alive:", e, flush=True)
+                time.sleep(3)
+    return None
 
 
 def start_comfy(cfg: dict, log: Path | None = None, extra: list[str] | None = None) -> subprocess.Popen | None:

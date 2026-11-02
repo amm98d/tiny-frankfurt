@@ -36,9 +36,11 @@ gpu_image = (modal.Image.debian_slim(python_version="3.11")
              .run_commands(f"git clone --depth 1 --branch {M['comfy_ref']} https://github.com/comfyanonymous/ComfyUI {COMFY}",
                            f"pip install -r {COMFY}/requirements.txt")
              .pip_install("requests", "pyyaml"))
+_NODE = _LOCAL_CFG.parent.parent / "comfy" / "custom_nodes" / "tf_cond_io.py"
 if _LOCAL_CFG.exists():  # config travels with the containers (mounted at start, no rebuild)
     dl_image = dl_image.add_local_file(_LOCAL_CFG, _REMOTE_CFG)
     gpu_image = gpu_image.add_local_file(_LOCAL_CFG, _REMOTE_CFG)
+serve_image = gpu_image.add_local_file(_NODE, f"{COMFY}/custom_nodes/tf_cond_io.py") if _NODE.exists() else gpu_image
 
 
 @app.function(image=dl_image, volumes={MODELS: vol}, cpu=2, memory=2048, timeout=M["download_timeout_s"])
@@ -124,6 +126,38 @@ def redraw(graph: dict[str, Any], jobs: list[tuple[str, bytes]]) -> dict[str, An
     out["total_in_container_s"] = round(time.time() - t_entry, 1)
     out["log_tail"] = Path("/tmp/comfy.log").read_text()[-2500:]
     return out
+
+
+@app.function(image=serve_image, gpu=M["gpu"], cpu=M["cpu"], memory=M["memory_mb"], volumes={MODELS: vol},
+              timeout=M["serve_timeout_s"], scaledown_window=M["scaledown_s"])
+def serve(state: modal.Dict) -> None:
+    """#3: headless ComfyUI behind a Modal tunnel, so 05b_ai_redraw.py --modal drives it like the local one
+    (same checkerboard / inpaint / checks code). Publishes state["url"]; exits when state["stop"] is set."""
+    import subprocess
+
+    import requests
+
+    epc = Path("/tmp/extra_models.yaml")
+    epc.write_text(yaml.safe_dump({"modal": {"base_path": MODELS, **{k: k for k in M["weights"]}}}))
+    log = open("/tmp/comfy.log", "w")
+    proc = subprocess.Popen(["python", "main.py", "--listen", "0.0.0.0", "--port", "8188",
+                             "--disable-auto-launch", "--extra-model-paths-config", str(epc)],
+                            cwd=COMFY, stdout=log, stderr=subprocess.STDOUT)
+    while True:
+        try:
+            requests.get("http://127.0.0.1:8188/system_stats", timeout=2).raise_for_status()
+            break
+        except requests.RequestException:
+            if proc.poll() is not None:
+                raise RuntimeError(Path("/tmp/comfy.log").read_text()[-4000:])
+            time.sleep(0.5)
+    with modal.forward(8188) as tunnel:
+        state["url"] = tunnel.url
+        print("tunnel", tunnel.url, flush=True)
+        while not state.get("stop", False) and proc.poll() is None:
+            time.sleep(1)
+    proc.terminate()
+    print(Path("/tmp/comfy.log").read_text()[-2000:])
 
 
 # --- local side --------------------------------------------------------------------------------

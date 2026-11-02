@@ -146,6 +146,73 @@ style:
           skip: [tree]          # our trees: left exactly as Z
           bleed: {band_px: 3, r: 5, min_own: 6, own_max: 0.1, other_min: 0.25}   # px within band_px of a border: Z colour <= own_max of own-region px (r disc, >= band_px inside) and >= other_min of neighbour-region px -> own region's most common nearby colour
           mode_passes: 2        # 3x3 majority, same-region pixels only
+        # #3 (pipeline/z4_details.py): details drawn crisp INTO Z4b before the AI (pre) + stamp layer put on AIC3
+        # after the AI (stamp, 05c ai_recolour.variants.*.stamp). B's pixels snapped to Z's drawn palette + extra_hex.
+        details:
+          from: B               # B's pixels: OSM lines, 3D street objects, rooftop objects, sprites
+          stamp_style: Z4b_stamp   # out/styled/<this>/<id>.png (RGBA) -> z4_details.py --district -> out/mosaic/<d>_<this>.png
+          extra_hex: ["#ecebe4", "#a8665c", "#3a3f48"]   # + Z's drawn palette when snapping B colours (marking white, bike red, iron)
+          skip_green: true      # no ground details / parked cars where Z4b shows Google tree canopy
+          osm: [ballast, kerb, rail, marking, pier, fountain_rim]   # OSM ground classes drawn as B (rail yard bed, kerbs, rails + tram tracks, lane dashes + zebras, landing piers, fountain rims)
+          street: true          # B's 3D street objects (AOV so): parked cars, shelters, ad columns, parasols, boats
+          roofobj: true         # B's T37 rooftop boxes, stair housings, skylights, solar (AOV ro)
+          bike:                 # painted cycle lanes (osm_layers.bike_strips) on carriageway px, one muted red
+            lane_values: [lane] # cycleway / cycleway:both / :left / :right = one of these
+            lane_m: 1.5
+            kerb_gap_m: 0.3
+            hex: "#a8665c"
+            classes: [road, road_minor, cobble, kerb, marking]
+            stop_dedupe_m: 25   # osm_layers: one stop sign per stop (platform + pole + stop position)
+          road_red: {classes: [road, road_minor, cobble, kerb, marking], a_min: 0.05, c_min: 0.07, fill_px: 16, fallback_hex: "#8f9196"}   # Google red smears on roads (Oklab a, chroma) -> nearby non-red road colour
+          bridges:
+            stone_styles: [bridge]   # facade styles: B's LoD2 bridge walls -> stone, no windows
+            stone_bridges: ["Alte Brücke", "Ignatz-Bubis-Brücke"]   # + LoD2 walls inside these OSM man_made=bridge outlines (Alte Brücke piers)
+            stone_grow_m: 2.0
+            stone_hex: ["#a27467", "#86605a", "#66504e"]   # lit, mid, shade (muted red sandstone)
+            steg: {style: steg, deck_z_m: 8.65, girder_m: 1.6, girder_hex: ["#5d6470", "#4a505b", "#3a3f48"], water_hex: "#323c49"}   # LoD2 box below the deck girder -> Z4b water (ai_map.water_final.src_rgb)
+          model_step_m: 0.12    # 3D models: surface sample spacing (screen px ~ 0.34 m)
+          depth_tol_m: 0.3      # model point drawn if our scene there is not nearer than this
+          face_cut: [0.5, 0.1]  # n . sun above -> lit, mid, else shade
+          outline_darken: 0.6
+          pier_hex: ["#a27467", "#86605a", "#66504e"]
+          piers:                # stone piers (prism with cutwaters, across the bridge axis), s_m from the bridge's north end (OSM man_made=bridge)
+            - {bridge: "Eiserner Steg", s_m: [39, 121], across_m: 13.0, along_m: 3.4, nose_m: 2.5, z_m: 7.0}
+            - {bridge: "Ignatz-Bubis-Brücke", s_m: [50, 89, 128, 167], across_m: 25.0, along_m: 3.6, nose_m: 2.5, z_m: 6.0}
+          truss:                # Eiserner Steg: two riveted lattice girders, top chord peaks over the piers (Google 3D Tiles)
+            bridge: "Eiserner Steg"
+            deck_z_m: 8.65      # LoD2 deck top (flattened)
+            piers_s_m: [39, 121]
+            peak_m: 8.5         # top chord above the deck: over the piers, mid-span, bank ends
+            mid_m: 3.0
+            end_m: 1.6
+            sag_pow: 2.0
+            panel_m: 4.0
+            rail_m: 1.1         # lower chord = railing height
+            inset_m: 0.3
+            hex: ["#3a3f48", "#4a505b"]   # chords, web
+            locks: {share: 0.15, z_m: [0.2, 1.0], from_m: 10, hex: ["#c9453c", "#d8b24a", "#c8ccd0", "#4f7fb8", "#d77a9c", "#5d9a5a"]}   # love locks: 1 px speckle on the railing
+          cables:               # suspension footbridges: OSM deck way id, s from its first node (pylons from Google 3D Tiles depth)
+            - {way: 4826511, deck_z_m: 10.2, top_z_m: 31.5, pylons_s_m: [47, 188], anchors_s_m: [8, 206], leg_t_m: 3.6, leg_w_m: 0.7, beam_m: 0.8,
+               cable_t_m: 3.3, sag_low_m: 1.5, hanger_m: 6.0, rail_m: 1.1, hex: ["#c9ccd0", "#d6d8da", "#9aa0a8"]}   # Holbeinsteg: pylons, main cables, hangers
+          monuments:            # column + statue at an OSM point (name match in street / ground OSM, else at)
+            - names: ["Gerechtigkeitsbrunnen", "Justitia"]
+              at: [477272.3, 5550956.9]
+              parts:
+                - {r_m: 0.45, z_m: [0.0, 4.2], hex: ["#e6dccb", "#cfc5b4", "#a99f90"]}
+                - {r_m: 0.65, z_m: [4.2, 4.5], hex: ["#e6dccb", "#cfc5b4", "#a99f90"]}
+                - {r_m: 0.3, z_m: [4.5, 6.3], sides: 8, hex: ["#c9a95e", "#a88a4c", "#7d6739"]}   # Justitia (gilded bronze)
+          landmarks:            # colour fixes per OSM building name: parts (wall | roof, z range m) -> lit / mid / shade
+            - {name: "Paulskirche", parts: [{mat: roof, hex: ["#8fb5a0", "#76998a", "#5b7a70"]}]}   # copper-green dome
+            - {name: "Alte Nikolaikirche", parts: [{mat: wall, hex: ["#ad7a6c", "#91645a", "#6f4c47"]},
+                {mat: roof, z_m: [24, 999], hex: ["#7fa596", "#668a7f", "#4f6c65"]}, {mat: roof, z_m: [-999, 24], hex: ["#6a7080", "#565c69", "#444955"]}]}
+          signs:                # pixel sign on a pole at osm_layers points; pattern top -> bottom, bottom row on the ground point
+            subway: {layer: subway, colours: {B: "#2f5d9a", W: "#eceae2", P: "#4a4f57"},
+              pattern: ["BBBBB", "BWBWB", "BWBWB", "BWWWB", "BBBBB", "  P  ", "  P  ", "  P  "]}   # blue U (U-Bahn entrance)
+            stops: {layer: stops, colours: {Y: "#e2c24a", G: "#3f7a4c", P: "#4a4f57"},
+              pattern: ["GYG", "GGG", "GYG", " P ", " P ", " P ", " P "]}   # green H on yellow (Haltestelle)
+          order: [ballast, road_red, bike, kerb, rail, marking, pier, fountain_rim, bridges, street, roofobj, landmarks, piers, monuments, truss, cables, locks, lamps, sprites, subway, stops]
+          pre: [ballast, road_red, bike, kerb, rail, marking, pier, fountain_rim, bridges, street, roofobj, landmarks, piers, monuments, truss, cables]
+          stamp: [marking, rail, bike, piers, street, lamps, sprites, subway, stops, locks, truss, cables, monuments]   # after the AI: it drops thin lines, the river pass paints over piers, parasols turn to blobs
     Z2:                         # T59: Z's real Google look on OUR clean structure (pipeline/google_clean.py, called from stylize)
       <<: *style_b
       label: "Z2: Google look, clean edges"
@@ -349,6 +416,7 @@ viewer:
     AIC: "AI-C: AI sharpness + Z4b colours"
     AIC2: "AI-C2: AI-C, a bit more vivid"
     AIC3: "AI-C3: AIC2 + Z4b water"
+    AIC3old: "AI-C3 before #3 details"   # frozen copy of the pre-#3 AIC3 tiles (no port, compare only)
   max_zoom_pixel_ratio: 4        # max zoom = 4 screen px per map px (pixelated, no smoothing)
   background: "#1b1b1b"
   credits: "Geobasisdaten © HVBG Hessen · Baumkataster: Stadt Frankfurt am Main, Grünflächenamt (dl-de/by-2.0) · © OpenStreetMap contributors (ODbL)"
@@ -427,6 +495,17 @@ osm:
     nwr["mooring"]({bbox});
     nwr["waterway"="dock"]({bbox});
     nwr["amenity"="ferry_terminal"]({bbox});
+    );
+    out body geom;
+  # #3: fourth cached query (file prefix "details"): U-Bahn / S-Bahn entrances + stop signs (post-AI stamps).
+  details_query: >-
+    [out:json][timeout:240];
+    (
+    node["railway"="subway_entrance"]({bbox});
+    node["public_transport"="entrance"]({bbox});
+    node["highway"="bus_stop"]({bbox});
+    node["railway"="tram_stop"]({bbox});
+    node["public_transport"="platform"]({bbox});
     );
     out body geom;
 
@@ -871,6 +950,14 @@ street:
 
 # QA images.
 qa:
+  details_before_after:         # #3 qa_details_before_after.py: [before style, after style], spots = centre px in the pilot mosaic
+    styles: [AIC3old, AIC3]
+    crop_px: [210, 140]
+    zoom: 2
+    spots: {"Markings + bike lanes (Mainkai)": [2136, 1114], "Eiserner Steg truss + piers": [1930, 1330], "Rail yard (Südbahnhof)": [3789, 2470],
+            "Flat roofs (Kleinmarkthalle)": [1721, 590], "Boats + landing piers": [2129, 1405], "Römerberg (Justitia, parasols, Nikolaikirche)": [1755, 1000],
+            "Street life (cars, lamps)": [3673, 472], "Alte Brücke piers": [2975, 1070], "Ignatz-Bubis piers": [4078, 1062],
+            "Paulskirche dome": [1378, 880]}
   preview_m_per_px: 1.0
   preview_margin_m: 200
   footprint_rgb: [255, 40, 40]
@@ -1097,6 +1184,7 @@ ai_redraw:
     cpu: 4
     memory_mb: 40960
     gpu_timeout_s: 900          # hard stop per GPU container
+    serve_timeout_s: 2700       # #3: tunnel ComfyUI for 05b_ai_redraw.py --modal (hard stop, whole district run)
     download_timeout_s: 1800
     scaledown_s: 2              # idle container dies fast
     crops: [oldtown, park, river, south]
@@ -1160,13 +1248,84 @@ ai_recolour:
   variants:                     # lift = Oklab L added, chroma = Z4b a/b scale, k_ab = AI a/b detail kept
     AIC: {lift: 0.0, chroma: 1.0, k_ab: 0.3, ab_max: 0.03, detail_lo: -0.7, detail_hi: 0.12, l_max: 0.99}
     AIC2: {lift: 0.02, chroma: 1.2, k_ab: 0.3, ab_max: 0.03, detail_lo: -0.7, detail_hi: 0.12, l_max: 0.99}   # a bit more vivid
-    AIC3: {lift: 0.02, chroma: 1.2, k_ab: 0.3, ab_max: 0.03, detail_lo: -0.7, detail_hi: 0.12, l_max: 0.99, src_water: true}   # AIC2 + Z4b water
+    AIC3: {lift: 0.02, chroma: 1.2, k_ab: 0.3, ab_max: 0.03, detail_lo: -0.7, detail_hi: 0.12, l_max: 0.99, src_water: true, stamp: Z4b_stamp}   # AIC2 + Z4b water; #3: + crisp stamps (z4_details)
   # AIC3 water: Z4b water colour (ai_map.water_final.src_rgb) + AI ripples (rgb diff to water_rgb, +-texture_max) x texture,
   # as lightness. extra_r: AI-water px (water.tol) this close to OSM water, on Z4b water, also painted. halo_*: AI px on the line water_rgb -> white
   # (>= halo_s of the way, <= halo_tol rgb off it) within halo_r of water, on Z4b water -> water (white rims at bridges).
   src_water: {texture: 1.0, halo_s: 0.08, halo_tol: 12, halo_r: 4, halo_grow: 1, halo_feather: 1,
               extra_r: 12,
               preview_base: [AIC2], preview_spots: {bridge: [2780, 930], park_river: [900, 1300], east: [3900, 850]}}
+  stamp_green: {a_max: -0.03, c_min: 0.04}   # #3: ground stamps (alpha 128) skip px this green (Oklab a, chroma) = trees
   preview_px: 300
   preview_scale: 2              # nearest upscale
   preview_spots: {oldtown: [1650, 400], river: [2650, 950], south: [3200, 1700], park_river: [900, 1300]}
+
+# #9: animated street life + water, drawn by the viewer as a canvas overlay (not baked). pipeline/09_life.py
+# --district <d> -> out/tiles/<d>_life/life.json (paths in mosaic px, same projection as the map) + occlusion
+# mask chunks (mask_<cx>_<cy>.png: px where Google depth is > mask.z_min_m above ground = buildings / trees in
+# front -> life hidden there; bridge decks cut out so cars on bridges stay). web/index.html animates it.
+life:
+  mask: {z_min_m: 2.5, chunk_px: 1024, open_px: 1, deck_pad_m: 1.5}   # open_px: remove specks (Google noise)
+  deck: {z_min: -15, z_max: 25, z_step: 0.25, sample_m: 3, smooth_m: 16, densify_m: 2}   # bridge deck / water height search
+  simplify_m: 0.6               # geometry tolerance before projecting
+  min_len_m: 12                 # drop shorter paths
+  roads:                        # class -> default total lanes, cars per km per lane, km/h
+    lane_width_m: 3.0
+    classes:
+      primary: {lanes: 4, per_km: 26, kmh: 40}       # #15: busier main roads
+      primary_link: {lanes: 1, per_km: 12, kmh: 30}
+      secondary: {lanes: 2, per_km: 18, kmh: 35}
+      secondary_link: {lanes: 1, per_km: 10, kmh: 30}
+      tertiary: {lanes: 2, per_km: 11, kmh: 30}
+      tertiary_link: {lanes: 1, per_km: 6, kmh: 25}
+      unclassified: {lanes: 2, per_km: 5, kmh: 25}
+      residential: {lanes: 2, per_km: 5, kmh: 25}
+      living_street: {lanes: 1, per_km: 2, kmh: 10}
+      service: {lanes: 1, per_km: 2, kmh: 15}
+    skip: {service: [parking_aisle, drive-through], access: ["no", private]}
+  trams: {railways: [tram, light_rail], per_km: 3.5, kmh: 22, pair_m: 6}   # pair_m: other track this close = opposite direction
+  walk:
+    highways: [footway, pedestrian, path, living_street, steps, track]
+    per_km: 45
+    promenade_m: 25             # #15: footpath (mostly) this close to the river = promenade -> crowds like on plazas
+    crowd: {per_km: 36, size: [3, 8], spread_m: 1.5, still: 0.45, speed_ms: [0.35, 0.8]}   # groups on plazas + promenade; still = share standing
+    plaza_m2_per_line: 350      # random stroll lines inside pedestrian areas / squares
+    plaza_max_lines: 40
+  river:
+    names: [Main]
+    boat_lane_m: 28             # boats keep right of the centerline (starboard)
+    bank_pad_m: 10
+    boats_per_km: 2.0           # #15 owner: "a few more, just a bit" (was 1.4)
+    glint_step_m: 6             # glint lanes parallel to the centerline, this far apart
+    glint_pad_m: 3
+    glints_per_km: 150          # per km of glint lane
+    shimmer_per_km: 4           # slow light bands along the river (per km of glint lane)
+  # Drawn by web/index.html (copied into life.json). Scale: 1 m E-W = 2.8 px, N-S = 1.5 px, up = 2.5 px.
+  view:
+    # #15: must read at the DEFAULT view (whole pilot: desktop ~0.3, phone ~0.09 screen px per map px), so nothing is hidden there
+    min_scale: {car: 0.05, tram: 0.05, walk: 0.35, crowd: 0.05, boat: 0.05, glint: 0.05, shimmer: 0.05}   # screen px per map px below which a kind is hidden
+    full_scale: {car: 0.14, tram: 0.06, walk: 1.5, crowd: 0.12, boat: 0.06, glint: 0.14, shimmer: 0.06}  # ... and from which all are drawn (thinned out between)
+    caps: {car: 1100, tram: 30, walk: 1500, crowd: 260, boat: 16, glint: 1200, shimmer: 40}
+    spawn_vis: 0.15             # density x (spawn_vis + (1 - spawn_vis) x share of the path not hidden by buildings): life goes where it is seen
+    # game scale: sprites grow when zoomed out. G = clamp((ref_scale / screen px per map px) ^ power, 1, max); G = 1 = true size.
+    game: {ref_scale: 1.2, power: 0.8, max: 4}
+    gain: {car: [0.5, 1.0], tram: [0.25, 0.9], boat: [0.1, 0.35], walk: [1.0, 1.0], glint: [1.0, 0.6], shimmer: [0.4, 0.8]}   # [length, width+height] share of (G - 1)
+    outline: {colour: "#18191e", alpha: [0.45, 0.9], people: false}   # 1-px dark outline of cars, trams, boats (people: looked like dirt specks): alpha at G = 1 .. G >= 2
+    start_wait_ms: 3000         # #15: map first - life starts when the first view is fully loaded, at the latest after this
+    fade_m: 12                  # fade in/out at path ends (hides the wrap-around)
+    gap_m: 3                    # min bumper gap (cars / trams / boats on the same path)
+    car: {len_m: 4.4, wid_m: 1.8, hgt_m: 1.5, speed_jitter: 0.25,
+          colours: ["#ecebe6", "#d9412f", "#2f6fc4", "#f0c33a", "#2c9a8b", "#e7832d", "#f7f7f3", "#5b6069", "#c23b5a", "#7fb24a"],
+          glass: "#283040"}
+    tram: {len_m: 31.5, wid_m: 2.4, hgt_m: 3.3, roof: "#c4c4c0", glass: "#2a3138", min_path_m: 100,
+           liveries: [{body: "#f6eed8", band: "#dc3a2c", ends: "#dc3a2c"}, {body: "#eceff2", band: "#d42f38", ends: "#d42f38"}, {body: "#f6eed8", band: "#2f78c8", ends: "#2f78c8"}]}
+    walk: {speed_ms: [0.9, 1.6], wid_m: 0.55, skin: ["#f1c8a8", "#c99a74", "#8d5a3c"],
+           shirt: ["#d23b3b", "#3b6fd2", "#f0f0f0", "#2c2c2c", "#e6b33a", "#4c9a52", "#a35bb5"], legs: ["#2a2f3a", "#4a4a52", "#6a5a48"]}
+    boat:
+      types:                    # share = chance, kmh, boxes = [from_m, to_m, wid_m, z0_m, z1_m, side colour, top colour, window colour or ""]
+        tour: {share: 0.5, kmh: 9, len_m: 55, boxes: [[0, 55, 9, 0, 1.4, "#f4f4f2", "#e9e6dc", ""], [6, 44, 7.6, 1.4, 3.6, "#f6f6f6", "#ffffff", "#2a4a7a"], [10, 30, 6, 3.6, 4.4, "#1f3c6e", "#e9e9e9", ""]]}
+        barge: {share: 0.35, kmh: 11, len_m: 85, boxes: [[0, 85, 9.5, 0, 1.6, "#1d2730", "#5a3a2a", ""], [8, 72, 8, 1.6, 2.6, "#38424c", "#8a6b4a", ""], [74, 83, 7, 1.6, 5.5, "#f2f2f2", "#d8d8d8", "#22303c"]]}
+        small: {share: 0.15, kmh: 16, len_m: 9, boxes: [[0, 9, 2.8, 0, 0.9, "#ffffff", "#e8e2d2", ""], [2, 5, 2.2, 0.9, 1.8, "#ffffff", "#f6f6f6", "#22303c"]]}
+    wake: {len_m: 60, spread: 0.3, foam_m: 4, line_m: 0.7, alpha: 0.7, colour: "#f2f5f7"}   # white V behind boats (spread = sideways m per m back)
+    glint: {kmh: 3.0, len_m: [1.2, 4.0], wid_m: 0.5, life_s: [2.5, 6.0], alpha: [0.5, 0.7], colour: "#ffffff"}   # alpha at G = 1 .. G max
+    shimmer: {kmh: 2.0, len_m: [40, 130], wid_m: 1.6, life_s: [9, 18], alpha: 0.12, colour: "#d6e2ec"}

@@ -16,6 +16,9 @@ Method (config ai_recolour), all in Oklab:
 - variants with `src_water` (AIC3): water -> the source's (Z4b) water colour + AI ripples as lightness
   (config ai_recolour.src_water). Mask = 05b's OSM water mask (same alpha), applied as a colour shift so
   bank anti-aliasing stays clean; AI's white rims next to Z4b water (bridges) are painted as water too.
+- variants with `stamp` (#3): tiny crisp details from z4_details (lamps, benches, U-Bahn / stop signs, love locks,
+  truss ...) put on top: out/mosaic/<district>_<stamp>.png RGBA; alpha 255 always, 128 (ground marks) not where the
+  result shows tree green (ai_recolour.stamp_green).
 """
 from __future__ import annotations
 
@@ -126,6 +129,17 @@ def src_water(out: np.ndarray, ai: np.ndarray, wa: np.ndarray, src: np.ndarray, 
     return o * (1 - h) + (zrgb + ripple) * h
 
 
+def stamp(out: np.ndarray, st: np.ndarray, g: dict[str, float]) -> np.ndarray:
+    """RGBA stamp mosaic on top of a uint8 RGB image (see module doc)."""
+    a = st[..., 3]
+    lab = oklab(out)
+    green = (lab[..., 1] < g["a_max"]) & (np.hypot(lab[..., 1], lab[..., 2]) > g["c_min"])
+    m = (a == 255) | ((a > 0) & (a < 255) & ~green)
+    out = out.copy()
+    out[m] = st[..., :3][m]
+    return out
+
+
 def recolour(src: np.ndarray, ai: np.ndarray, cfg: dict[str, Any]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Variant-independent part: per-pixel Z4b / AI base colours (Oklab), AI Oklab, big-region mask."""
     r = cfg["ai_recolour"]
@@ -210,6 +224,12 @@ def main() -> int:
         if v.get("src_water"):
             out = src_water(out, ai, wa, src, cls, cfg)
         out = np.clip(out + 0.5, 0, 255).astype(np.uint8)
+        if v.get("stamp"):
+            sp = mos / f"{d}_{v['stamp']}.png"
+            if not sp.exists():
+                print(f"missing {sp}: run z4_details.py --district {d}")
+                return 1
+            out = stamp(out, np.asarray(Image.open(sp).convert("RGBA")), r["stamp_green"])
         ims.append((k, out))
         if k not in todo:
             continue

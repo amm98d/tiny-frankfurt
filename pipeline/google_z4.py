@@ -13,6 +13,8 @@ Called from google_pixel.style_google when the variant has `z4` (03_render.py --
   3. OUR outlines (shader_style.outline_mask, B's numbers; not on our trees / street objects / rooftop objects,
      Z shows Google's; not on Z's green pixels = Google trees in front), darkened and snapped to the drawn
      palette exactly as Z does.
+  4. #3 (z4.details): crisp details drawn in (OSM lines, B's street / roof objects, small 3D models, landmark
+     colours) + a stamp layer for after the AI (pipeline/z4_details.py).
 Fixed small windows, same parameters everywhere -> overlaps match.
 """
 from __future__ import annotations
@@ -123,8 +125,8 @@ def style_z4(frame: dict[str, Any], v: dict[str, Any], cfg: dict[str, Any]) -> I
     lab = oklab(show)
     green = (lab[:, 1] < g["a_max"]) & (np.linalg.norm(lab[:, 1:], axis=1) > g["c_min"]) if g else np.zeros(len(show), bool)
     t = z.get("tidy")
+    osm = osm_ground_ids(frame, cfg, idx.shape) if (t or z.get("details")) else None
     if t:
-        osm = osm_ground_ids(frame, cfg, idx.shape)
         code, _ = region_codes(p, osm, {"bins": t["bins"]})
         if "tree" in t["skip"]:
             code[p["mat"] == TREE] = NONE
@@ -136,4 +138,7 @@ def style_z4(frame: dict[str, Any], v: dict[str, Any], cfg: dict[str, Any]) -> I
     e &= ~green[idx]  # Google tree canopy in front of our building edge: no line through the tree
     out[e] = (out[e] * st["variants"][z["from"]]["outline"]["darken"]).astype(np.uint8)  # Z's darken
     out = show[palette_index(out, to_hex(show), st)]  # as Z: outline colours snap into the drawn palette
+    if z.get("details"):  # #3: crisp OSM / 3D details before the AI + stamp layer for after it (z4_details.py)
+        from z4_details import z4_details
+        out = z4_details(out, p, frame, cfg, show, green[idx], e, osm)
     return Image.fromarray(np.ascontiguousarray(out))

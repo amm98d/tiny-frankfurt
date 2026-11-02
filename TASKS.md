@@ -6,7 +6,10 @@ Numbering (owner request 2026-11-02): plain numbers #1, #2, … in the order the
 - #1 `doing` AI — Detail audit: zoom through the pilot (AIC3 + Z4b) vs Google Earth Frankfurt; picture list of missing / wrong / OK details (rooftops, street markings, tram tracks, footpaths, bike lanes, crossings, lamps, benches, Litfaßsäulen, bridges incl. Eiserner Steg truss + love locks, Holbeinsteg cables, bridge supports, ships, quays, fountains, Schrebergärten, landmarks). deps: —
 - #2 `done` H — Owner picks which details to add. deps: #1
   - Note: owner said yes to all top 8 + extras (Paulskirche dome, bike lanes, U-Bahn signs) on 2026-11-02.
-- #3 `doing` AI — Build the picked details into Z4b (OSM + our 3D objects, reuse B street details) so the AI redraw draws them; regenerate AI + AIC3 for the pilot. deps: #2
+- #3 `done` AI — Build the picked details into Z4b (OSM + our 3D objects, reuse B street details) so the AI redraw draws them; regenerate AI + AIC3 for the pilot. deps: #2
+  - Note: `pipeline/z4_details.py` (config `style.variants.Z4b.z4.details`): pre-AI into Z4b = B's OSM lines (kerbs, rails/tram, dashes, zebras, landing piers, rail-yard bed), red OSM cycle-lane strips + Google red on roads -> grey, B's 3D street + roof objects (snapped to Z's palette), stone on Alte Brücke LoD2 piers, numpy 3D models (Steg truss + piers, Ignatz-Bubis piers, Holbeinsteg pylons/cables, Justitia column), Paulskirche copper dome, Nikolaikirche colours. After AI: RGBA stamp `out/mosaic/pilot_Z4b_stamp.png` on AIC3 (05c `stamp`): markings, rails, bike strips, piers, street objects, lamps, benches, U/stop signs, love locks, truss, cables. Preview `out/qa/details_before_after.png` (`qa_details_before_after.py`).
+  - AI on Modal: `05b_ai_redraw.py --district pilot --force --modal` (ComfyUI behind a Modal tunnel, fp8): 18 windows, 9 s/window, 8 min wall, ~$0.47 incl. tests. Seams 47.1 -> 7.0/255 (T5D 6.3). AIC3old = old tiles (no port). `osm_layers.py` -> `data/layers/pilot.geojson` (roads, tram, rail, water, ... for #9).
+  - Gotchas: AI drops thin lines + the river pass paints over piers -> those are stamped again after the AI. AIC2 mosaic is rebuilt but its tiles (8011) are still the old ones. Holbeinsteg cables were added after the AI input (stamp only).
 - #4 `todo` AI — Add 2–3 skyline squares (banking towers) to the test area; full chain incl. AIC3. deps: #3
 - #5 `todo` H — Owner approves LoRA example pairs. deps: #3
 - #6 `todo` AI — Train style LoRA on Modal; redraw the test area with it. deps: #5
@@ -21,6 +24,7 @@ Numbering (owner request 2026-11-02): plain numbers #1, #2, … in the order the
 - #12 `todo` AI — `pipeline/08_deploy.py` (wrangler: R2 + Pages) (was T60). deps: #10
 - #13 `todo` H — Cloudflare sign-up + `wrangler login` "Allow" click; deploy (was T61). deps: #12
 - #14 `todo` AI — Rest of Frankfurt. deps: #13
+- #15 `doing` AI — Street life v2: readable at the DEFAULT zoom (first impression), still right zoomed in; trams findable; a few more boats (owner feedback 2026-11-02). deps: #9
 
 ---
 # History (old IDs)
