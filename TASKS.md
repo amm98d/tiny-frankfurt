@@ -7,15 +7,12 @@ Numbering (owner request 2026-11-02): plain numbers #1, #2, … in the order the
 - #2 `todo` AI — Build the picked details into Z4b (OSM + our 3D objects, reuse B street details) so the AI redraw draws them; regenerate AI + AIC3 for the pilot. deps: #1
 - #3 `todo` AI — Add 2–3 skyline squares (banking towers) to the test area; full chain incl. AIC3. deps: #2
 - #4 `todo` AI+H — LoRA test: example pairs (owner approves) → train on Modal → pilot again; owner compares with AIC3. deps: #2
-
 - #5 `done` H — Raise Google "3D Tiles renderer requests per day" quota (e.g. 500k); keep root cap 30/day. deps: —
   - Note: owner set renderer cap to 500k/day on 2026-11-02; root cap stays 30/day; $1 budget alert. Per Google docs only root requests are billed (1,000/month free).
 - #6 `todo` AI — City centre (~45 squares): data, render, Google, Z4b, AI redraw on Modal, AIC3, stitch, tile. deps: #3, #5
 - #7 `todo` AI — Seam check sheet for the whole area (was T53). deps: #6
-
 - #8 `todo` AI — `pipeline/08_deploy.py` (wrangler: R2 + Pages) (was T60). deps: #6
 - #9 `todo` H — Cloudflare sign-up + `wrangler login` "Allow" click; deploy (was T61). deps: #8
-
 - #10 `todo` AI — Animated street life + water in the viewer: cars, trams, boats, people, moving river streaks (was T54). deps: #6
 - #11 `todo` AI — Rest of Frankfurt. deps: #6
 
