@@ -1,7 +1,8 @@
 // #9 street life overlay: cars, trams, bikes, boats, people + river glints on a canvas above OpenSeadragon.
 // Data: tiles/<district>_life/life.json (pipeline/09_life.py): paths in map (mosaic) pixels + occlusion / deck mask chunks.
-// #16 sharp pixel art: everything is drawn into an offscreen "life" canvas on an integer pixel grid (1 life px = S device
-// px, S integer), then blitted x S with nearest neighbour onto a canvas that matches devicePixelRatio. Sprites are
+// #16 sharp pixel art: everything is drawn on an integer pixel grid (1 life px = S device px, S integer). #6 mobile perf:
+// the canvas itself is that grid (S x fewer px per side than a devicePixelRatio canvas, no second full-screen blit); the
+// browser scales it x S with nearest neighbour (CSS size + translate in whole device px, so still crisp). Sprites are
 // pre-made direction frames (cars/trams/boats: rendered once per zoom step from small box models, 16 headings; people +
 // bikes: hand-made pixel grids, 4 directions with mirroring), drawn at integer positions, no rotation, no alpha, solid
 // 1-px outline. #15 "game scale": zoomed out, sprites grow (gain G, config life.view.game) so life reads at the default view.
@@ -304,11 +305,31 @@ window.TinyLife = (() => {
         if (!c) { c = new Image(); c.src = `${opts.base}/${prefix}_${key}.png${opts.q || ""}`; chunks.set(key, c); }
         return c.complete && c.naturalWidth ? c : null;
       }
+      // #6 mobile perf: scaling every 1024 px chunk down to life px each frame was the biggest cost at the default view.
+      // Chunks are now scaled once per zoom (k) into small canvases and drawn 1:1; while k changes (pinch) they are
+      // drawn scaled directly, as before.
+      let sk = -1, scaled = new Map(), kSeen = -1, kSame = 0;
+      function small(key, img) {
+        if (sk !== k) { sk = k; scaled = new Map(); }
+        let c = scaled.get(key);
+        if (!c) {
+          c = document.createElement("canvas");
+          c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+          const g = c.getContext("2d"); g.imageSmoothingEnabled = false;
+          g.drawImage(img, 0, 0, img.naturalWidth * k, img.naturalHeight * k);
+          scaled.set(key, c);
+        }
+        return c;
+      }
       function cut() {
         oc.globalCompositeOperation = "destination-out";
+        if (k === kSeen) kSame++; else { kSeen = k; kSame = 0; }
+        const steady = kSame >= 2;   // same zoom for a few frames: use (and fill) the scaled chunk cache
         for (let cy = Math.max(0, Math.floor(oy / MC)); cy * MC < ey; cy++) for (let cx = Math.max(0, Math.floor(ox / MC)); cx * MC < ex; cx++) {
           const img = chunk(cx, cy);
-          if (img) oc.drawImage(img, (cx * MC - ox) * k, (cy * MC - oy) * k, img.naturalWidth * k, img.naturalHeight * k);
+          if (!img) continue;
+          if (steady) oc.drawImage(small(cx + "_" + cy, img), Math.round((cx * MC - ox) * k), Math.round((cy * MC - oy) * k));
+          else oc.drawImage(img, (cx * MC - ox) * k, (cy * MC - oy) * k, img.naturalWidth * k, img.naturalHeight * k);
         }
         oc.globalCompositeOperation = "source-over";
       }
@@ -317,12 +338,39 @@ window.TinyLife = (() => {
     const occl = Mask(data.mask, "mask"), decks = Mask(data.decks, "deck");
 
     // ---- canvas ----
+    // #6 mobile perf: one small canvas = the life grid (was: an offscreen grid canvas + a full devicePixelRatio canvas,
+    // 1082x2402 on a 412 px phone, blitted every frame, plus a CSS mask on it = a full-screen mask pass per frame). The
+    // soft map edge (halo) is now cut into the canvas itself (destination-out ramps), so the layer needs no CSS mask.
+    const wrap = document.createElement("div");
+    wrap.id = "lifew";
+    wrap.style.cssText = "position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:2";
     const cv = document.createElement("canvas");
-    cv.style.cssText = "position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;image-rendering:pixelated;image-rendering:crisp-edges";
-    document.body.appendChild(cv);
+    cv.style.cssText = "position:absolute;left:0;top:0;transform-origin:0 0;image-rendering:pixelated;image-rendering:crisp-edges";
+    wrap.appendChild(cv);
+    document.body.appendChild(wrap);
     const ctx = cv.getContext("2d");
-    const off = document.createElement("canvas");
-    const oc = off.getContext("2d");
+    const off = cv, oc = ctx;   // draw straight into the visible grid canvas
+    let cssKey = "";
+    const halo = opts.halo || 0;
+    // edge fade like the map's CSS mask: alpha x ramp(0 -> 1 over halo life px) on all 4 map edges (x pass, then y pass)
+    function edgeFade(L, T0, R, B, h) {
+      if (!(h > 0)) return;
+      oc.globalCompositeOperation = "destination-out";
+      const band = (x0, y0, x1, y1, w, ht) => {
+        const g = oc.createLinearGradient(x0, y0, x1, y1);
+        g.addColorStop(0, "rgba(0,0,0,1)"); g.addColorStop(1, "rgba(0,0,0,0)");
+        oc.fillStyle = g; oc.fillRect(Math.min(x0, x1), Math.min(y0, y1), w, ht);
+      };
+      const cwid = off.width, chgt = off.height;
+      if (L + h > 0 && L < cwid) band(L, 0, L + h, 0, h, chgt);
+      if (R - h < cwid && R > 0) band(R, 0, R - h, 0, h, chgt);
+      if (T0 + h > 0 && T0 < chgt) band(0, T0, 0, T0 + h, cwid, h);
+      if (B - h < chgt && B > 0) band(0, B, 0, B - h, cwid, h);
+      oc.globalCompositeOperation = "source-over";
+    }
+    // #6 phones: frame cap for the whole loop (ui.perf.life_fps_phone; 0 = none)
+    const fpsCap = opts.fps || 0;
+    let sPrev = 0, zoomHidden = false;
     let on = false, raf = 0, last = 0, simT = 0, k = 1, ox = 0, oy = 0, ex = 0, ey = 0;
     // current game gain per kind: [length, width/height]; G = 1 is true size
     const GN = Object.fromEntries(KINDS.map(kd => [kd, [1, 1]]));
@@ -517,6 +565,7 @@ window.TinyLife = (() => {
       raf = requestAnimationFrame(frame);
       // zoomed out (lots on screen, slow on-screen motion): cap the frame rate (life.view.fps_zoomed_out)
       if (last && V.fps_zoomed_out && stats.scale < 0.5 && now - last < 1000 / V.fps_zoomed_out - 4) return;
+      if (last && fpsCap && now - last < 1000 / fpsCap - 4) return;
       const dt = Math.min(0.1, last ? (now - last) / 1000 : 0);
       last = now;
       const t0 = performance.now();
@@ -525,9 +574,9 @@ window.TinyLife = (() => {
       stats.frames++;
       stats.ms += (performance.now() - t0 - stats.ms) * (stats.frames < 20 ? 0.3 : 0.05);
       if (opts.debug || opts.stats) {
-        ctx.fillStyle = "rgba(0,0,0,.6)"; ctx.fillRect(0, cv.height - 60, 620, 30);
-        ctx.fillStyle = "#fff"; ctx.font = "20px monospace";
-        ctx.fillText(`life ${stats.ms.toFixed(2)} ms/frame, ${stats.drawn} drawn, G ${stats.gain.toFixed(2)}, S ${stats.S}`, 8, cv.height - 38);
+        ctx.fillStyle = "rgba(0,0,0,.6)"; ctx.fillRect(0, cv.height - 30, 310, 15);
+        ctx.fillStyle = "#fff"; ctx.font = "10px monospace";
+        ctx.fillText(`life ${stats.ms.toFixed(2)} ms/frame, ${stats.drawn} drawn, G ${stats.gain.toFixed(2)}, S ${stats.S}`, 4, cv.height - 19);
       }
     }
     function draw() {
@@ -536,11 +585,16 @@ window.TinyLife = (() => {
       const b = viewer.viewport.getBoundsNoRotate(true), r = ti.getBounds(true);
       const vc = viewer.viewport.getContainerSize();
       const sCss = (r.width / W) * vc.x / b.width;
-      // #16: canvas always at device resolution (Retina: no browser upscaling); life grid = S device px, S integer
-      const dpr = window.devicePixelRatio || 1, cw = cv.clientWidth, ch = cv.clientHeight, sDev = sCss * dpr;
-      if (cv.width !== Math.round(cw * dpr) || cv.height !== Math.round(ch * dpr)) { cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr); }
+      // #16: life grid = S device px, S integer (#6: the canvas is that grid, scaled x S by the browser)
+      const dpr = window.devicePixelRatio || 1, cw = wrap.clientWidth, ch = wrap.clientHeight, sDev = sCss * dpr;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       stats.scale = sCss;
+      // #6 phones (ui.perf.life_hide_zooming_phone): while the zoom changes (pinch, double tap, glide) life hides instead of
+      // re-rendering every sprite + mask for each zoom step; it is back on the first frame the zoom holds still
+      const zooming = opts.hideZoom && sPrev > 0 && Math.abs(sCss / sPrev - 1) > 1e-4;
+      sPrev = sCss;
+      if (zooming !== zoomHidden) { zoomHidden = zooming; cv.style.visibility = zooming ? "hidden" : ""; }
+      if (zooming) return;
       if (sCss < Math.min(...Object.values(V.min_scale))) { ctx.clearRect(0, 0, cv.width, cv.height); return; }
       stats.gain = setGain(sCss);
       // zoomed out (below life.view.grid_css_below screen px per map px) the grid is CSS px (S = dpr): 4x fewer px on Retina
@@ -552,12 +606,21 @@ window.TinyLife = (() => {
       ex = Math.min(W, Math.ceil(mx1)); ey = Math.min(H, Math.ceil(my1));
       if (ex <= ox || ey <= oy) { ctx.clearRect(0, 0, cv.width, cv.height); return; }
       const ow = Math.ceil((ex - ox) * k), oh = Math.ceil((ey - oy) * k);
-      if (off.width < ow || off.height < oh) { off.width = Math.max(off.width, ow); off.height = Math.max(off.height, oh); }
+      // canvas = screen / S + a small margin (resized only when S or the screen changes, or a view needs more)
+      const gw = Math.max(ow, Math.ceil(cw * dpr / S) + 4), gh = Math.max(oh, Math.ceil(ch * dpr / S) + 4);
+      if (off.width !== gw || off.height !== gh) { off.width = gw; off.height = gh; cssKey = ""; }
+      // place it: grid origin = map px (ox, oy) at a whole device px; CSS size = canvas x S device px (nearest, crisp)
+      const dx = Math.round((ox - mx0) * sDev), dy = Math.round((oy - my0) * sDev), key = `${gw}|${gh}|${S}|${dx}|${dy}|${dpr}`;
+      if (key !== cssKey) {
+        cssKey = key;
+        cv.style.width = gw * S / dpr + "px"; cv.style.height = gh * S / dpr + "px";
+        cv.style.transform = `translate(${dx / dpr}px,${dy / dpr}px)`;
+      }
       oc.setTransform(1, 0, 0, 1, 0, 0);
       oc.globalCompositeOperation = "source-over";
       oc.globalAlpha = 1;
       oc.imageSmoothingEnabled = false;
-      oc.clearRect(0, 0, ow, oh);
+      oc.clearRect(0, 0, off.width, off.height);
       const M = 260 * GN.boat[0] + (wake ? wake.len_m * 4 : 0);  // map px margin (long boats + wakes)
       const inView = (x, y, m) => x > ox - m && x < ex + m && y > oy - m && y < ey + m;
       const fr = {}; for (const kd of KINDS) fr[kd] = V.min_scale[kd] === undefined || SKIP.has(kd) ? 0 : frac(kd, sCss);
@@ -615,18 +678,16 @@ window.TinyLife = (() => {
         if (Math.min(f, tail) > 0.5) drawers[v.kind](v.a);
       }
       occl.cut();  // buildings / trees in front hide life
-      ctx.imageSmoothingEnabled = false;
-      ctx.clearRect(0, 0, cv.width, cv.height);
-      ctx.drawImage(off, 0, 0, ow, oh, Math.round((ox - mx0) * sDev), Math.round((oy - my0) * sDev), ow * S, oh * S);
+      edgeFade(-ox * k, -oy * k, (W - ox) * k, (H - oy) * k, halo * dpr / S);
       if (opts.debug) {  // ?life=debug: path lines on top (alignment check)
-        ctx.setTransform(sDev, 0, 0, sDev, -mx0 * sDev, -my0 * sDev);
+        ctx.setTransform(k, 0, 0, k, -ox * k, -oy * k);
         ctx.globalAlpha = 0.25;
         for (let cy = Math.floor(oy / occl.MC); cy * occl.MC < ey; cy++) for (let cx = Math.floor(ox / occl.MC); cx * occl.MC < ex; cx++) {
           const img = occl.chunk(cx, cy);
           if (img) ctx.drawImage(img, cx * occl.MC, cy * occl.MC);
         }
         ctx.globalAlpha = 1;
-        ctx.lineWidth = 1 / sDev;
+        ctx.lineWidth = 1 / k;
         for (const [kind, col] of [["car", "#ff0"], ["tram", "#f0f"], ["bike", "#0f0"], ["walk", "#0ff"], ["crowd", "#f80"], ["boat", "#00f"]]) {
           ctx.strokeStyle = col;
           ctx.beginPath();

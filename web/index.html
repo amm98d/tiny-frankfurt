@@ -99,6 +99,8 @@
 window.TF = (() => {
   const T = { osd: false, tiles: 0, got: 0, imgs: [], source: null, level: null, pvLevel: null, pv: null, marks: {}, done: false };
   const q = new URLSearchParams(location.search);
+  // #6 mobile perf: phone = touch-first small screen (config ui.perf)
+  T.phone = matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) < 600;
   T.mark = k => { if (T.marks[k] == null) T.marks[k] = Math.round(performance.now()); };
   T.ready = new Promise(r => { T.markReady = r; });   // handoff: loader fades, glide starts
   T.sharp = new Promise(r => { T.markSharp = r; });   // later: sharp view loaded (or a cap) -> life, background picture
@@ -111,6 +113,9 @@ window.TF = (() => {
     Object.assign(el.style, { maskImage: mask, webkitMaskImage: mask, maskComposite: "intersect", webkitMaskComposite: "source-in",
                               maskRepeat: "no-repeat", webkitMaskRepeat: "no-repeat" });
     T.masked.push(el); placed = ""; if (T.rect) T.place(...T.rect); };
+  T.unmask = el => { if (!T.masked.includes(el)) return; T.masked = T.masked.filter(m => m !== el);
+    for (const k of ["maskImage", "webkitMaskImage", "maskComposite", "webkitMaskComposite", "maskRepeat", "webkitMaskRepeat",
+                     "maskPosition", "webkitMaskPosition", "maskSize", "webkitMaskSize"]) el.style[k] = ""; };
   T.place = (x, y, w, h) => {
     T.rect = [x, y, w, h];
     const k = `${x}|${y}|${w}|${h}`; if (k === placed) return; placed = k;
@@ -259,6 +264,7 @@ addEventListener("DOMContentLoaded", async () => {
   const style = cfg.styles.includes(params.get("style")) ? params.get("style") : cfg.style;
   const dzi = s => (cfg.dzi || {})[s] || `tiles/${cfg.district}_${s}/${cfg.district}_${s}.dzi`;
   const G = cfg.gestures, P = OpenSeadragon.Point;
+  const PF = cfg.ui_perf || {};
   { const cr = document.getElementById("credits"); cr.textContent = cfg.credits;
     if (cfg.credits_link) { const a = document.createElement("a"); a.href = "about.html#credits"; a.textContent = cfg.credits_link;
       a.style.color = "inherit"; cr.append(" · ", a); } }
@@ -293,6 +299,32 @@ addEventListener("DOMContentLoaded", async () => {
     ...(params.get("drawer") ? { drawer: params.get("drawer") } : {}),   // ?drawer=canvas|webgl (headless checks)
   });
   const vp = viewer.viewport, mapEl = viewer.element;
+  // #6 mobile perf (A34 lag): the soft map edge is cut into the map canvas after each OSD draw (destination-out ramps,
+  // same look as the CSS mask: halo_px, x ramp x y ramp). A CSS mask on the full-screen map = an extra full-screen mask
+  // pass on every frame the street life draws (it sits above the map). Fallback (no 2D output canvas): keep the mask.
+  { const d = viewer.drawer, c = d && d.canvas, g = c && c.getContext && c.getContext("2d"), h = cfg.halo_px || 0;
+    if (g && h) {
+      const draw = d.draw.bind(d);
+      const band = (x0, y0, x1, y1, rx, ry, w, ht) => {
+        const gr = g.createLinearGradient(x0, y0, x1, y1);
+        gr.addColorStop(0, "rgba(0,0,0,1)"); gr.addColorStop(1, "rgba(0,0,0,0)");
+        g.fillStyle = gr; g.fillRect(rx, ry, w, ht);
+      };
+      d.draw = (...args) => {
+        draw(...args);
+        const ti = viewer.world.getItemAt(0); if (!ti || !c.clientWidth) return;
+        const pd = c.width / c.clientWidth, a = ti.imageToViewerElementCoordinates(new P(0, 0)), b = ti.imageToViewerElementCoordinates(ti.source.dimensions);
+        const L = a.x * pd, T0 = a.y * pd, R = b.x * pd, B = b.y * pd, hp = h * pd, cw = c.width, ch = c.height;
+        g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = "destination-out";
+        if (L + hp > 0 && L < cw) band(L, 0, L + hp, 0, L, 0, hp, ch);
+        if (R - hp < cw && R > 0) band(R, 0, R - hp, 0, R - hp, 0, hp, ch);
+        if (T0 + hp > 0 && T0 < ch) band(0, T0, 0, T0 + hp, 0, T0, cw, hp);
+        if (B - hp < ch && B > 0) band(0, B, 0, B - hp, 0, B - hp, cw, hp);
+        g.restore();
+      };
+      TF.unmask(mapEl);
+    }
+  }
   // zoom by f around client point (cx, cy), clamped to min/max zoom (no bounce at the limits)
   const zoomAt = (f, cx, cy, now) => {
     const z = vp.getZoom(false), t = Math.min(vp.getMaxZoom(), Math.max(vp.getMinZoom(), z * f));
@@ -373,16 +405,27 @@ addEventListener("DOMContentLoaded", async () => {
   // info card (labels.js, bottom left) gets its room as CSS vars: above the credits when they reach under it, and never
   // wider than the space left of the control column.
   const UL = cfg.ui_layout || {}, edge = UL.edge_px ?? 8, gap = UL.gap_px ?? 6;
+  // #6 A34: every box is placed from measured rects (fonts differ per phone; Android edge-to-edge lifts the credits by the
+  // safe-area inset): the control column sits above the credits' real top; the progress chip (top right) drops below
+  // the about box (top left) when the two would touch. Labels (labels.js) keep clear of all of them.
   const place = () => {
     const cr = document.getElementById("credits"), ctrl = document.getElementById("ctrl"), rs = document.documentElement.style;
-    ctrl.style.bottom = cr.offsetHeight + (UL.above_credits_px ?? 10) + "px";
+    const c0 = cr.getBoundingClientRect();
+    ctrl.style.bottom = Math.max(0, innerHeight - (c0.width ? c0.top : innerHeight)) + (UL.above_credits_px ?? 10) + "px";
+    const ti = document.getElementById("title"), pg = document.getElementById("prog");
+    pg.style.top = "";
+    if (!pg.hidden && ti.offsetWidth) {
+      const a = ti.getBoundingClientRect(), b = pg.getBoundingClientRect();
+      if (a.right + gap > b.left && a.left < b.right) pg.style.top = Math.ceil(a.bottom + gap) + "px";
+    }
+    if (window.tinyLabels) tinyLabels.uiChanged();
     const c = cr.getBoundingClientRect(), k = ctrl.getBoundingClientRect();
     const w = Math.max(0, Math.min(UL.card_w_px ?? 320, (k.width ? k.left : innerWidth) - gap - edge));
     rs.setProperty("--tf-card-w", w + "px");
     rs.setProperty("--tf-card-b", (c.width && c.left < edge + w + gap ? innerHeight - c.top + gap : Math.max(edge, innerHeight - c.bottom + gap)) + "px");
   };
   place(); addEventListener("resize", place); document.fonts.ready.then(place);
-  if (window.ResizeObserver) { const ro = new ResizeObserver(() => place()); ro.observe(document.getElementById("credits")); ro.observe(document.getElementById("ctrl")); }
+  if (window.ResizeObserver) { const ro = new ResizeObserver(() => place()); for (const i of ["credits", "ctrl", "title", "prog"]) ro.observe(document.getElementById(i)); }
 
   // ?at=x,y,s = centre on map px (x, y) at s screen px per map px (shareable view, headless checks)
   const at = (params.get("at") || "").split(",").map(Number);
@@ -521,7 +564,9 @@ addEventListener("DOMContentLoaded", async () => {
     const res = await fetch(`${base}/life.json${q}`);
     if (!res.ok) throw new Error(res.status);
     const data = await res.json();
-    const life = TinyLife.init(data, viewer, { base, q, debug: params.get("life") === "debug", stats: params.get("life") === "stats" });
+    const life = TinyLife.init(data, viewer, { base, q, debug: params.get("life") === "debug", stats: params.get("life") === "stats",
+      halo: cfg.halo_px || 0, fps: TF.phone ? PF.life_fps_phone || 0 : 0,
+      hideZoom: TF.phone && !!PF.life_hide_zooming_phone });
     // ?life=stats: ms/frame on screen + a bench of 60 full frames written to <body data-life-bench> (headless --dump-dom)
     if (params.get("life") === "stats") setTimeout(() => {
       lifeBtn.textContent = document.body.dataset.lifeBench = `${life.bench(60).toFixed(2)} ms/frame, scale ${life.stats.scale.toFixed(3)}, G ${life.stats.gain.toFixed(2)}, drawn ${life.stats.drawn}, counts ${JSON.stringify(life.counts)}`;

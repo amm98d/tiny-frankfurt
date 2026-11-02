@@ -56,6 +56,9 @@ window.TinyLabels = (() => {
     });
     const lms = items.filter(i => i.l.k === "l"), dss = items.filter(i => i.l.k === "d");
     let on = true, phone = null, sel = null, raf = 0;
+    const UI_IDS = ["title", "prog", "ctrl", "credits", "card"];
+    let ui = null;
+    const uiChanged = () => { ui = null; req(); };
 
     function measure() {
       const p = innerWidth < U.phone_px;
@@ -87,8 +90,13 @@ window.TinyLabels = (() => {
       const homeS = s * vp.getHomeZoom() / vp.getZoom(true);   // scale of the default (whole-map) view
       const n = Math.round(U.default_count * Math.pow(Math.max(1, s / homeS), U.grow_power));
       const vw = innerWidth, vh = innerHeight, pad = U.pad_px, boxes = [];
+      // #6 A34: never under a UI box (about box, progress chip, controls, credits, info card); rects cached, refreshed
+      // when the layout changes (index.html place() -> uiChanged, resize, card open/close)
+      if (!ui) ui = UI_IDS.map(i => document.getElementById(i)).filter(e => e && !e.hidden && e.offsetWidth)
+        .map(e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; });
       const free = (x0, y0, x1, y1) => {
         if (x0 < 2 || y0 < 2 || x1 > vw - 2 || y1 > vh - 2) return false;
+        for (const b of ui) if (x0 < b[2] + pad && b[0] < x1 + pad && y0 < b[3] + pad && b[1] < y1 + pad) return false;
         for (const b of boxes) if (x0 < b[2] + pad && b[0] < x1 + pad && y0 < b[3] + pad && b[1] < y1 + pad) return false;
         return true;
       };
@@ -122,10 +130,10 @@ window.TinyLabels = (() => {
     const req = () => { if (!raf) raf = requestAnimationFrame(layout); };
     viewer.addHandler("update-viewport", req);
     viewer.addHandler("open", req);
-    addEventListener("resize", () => { phone = null; req(); });
+    addEventListener("resize", () => { phone = null; ui = null; req(); });
 
     function close() {
-      card.hidden = true;
+      card.hidden = true; ui = null;
       if (sel) sel.el.classList.remove("sel");
       sel = null;
     }
@@ -143,7 +151,7 @@ window.TinyLabels = (() => {
         vp.zoomTo(Math.max(vp.getZoom(), K.zoom_to * W / cs.x));
         vp.panTo(new OpenSeadragon.Point(l.x / W, l.y / W));
       };
-      card.hidden = false;
+      card.hidden = false; ui = null;
       req();
     }
     viewer.addHandler("canvas-click", e => { if (e.quick && sel) close(); });
@@ -153,7 +161,7 @@ window.TinyLabels = (() => {
     const F = document.fonts;  // re-measure once the pixel fonts are in (widths change)
     if (F) Promise.all([F.load(`14px "${U.fonts.label}"`), F.load(`16px "${U.fonts.district}"`)]).catch(() => 0).then(() => { phone = null; req(); });
     req();
-    return { set, get on() { return on; }, open: i => open(lms[i]), layout, items };
+    return { set, get on() { return on; }, open: i => open(lms[i]), layout, items, uiChanged };
   }
   return { init };
 })();

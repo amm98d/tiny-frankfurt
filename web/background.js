@@ -68,9 +68,7 @@ window.TinyBackground = (() => {
       }).catch(e => console.warn("no background picture:", e));
     }
     // soft map edge: one CSS mask (TF.maskEl / TF.place in index.html, set from the first frame on the map + preview)
-    // fades the last halo_px to transparent, so the background shows through. Here: the life canvas (z 2) joins it.
-    const maskLife = () => { for (const c of document.querySelectorAll("canvas")) if (c.style.zIndex === "2") TF.maskEl(c); };
-    maskLife();
+    // fades the last halo_px to transparent, so the background shows through. The life canvas cuts its own fade (#6 perf).
 
     // clouds: sprites placed once on a ring around the map edge (map px), drawn above the map edge
     let clouds = [], cg = null, ccv = null;
@@ -106,7 +104,6 @@ window.TinyBackground = (() => {
       const o = ti.imageToViewerElementCoordinates(new OpenSeadragon.Point(0, 0), true);
       const e = ti.imageToViewerElementCoordinates(new OpenSeadragon.Point(W, H), true);
       const s = (e.x - o.x) / W;
-      if (TF.masked.length < 3) maskLife();   // life canvas made later
       TF.place(o.x, o.y, e.x - o.x, e.y - o.y);
       if (img && meta) img.style.transform = `translate(${o.x + meta.origin[0] * s}px,${o.y + meta.origin[1] * s}px) scale(${s / meta.scale})`;
       if (cg) {

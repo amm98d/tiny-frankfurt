@@ -1689,6 +1689,9 @@ ui:
     above_credits_px: 10        # control column bottom: this far above the credits line
     title_max_px: 220           # about box (top left) max width
     card_w_px: 320              # info card (bottom left) width; narrower when the control column is close (phones)
+  perf:                         # #6 mobile perf (A34 lag; numbers in TASKS #6). phone = coarse pointer + screen < 600 px
+    life_fps_phone: 30          # street life frame cap on phones (0 = none; zoomed out life.view.fps_zoomed_out still applies)
+    life_hide_zooming_phone: true   # phones: life hides while the zoom changes (pinch / double tap / glide), back when it holds
   recenter:                     # #6 owner: button in the zoom stack (also on phones) + "0" key: back to the exact start view
     title: "back to start"      # tooltip + aria-label
     duration_ms: 700            # one eased move (zoom + centre together)
