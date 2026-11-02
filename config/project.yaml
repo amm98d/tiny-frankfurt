@@ -1288,7 +1288,7 @@ life:
     highways: [footway, pedestrian, path, living_street, steps, track]
     per_km: 45
     promenade_m: 25             # #15: footpath (mostly) this close to the river = promenade -> crowds like on plazas
-    crowd: {per_km: 36, size: [3, 8], spread_m: 1.5, still: 0.45, speed_ms: [0.35, 0.8]}   # groups on plazas + promenade; still = share standing
+    crowd: {per_km: 36, size: [3, 7], spread_m: 1.5, still: 0.45, speed_ms: [0.35, 0.8]}   # groups on plazas + promenade; still = share standing
     plaza_m2_per_line: 350      # random stroll lines inside pedestrian areas / squares
     plaza_max_lines: 40
   river:
@@ -1304,13 +1304,14 @@ life:
   view:
     # #15: must read at the DEFAULT view (whole pilot: desktop ~0.3, phone ~0.09 screen px per map px), so nothing is hidden there
     min_scale: {car: 0.05, tram: 0.05, walk: 0.35, crowd: 0.05, boat: 0.05, glint: 0.05, shimmer: 0.05}   # screen px per map px below which a kind is hidden
-    full_scale: {car: 0.14, tram: 0.06, walk: 1.5, crowd: 0.12, boat: 0.06, glint: 0.14, shimmer: 0.06}  # ... and from which all are drawn (thinned out between)
-    caps: {car: 1100, tram: 30, walk: 1500, crowd: 260, boat: 16, glint: 1200, shimmer: 40}
+    full_scale: {car: 0.14, tram: 0.06, walk: 1.5, crowd: 0.12, boat: 0.06, glint: 0.5, shimmer: 0.06}  # ... and from which all are drawn (thinned out between)
+    caps: {car: 1100, tram: 30, walk: 1500, crowd: 170, boat: 16, glint: 1200, shimmer: 40}
     spawn_vis: 0.15             # density x (spawn_vis + (1 - spawn_vis) x share of the path not hidden by buildings): life goes where it is seen
     # game scale: sprites grow when zoomed out. G = clamp((ref_scale / screen px per map px) ^ power, 1, max); G = 1 = true size.
     game: {ref_scale: 1.2, power: 0.8, max: 4}
     gain: {car: [0.5, 1.0], tram: [0.25, 0.9], boat: [0.1, 0.35], walk: [1.0, 1.0], glint: [1.0, 0.6], shimmer: [0.4, 0.8]}   # [length, width+height] share of (G - 1)
     outline: {colour: "#18191e", alpha: [0.45, 0.9], people: false}   # 1-px dark outline of cars, trams, boats (people: looked like dirt specks): alpha at G = 1 .. G >= 2
+    fps_zoomed_out: 30          # frame cap below 0.5 screen px per map px (whole-map view: many sprites, slow motion)
     start_wait_ms: 3000         # #15: map first - life starts when the first view is fully loaded, at the latest after this
     fade_m: 12                  # fade in/out at path ends (hides the wrap-around)
     gap_m: 3                    # min bumper gap (cars / trams / boats on the same path)

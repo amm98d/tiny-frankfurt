@@ -45,6 +45,7 @@
     visibilityRatio: 0.8,
     constrainDuringPan: true,
     gestureSettingsTouch: { pinchRotate: false, flickEnabled: true },
+    ...(params.get("drawer") ? { drawer: params.get("drawer") } : {}),   // ?drawer=canvas|webgl (headless checks)
   });
   // ?at=x,y,s = centre on map px (x, y) at s screen px per map px (shareable view, headless checks)
   const at = (params.get("at") || "").split(",").map(Number);
@@ -71,12 +72,26 @@
     const base = `tiles/${cfg.district}_life`;
     const res = await fetch(`${base}/life.json`);
     if (!res.ok) throw new Error(res.status);
-    const life = TinyLife.init(await res.json(), viewer, { base, debug: params.get("life") === "debug" });
+    const data = await res.json();
+    const life = TinyLife.init(data, viewer, { base, debug: params.get("life") === "debug", stats: params.get("life") === "stats" });
+    // ?life=stats: ms/frame on screen + a bench of 60 full frames written to <body data-life-bench> (headless --dump-dom)
+    if (params.get("life") === "stats") setTimeout(() => {
+      lifeBtn.textContent = document.body.dataset.lifeBench = `${life.bench(60).toFixed(2)} ms/frame, scale ${life.stats.scale.toFixed(3)}, G ${life.stats.gain.toFixed(2)}, drawn ${life.stats.drawn}, counts ${JSON.stringify(life.counts)}`;
+      const pr = (params.get("probe") || "").split(",").map(Number);
+      if (pr.length >= 2) document.body.dataset.lifeProbe = JSON.stringify(life.probe(pr[0], pr[1], pr[2] || 40));
+    }, +(params.get("bench_ms") || 5000));
     const want = params.get("life") ?? localStorage.getItem("tf_life") ?? "1";
     const apply = v => { life.set(v); lifeBtn.textContent = v ? "life: on" : "life: off"; localStorage.setItem("tf_life", v ? "1" : "0"); };
     lifeBtn.onclick = () => apply(!life.on);
     lifeBtn.style.display = "block";
-    apply(want !== "0");
+    // map first, then life: start once the first map view is fully loaded (or after life.view.start_wait_ms)
+    let started = false;
+    const go = () => { if (!started) { started = true; apply(want !== "0"); } };
+    const ti = viewer.world.getItemAt(0);
+    if (ti && ti.getFullyLoaded()) go();
+    else viewer.world.addOnceHandler("add-item", e => e.item.addOnceHandler("fully-loaded-change", go));
+    if (ti) ti.addOnceHandler("fully-loaded-change", go);
+    setTimeout(go, data.view.start_wait_ms ?? 3000);
     window.tinyLife = life;  // debugging / headless checks
   } catch (e) {
     console.warn("no street life:", e);

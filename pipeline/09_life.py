@@ -314,14 +314,22 @@ def trams(b: Builder, osm: Osm) -> list[list[int]]:
     return out
 
 
-def walks(b: Builder, osm: Osm, seed: int) -> list[list[int]]:
+def walks(b: Builder, osm: Osm, seed: int, water: Any = None) -> tuple[list[list[int]], list[int]]:
+    """Footpaths + plaza stroll lines; flags: 1 = plaza or riverside promenade (#15: crowds drawn there)."""
     wc = b.lc["walk"]
     ls = [LineString(w.xy) for w in osm.ways if w.tags.get("highway") in wc["highways"] and not underground(w.tags)
           and w.tags.get("area") not in YES and not (w.closed and w.tags.get("highway") == "pedestrian" and w.tags.get("area") != "no")]
-    out = []
+    out, flags = [], []
+    shore = water.buffer(wc["promenade_m"]) if water is not None and not water.is_empty else None
     for c in lines_of(linemerge(ls)):
         if c.length >= b.lc["min_len_m"]:
-            out.extend(b.to_img(c.simplify(b.lc["simplify_m"])))
+            prom = 0
+            if shore is not None:
+                inside = c.intersection(shore).length
+                prom = int(inside > 0.6 * c.length)
+            for x in b.to_img(c.simplify(b.lc["simplify_m"])):
+                out.append(x)
+                flags.append(prom)
     # plazas: pedestrian areas + squares -> random stroll lines (deterministic)
     plazas: list[Polygon] = []
     for w in osm.ways:
@@ -345,9 +353,11 @@ def walks(b: Builder, osm: Osm, seed: int) -> list[list[int]]:
             p, q = rng.uniform(bx[:2], bx[2:], (2, 2))
             ln = LineString([p, q])
             if ln.length >= b.lc["min_len_m"] and inner.contains(ln):
-                out.extend(b.to_img(ln))
+                for x in b.to_img(ln):
+                    out.append(x)
+                    flags.append(1)
                 made += 1
-    return out
+    return out, flags
 
 
 def river(b: Builder, osm: Osm, ext: Polygon) -> dict[str, Any]:
@@ -366,7 +376,7 @@ def river(b: Builder, osm: Osm, ext: Polygon) -> dict[str, Any]:
     centre = max(merged, key=lambda c: c.intersection(water).length)
     zw, cost = surface_z(b.pr, b.hm, sample_pts(water.intersection(ext), 25.0), np.arange(d["z_min"], 5.0, d["z_step"]))
     print(f"  river surface z = {zw:+.2f} m (depth fit {cost:.2f} m)")
-    out: dict[str, Any] = {"z": zw, "water": [], "boats": [], "glints": []}
+    out: dict[str, Any] = {"z": zw, "water": [], "boats": [], "glints": [], "geom": water}
     for poly in polys_of(water.simplify(1.0)):
         out["water"].extend(b.to_img_poly(poly, zw))
     lane_area = water.buffer(-rc["bank_pad_m"])
@@ -395,7 +405,7 @@ def morph(m: np.ndarray, n: int, grow: bool) -> np.ndarray:
     return m
 
 
-def write_mask(b: Builder, out_dir: Path, size: list[int]) -> dict[str, Any]:
+def write_mask(b: Builder, out_dir: Path, size: list[int]) -> tuple[dict[str, Any], np.ndarray]:
     mc = b.lc["mask"]
     W, H = size
     thr = Image.new("F", (W, H), mc["z_min_m"])
@@ -420,7 +430,18 @@ def write_mask(b: Builder, out_dir: Path, size: list[int]) -> dict[str, Any]:
             im.save(out_dir / f"mask_{cx // cp}_{cy // cp}.png", transparency=0, bits=1, optimize=True)
             chunks.append([cx // cp, cy // cp])
     print(f"  mask: {mask.mean() * 100:.1f} % of px hidden, {len(chunks)} chunks")
-    return {"chunk": cp, "chunks": chunks}
+    return {"chunk": cp, "chunks": chunks}, mask
+
+
+def visible(mask: np.ndarray, c: list[int]) -> float:
+    """Share of a path (mosaic px) not hidden by the occlusion mask (#15: spawn life where it can be seen)."""
+    a = np.array(c, float).reshape(-1, 2)
+    seg = np.hypot(*np.diff(a, axis=0).T)
+    t = [np.linspace(0, 1, max(2, int(L)), endpoint=False) for L in seg]
+    p = np.concatenate([a[i] + (a[i + 1] - a[i]) * ti[:, None] for i, ti in enumerate(t)]).astype(int)
+    H, W = mask.shape
+    ok = (p[:, 0] >= 0) & (p[:, 1] >= 0) & (p[:, 0] < W) & (p[:, 1] < H)
+    return round(1.0 - float(mask[p[ok, 1], p[ok, 0]].mean()), 2) if ok.any() else 1.0
 
 
 # --- QA ----------------------------------------------------------------------------------------------------------
@@ -530,19 +551,21 @@ def main() -> int:
     b.decks = find_decks(b, osm, b.ext)
     print(f"  {len(b.decks)} bridge decks, z {', '.join(f'{z:.1f}' for _, z in b.decks[:12])}{' ...' if len(b.decks) > 12 else ''}")
     rv = river(b, osm, b.ext)
+    walk_paths, walk_flags = walks(b, osm, cfg["seed"], rv.pop("geom", None))
     data: dict[str, Any] = {
-        "v": 1, "key": key, "district": args.district, "size": size, "origin_px": origin,
+        "v": 2, "key": key, "district": args.district, "size": size, "origin_px": origin,
         "A": np.round(pr.A, 6).tolist(), "up_px_per_m": round(-pr.uz, 6), "seed": cfg["seed"],
         "road_classes": [{"name": k, **v} for k, v in lc["roads"]["classes"].items()],
         "trams_cfg": {k: v for k, v in lc["trams"].items() if k != "railways"},
-        "walk_cfg": {"per_km": lc["walk"]["per_km"]},
-        "river_cfg": {k: lc["river"][k] for k in ("boats_per_km", "glints_per_km")},
+        "walk_cfg": {k: lc["walk"][k] for k in ("per_km", "crowd")},
+        "river_cfg": {k: lc["river"][k] for k in ("boats_per_km", "glints_per_km", "shimmer_per_km")},
         "view": lc["view"],
-        "roads": roads(b, osm), "trams": trams(b, osm), "walks": walks(b, osm, cfg["seed"]),
+        "roads": roads(b, osm), "trams": trams(b, osm), "walks": walk_paths, "walk_flags": walk_flags,
         "boats": rv.get("boats", []), "glints": rv.get("glints", []), "water": rv.get("water", []),
         "bridges": [r for poly, z in b.decks for r in b.to_img_poly(poly, z)],
     }
-    data["mask"] = write_mask(b, out_dir, size)
+    data["mask"], mask = write_mask(b, out_dir, size)
+    data["vis"] = {k: [visible(mask, c[1:] if k == "roads" else c) for c in data[k]] for k in ("roads", "trams", "walks")}
     txt = json.dumps(data, separators=(",", ":"))
     out_json.write_text(txt, "utf-8")
     print(f"  roads {len(data['roads'])} lanes, trams {len(data['trams'])}, walks {len(data['walks'])}, boats {len(data['boats'])},"
