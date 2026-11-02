@@ -1498,7 +1498,7 @@ ui:
   # #6 background beyond the map edge (web/background.js). style = default; ?bg=<name> overrides in the browser.
   # Assets of sketch/night/atlas: pipeline/12_sketch.py -> out/tiles/<district>_ui/bg_<name>.png (OSM around the map).
   background:
-    style: paper
+    style: sketch   # owner pick 2026-11-02
     styles:
       paper:  {bg: "#e6dfcc", dots: "#c4baa2", grid: 1.0, soon_text: true, city: true}
       sketch: {bg: "#ece6d4", dots: "", grid: 0.35, soon_text: true, city: true, image: sketch}
