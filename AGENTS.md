@@ -8,7 +8,7 @@ Read `INIT.md` first.
 3. Check the task's acceptance criteria yourself (run the script, open the output).
 4. Set it to `done` and add a 1–3 line note under it (what you made, file paths, gotchas).
    If stuck after 2 real attempts: set `blocked`, write why, move on.
-5. Commit: `T<id>: <short summary>`.
+5. Commit: `#<n>: <short summary>` (tasks are numbered #1, #2, …; old T-IDs are history).
 
 ## Hard rules
 - Never spend money, sign up for services, or enter credentials. Ask the owner.
