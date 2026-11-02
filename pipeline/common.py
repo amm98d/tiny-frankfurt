@@ -49,7 +49,10 @@ def square_bbox(cfg: dict[str, Any], square_id: str) -> Bbox:
 
 
 def district_squares(cfg: dict[str, Any], name: str) -> list[str]:
-    """Square IDs inside a district bbox (bbox is snapped to the grid)."""
+    """Square IDs of a district: its `squares` list if given (#1: non-rectangular sets), else the squares
+    inside its bbox (bbox is snapped to the grid)."""
+    if "squares" in cfg["districts"][name]:
+        return list(cfg["districts"][name]["squares"])
     g = cfg["grid"]
     s = g["square_size_m"]
     b = cfg["districts"][name]["bbox"]
@@ -151,3 +154,13 @@ def render_frame(cfg: dict[str, Any], square_id: str) -> dict[str, Any]:
             math.ceil(max(p[1] for p in pts)),
         ),
     }
+
+
+def viewer_page_config(cfg: dict[str, Any], district: str, style: str, cycle: list[str],
+                       allowed: list[str] | None = None, **extra: Any) -> dict[str, Any]:
+    """config.json the viewer (web/index.html) reads: made live by 07_serve, written as a file by 08_deploy.
+    cycle = styles the label tap cycles through; allowed = styles ?style=X may pick (default: all in viewer.styles)."""
+    v = cfg["viewer"]
+    return {"style": style, "district": district, "styles": {s: v["styles"][s] for s in (allowed or v["styles"])},
+            "cycle": cycle, "credits": v["credits"], "max_zoom_pixel_ratio": v["max_zoom_pixel_ratio"],
+            "background": v["background"], **extra}
