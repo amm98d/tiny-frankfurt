@@ -242,7 +242,7 @@ def upload_pages(cfg: dict[str, Any], w: list[str], env: dict[str, str], site: P
     proj = dep["pages_project"]
     r = run_w(w, env, "pages", "project", "list")
     if proj not in r.stdout:
-        r = run_w(w, env, "pages", "project", "create", proj, "--production-branch", dep["pages_branch"])
+        r = run_w(w, env, "pages", "project", "create", proj, "--production-branch", dep["pages_branch"], "--force")   # --force: classic Pages (wrangler 4.15x otherwise delegates to Workers and fails)
         if r.returncode != 0 and "already" not in (r.stdout + r.stderr).lower():
             print(r.stdout + r.stderr)
             return False
