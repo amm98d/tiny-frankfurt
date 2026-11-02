@@ -1272,25 +1272,36 @@ life:
   roads:                        # class -> default total lanes, cars per km per lane, km/h
     lane_width_m: 3.0
     classes:
-      primary: {lanes: 4, per_km: 26, kmh: 40}       # #15: busier main roads
-      primary_link: {lanes: 1, per_km: 12, kmh: 30}
-      secondary: {lanes: 2, per_km: 18, kmh: 35}
-      secondary_link: {lanes: 1, per_km: 10, kmh: 30}
-      tertiary: {lanes: 2, per_km: 11, kmh: 30}
-      tertiary_link: {lanes: 1, per_km: 6, kmh: 25}
-      unclassified: {lanes: 2, per_km: 5, kmh: 25}
-      residential: {lanes: 2, per_km: 5, kmh: 25}
-      living_street: {lanes: 1, per_km: 2, kmh: 10}
-      service: {lanes: 1, per_km: 2, kmh: 15}
+      primary: {lanes: 4, per_km: 16, kmh: 40}       # #16 owner: ~35-40 % fewer cars than v2 (26/18/11/...)
+      primary_link: {lanes: 1, per_km: 8, kmh: 30}
+      secondary: {lanes: 2, per_km: 11, kmh: 35}
+      secondary_link: {lanes: 1, per_km: 6, kmh: 30}
+      tertiary: {lanes: 2, per_km: 7, kmh: 30}
+      tertiary_link: {lanes: 1, per_km: 4, kmh: 25}
+      unclassified: {lanes: 2, per_km: 3, kmh: 25}
+      residential: {lanes: 2, per_km: 3, kmh: 25}
+      living_street: {lanes: 1, per_km: 1, kmh: 10}
+      service: {lanes: 1, per_km: 1, kmh: 15}
     skip: {service: [parking_aisle, drive-through], access: ["no", private]}
   trams: {railways: [tram, light_rail], per_km: 3.5, kmh: 22, pair_m: 6}   # pair_m: other track this close = opposite direction
   walk:
     highways: [footway, pedestrian, path, living_street, steps, track]
-    per_km: 45
+    per_km: 60                  # #16: a few more walkers (was 45)
     promenade_m: 25             # #15: footpath (mostly) this close to the river = promenade -> crowds like on plazas
-    crowd: {per_km: 36, size: [3, 7], spread_m: 1.5, still: 0.45, speed_ms: [0.35, 0.8]}   # groups on plazas + promenade; still = share standing
+    crowd: {per_km: 52, size: [4, 9], spread_m: 1.8, still: 0.45, speed_ms: [0.35, 0.8]}   # #16: more + larger groups (was 36, 3-7)
+                                # crowd = groups on plazas + promenade; still = share standing
     plaza_m2_per_line: 350      # random stroll lines inside pedestrian areas / squares
     plaza_max_lines: 40
+  bikes:                        # #16 cyclists: OSM cycleways, bike lanes on roads, river promenade
+    path_highways: [path, footway]   # + bicycle=designated = cycle track
+    lane_values: [lane, track, shared_lane, share_busway, opposite_lane, opposite_track]   # cycleway[:side] values that get a lane
+    kerb_m: 0.9                 # lane centre this far inside the road edge
+    track_off_m: 0.6            # keep right on a two-way cycleway
+    prom_off_m: 1.5             # keep right on the promenade
+    classes:                    # 0 cycleway / track, 1 lane on a road, 2 promenade: per km, km/h
+      - {per_km: 14, kmh: 17}
+      - {per_km: 10, kmh: 19}
+      - {per_km: 7, kmh: 14}
   river:
     names: [Main]
     boat_lane_m: 28             # boats keep right of the centerline (starboard)
@@ -1303,22 +1314,25 @@ life:
   # Drawn by web/index.html (copied into life.json). Scale: 1 m E-W = 2.8 px, N-S = 1.5 px, up = 2.5 px.
   view:
     # #15: must read at the DEFAULT view (whole pilot: desktop ~0.3, phone ~0.09 screen px per map px), so nothing is hidden there
-    min_scale: {car: 0.05, tram: 0.05, walk: 0.35, crowd: 0.05, boat: 0.05, glint: 0.05, shimmer: 0.05}   # screen px per map px below which a kind is hidden
-    full_scale: {car: 0.14, tram: 0.06, walk: 1.5, crowd: 0.12, boat: 0.06, glint: 0.5, shimmer: 0.06}  # ... and from which all are drawn (thinned out between)
-    caps: {car: 1100, tram: 30, walk: 1500, crowd: 170, boat: 16, glint: 1200, shimmer: 40}
+    min_scale: {car: 0.05, tram: 0.05, walk: 0.35, crowd: 0.05, bike: 0.05, boat: 0.05, glint: 0.05, shimmer: 0.05}   # screen px per map px below which a kind is hidden
+    full_scale: {car: 0.14, tram: 0.06, walk: 1.5, crowd: 0.12, bike: 0.12, boat: 0.06, glint: 0.5, shimmer: 0.06}  # ... and from which all are drawn (thinned out between)
+    caps: {car: 700, tram: 30, walk: 2000, crowd: 260, bike: 260, boat: 16, glint: 1200, shimmer: 40}
     spawn_vis: 0.15             # density x (spawn_vis + (1 - spawn_vis) x share of the path not hidden by buildings): life goes where it is seen
     # game scale: sprites grow when zoomed out. G = clamp((ref_scale / screen px per map px) ^ power, 1, max); G = 1 = true size.
     game: {ref_scale: 1.2, power: 0.8, max: 4}
-    gain: {car: [0.5, 1.0], tram: [0.25, 0.9], boat: [0.1, 0.35], walk: [1.0, 1.0], glint: [1.0, 0.6], shimmer: [0.4, 0.8]}   # [length, width+height] share of (G - 1)
-    outline: {colour: "#18191e", alpha: [0.45, 0.9], people: false}   # 1-px dark outline of cars, trams, boats (people: looked like dirt specks): alpha at G = 1 .. G >= 2
+    gain: {car: [0.5, 1.0], tram: [0.25, 0.9], boat: [0.1, 0.35], walk: [1.0, 1.0], bike: [1.0, 1.0], glint: [1.0, 0.6], shimmer: [0.4, 0.8]}   # [length, width+height] share of (G - 1)
+    # #16 sharp pixel sprites: direction frames pre-rendered from small box models (no runtime rotation, no alpha), solid 1-px
+    # outline, top = highlight, right-facing sides = shade; drawn on an integer pixel grid (S device px per life px, nearest only)
+    sprite: {dirs: 16, outline: "#15161b", top: 1.12, lit: 0.9, shade: 0.66, shade_dot: 0.35, cache: 4000}
+    people: {shadow: "#3a3b42", bike: ["#c8352c", "#2d5fb0", "#202226", "#3f8f4a", "#e0b030"], wheel: "#2a2b30"}
     fps_zoomed_out: 30          # frame cap below 0.5 screen px per map px (whole-map view: many sprites, slow motion)
     start_wait_ms: 3000         # #15: map first - life starts when the first view is fully loaded, at the latest after this
     fade_m: 12                  # fade in/out at path ends (hides the wrap-around)
     gap_m: 3                    # min bumper gap (cars / trams / boats on the same path)
-    car: {len_m: 4.4, wid_m: 1.8, hgt_m: 1.5, speed_jitter: 0.25,
+    car: {len_m: 4.4, wid_m: 1.8, hgt_m: 1.5, speed_jitter: 0.25, light: "#fff2c0", tail: "#d8322a", wheel: "#2b2c31",
           colours: ["#ecebe6", "#d9412f", "#2f6fc4", "#f0c33a", "#2c9a8b", "#e7832d", "#f7f7f3", "#5b6069", "#c23b5a", "#7fb24a"],
           glass: "#283040"}
-    tram: {len_m: 31.5, wid_m: 2.4, hgt_m: 3.3, roof: "#c4c4c0", glass: "#2a3138", min_path_m: 100,
+    tram: {len_m: 31.5, wid_m: 2.4, hgt_m: 3.3, roof: "#c4c4c0", glass: "#2a3138", min_path_m: 100, segments: 3, joint: "#3a3d42", skirt: "#2d3035",
            liveries: [{body: "#f6eed8", band: "#dc3a2c", ends: "#dc3a2c"}, {body: "#eceff2", band: "#d42f38", ends: "#d42f38"}, {body: "#f6eed8", band: "#2f78c8", ends: "#2f78c8"}]}
     walk: {speed_ms: [0.9, 1.6], wid_m: 0.55, skin: ["#f1c8a8", "#c99a74", "#8d5a3c"],
            shirt: ["#d23b3b", "#3b6fd2", "#f0f0f0", "#2c2c2c", "#e6b33a", "#4c9a52", "#a35bb5"], legs: ["#2a2f3a", "#4a4a52", "#6a5a48"]}
@@ -1327,6 +1341,6 @@ life:
         tour: {share: 0.5, kmh: 9, len_m: 55, boxes: [[0, 55, 9, 0, 1.4, "#f4f4f2", "#e9e6dc", ""], [6, 44, 7.6, 1.4, 3.6, "#f6f6f6", "#ffffff", "#2a4a7a"], [10, 30, 6, 3.6, 4.4, "#1f3c6e", "#e9e9e9", ""]]}
         barge: {share: 0.35, kmh: 11, len_m: 85, boxes: [[0, 85, 9.5, 0, 1.6, "#1d2730", "#5a3a2a", ""], [8, 72, 8, 1.6, 2.6, "#38424c", "#8a6b4a", ""], [74, 83, 7, 1.6, 5.5, "#f2f2f2", "#d8d8d8", "#22303c"]]}
         small: {share: 0.15, kmh: 16, len_m: 9, boxes: [[0, 9, 2.8, 0, 0.9, "#ffffff", "#e8e2d2", ""], [2, 5, 2.2, 0.9, 1.8, "#ffffff", "#f6f6f6", "#22303c"]]}
-    wake: {len_m: 60, spread: 0.3, foam_m: 4, line_m: 0.7, alpha: 0.7, colour: "#f2f5f7"}   # white V behind boats (spread = sideways m per m back)
-    glint: {kmh: 3.0, len_m: [1.2, 4.0], wid_m: 0.5, life_s: [2.5, 6.0], alpha: [0.5, 0.7], colour: "#ffffff"}   # alpha at G = 1 .. G max
+    wake: {len_m: 60, spread: 0.3, foam_m: 4, line_m: 0.7, colour: "#f2f5f7", colour2: "#b9d2e2"}   # #16 solid: near half colour, far half colour2   # white V behind boats (spread = sideways m per m back)
+    glint: {kmh: 3.0, len_m: [1.2, 4.0], wid_m: 0.5, life_s: [2.5, 6.0], colour: "#ffffff", colour2: "#bcd6e6", show: [0.72, 0.4]}   # #16 solid 2-tone: core colour while sin(age) > show[0], colour2 > show[1], else off
     shimmer: {kmh: 2.0, len_m: [40, 130], wid_m: 1.6, life_s: [9, 18], alpha: 0.12, colour: "#d6e2ec"}

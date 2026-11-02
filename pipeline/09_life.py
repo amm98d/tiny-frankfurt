@@ -6,7 +6,8 @@ per lane), tram tracks (direction guessed from the parallel track), footpaths + 
 boat lanes on the river (keep right) and glint lanes (river flow direction). Bridges: paths on a bridge are
 lifted to the deck height found in the Google depth (out/google/<id>_depth.exr, else our render EXR).
 Also writes occlusion mask chunks (mask_<cx>_<cy>.png, 1-bit): px where something stands > life.mask.z_min_m
-above the ground (buildings, trees in front) -> the viewer erases life there. --qa draws the paths onto the
+above the ground (buildings, trees in front) -> the viewer erases life there; deck_<cx>_<cy>.png = bridge decks
+(boats + glints pass under them). #16: cyclist paths (OSM cycleways, bike lanes on roads, river promenade). --qa draws the paths onto the
 stitched map: out/qa/life_align.png. Config: life (config/project.yaml). Drawn by web/index.html.
 """
 from __future__ import annotations
@@ -314,19 +315,22 @@ def trams(b: Builder, osm: Osm) -> list[list[int]]:
     return out
 
 
-def walks(b: Builder, osm: Osm, seed: int, water: Any = None) -> tuple[list[list[int]], list[int]]:
-    """Footpaths + plaza stroll lines; flags: 1 = plaza or riverside promenade (#15: crowds drawn there)."""
+def walks(b: Builder, osm: Osm, seed: int, water: Any = None) -> tuple[list[list[int]], list[int], list[LineString]]:
+    """Footpaths + plaza stroll lines; flags: 1 = plaza, 2 = riverside promenade (#15: crowds drawn on both).
+    Also returns the promenade world lines (#16: some cyclists ride there)."""
     wc = b.lc["walk"]
     ls = [LineString(w.xy) for w in osm.ways if w.tags.get("highway") in wc["highways"] and not underground(w.tags)
           and w.tags.get("area") not in YES and not (w.closed and w.tags.get("highway") == "pedestrian" and w.tags.get("area") != "no")]
-    out, flags = [], []
+    out, flags, proms = [], [], []
     shore = water.buffer(wc["promenade_m"]) if water is not None and not water.is_empty else None
     for c in lines_of(linemerge(ls)):
         if c.length >= b.lc["min_len_m"]:
             prom = 0
             if shore is not None:
                 inside = c.intersection(shore).length
-                prom = int(inside > 0.6 * c.length)
+                prom = 2 if inside > 0.6 * c.length else 0
+            if prom:
+                proms.append(c)
             for x in b.to_img(c.simplify(b.lc["simplify_m"])):
                 out.append(x)
                 flags.append(prom)
@@ -357,7 +361,65 @@ def walks(b: Builder, osm: Osm, seed: int, water: Any = None) -> tuple[list[list
                     out.append(x)
                     flags.append(1)
                 made += 1
-    return out, flags
+    return out, flags, proms
+
+
+def bikes(b: Builder, osm: Osm, proms: list[LineString]) -> list[list[int]]:
+    """#16 cyclist paths [class, x0, y0, ...] in riding direction: 0 = cycleway / designated path (keep right),
+    1 = bike lane on a road (OSM cycleway[:right|:left|:both], at the kerb), 2 = river promenade (both ways)."""
+    bc, rc = b.lc["bikes"], b.lc["roads"]
+    groups: dict[tuple[int, float], list[LineString]] = {}
+
+    def add(cls: int, off: float, ln: LineString) -> None:
+        groups.setdefault((cls, round(off, 2)), []).append(ln)
+
+    for w in osm.ways:
+        t = w.tags
+        if underground(t) or t.get("area") in YES:
+            continue
+        hw = t.get("highway")
+        line = LineString(w.xy)
+        if hw == "cycleway" or (hw in bc["path_highways"] and t.get("bicycle") == "designated"):
+            ow = t.get("oneway:bicycle", t.get("oneway", ""))
+            if ow == "-1":
+                line, ow = line.reverse(), "yes"
+            add(0, -bc["track_off_m"], line)
+            if ow not in YES:
+                add(0, -bc["track_off_m"], line.reverse())
+            continue
+        if hw not in rc["classes"]:
+            continue
+        side = {"right": t.get("cycleway:right"), "left": t.get("cycleway:left")}
+        for k in ("cycleway", "cycleway:both"):
+            if t.get(k) in bc["lane_values"]:
+                side = {s: side[s] or t[k] for s in side}
+        if not any(v in bc["lane_values"] for v in side.values()):
+            continue
+        n = parse_m(t.get("lanes")) or rc["classes"][hw]["lanes"]
+        half = (parse_m(t.get("width")) or n * rc["lane_width_m"]) / 2 - bc["kerb_m"]
+        oneway = t.get("oneway") in YES or t.get("junction") in ("roundabout", "circular")
+        if t.get("oneway") == "-1":
+            line, oneway = line.reverse(), True
+        if side["right"] in bc["lane_values"]:
+            add(1, -half, line)
+        if side["left"] in bc["lane_values"]:
+            back = not oneway or t.get("cycleway:left:oneway") == "-1" or str(side["left"]).startswith("opposite")
+            if back:
+                add(1, -half, line.reverse())
+            else:
+                add(1, half, line)
+    for c in proms:
+        add(2, -bc["prom_off_m"], c)
+        add(2, -bc["prom_off_m"], c.reverse())
+    out = []
+    for (cls, off), ls in groups.items():
+        for chain in lines_of(linemerge(ls, directed=True)):
+            if chain.length < b.lc["min_len_m"]:
+                continue
+            for ln in lines_of(chain.offset_curve(off, join_style="mitre", mitre_limit=3)):
+                for c in b.to_img(ln.simplify(b.lc["simplify_m"])):
+                    out.append([cls, *c])
+    return out
 
 
 def river(b: Builder, osm: Osm, ext: Polygon) -> dict[str, Any]:
@@ -405,6 +467,39 @@ def morph(m: np.ndarray, n: int, grow: bool) -> np.ndarray:
     return m
 
 
+def write_chunks(mask: np.ndarray, out_dir: Path, prefix: str, cp: int) -> list[list[int]]:
+    """1-bit PNG chunks <prefix>_<cx>_<cy>.png (opaque = set); only chunks with something set."""
+    for f in out_dir.glob(f"{prefix}_*.png"):
+        f.unlink()
+    H, W = mask.shape
+    chunks = []
+    for cy in range(0, H, cp):
+        for cx in range(0, W, cp):
+            part = mask[cy:cy + cp, cx:cx + cp]
+            if not part.any():
+                continue
+            im = Image.fromarray(part.astype(np.uint8), "P")
+            im.putpalette([0, 0, 0, 0, 0, 0])
+            im.save(out_dir / f"{prefix}_{cx // cp}_{cy // cp}.png", transparency=0, bits=1, optimize=True)
+            chunks.append([cx // cp, cy // cp])
+    return chunks
+
+
+def deck_mask(b: Builder, out_dir: Path, size: list[int]) -> dict[str, Any]:
+    """#16: bridge decks as crisp 1-bit chunks (boats + glints pass under them); was an antialiased Path2D fill."""
+    W, H = size
+    im = Image.new("1", (W, H), 0)
+    dr = ImageDraw.Draw(im)
+    for poly, z in b.decks:
+        rings = [b.pr.img(np.array(r.coords)[:, :2], z) for r in (poly.exterior, *poly.interiors)]
+        for q in polys_of(Polygon(rings[0], rings[1:]).buffer(0).intersection(b.clip)):
+            dr.polygon([(x - 0.5, y - 0.5) for x, y in np.array(q.exterior.coords)], fill=1)
+            for r in q.interiors:
+                dr.polygon([(x - 0.5, y - 0.5) for x, y in np.array(r.coords)], fill=0)
+    cp = b.lc["mask"]["chunk_px"]
+    return {"chunk": cp, "chunks": write_chunks(np.asarray(im, bool), out_dir, "deck", cp)}
+
+
 def write_mask(b: Builder, out_dir: Path, size: list[int]) -> tuple[dict[str, Any], np.ndarray]:
     mc = b.lc["mask"]
     W, H = size
@@ -416,19 +511,8 @@ def write_mask(b: Builder, out_dir: Path, size: list[int]) -> tuple[dict[str, An
     mask = b.hm > np.asarray(thr)
     if mc["open_px"]:
         mask = morph(morph(mask, mc["open_px"], False), mc["open_px"], True)
-    for f in out_dir.glob("mask_*.png"):
-        f.unlink()
     cp = mc["chunk_px"]
-    chunks = []
-    for cy in range(0, H, cp):
-        for cx in range(0, W, cp):
-            part = mask[cy:cy + cp, cx:cx + cp]
-            if not part.any():
-                continue
-            im = Image.fromarray(part.astype(np.uint8), "P")
-            im.putpalette([0, 0, 0, 0, 0, 0])
-            im.save(out_dir / f"mask_{cx // cp}_{cy // cp}.png", transparency=0, bits=1, optimize=True)
-            chunks.append([cx // cp, cy // cp])
+    chunks = write_chunks(mask, out_dir, "mask", cp)
     print(f"  mask: {mask.mean() * 100:.1f} % of px hidden, {len(chunks)} chunks")
     return {"chunk": cp, "chunks": chunks}, mask
 
@@ -485,6 +569,8 @@ def qa_png(cfg: dict[str, Any], data: dict[str, Any], mosaic_tif: Path, out_dir:
             if len(a) >= 2:
                 e = ((a[-1][0] - x0) * sc, (a[-1][1] - y0) * sc)
                 dr.ellipse([e[0] - 3, e[1] - 3, e[0] + 3, e[1] + 3], fill=(255, 60, 0))
+        for c in data["bikes"]:
+            poly(c[1:], (0, 230, 90), 1)
         for c in data["trams"]:
             poly(c, (255, 0, 140), 3)
         for c in data["boats"]:
@@ -551,24 +637,27 @@ def main() -> int:
     b.decks = find_decks(b, osm, b.ext)
     print(f"  {len(b.decks)} bridge decks, z {', '.join(f'{z:.1f}' for _, z in b.decks[:12])}{' ...' if len(b.decks) > 12 else ''}")
     rv = river(b, osm, b.ext)
-    walk_paths, walk_flags = walks(b, osm, cfg["seed"], rv.pop("geom", None))
+    walk_paths, walk_flags, proms = walks(b, osm, cfg["seed"], rv.pop("geom", None))
     data: dict[str, Any] = {
-        "v": 2, "key": key, "district": args.district, "size": size, "origin_px": origin,
+        "v": 3, "key": key, "district": args.district, "size": size, "origin_px": origin,
         "A": np.round(pr.A, 6).tolist(), "up_px_per_m": round(-pr.uz, 6), "seed": cfg["seed"],
         "road_classes": [{"name": k, **v} for k, v in lc["roads"]["classes"].items()],
         "trams_cfg": {k: v for k, v in lc["trams"].items() if k != "railways"},
         "walk_cfg": {k: lc["walk"][k] for k in ("per_km", "crowd")},
         "river_cfg": {k: lc["river"][k] for k in ("boats_per_km", "glints_per_km", "shimmer_per_km")},
+        "bikes_cfg": {"classes": lc["bikes"]["classes"]},
         "view": lc["view"],
         "roads": roads(b, osm), "trams": trams(b, osm), "walks": walk_paths, "walk_flags": walk_flags,
+        "bikes": bikes(b, osm, proms),
         "boats": rv.get("boats", []), "glints": rv.get("glints", []), "water": rv.get("water", []),
         "bridges": [r for poly, z in b.decks for r in b.to_img_poly(poly, z)],
     }
     data["mask"], mask = write_mask(b, out_dir, size)
-    data["vis"] = {k: [visible(mask, c[1:] if k == "roads" else c) for c in data[k]] for k in ("roads", "trams", "walks")}
+    data["decks"] = deck_mask(b, out_dir, size)
+    data["vis"] = {k: [visible(mask, c[1:] if k in ("roads", "bikes") else c) for c in data[k]] for k in ("roads", "trams", "walks", "bikes")}
     txt = json.dumps(data, separators=(",", ":"))
     out_json.write_text(txt, "utf-8")
-    print(f"  roads {len(data['roads'])} lanes, trams {len(data['trams'])}, walks {len(data['walks'])}, boats {len(data['boats'])},"
+    print(f"  roads {len(data['roads'])} lanes, bikes {len(data['bikes'])}, trams {len(data['trams'])}, walks {len(data['walks'])}, boats {len(data['boats'])},"
           f" glint lanes {len(data['glints'])}, water {len(data['water'])}, bridges {len(data['bridges'])}")
     print(f"  wrote {out_json} ({len(txt) / 1024:.0f} KB)")
     if args.qa:

@@ -1,12 +1,14 @@
-// #9 street life overlay: cars, trams, boats, people + river glints on a canvas above OpenSeadragon.
-// Data: tiles/<district>_life/life.json (pipeline/09_life.py): paths in map (mosaic) pixels + occlusion mask chunks.
-// Drawn into an offscreen canvas in MAP pixels (1 px = 1 map px, or coarser when zoomed out), then scaled up with
-// nearest neighbour -> same pixel grid as the map. Deterministic: seeded PRNG, fixed time step per frame.
-// #15 "game scale": zoomed out, sprites grow (gain G, config life.view.game) so life reads at the default view;
-// zoomed in they shrink back to true size. Life spawns mostly where buildings do not hide it (life.json vis).
+// #9 street life overlay: cars, trams, bikes, boats, people + river glints on a canvas above OpenSeadragon.
+// Data: tiles/<district>_life/life.json (pipeline/09_life.py): paths in map (mosaic) pixels + occlusion / deck mask chunks.
+// #16 sharp pixel art: everything is drawn into an offscreen "life" canvas on an integer pixel grid (1 life px = S device
+// px, S integer), then blitted x S with nearest neighbour onto a canvas that matches devicePixelRatio. Sprites are
+// pre-made direction frames (cars/trams/boats: rendered once per zoom step from small box models, 16 headings; people +
+// bikes: hand-made pixel grids, 4 directions with mirroring), drawn at integer positions, no rotation, no alpha, solid
+// 1-px outline. #15 "game scale": zoomed out, sprites grow (gain G, config life.view.game) so life reads at the default view.
+// Deterministic: seeded PRNG, fixed time step per frame.
 "use strict";
 window.TinyLife = (() => {
-  const KINDS = ["shimmer", "glint", "boat", "tram", "car", "walk", "crowd"];
+  const KINDS = ["shimmer", "glint", "boat", "tram", "car", "bike", "walk", "crowd"];
 
   function rng(seed) {  // mulberry32
     let a = seed >>> 0;
@@ -18,31 +20,31 @@ window.TinyLife = (() => {
     };
   }
   const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
-  const css = (c, f = 1) => `rgb(${c.map(v => Math.max(0, Math.min(255, Math.round(v * f)))).join(",")})`;
-  const shade = (h, f) => css(hex(h), f);
+  const css = c => `rgb(${c.join(",")})`;
   const lerp = (a, b, t) => a + (b - a) * Math.max(0, Math.min(1, t));
 
   // A path in map px; cum = metres along it (map px -> ground metres with the inverse projection).
-  // Per segment: ppm = map px per metre along, perp = map px per metre across, (tx,ty) / (nx,ny) = map px of 1 m along / to the left.
+  // Per segment: perp = map px per metre across, (tx,ty) / (nx,ny) = map px of 1 m along / to the left, hd = ground heading (rad).
   function makePath(flat, Ainv, A) {
     const n = flat.length / 2, xs = new Float32Array(n), ys = new Float32Array(n), cum = new Float32Array(n);
-    const ppm = new Float32Array(n), perp = new Float32Array(n), nx = new Float32Array(n), ny = new Float32Array(n);
-    const tx = new Float32Array(n), ty = new Float32Array(n);
+    const perp = new Float32Array(n), nx = new Float32Array(n), ny = new Float32Array(n);
+    const tx = new Float32Array(n), ty = new Float32Array(n), hd = new Float32Array(n);
     for (let i = 0; i < n; i++) { xs[i] = flat[2 * i]; ys[i] = flat[2 * i + 1]; }
     for (let i = 1; i < n; i++) {
       const dx = xs[i] - xs[i - 1], dy = ys[i] - ys[i - 1];
       const wx = Ainv[0] * dx + Ainv[1] * dy, wy = Ainv[2] * dx + Ainv[3] * dy;
       const m = Math.hypot(wx, wy) || 1e-6;
       cum[i] = cum[i - 1] + m;
-      ppm[i - 1] = Math.hypot(dx, dy) / m;
       tx[i - 1] = dx / m; ty[i - 1] = dy / m;
+      hd[i - 1] = Math.atan2(wy, wx);
       const px = A[0] * -wy / m + A[1] * wx / m, py = A[2] * -wy / m + A[3] * wx / m;
       perp[i - 1] = Math.hypot(px, py);
       nx[i - 1] = px; ny[i - 1] = py;
     }
+    if (n > 1) { tx[n - 1] = tx[n - 2]; ty[n - 1] = ty[n - 2]; hd[n - 1] = hd[n - 2]; perp[n - 1] = perp[n - 2]; nx[n - 1] = nx[n - 2]; ny[n - 1] = ny[n - 2]; }
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (let i = 0; i < n; i++) { x0 = Math.min(x0, xs[i]); x1 = Math.max(x1, xs[i]); y0 = Math.min(y0, ys[i]); y1 = Math.max(y1, ys[i]); }
-    return { xs, ys, cum, ppm, perp, nx, ny, tx, ty, len: cum[n - 1], n, box: [x0, y0, x1, y1], agents: [] };
+    return { xs, ys, cum, perp, nx, ny, tx, ty, hd, len: cum[n - 1], n, box: [x0, y0, x1, y1], agents: [] };
   }
 
   // segment index i with cum[i] <= d < cum[i+1], starting from a hint
@@ -53,6 +55,17 @@ window.TinyLife = (() => {
     return i;
   }
 
+  // hand-made pixel grids (#16). h skin, s shirt, l legs, b bike frame, w wheel, d ground shadow; anchor = bottom centre.
+  const PERSON = {
+    walk: [["hh.", "ss.", "ss.", "ll.", "l.d"], ["hh.", "ss.", "ss.", "ll.", ".ld"]],
+    still: [["hh.", "ss.", "ss.", "ll.", "lld"]],
+  };
+  const BIKE = {
+    E: [["...h..", "..ss..", "..slb.", "wwlbww", "ww..ww"], ["...h..", "..ss..", "..sb..", "ww.bww", "wwl.ww"]],
+    N: [[".h.", "sss", ".s.", ".l.", ".w.", ".w."], [".h.", "sss", ".s.", "l..", ".w.", ".w."]],
+    S: [[".h.", "sss", "bsb", ".l.", ".w.", ".w."], [".h.", "sss", "bsb", "..l", ".w.", ".w."]],
+  };
+
   function init(data, viewer, opts) {
     const V = data.view, W = data.size[0], H = data.size[1];
     const A = [data.A[0][0], data.A[0][1], data.A[1][0], data.A[1][1]];
@@ -60,6 +73,7 @@ window.TinyLife = (() => {
     const Ainv = [A[3] / det, -A[1] / det, -A[2] / det, A[0] / det];
     const UP = data.up_px_per_m;
     const pxmMax = Math.max(Math.hypot(A[0], A[2]), Math.hypot(A[1], A[3]));  // most map px per ground metre
+    const bh = (() => { const x = Ainv[1], y = Ainv[3], m = Math.hypot(x, y); return [x / m, y / m]; })();  // ground dir that runs down-screen (to the camera)
     const R = rng(data.seed * 7919 + 1);
     const T = Object.fromEntries(KINDS.map(kd => [kd, []]));      // agents by kind
     const paths = Object.fromEntries(KINDS.map(kd => [kd, []]));
@@ -67,6 +81,8 @@ window.TinyLife = (() => {
     const vis = data.vis || {};
     const sv = V.spawn_vis ?? 1;
     const seen = (list, i) => sv + (1 - sv) * (list ? list[i] ?? 1 : 1);   // spawn weight: visible share of the path
+    const SP = V.sprite, ND = SP.dirs, OUTL = hex(SP.outline), PP = V.people;
+    const dirOf = h => ((Math.round(h / (2 * Math.PI / ND)) % ND) + ND) % ND;
 
     // ---- build paths + agents (counts from density per km, capped; deterministic) ----
     function populate(kind, list, perKm, make, minLen = 0) {
@@ -88,18 +104,17 @@ window.TinyLife = (() => {
       }
       paths[kind] = paths[kind].concat(list.map(it => it.p));
     }
-    const car = V.car, cols = car.colours.map(c => ({ top: shade(c, 1), side: shade(c, 0.74) }));
-    const glass = shade(car.glass, 1);
+    const car = V.car;
     populate("car", data.roads.map((r, i) => ({ p: makePath(r.slice(1), Ainv, A), c: data.road_classes[r[0]], w: seen(vis.roads, i) })),
       it => it.c.per_km * it.w,
-      (it, d) => ({ d, v0: it.c.kmh / 3.6 * (1 + car.speed_jitter * (2 * R() - 1)), ph: R() * 6.28, col: pick(cols), len: car.len_m }));
-    const tram = V.tram, liv = tram.liveries.map(l => ({ body: shade(l.body, 0.92), band: shade(l.band, 0.9), ends: shade(l.ends, 0.9) }));
-    const tramRoof = shade(tram.roof, 1), tramGlass = shade(tram.glass, 1);
+      (it, d) => ({ d, v0: it.c.kmh / 3.6 * (1 + car.speed_jitter * (2 * R() - 1)), ph: R() * 6.28, ci: Math.floor(R() * car.colours.length), len: car.len_m }));
+    const tram = V.tram;
     populate("tram", data.trams.map((t, i) => ({ p: makePath(t, Ainv, A), w: seen(vis.trams, i) })), it => data.trams_cfg.per_km * it.w,
-      (it, d) => ({ d, v0: data.trams_cfg.kmh / 3.6 * (0.9 + 0.2 * R()), ph: R() * 6.28, liv: pick(liv), len: tram.len_m }), tram.min_path_m || 0);
-    const wk = V.walk, skin = wk.skin.map(c => shade(c)), shirt = wk.shirt.map(c => shade(c)), legs = wk.legs.map(c => shade(c));
-    const person = () => ({ skin: pick(skin), shirt: pick(shirt), legs: pick(legs), ph: R() * 6.28 });
-    const walkers = data.walks.map((t, i) => ({ p: makePath(t, Ainv, A), w: seen(vis.walks, i), crowd: (data.walk_flags || [])[i] === 1 }));
+      (it, d) => ({ d, v0: data.trams_cfg.kmh / 3.6 * (0.9 + 0.2 * R()), ph: R() * 6.28, li: Math.floor(R() * tram.liveries.length), len: tram.len_m }), tram.min_path_m || 0);
+    const wk = V.walk;
+    const person = () => ({ skin: pick(wk.skin), shirt: pick(wk.shirt), legs: pick(wk.legs), ph: R() * 6.28 });
+    const flags = data.walk_flags || [];
+    const walkers = data.walks.map((t, i) => ({ p: makePath(t, Ainv, A), w: seen(vis.walks, i), crowd: flags[i] >= 1 }));
     populate("walk", walkers, it => data.walk_cfg.per_km * it.w,
       (it, d) => ({ d, v0: (wk.speed_ms[0] + R() * (wk.speed_ms[1] - wk.speed_ms[0])) * (R() < 0.5 ? -1 : 1), ...person(), len: 0 }));
     const cr = data.walk_cfg.crowd;
@@ -116,8 +131,11 @@ window.TinyLife = (() => {
         return { d, v0: still ? 0 : (cr.speed_ms[0] + R() * (cr.speed_ms[1] - cr.speed_ms[0])) * (R() < 0.5 ? -1 : 1), m, len: 0 };
       });
     }
-    const btypes = Object.entries(V.boat.types).map(([k, t]) => ({ k, ...t, boxes: t.boxes.map(b => ({
-      f0: b[0], f1: b[1], w: b[2], z0: b[3], z1: b[4], side: shade(b[5], 0.8), top: shade(b[6], 1), win: b[7] ? shade(b[7], 1) : "" })) }));
+    // #16 cyclists: OSM cycleways, bike lanes, promenade (one direction per path, no queueing)
+    const bcl = (data.bikes_cfg || {}).classes || [];
+    populate("bike", (data.bikes || []).map((b, i) => ({ p: makePath(b.slice(1), Ainv, A), c: bcl[b[0]], w: seen(vis.bikes, i) })),
+      it => it.c.per_km * it.w, (it, d) => ({ d, v0: it.c.kmh / 3.6 * (0.8 + 0.4 * R()), ...person(), bike: pick(PP.bike), len: 0 }));
+    const btypes = Object.entries(V.boat.types).map(([k, t]) => ({ k, ...t }));
     const bshare = btypes.reduce((s, t) => s + t.share, 0);
     populate("boat", data.boats.map(b => ({ p: makePath(b.slice(1), Ainv, A) })), () => data.river_cfg.boats_per_km, (it, d) => {
       let r = R() * bshare, t = btypes[0];
@@ -141,51 +159,170 @@ window.TinyLife = (() => {
     const gl = V.glint, sh = V.shimmer || null;
     const reGlint = spawner("glint", gl, data.river_cfg.glints_per_km);
     const reShim = sh ? spawner("shimmer", sh, data.river_cfg.shimmer_per_km || 0) : null;
-    const glintCol = css(hex(gl.colour)), shimCol = sh ? css(hex(sh.colour)) : "";
-    const wake = V.wake, wakeCol = wake ? css(hex(wake.colour)) : "";
-    const OL = V.outline || { colour: "#000000", alpha: [0, 0] }, olCol = css(hex(OL.colour));
+    const glintCol = [css(hex(gl.colour)), css(hex(gl.colour2 || gl.colour))], shimCol = sh ? css(hex(sh.colour)) : "";
+    const wake = V.wake, wakeCol = wake ? [css(hex(wake.colour)), css(hex(wake.colour2 || wake.colour))] : null;
 
-    // bridges (boats + glints pass under them) as one Path2D in map px
-    const bridges = new Path2D();
-    for (const r of data.bridges) {
-      bridges.moveTo(r[0], r[1]);
-      for (let i = 2; i < r.length; i += 2) bridges.lineTo(r[i], r[i + 1]);
-      bridges.closePath();
+    // ---- #16 sprite models (metres; x along, front +; y to the left; z up) -> colour per face + point ----
+    const box = (x0, x1, y0, y1, z0, z1, col) => ({ x0, x1, y0, y1, z0, z1, col });
+    const MODELS = {
+      car: car.colours.map(h => {
+        const C = hex(h), G = hex(car.glass), Wh = hex(car.wheel), HL = hex(car.light), TL = hex(car.tail);
+        const L = car.len_m / 2, w = car.wid_m / 2, ht = car.hgt_m;
+        return [
+          box(-0.75 * L, -0.4 * L, -1.03 * w, 1.03 * w, 0, 0.3 * ht, () => Wh),
+          box(0.4 * L, 0.75 * L, -1.03 * w, 1.03 * w, 0, 0.3 * ht, () => Wh),
+          box(-L, L, -w, w, 0.22 * ht, 0.58 * ht, (f, x, y, z) =>
+            (f === "front" || f === "back") && Math.abs(y) > 0.5 * w && z > 0.38 * ht ? (f === "front" ? HL : TL) : C),
+          box(-0.5 * L, 0.42 * L, -0.88 * w, 0.88 * w, 0.58 * ht, ht, f => f === "top" ? C : G),
+        ];
+      }),
+      // tram segment: "end" has the cab at the front (+x); the rear segment = end model turned by half a circle
+      tram: tram.liveries.flatMap(lv => [true, false].map(end => {
+        const body = hex(lv.body), band = hex(lv.band), ends = hex(lv.ends), roof = hex(tram.roof), gls = hex(tram.glass);
+        const jt = hex(tram.joint), sk = hex(tram.skirt), Ls = tram.len_m / tram.segments / 2, w = tram.wid_m / 2, ht = tram.hgt_m;
+        const zb = z => z < 0.09 * ht ? sk : z < 0.26 * ht ? band : z > 0.44 * ht && z < 0.77 * ht ? gls : null;
+        return [box(-Ls, Ls, -w, w, 0, ht, (f, x, y, z) => {
+          const cab = end && x > Ls - 1.6, joint = x < -Ls + 0.3 || (!end && x > Ls - 0.3);
+          if (f === "top") return joint ? jt : cab ? ends : roof;
+          if (f === "back" || (f === "front" && !end)) return jt;
+          if (joint) return jt;
+          const b = zb(z);
+          if (b === gls || b === sk) return b;
+          return cab || f === "front" ? ends : b || body;
+        })];
+      })),
+      boat: btypes.map(t => t.boxes.map(([f0, f1, wd, z0, z1, side, top, win]) => {
+        const S = hex(side), Tp = hex(top), Wn = win ? hex(win) : null, hz = z1 - z0;
+        return box(t.len_m / 2 - f1, t.len_m / 2 - f0, -wd / 2, wd / 2, z0, z1, (f, x, y, z) =>
+          f === "top" ? Tp : Wn && z > z0 + 0.35 * hz && z < z0 + 0.8 * hz ? Wn : S);
+      })),
+    };
+
+    // rasterise a model for heading dir at life px per map px kL (along) / kW (across + up): point-sampled faces (crisp),
+    // painter's order (low first, then back to front), top = highlight, right-facing sides = shade, solid 1-px outline
+    function render(boxes, dir, kL, kW) {
+      const ph = dir * 2 * Math.PI / ND, c = Math.cos(ph), s = Math.sin(ph);
+      const P = (x, y, z) => { const e = x * kL * c - y * kW * s, n = x * kL * s + y * kW * c; return [A[0] * e + A[1] * n, A[2] * e + A[3] * n - UP * z * kW]; };
+      let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+      for (const b of boxes) for (const x of [b.x0, b.x1]) for (const y of [b.y0, b.y1]) for (const z of [b.z0, b.z1]) {
+        const q = P(x, y, z);
+        x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]);
+      }
+      const ox0 = Math.floor(x0) - 1, oy0 = Math.floor(y0) - 1, w = Math.ceil(x1) - ox0 + 1, h = Math.ceil(y1) - oy0 + 1;
+      const buf = new Uint8ClampedArray(w * h * 4);
+      const depth = b => { const cx = (b.x0 + b.x1) / 2 * kL, cy = (b.y0 + b.y1) / 2 * kW; return (cx * c - cy * s) * bh[0] + (cx * s + cy * c) * bh[1]; };
+      const order = boxes.slice().sort((p, q) => p.z0 - q.z0 || depth(p) - depth(q));
+      for (const b of order) {
+        const dx = b.x1 - b.x0, dy = b.y1 - b.y0, dz = b.z1 - b.z0;
+        const faces = [
+          ["back", [b.x0, b.y0, b.z0], [0, dy, 0], [0, 0, dz], -1, 0], ["front", [b.x1, b.y0, b.z0], [0, dy, 0], [0, 0, dz], 1, 0],
+          ["right", [b.x0, b.y0, b.z0], [dx, 0, 0], [0, 0, dz], 0, -1], ["left", [b.x0, b.y1, b.z0], [dx, 0, 0], [0, 0, dz], 0, 1],
+          ["top", [b.x0, b.y0, b.z1], [dx, 0, 0], [0, dy, 0], 0, 0]];
+        for (const [f, O, U, Q, nx, ny] of faces) {
+          let tone = SP.top;
+          if (f !== "top") {
+            const gx = nx * c - ny * s, gy = nx * s + ny * c;
+            if (gx * bh[0] + gy * bh[1] <= 1e-3) continue;  // faces away from the camera
+            const sx = A[0] * gx + A[1] * gy, sy = A[2] * gx + A[3] * gy;
+            tone = sx / Math.hypot(sx, sy) > SP.shade_dot ? SP.shade : SP.lit;
+          }
+          const o = P(...O), u = P(...U), v = P(...Q), dt = u[0] * v[1] - u[1] * v[0];
+          if (Math.abs(dt) < 1e-6) continue;
+          const xs = [o[0], o[0] + u[0], o[0] + v[0], o[0] + u[0] + v[0]], ys = [o[1], o[1] + u[1], o[1] + v[1], o[1] + u[1] + v[1]];
+          const i0 = Math.max(0, Math.floor(Math.min(...xs) - ox0 - 0.5)), i1 = Math.min(w - 1, Math.ceil(Math.max(...xs) - ox0));
+          const j0 = Math.max(0, Math.floor(Math.min(...ys) - oy0 - 0.5)), j1 = Math.min(h - 1, Math.ceil(Math.max(...ys) - oy0));
+          for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+            const px = ox0 + i + 0.5 - o[0], py = oy0 + j + 0.5 - o[1];
+            const a = (px * v[1] - py * v[0]) / dt, bb = (u[0] * py - u[1] * px) / dt;
+            if (a < 0 || a >= 1 || bb < 0 || bb >= 1) continue;
+            const col = b.col(f, O[0] + a * U[0] + bb * Q[0], O[1] + a * U[1] + bb * Q[1], O[2] + a * U[2] + bb * Q[2]);
+            if (!col) continue;
+            const q = 4 * (j * w + i);
+            buf[q] = col[0] * tone; buf[q + 1] = col[1] * tone; buf[q + 2] = col[2] * tone; buf[q + 3] = 255;
+          }
+        }
+      }
+      outline(buf, w, h);
+      return { cv: toCanvas(buf, w, h), ax: -ox0, ay: -oy0 };
+    }
+    function outline(buf, w, h) {
+      const on = new Uint8Array(w * h);
+      for (let p = 0; p < w * h; p++) on[p] = buf[4 * p + 3] ? 1 : 0;
+      for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+        const p = j * w + i;
+        if (on[p]) continue;
+        if ((i > 0 && on[p - 1]) || (i < w - 1 && on[p + 1]) || (j > 0 && on[p - w]) || (j < h - 1 && on[p + w])) {
+          buf[4 * p] = OUTL[0]; buf[4 * p + 1] = OUTL[1]; buf[4 * p + 2] = OUTL[2]; buf[4 * p + 3] = 255;
+        }
+      }
+    }
+    function toCanvas(buf, w, h) {
+      const cv = document.createElement("canvas");
+      cv.width = w; cv.height = h;
+      cv.getContext("2d").putImageData(new ImageData(buf, w, h), 0, 0);
+      return cv;
+    }
+    // hand-made grid -> canvas (pal: char -> hex), mirrored for W; anchor bottom centre
+    function grid(rows, pal, mirror) {
+      const h = rows.length, w = rows[0].length, buf = new Uint8ClampedArray(w * h * 4);
+      for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+        const ch = rows[j][mirror ? w - 1 - i : i], col = pal[ch];
+        if (!col) continue;
+        const q = 4 * (j * w + i), c = hex(col);
+        buf[q] = c[0]; buf[q + 1] = c[1]; buf[q + 2] = c[2]; buf[q + 3] = 255;
+      }
+      return { cv: toCanvas(buf, w, h), ax: Math.floor(w / 2), ay: h };
+    }
+    // sprite cache (zoom step x variant x direction), filled lazily
+    const cache = new Map();
+    const Q = v => Math.round(Math.log2(v) * 16);   // ~4 % zoom steps
+    function sprite(kind, v, dir, gL, gW) {
+      const qL = Q(k * gL), qW = Q(k * gW), key = `${kind}${v}|${dir}|${qL}|${qW}`;
+      let s = cache.get(key);
+      if (!s) {
+        if (cache.size > SP.cache) cache.clear();
+        s = render(MODELS[kind][v], dir, 2 ** (qL / 16), 2 ** (qW / 16));
+        cache.set(key, s);
+      }
+      return s;
+    }
+    function pixSprite(key, make) {
+      let s = cache.get(key);
+      if (!s) { if (cache.size > SP.cache) cache.clear(); s = make(); cache.set(key, s); }
+      return s;
     }
 
-    // occlusion mask chunks, loaded on demand
-    const MC = data.mask.chunk, chunks = new Map(), maskBase = opts.base;
-    for (const [cx, cy] of data.mask.chunks) chunks.set(cx + "_" + cy, null);
-    function chunk(cx, cy) {
-      const k = cx + "_" + cy;
-      if (!chunks.has(k)) return undefined;  // empty chunk (nothing hides life)
-      let c = chunks.get(k);
-      if (!c) { c = new Image(); c.src = `${maskBase}/mask_${k}.png`; chunks.set(k, c); }
-      return c.complete && c.naturalWidth ? c : null;
+    // occlusion (buildings / trees in front) + bridge deck masks: 1-bit chunks, loaded on demand, cut with nearest scaling
+    function Mask(info, prefix) {
+      const MC = info ? info.chunk : 1024, chunks = new Map();
+      if (info) for (const [cx, cy] of info.chunks) chunks.set(cx + "_" + cy, null);
+      function chunk(cx, cy) {
+        const key = cx + "_" + cy;
+        if (!chunks.has(key)) return undefined;  // empty chunk
+        let c = chunks.get(key);
+        if (!c) { c = new Image(); c.src = `${opts.base}/${prefix}_${key}.png`; chunks.set(key, c); }
+        return c.complete && c.naturalWidth ? c : null;
+      }
+      function cut() {
+        oc.globalCompositeOperation = "destination-out";
+        for (let cy = Math.max(0, Math.floor(oy / MC)); cy * MC < ey; cy++) for (let cx = Math.max(0, Math.floor(ox / MC)); cx * MC < ex; cx++) {
+          const img = chunk(cx, cy);
+          if (img) oc.drawImage(img, (cx * MC - ox) * k, (cy * MC - oy) * k, img.naturalWidth * k, img.naturalHeight * k);
+        }
+        oc.globalCompositeOperation = "source-over";
+      }
+      return { chunk, cut, MC, any: chunks.size > 0 };
     }
-
-    // zoomed out: the whole mask pre-scaled once per zoom level (one blit per frame instead of 15 scaled chunks)
-    const mcv = document.createElement("canvas"), mcx = mcv.getContext("2d");
-    let mK = -1;
-    function maskAt(kk) {
-      if (Math.abs(kk - mK) < 1e-4) return mcv;
-      const imgs = data.mask.chunks.map(([cx, cy]) => [cx, cy, chunk(cx, cy)]);
-      if (imgs.some(c => !c[2])) return null;  // still loading
-      mcv.width = Math.ceil(W * kk); mcv.height = Math.ceil(H * kk);
-      mcx.imageSmoothingEnabled = false;
-      for (const [cx, cy, img] of imgs) mcx.drawImage(img, cx * MC * kk, cy * MC * kk, img.naturalWidth * kk, img.naturalHeight * kk);
-      mK = kk;
-      return mcv;
-    }
+    const occl = Mask(data.mask, "mask"), decks = Mask(data.decks, "deck");
 
     // ---- canvas ----
     const cv = document.createElement("canvas");
-    cv.style.cssText = "position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;image-rendering:pixelated";
+    cv.style.cssText = "position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;image-rendering:pixelated;image-rendering:crisp-edges";
     document.body.appendChild(cv);
     const ctx = cv.getContext("2d");
     const off = document.createElement("canvas");
     const oc = off.getContext("2d");
-    let on = false, raf = 0, last = 0, simT = 0, k = 1, ox = 0, oy = 0, olA = 0;
+    let on = false, raf = 0, last = 0, simT = 0, k = 1, ox = 0, oy = 0, ex = 0, ey = 0;
     // current game gain per kind: [length, width/height]; G = 1 is true size
     const GN = Object.fromEntries(KINDS.map(kd => [kd, [1, 1]]));
     function setGain(sCss) {
@@ -194,7 +331,6 @@ window.TinyLife = (() => {
         const f = (V.gain || {})[kd === "crowd" ? "walk" : kd] || [0, 0];
         GN[kd][0] = 1 + (G - 1) * f[0]; GN[kd][1] = 1 + (G - 1) * f[1];
       }
-      olA = lerp(OL.alpha[0], OL.alpha[1], G - 1);
       return G;
     }
 
@@ -226,7 +362,7 @@ window.TinyLife = (() => {
           }
         }
       }
-      for (const kind of ["walk", "crowd"]) for (const a of T[kind]) {
+      for (const kind of ["walk", "crowd", "bike"]) for (const a of T[kind]) {
         a.d += a.v0 * dt;
         if (a.d >= a.p.len) a.d -= a.p.len;
         if (a.d < 0) a.d += a.p.len;
@@ -241,7 +377,23 @@ window.TinyLife = (() => {
       }
     }
 
-    // stamps of a box along the path behind the head: map px centres, offscreen coords. px = stamp spacing (offscreen px)
+    // point at distance d along path p -> PX, PY (map px), PI (segment)
+    let PX = 0, PY = 0, PI = 0;
+    function at(p, d, hint) {
+      d = Math.max(0, Math.min(p.len, d));
+      const i = PI = seg(p, d, hint);
+      const t = (d - p.cum[i]) / Math.max(p.cum[i + 1] - p.cum[i], 1e-6);
+      PX = p.xs[i] + (p.xs[i + 1] - p.xs[i]) * t; PY = p.ys[i] + (p.ys[i + 1] - p.ys[i]) * t;
+    }
+    function headXY(a) { at(a.p, a.d, a.si); a.si = PI; return [PX, PY]; }
+    // sprite at map px (x, y), integer life px, scaled by integer m
+    function blit(s, x, y, m = 1) {
+      const X = Math.round((x - ox) * k) - s.ax * m, Y = Math.round((y - oy) * k) - s.ay * m;
+      if (m === 1) oc.drawImage(s.cv, X, Y);
+      else oc.drawImage(s.cv, X, Y, s.cv.width * m, s.cv.height * m);
+    }
+
+    // stamps of the path behind the head (glints, wakes): map px centres -> life px. px = stamp spacing (life px)
     const SX = new Float32Array(4096), SY = new Float32Array(4096);
     function trace(a, f0, f1, px = 0.9) {
       const p = a.p, ds = px / (pxmMax * k);
@@ -257,41 +409,7 @@ window.TinyLife = (() => {
       }
       return n;
     }
-    // A box (footprint widM x (f1 - f0), from z0 to z1 m up) as square stamps; spacing grows with width (fewer rects)
-    function box(a, f0, f1, widM, z0, z1, side, top, bands, ends, outline) {
-      const w = Math.max(1, Math.round(widM * a.p.perp[a.si] * k)), h = w / 2, sp = Math.max(0.9, 0.7 * w);
-      const n = trace(a, f0, f1, sp);
-      if (!n) return;
-      const u = UP * k, hz0 = Math.round(z0 * u), hz1 = Math.max(hz0 + 1, Math.round(z1 * u));
-      if (outline) {
-        const al = oc.globalAlpha;
-        oc.globalAlpha = al * olA; oc.fillStyle = olCol;
-        for (let j = 0; j < n; j++) oc.fillRect(Math.floor(SX[j] - h) - 1, Math.floor(SY[j] - h) - hz1 - 1, w + 2, w + hz1 - hz0 + 2);
-        oc.globalAlpha = al;
-        return;
-      }
-      oc.fillStyle = side;
-      for (let j = 0; j < n; j++) oc.fillRect(Math.floor(SX[j] - h), Math.floor(SY[j] - h) - hz1, w, w + hz1 - hz0);
-      if (bands) for (const [za, zb, col] of bands) {
-        const ya = Math.round(za * u), yb = Math.max(ya + 1, Math.round(zb * u));
-        if (yb > hz1) continue;
-        oc.fillStyle = col;
-        for (let j = 0; j < n; j++) oc.fillRect(Math.floor(SX[j] - h), Math.floor(SY[j] + h) - yb, w, yb - ya);
-      }
-      if (ends) {
-        const m = Math.max(1, Math.round(ends[0] / (sp / (pxmMax * k))));
-        oc.fillStyle = ends[1];
-        for (let j = 0; j < n; j++) if (j < m || j >= n - m) oc.fillRect(Math.floor(SX[j] - h), Math.floor(SY[j] - h) - hz1, w, w + hz1 - hz0);
-      }
-      oc.fillStyle = top;
-      for (let j = 0; j < n; j++) oc.fillRect(Math.floor(SX[j] - h), Math.floor(SY[j] - h) - hz1, w, w);
-    }
-    function headXY(a) {
-      const p = a.p, i = a.si = seg(p, a.d, a.si);
-      const t = (a.d - p.cum[i]) / Math.max(p.cum[i + 1] - p.cum[i], 1e-6);
-      return [p.xs[i] + (p.xs[i + 1] - p.xs[i]) * t, p.ys[i] + (p.ys[i + 1] - p.ys[i]) * t];
-    }
-    // straight pixel line of w x w squares from (x0,y0) to (x1,y1) (offscreen px), merged into runs: few rects
+    // straight pixel line of w x w squares from (x0,y0) to (x1,y1) (life px), merged into runs: few rects
     function line(x0, y0, x1, y1, w) {
       const dx = x1 - x0, dy = y1 - y0, h = w / 2;
       if (Math.abs(dx) >= Math.abs(dy)) {
@@ -308,83 +426,76 @@ window.TinyLife = (() => {
         }
       }
     }
-    // a short mark along the path behind the head (glints, shimmer): a few straight pieces
     function mark(a, L, w) {
       const n = trace(a, 0, L, Math.max(8, 4 * w));
       if (n === 1) oc.fillRect(Math.floor(SX[0] - w / 2), Math.floor(SY[0] - w / 2), w, w);
       for (let j = 1; j < n; j++) line(SX[j - 1], SY[j - 1], SX[j], SY[j], w);
     }
-    // one person standing at map px (x, y); g = [len, wid] gain; ol = draw dark outline first
-    function figure(x, y, c, g, perp) {
-      const u = UP * k * g[1], w = Math.max(1, Math.round(wk.wid_m * perp * k * g[1]));
-      const X = Math.floor((x - ox) * k - w / 2), Y = Math.floor((y - oy) * k);
-      const lh = Math.max(1, Math.round(0.8 * u)), sh = Math.max(1, Math.round(0.65 * u)), hh = Math.max(1, Math.round(0.3 * u));
-      const bob = (Math.sin(simT * 9 + c.ph) > 0.6 && u > 2) ? 1 : 0, top = Y - lh - sh - hh + bob;
-      if (OL.people && olA > 0.05) {
-        const al = oc.globalAlpha;
-        oc.globalAlpha = al * olA; oc.fillStyle = olCol;
-        oc.fillRect(X - 1, top - 1, w + 2, Y - top + 2);
-        oc.globalAlpha = al;
-      }
-      oc.fillStyle = c.legs; oc.fillRect(X, Y - lh + bob, w, lh - bob);
-      oc.fillStyle = c.shirt; oc.fillRect(X, Y - lh - sh + bob, w, sh);
-      oc.fillStyle = c.skin; oc.fillRect(X, top, w, hh);
-    }
-    // white V wake + short stern foam behind a boat, on the water (drawn before the boats); 4 straight pieces per arm
+    // solid V wake + stern foam behind a boat (near half colour, far half colour2); 4 straight pieces per arm
     function drawWake(a) {
       const g = GN.boat, p = a.p, L0 = a.bt.len_m * g[0], Lw = wake.len_m * g[0], N = 4;
       const n = trace(a, L0, L0 + Lw, Lw / N * pxmMax * k), i = a.si;
       if (n < 2) return;
-      const nx = p.nx[i], ny = p.ny[i], half = a.bt.boxes[0].w * g[1] / 2;
+      const nx = p.nx[i], ny = p.ny[i], half = a.bt.boxes[0][2] * g[1] / 2;
       const px = Math.max(1, Math.round(wake.line_m * g[1] * k * p.perp[i])), fw = Math.max(1, Math.round(1.2 * half * p.perp[i] * k));
-      oc.fillStyle = wakeCol;
-      const al = oc.globalAlpha, X = SX.slice(0, n), Y = SY.slice(0, n), seg = Lw / (n - 1);
-      oc.globalAlpha = al * wake.alpha;
-      const fx = X[0] + (X[1] - X[0]) * Math.min(1, wake.foam_m / seg), fy = Y[0] + (Y[1] - Y[0]) * Math.min(1, wake.foam_m / seg);
+      const X = SX.slice(0, n), Y = SY.slice(0, n), sg = Lw / (n - 1);
+      oc.fillStyle = wakeCol[0];
+      const fx = X[0] + (X[1] - X[0]) * Math.min(1, wake.foam_m / sg), fy = Y[0] + (Y[1] - Y[0]) * Math.min(1, wake.foam_m / sg);
       line(X[0], Y[0], fx, fy, fw);
       for (let j = 1; j < n; j++) {
-        oc.globalAlpha = al * wake.alpha * (1 - (j - 0.5) / (n - 1));
-        const o0 = (half * 0.7 + (j - 1) * seg * wake.spread) * k, o1 = (half * 0.7 + j * seg * wake.spread) * k;
+        oc.fillStyle = wakeCol[j <= (n - 1) / 2 ? 0 : 1];
+        const o0 = (half * 0.7 + (j - 1) * sg * wake.spread) * k, o1 = (half * 0.7 + j * sg * wake.spread) * k;
         line(X[j - 1] + nx * o0, Y[j - 1] + ny * o0, X[j] + nx * o1, Y[j] + ny * o1, px);
         line(X[j - 1] - nx * o0, Y[j - 1] - ny * o0, X[j] - nx * o1, Y[j] - ny * o1, px);
       }
-      oc.globalAlpha = al;
     }
 
+    // people + bikes: hand-made grids, integer scale m (life px per grid px) from the game gain
+    const pm = () => Math.max(1, Math.round(k * GN.walk[1]));
+    function personSprite(c, still) {
+      const fr = still ? 0 : (Math.floor(simT * 4 + c.ph) & 1), rows = (still ? PERSON.still : PERSON.walk)[fr];
+      return pixSprite(`p${c.skin}${c.shirt}${c.legs}${still ? 2 : fr}`, () => grid(rows, { h: c.skin, s: c.shirt, l: c.legs, d: PP.shadow }));
+    }
     const drawers = {
       car(a) {
-        const [gL, gW] = GN.car, L = car.len_m * gL, wd = car.wid_m * gW, ht = car.hgt_m * gW;
-        if (olA > 0.05) box(a, 0, L, wd, 0, ht, 0, 0, null, null, true);
-        if (gW > 1.5) {  // zoomed out: one box with a glass band (3 rect passes instead of 5)
-          box(a, 0, L, wd, 0, 0.75 * ht, a.col.side, a.col.top, [[0.4 * ht, 0.75 * ht, glass]], null);
-          return;
-        }
-        box(a, 0, L, wd, 0, 0.55 * ht, a.col.side, a.col.top, null, null);
-        box(a, 0.22 * L, 0.8 * L, wd * 0.86, 0.55 * ht, ht, glass, a.col.top, null, null);
+        const [gL, gW] = GN.car;
+        at(a.p, a.d - car.len_m * gL / 2, a.si);
+        blit(sprite("car", a.ci, dirOf(a.p.hd[PI]), gL, gW), PX, PY);
       },
-      tram(a) {
-        const l = a.liv, [gL, gW] = GN.tram, L = tram.len_m * gL;
-        if (olA > 0.05) box(a, 0, L, tram.wid_m * gW, 0, tram.hgt_m * gW, 0, 0, null, null, true);
-        box(a, 0, L, tram.wid_m * gW, 0, tram.hgt_m * gW, l.body, tramRoof,
-          [[0.3 * gW, 0.85 * gW, l.band], [1.45 * gW, 2.55 * gW, tramGlass]], [1.6 * gL, l.ends]);
+      tram(a) {  // articulated: each segment its own sprite + heading (follows curves)
+        const [gL, gW] = GN.tram, n = tram.segments, Ls = tram.len_m / n * gL, segs = [];
+        for (let j = 0; j < n; j++) {
+          at(a.p, a.d - Ls * (j + 0.5), a.si);
+          const d0 = dirOf(a.p.hd[PI]), end = j === 0 || j === n - 1;
+          segs.push([PY, PX, end ? 2 * a.li : 2 * a.li + 1, j === n - 1 && n > 1 ? (d0 + ND / 2) % ND : d0]);
+        }
+        segs.sort((p, q) => p[0] - q[0]);
+        for (const [y, x, v, d] of segs) blit(sprite("tram", v, d, gL, gW), x, y);
       },
       boat(a) {
-        const [gL, gW] = GN.boat;
-        if (olA > 0.05) for (const b of a.bt.boxes) box(a, b.f0 * gL, b.f1 * gL, b.w * gW, b.z0 * gW, b.z1 * gW, 0, 0, null, null, true);
-        for (const b of a.bt.boxes) box(a, b.f0 * gL, b.f1 * gL, b.w * gW, b.z0 * gW, b.z1 * gW, b.side, b.top,
-          b.win ? [[(b.z0 + 0.35 * (b.z1 - b.z0)) * gW, (b.z0 + 0.8 * (b.z1 - b.z0)) * gW, b.win]] : null, null);
+        const [gL, gW] = GN.boat, ti = btypes.indexOf(a.bt);
+        at(a.p, a.d - a.bt.len_m * gL / 2, a.si);
+        blit(sprite("boat", ti, dirOf(a.p.hd[PI]), gL, gW), PX, PY);
       },
       walk(a) {
         const [x, y] = headXY(a);
-        figure(x, y, a, GN.walk, a.p.perp[a.si]);
+        blit(personSprite(a, false), x, y, pm());
       },
       crowd(a) {
-        const [x, y] = headXY(a), p = a.p, i = a.si, g = GN.crowd, s = g[1];
-        for (const m of a.m) figure(x + (p.tx[i] * m.da + p.nx[i] * m.dn) * s, y + (p.ty[i] * m.da + p.ny[i] * m.dn) * s, m, g, p.perp[i]);
+        const [x, y] = headXY(a), p = a.p, i = a.si, s = GN.crowd[1], m = pm(), still = a.v0 === 0;
+        for (const c of a.m) blit(personSprite(c, still), x + (p.tx[i] * c.da + p.nx[i] * c.dn) * s, y + (p.ty[i] * c.da + p.ny[i] * c.dn) * s, m);
+      },
+      bike(a) {
+        const [x, y] = headXY(a), p = a.p, i = a.si, tx = p.tx[i], ty = p.ty[i];
+        const d = Math.abs(tx) >= Math.abs(ty) ? (tx >= 0 ? "E" : "W") : (ty < 0 ? "N" : "S");
+        const fr = Math.floor(simT * 5 + a.ph) & 1;
+        const s = pixSprite(`b${d}${a.skin}${a.shirt}${a.legs}${a.bike}${fr}`, () =>
+          grid(BIKE[d === "W" ? "E" : d][fr], { h: a.skin, s: a.shirt, l: a.legs, b: a.bike, w: PP.wheel }, d === "W"));
+        blit(s, x, y, pm());
       },
     };
 
-    const stats = { ms: 0, drawn: 0, frames: 0, gain: 1, scale: 0 };
+    const stats = { ms: 0, drawn: 0, frames: 0, gain: 1, scale: 0, S: 1 };
     function frame(now) {
       raf = requestAnimationFrame(frame);
       // zoomed out (lots on screen, slow on-screen motion): cap the frame rate (life.view.fps_zoomed_out)
@@ -397,9 +508,9 @@ window.TinyLife = (() => {
       stats.frames++;
       stats.ms += (performance.now() - t0 - stats.ms) * (stats.frames < 20 ? 0.3 : 0.05);
       if (opts.debug || opts.stats) {
-        ctx.fillStyle = "rgba(0,0,0,.6)"; ctx.fillRect(0, cv.height - 60, 560, 30);
+        ctx.fillStyle = "rgba(0,0,0,.6)"; ctx.fillRect(0, cv.height - 60, 620, 30);
         ctx.fillStyle = "#fff"; ctx.font = "20px monospace";
-        ctx.fillText(`life ${stats.ms.toFixed(2)} ms/frame, ${stats.drawn} drawn, G ${stats.gain.toFixed(2)}`, 8, cv.height - 38);
+        ctx.fillText(`life ${stats.ms.toFixed(2)} ms/frame, ${stats.drawn} drawn, G ${stats.gain.toFixed(2)}, S ${stats.S}`, 8, cv.height - 38);
       }
     }
     function draw() {
@@ -408,19 +519,21 @@ window.TinyLife = (() => {
       const b = viewer.viewport.getBoundsNoRotate(true), r = ti.getBounds(true);
       const vc = viewer.viewport.getContainerSize();
       const sCss = (r.width / W) * vc.x / b.width;
-      // #15: zoomed out (< 1 screen px per map px) the canvas is CSS px sized; the browser upscales it (pixelated) for free
-      const dpr = sCss < 1 ? 1 : window.devicePixelRatio || 1, cw = cv.clientWidth, ch = cv.clientHeight, sDev = sCss * dpr;
+      // #16: canvas always at device resolution (Retina: no browser upscaling); life grid = S device px, S integer
+      const dpr = window.devicePixelRatio || 1, cw = cv.clientWidth, ch = cv.clientHeight, sDev = sCss * dpr;
       if (cv.width !== Math.round(cw * dpr) || cv.height !== Math.round(ch * dpr)) { cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr); }
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, cv.width, cv.height);
       stats.scale = sCss;
       if (sCss < Math.min(...Object.values(V.min_scale))) return;
       stats.gain = setGain(sCss);
+      const S = stats.S = Math.max(1, Math.round(sDev));
+      k = sDev / S;   // life px per map px
       const mx0 = (b.x - r.x) * W / r.width, my0 = (b.y - r.y) * W / r.width;
       const mx1 = mx0 + vc.x / sCss, my1 = my0 + vc.y / sCss;
       ox = Math.max(0, Math.floor(mx0)); oy = Math.max(0, Math.floor(my0));
-      const ex = Math.min(W, Math.ceil(mx1)), ey = Math.min(H, Math.ceil(my1));
+      ex = Math.min(W, Math.ceil(mx1)); ey = Math.min(H, Math.ceil(my1));
       if (ex <= ox || ey <= oy) return;
-      k = Math.min(1, sDev);
       const ow = Math.ceil((ex - ox) * k), oh = Math.ceil((ey - oy) * k);
       if (off.width < ow || off.height < oh) { off.width = Math.max(off.width, ow); off.height = Math.max(off.height, oh); }
       oc.setTransform(1, 0, 0, 1, 0, 0);
@@ -432,25 +545,32 @@ window.TinyLife = (() => {
       const inView = (x, y, m) => x > ox - m && x < ex + m && y > oy - m && y < ey + m;
       const fr = {}; for (const kd of KINDS) fr[kd] = V.min_scale[kd] === undefined || SKIP.has(kd) ? 0 : frac(kd, sCss);
 
-      // water: shimmer bands, glints, boat wakes, boats; then cut out bridge decks
-      const marks = (kind, c, col, alpha) => {
-        if (!(fr[kind] > 0)) return;
-        const g = GN[kind];
-        oc.fillStyle = col;
-        for (const a of T[kind]) {
-          if (a.rank >= fr[kind]) continue;
+      // water: shimmer bands (faint tint), glints (solid 2-tone blink), wakes, boats; then cut out bridge decks
+      if (sh && fr.shimmer > 0) {
+        const g = GN.shimmer;
+        oc.fillStyle = shimCol;
+        for (const a of T.shimmer) {
+          if (a.rank >= fr.shimmer) continue;
           const [x, y] = headXY(a);
           if (!inView(x, y, a.L * pxmMax * g[0])) continue;
           const e = Math.sin(Math.PI * a.age / a.life);
-          oc.globalAlpha = alpha * e * e * fade(a.p, a.d);
-          const w = Math.max(1, Math.round(c.wid_m * a.p.perp[a.si] * k * g[1]));
-          mark(a, a.L * g[0], w);
+          oc.globalAlpha = sh.alpha * e * e * fade(a.p, a.d);
+          mark(a, a.L * g[0], Math.max(1, Math.round(sh.wid_m * a.p.perp[a.si] * k * g[1])));
         }
         oc.globalAlpha = 1;
-      };
-      if (sh) marks("shimmer", sh, shimCol, sh.alpha);
-      const ga = Array.isArray(gl.alpha) ? lerp(gl.alpha[0], gl.alpha[1], (stats.gain - 1) / Math.max(1e-6, V.game.max - 1)) : gl.alpha;
-      marks("glint", gl, glintCol, ga);
+      }
+      if (fr.glint > 0) {
+        const g = GN.glint, show = gl.show || [0.5, 0.2];
+        for (const a of T.glint) {
+          if (a.rank >= fr.glint) continue;
+          const e = Math.sin(Math.PI * a.age / a.life) * fade(a.p, a.d);
+          if (e <= show[1]) continue;
+          const [x, y] = headXY(a);
+          if (!inView(x, y, a.L * pxmMax * g[0])) continue;
+          oc.fillStyle = glintCol[e > show[0] ? 0 : 1];
+          mark(a, a.L * g[0], Math.max(1, Math.round(gl.wid_m * a.p.perp[a.si] * k * g[1])));
+        }
+      }
       const vs = [];
       const collect = kind => {
         if (!(fr[kind] > 0)) return;
@@ -462,53 +582,32 @@ window.TinyLife = (() => {
       };
       collect("boat");
       vs.sort((p, q) => p.y - q.y);
-      if (wake) for (const v of vs) { oc.globalAlpha = fade(v.a.p, v.a.d); drawWake(v.a); }
-      for (const v of vs) { oc.globalAlpha = Math.min(1, fade(v.a.p, v.a.d) * 1.5); drawers.boat(v.a); }
-      oc.globalAlpha = 1;
+      for (const v of vs) if (fade(v.a.p, v.a.d) > 0.35) { if (wake) drawWake(v.a); drawers.boat(v.a); }
       let drawn = vs.length;
-      if (vs.length || fr.glint > 0) {
-        oc.globalCompositeOperation = "destination-out";
-        oc.setTransform(k, 0, 0, k, -ox * k, -oy * k);
-        oc.fill(bridges, "evenodd");
-        oc.setTransform(1, 0, 0, 1, 0, 0);
-        oc.globalCompositeOperation = "source-over";
-      }
-      // street: trams, cars, people, groups, back to front
+      if (vs.length || fr.glint > 0) decks.cut();
+      // street: trams, cars, bikes, people, groups, back to front (no alpha: pop in/out at path ends)
       vs.length = 0;
-      collect("tram"); collect("car"); collect("walk"); collect("crowd");
+      collect("tram"); collect("car"); collect("bike"); collect("walk"); collect("crowd");
       vs.sort((p, q) => p.y - q.y);
       stats.drawn = drawn + vs.length;
       for (const v of vs) {
-        const ppl = v.kind === "walk" || v.kind === "crowd";
+        const ppl = v.kind === "walk" || v.kind === "crowd" || v.kind === "bike";
         const f = fade(v.a.p, v.a.d), tail = ppl ? 1 : fade(v.a.p, Math.max(0, v.a.d - v.a.len * GN[v.kind][0]));
-        oc.globalAlpha = Math.min(f, tail);
-        if (oc.globalAlpha > 0.02) drawers[v.kind](v.a);
+        if (Math.min(f, tail) > 0.5) drawers[v.kind](v.a);
       }
-      oc.globalAlpha = 1;
-      // occlusion: buildings / trees in front hide life
-      oc.globalCompositeOperation = "destination-out";
-      const mk = k <= 0.5 ? maskAt(k) : null;
-      if (mk) oc.drawImage(mk, ox * k, oy * k, ow, oh, 0, 0, ow, oh);
-      else for (let cy = Math.floor(oy / MC); cy * MC < ey; cy++) {
-        for (let cx = Math.floor(ox / MC); cx * MC < ex; cx++) {
-          const img = chunk(cx, cy);
-          if (img) oc.drawImage(img, (cx * MC - ox) * k, (cy * MC - oy) * k, img.naturalWidth * k, img.naturalHeight * k);
-        }
-      }
-      oc.globalCompositeOperation = "source-over";
+      occl.cut();  // buildings / trees in front hide life
       ctx.imageSmoothingEnabled = false;
-      const sc = sDev / k;
-      ctx.drawImage(off, 0, 0, ow, oh, Math.round((ox - mx0) * sDev), Math.round((oy - my0) * sDev), Math.round(ow * sc), Math.round(oh * sc));
+      ctx.drawImage(off, 0, 0, ow, oh, Math.round((ox - mx0) * sDev), Math.round((oy - my0) * sDev), ow * S, oh * S);
       if (opts.debug) {  // ?life=debug: path lines on top (alignment check)
         ctx.setTransform(sDev, 0, 0, sDev, -mx0 * sDev, -my0 * sDev);
         ctx.globalAlpha = 0.25;
-        for (let cy = Math.floor(oy / MC); cy * MC < ey; cy++) for (let cx = Math.floor(ox / MC); cx * MC < ex; cx++) {
-          const img = chunk(cx, cy);
-          if (img) ctx.drawImage(img, cx * MC, cy * MC);
+        for (let cy = Math.floor(oy / occl.MC); cy * occl.MC < ey; cy++) for (let cx = Math.floor(ox / occl.MC); cx * occl.MC < ex; cx++) {
+          const img = occl.chunk(cx, cy);
+          if (img) ctx.drawImage(img, cx * occl.MC, cy * occl.MC);
         }
         ctx.globalAlpha = 1;
         ctx.lineWidth = 1 / sDev;
-        for (const [kind, col] of [["car", "#ff0"], ["tram", "#f0f"], ["walk", "#0ff"], ["crowd", "#f80"], ["boat", "#00f"]]) {
+        for (const [kind, col] of [["car", "#ff0"], ["tram", "#f0f"], ["bike", "#0f0"], ["walk", "#0ff"], ["crowd", "#f80"], ["boat", "#00f"]]) {
           ctx.strokeStyle = col;
           ctx.beginPath();
           for (const p of paths[kind]) { ctx.moveTo(p.xs[0], p.ys[0]); for (let i = 1; i < p.n; i++) ctx.lineTo(p.xs[i], p.ys[i]); }
@@ -546,7 +645,34 @@ window.TinyLife = (() => {
       }
       return out;
     }
-    return { set, get on() { return on; }, counts, stats, bench, probe };
+    // QA: sprite sheet of every model / design at life px per map px kk (zoom) and gain G (#16 sprite close-up)
+    function sheet(kk = 1, G = 1, scale = 4) {
+      const kOld = k; k = kk;
+      setGain(V.game.ref_scale / Math.pow(G, 1 / V.game.power));
+      const rows = [];
+      for (const kind of ["car", "tram", "boat"]) for (let v = 0; v < MODELS[kind].length; v += kind === "tram" ? 1 : 1) {
+        if (kind === "car" && v > 3) break;
+        rows.push(Array.from({ length: ND }, (_, d) => sprite(kind, v, d, GN[kind][0], GN[kind][1])));
+      }
+      const pc = { skin: wk.skin[0], shirt: wk.shirt[0], legs: wk.legs[0], ph: 0, bike: PP.bike[0] };
+      const m = Math.max(1, Math.round(kk * GN.walk[1]));
+      rows.push([0, 1].map(f => grid(PERSON.walk[f], { h: pc.skin, s: pc.shirt, l: pc.legs, d: PP.shadow }))
+        .concat(["E", "W", "N", "S"].map(d => grid(BIKE[d === "W" ? "E" : d][0], { h: pc.skin, s: pc.shirt, l: pc.legs, b: pc.bike, w: PP.wheel }, d === "W")))
+        .map(s => ({ ...s, m })));
+      const pad = 3, wd = Math.max(...rows.map(r => r.reduce((s, x) => s + x.cv.width * (x.m || 1) + pad, pad)));
+      const ht = rows.reduce((s, r) => s + Math.max(...r.map(x => x.cv.height * (x.m || 1))) + pad, pad);
+      const c = document.createElement("canvas"); c.width = wd * scale; c.height = ht * scale;
+      const g = c.getContext("2d"); g.imageSmoothingEnabled = false;
+      let y = pad;
+      for (const r of rows) {
+        let x = pad;
+        for (const s of r) { const mm = (s.m || 1) * scale; g.drawImage(s.cv, x * scale, y * scale, s.cv.width * mm, s.cv.height * mm); x += s.cv.width * (s.m || 1) + pad; }
+        y += Math.max(...r.map(s => s.cv.height * (s.m || 1))) + pad;
+      }
+      k = kOld;
+      return c.toDataURL("image/png");
+    }
+    return { set, get on() { return on; }, counts, stats, bench, probe, sheet };
   }
 
   return { init };

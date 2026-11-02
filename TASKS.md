@@ -30,6 +30,15 @@ Numbering (owner request 2026-11-02): plain numbers #1, #2, … in the order the
   - Perf (software headless Edge, real time): ~8 ms/frame default desktop (capped 30 fps zoomed out), ~4-5 ms phone, 1-5 ms zoomed in. Map first: life starts once the first view is loaded. QA: `out/qa/life_v2_default.png`, shots + CDP tools in `out/qa/life_v2/` (`--screenshot` resizes at capture and misaligns; use `cdp_shot.py`, `?drawer=canvas`). Owner: hard-refresh (old life.js may be cached).
 - #16 `doing` AI — Street life v3: fewer cars vs more people, sharp hand-made pixel sprites (no soft halos), cyclists on OSM bike lanes. deps: #15
 - #17 `todo` H+AI — Very last: add tiny-frankfurt to https://github.com/PennyroyalTea/tiny-world/blob/main/maps.json (PR; owner approves before anything is posted). deps: #13, #14
+- #18 `todo` AI — Points of interest: labels for landmarks/districts on the map + clickable info (OSM/Wikidata). deps: #10
+- #19 `todo` AI — Lines on the map: toggleable U-Bahn/S-Bahn/tram lines in their colours (OSM route relations). deps: #10
+- #20 `todo` AI — Minimap (overview with current view box). deps: #10
+- #21 `todo` AI — History layer: year built / history notes per building or landmark (OSM start_date, Hessen Denkmal list, Wikipedia), e.g. Altstadt rebuilt 2018, war damage 1944. deps: #18
+- #22 `todo` AI — Cute pixel cursor. deps: —
+- #23 `todo` AI — Dice button: jump to a random interesting spot. deps: #18
+- #24 `todo` AI — Snow mode (and maybe rain/night): overlay toggle, snow on roofs via roof mask. deps: #9
+- #25 `todo` AI — "In view" list: landmarks visible in the current view. deps: #18
+- #26 `todo` AI+H — Launch early: put the city centre online with a progress indicator ("X of Y squares done", unfinished areas shown as coming soon), then grow. Owner decides timing. deps: #10, #13
 
 ---
 # History (old IDs)
