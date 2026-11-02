@@ -36,7 +36,7 @@ window.TinyBackground = (() => {
   }
 
   // after = promise: the picture loads only once it resolves (#6 round 3: after the first map view; it fades in)
-  function init(prog, viewer, B, name, base, after = Promise.resolve()) {
+  function init(prog, viewer, B, name, base, after = Promise.resolve(), q = "") {   // q = "?v=<hash>" (#7b)
     const S = B.styles[name] || B.styles[B.style], U = prog.ui, C = U.colours, W = prog.size[0], H = prog.size[1];
     const phoneW = 600;
     document.body.style.background = S.dots ? `${S.bg} radial-gradient(${S.dots} 1px, transparent 1.2px) 0 0 / 8px 8px` : S.bg;
@@ -53,13 +53,13 @@ window.TinyBackground = (() => {
     const bg = layer(0), g = bg.getContext("2d");
     let img = null, meta = null;
     if (S.image) {   // pre-drawn OSM picture in mosaic px (bg.json: origin, scale), moved by one CSS transform
-      after.then(() => fetch(`${base}/bg.json`)).then(r => r.ok ? r.json() : Promise.reject(r.status)).then(m => {
+      after.then(() => fetch(`${base}/bg.json${q}`)).then(r => r.ok ? r.json() : Promise.reject(r.status)).then(m => {
         meta = m;
         img = layer(0, "img");
         img.style.cssText += `;transform-origin:0 0;image-rendering:pixelated;will-change:transform;opacity:0;transition:opacity ${B.fade_in_ms || 0}ms`;
         img.onload = () => { req(); requestAnimationFrame(() => { img.style.opacity = 1; }); };
         img.onerror = () => { img.remove(); img = null; };
-        img.src = `${base}/bg_${S.image}.${m.ext || "png"}`;
+        img.src = `${base}/bg_${S.image}.${m.ext || "png"}${q}`;
         bg.style.zIndex = 0; document.body.insertBefore(img, bg);   // picture under the grid lines
       }).catch(e => console.warn("no background picture:", e));
     }
@@ -152,13 +152,36 @@ window.TinyBackground = (() => {
       }
       g.setLineDash([]);
       if (S.soon_text) {   // "coming soon" in the squares around the map, when they are big enough to hold the words
-        const fs = innerWidth < phoneW ? 8 : 16;
+        // #6 owner: readable but calm. Dark ink on a small paper backing, only a few, in squares near the map, never cut
+        // by the screen edge or under a UI box (config ui.progress.soon_label)
+        const T = U.soon_label || {}, ph = innerWidth < phoneW;
+        const fs = ph ? (T.px_phone || 8) : (T.px || 16), pad = T.pad_px ?? 4, edge = T.edge_px ?? 8;
         g.font = `${fs}px "${U.fonts.district}", monospace`;
         g.textAlign = "center"; g.textBaseline = "middle";
-        g.fillStyle = C.soon;
-        g.globalAlpha = Math.max(0.55, S.grid);
-        for (const [cx, cy, w] of labels) if (w > g.measureText(U.soon).width * 1.4) g.fillText(U.soon.toUpperCase(), Math.round(cx), Math.round(cy));
-        g.globalAlpha = 1;
+        const txt = U.soon.toUpperCase(), bw = Math.ceil(g.measureText(txt).width) + 2 * pad, bh = fs + 2 * pad;
+        const gap = ph ? (T.spacing_phone_px || 120) : (T.spacing_px || 240), mx = (o.x + e.x) / 2, my = (o.y + e.y) / 2;
+        const ui = ["title", "prog", "credits", "zoom", "tools"].map(i => document.getElementById(i)).filter(Boolean)
+          .map(el => el.getBoundingClientRect()).filter(r => r.width > 0);
+        const hit = (x0, y0, x1, y1, r) => x0 < r.right && r.left < x1 && y0 < r.bottom && r.top < y1;
+        const placed = [];
+        labels.sort((a, b) => Math.hypot(a[0] - mx, a[1] - my) - Math.hypot(b[0] - mx, b[1] - my));
+        for (const [cx, cy, w] of labels) {
+          if (placed.length >= (T.max || 8)) break;
+          const x0 = Math.round(cx - bw / 2), y0 = Math.round(cy - bh / 2), x1 = x0 + bw, y1 = y0 + bh;
+          if (w < bw * 1.1 || x0 < edge || y0 < edge || x1 > cw - edge || y1 > ch - edge) continue;
+          if (hit(x0, y0, x1, y1, { left: o.x, top: o.y, right: e.x, bottom: e.y })) continue;   // not over the map
+          if (ui.some(r => hit(x0 - pad, y0 - pad, x1 + pad, y1 + pad, r))) continue;
+          if (placed.some(p => Math.hypot(p[0] - cx, p[1] - cy) < gap)) continue;
+          placed.push([cx, cy, x0, y0]);
+        }
+        for (const [cx, cy, x0, y0] of placed) {
+          g.globalAlpha = T.backing_alpha ?? 0.85;
+          g.fillStyle = T.backing || "#f6f0df";
+          g.fillRect(x0, y0, bw, bh);
+          g.globalAlpha = 1;
+          g.fillStyle = T.ink || C.soon;
+          g.fillText(txt, Math.round(cx), Math.round(cy) + (T.dy ?? 1));
+        }
       }
     }
     const req = () => { if (!raf) raf = requestAnimationFrame(draw); };

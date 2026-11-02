@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import math
 import re
 from pathlib import Path
@@ -167,7 +168,39 @@ def viewer_page_config(cfg: dict[str, Any], district: str, style: str,
             "min_pixel_ratio": v["min_pixel_ratio"],
             "gestures": v["gestures"], "ui_background": u["background"],
             "ui_loader": u["loader"], "ui_intro": u["intro"],
-            "dzi_info": {s: dzi_info(path(cfg, "tiles") / f"{district}_{s}" / f"{district}_{s}.dzi") for s in styles}, **extra}
+            "dzi_info": {s: dzi_info(path(cfg, "tiles") / f"{district}_{s}" / f"{district}_{s}.dzi") for s in styles},
+            "v": data_dir_versions(cfg, district), **extra}
+
+
+# ---------- #7b cache busting: content hashes for ?v= URLs ----------
+_HASH: dict[str, tuple[tuple[int, int], str]] = {}
+
+
+def file_hash(f: Path, n: int = 8) -> str:
+    """sha1 of the file content (first n hex chars), cached by (size, mtime) so 07_serve can call it per request."""
+    st = f.stat()
+    key, sig = str(f), (st.st_size, st.st_mtime_ns)
+    hit = _HASH.get(key)
+    if not hit or hit[0] != sig:
+        hit = (sig, hashlib.sha1(f.read_bytes()).hexdigest())
+        _HASH[key] = hit
+    return hit[1][:n]
+
+
+def dir_hash(d: Path, n: int = 8) -> str:
+    """One version for a whole data dir (names + content of every file)."""
+    h = hashlib.sha1()
+    for f in sorted(x for x in d.rglob("*") if x.is_file()):
+        h.update(f.relative_to(d).as_posix().encode() + b"\0" + file_hash(f, 40).encode())
+    return h.hexdigest()[:n]
+
+
+def data_dir_versions(cfg: dict[str, Any], district: str) -> dict[str, str]:
+    """config.json "v": {"tiles/<d>_ui": hash, "tiles/<d>_life": hash, ...} (non-style data dirs); the viewer adds
+    ?v=<hash> to every file it loads from them."""
+    tiles, styles = path(cfg, "tiles"), cfg["viewer"]["styles"]
+    return {f"tiles/{d.name}": dir_hash(d, cfg["deploy"]["hash_len"]) for d in sorted(tiles.glob(f"{district}_*"))
+            if d.is_dir() and d.name[len(district) + 1:] not in styles}
 
 
 def dzi_info(f: Path) -> dict[str, Any] | None:

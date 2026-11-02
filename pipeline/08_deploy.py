@@ -4,6 +4,8 @@ site/ = web/ (viewer) + static config.json (what 07_serve makes live) + public s
 (config deploy.styles, dir <d>_<s>-<hash>/ so tiles can be cached forever) + index.html / about.html filled from
 config (pipeline/pages.py: meta, Open Graph, about text; run 13_share.py first for og image + icons) + data dirs
 out/tiles/<d>_<x>/ where x is not a style (life, labels, progress, ...) + _headers (cache rules).
+#7b cache rules: pages + config.json no-cache (always revalidated); scripts, CSS, vendor/ (fonts, OSD) and data dirs are
+always loaded with ?v=<content hash> (pages.py, config.json "v") -> cached forever; pyramids live in hashed dirs.
 deploy.tiles_host: pages = everything on Cloudflare Pages; r2 = pyramids go to the R2 bucket
 (Pages free limit: 20,000 files), site/ keeps the rest. --dry-run builds + prints, uploads nothing.
 Login is the owner's job (docs/DEPLOY.md): this script never logs in, it only checks.
@@ -134,6 +136,12 @@ def build(cfg: dict[str, Any], district: str, host: str, force: bool) -> dict[st
             plan += [(p, f"tiles/{k}") for p, k in items]
     headers = "".join(f"/tiles/{h}/*\n  Cache-Control: {dep['cache_tiles']}\n" for _, _, h in pyramids.values()) \
         if host == "pages" else ""
+    # #7b: exact paths only (Pages joins the values of overlapping rules). Pages also serves /about for /about.html.
+    no_cache = ["/", "/config.json"] + [f"/{pg}" for pg in PAGES] + [f"/{pg[:-5]}" for pg in PAGES if pg != "index.html"]
+    forever = sorted({f"/{k}" for _, k in plan if "/" not in k and k.endswith((".js", ".css"))}) + ["/vendor/*"] + \
+        [f"/tiles/{d.name}/*" for d in data_dirs]
+    headers += "".join(f"{u}\n  Cache-Control: {dep['cache_html']}\n" for u in no_cache)
+    headers += "".join(f"{u}\n  Cache-Control: {dep['cache_versioned']}\n" for u in forever)
 
     stamp_src = json.dumps([page_cfg, headers, pages, [(k, p.stat().st_size, p.stat().st_mtime_ns) for p, k in plan]])
     stamp = hashlib.sha1(stamp_src.encode()).hexdigest()

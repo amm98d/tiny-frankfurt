@@ -301,7 +301,7 @@ window.TinyLife = (() => {
         const key = cx + "_" + cy;
         if (!chunks.has(key)) return undefined;  // empty chunk
         let c = chunks.get(key);
-        if (!c) { c = new Image(); c.src = `${opts.base}/${prefix}_${key}.png`; chunks.set(key, c); }
+        if (!c) { c = new Image(); c.src = `${opts.base}/${prefix}_${key}.png${opts.q || ""}`; chunks.set(key, c); }
         return c.complete && c.naturalWidth ? c : null;
       }
       function cut() {

@@ -41,15 +41,20 @@
   #title .q:active { transform: translate(1px, 1px); }
   #title .tag, #title .by { display: block; margin-top: 3px; color: #6b6a66; white-space: nowrap; }
   #title .by:empty { display: none; }
+  #title .lg b { font-weight: inherit; }
+  #title .lg a { text-decoration-color: rgba(107,106,102,.5); }   /* #7 impressum · datenschutz (small, after "made by") */
   #prog { top: max(8px, env(safe-area-inset-top)); right: 8px; display: flex; gap: 8px; align-items: center; padding: 5px 8px 5px 6px; }
   #prog[hidden] { display: none; }
   #prog canvas { image-rendering: pixelated; display: block; flex: none; }
   #prog .ln { display: block; white-space: nowrap; }
+  #prog .ln2 { display: block; white-space: nowrap; color: #6b6a66; font-size: .85em; }   /* "7 of 584 squares · more added over time" */
+  #prog .ln2:empty { display: none; }
   #prog .bar { display: block; margin-top: 4px; height: 6px; border: 2px solid #20232b; background: #cdc3ab; box-sizing: border-box; }
   #prog .bar i { display: block; height: 100%; background: #d8452f; min-width: 2px; }
   @media (max-width: 600px) {   /* phones: compact; the tagline stays on the about page */
     .box { font-size: calc(11px * var(--tf-bs, 1)); font-size: round(calc(11px * var(--tf-bs, 1)), var(--tf-snap, .01px)); }
     #title { padding: 3px 4px 4px 6px; } #title .nm { font-size: 13px; } #title .tag { display: none; } #title .by { margin-top: 2px; }
+    #title .lg { display: block; margin-top: 1px; } #title .lg b { display: none; }   /* #7: legal links on their own line */
     #prog { padding: 3px 6px 4px 4px; gap: 6px; } #prog .bar { margin-top: 3px; height: 5px; }
   }
   /* #6 loader: covers the page from the first byte until the first map view is drawn, then fades (no layout jump).
@@ -132,8 +137,8 @@ window.TF = (() => {
 </div>
 <div id="zoom"><button id="zin" title="zoom in (+)" aria-label="zoom in">+</button><button id="zout" title="zoom out (-)" aria-label="zoom out">&minus;</button></div>
 <div id="credits"></div>
-<div id="title" class="box"><div class="hd"><a class="nm" href="about.html"><!--tf:title-->tiny frankfurt<!--/tf--></a><a class="q" href="about.html" title="<!--tf:chip_label-->about<!--/tf-->" aria-label="<!--tf:chip_label-->about<!--/tf-->"><!--tf:chip_about-->?<!--/tf--></a></div><span class="tag"><!--tf:tagline-->Frankfurt as a tiny pixel-art city, square by square.<!--/tf--></span><span class="by"><!--tf:made_by--><!--/tf--></span></div>
-<div id="prog" class="box" hidden><canvas></canvas><span class="pt"><span class="ln"></span><span class="bar"><i></i></span></span></div>
+<div id="title" class="box"><div class="hd"><a class="nm" href="about.html"><!--tf:title-->tiny frankfurt<!--/tf--></a><a class="q" href="about.html" title="<!--tf:chip_label-->about<!--/tf-->" aria-label="<!--tf:chip_label-->about<!--/tf-->"><!--tf:chip_about-->?<!--/tf--></a></div><span class="tag"><!--tf:tagline-->Frankfurt as a tiny pixel-art city, square by square.<!--/tf--></span><span class="by"><!--tf:made_by--><!--/tf--><span class="lg"><b> · </b><!--tf:legal_links--><a href="impressum.html">impressum</a> · <a href="datenschutz.html">datenschutz</a><!--/tf--></span></span></div>
+<div id="prog" class="box" hidden><canvas></canvas><span class="pt"><span class="ln"></span><span class="ln2"></span><span class="bar"><i></i></span></span></div>
 <script defer src="vendor/openseadragon.min.js" fetchpriority="high" onload="TF.osdLoaded()"></script>
 <script defer src="labels.js"></script>
 <script defer src="progress.js"></script>
@@ -328,14 +333,16 @@ addEventListener("DOMContentLoaded", async () => {
   // #2 labels + #3 progress + #6 background (web/labels.js, progress.js, background.js; data from pipeline/10_poi.py,
   // 11_progress.py, 12_sketch.py). Not awaited: the map and life do not wait for them. ?labels=0 starts labels off.
   // Round 3: the big background picture waits for the first view (TF.ready), so it never competes with the first tiles.
-  const uiBase = `tiles/${cfg.district}_ui`;
-  fetch(`${uiBase}/progress.json`).then(r => r.ok ? r.json() : Promise.reject(r.status)).then(d => {
+  // #7b cache busting: every data file gets ?v=<hash of its dir> (config.json "v", made by common.data_dir_versions)
+  const ver = dir => (cfg.v || {})[dir] ? `?v=${cfg.v[dir]}` : "";
+  const uiBase = `tiles/${cfg.district}_ui`, uiQ = ver(uiBase);
+  fetch(`${uiBase}/progress.json${uiQ}`).then(r => r.ok ? r.json() : Promise.reject(r.status)).then(d => {
     window.tinyProgress = TinyProgress.init(d, viewer);
     const B = cfg.ui_background, bg = B.styles[params.get("bg")] ? params.get("bg") : B.style;
-    window.tinyBackground = TinyBackground.init(d, viewer, B, bg, uiBase, TF.ready);
+    window.tinyBackground = TinyBackground.init(d, viewer, B, bg, uiBase, TF.ready, uiQ);
   }).catch(e => console.warn("no progress:", e));
   const toggle = (btn, on, text) => { btn.innerHTML = '<i class="dot"></i>'; btn.append(text); btn.classList.toggle("on", on); };
-  fetch(`${uiBase}/poi.json`).then(r => r.ok ? r.json() : Promise.reject(r.status)).then(d => {
+  fetch(`${uiBase}/poi.json${uiQ}`).then(r => r.ok ? r.json() : Promise.reject(r.status)).then(d => {
     const labels = window.tinyLabels = TinyLabels.init(d, viewer);
     const btn = document.getElementById("labelsBtn"), B = d.ui.button;
     const apply = v => { labels.set(v); toggle(btn, v, B[v ? 0 : 1]); localStorage.setItem("tf_labels", v ? "1" : "0"); };
@@ -349,11 +356,11 @@ addEventListener("DOMContentLoaded", async () => {
   const lifeBtn = document.getElementById("life");
   try {
     await TF.ready;
-    const base = `tiles/${cfg.district}_life`;
-    const res = await fetch(`${base}/life.json`);
+    const base = `tiles/${cfg.district}_life`, q = ver(base);
+    const res = await fetch(`${base}/life.json${q}`);
     if (!res.ok) throw new Error(res.status);
     const data = await res.json();
-    const life = TinyLife.init(data, viewer, { base, debug: params.get("life") === "debug", stats: params.get("life") === "stats" });
+    const life = TinyLife.init(data, viewer, { base, q, debug: params.get("life") === "debug", stats: params.get("life") === "stats" });
     // ?life=stats: ms/frame on screen + a bench of 60 full frames written to <body data-life-bench> (headless --dump-dom)
     if (params.get("life") === "stats") setTimeout(() => {
       lifeBtn.textContent = document.body.dataset.lifeBench = `${life.bench(60).toFixed(2)} ms/frame, scale ${life.stats.scale.toFixed(3)}, G ${life.stats.gain.toFixed(2)}, drawn ${life.stats.drawn}, counts ${JSON.stringify(life.counts)}`;

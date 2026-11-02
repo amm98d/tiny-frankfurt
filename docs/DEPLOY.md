@@ -40,3 +40,9 @@ The script warns when it gets close. Then:
 1. Cloudflare → **R2** → enable (free 10 GB; may ask for a card, you pay nothing inside the free limits).
 2. Set `deploy.tiles_host: "r2"` in `config/project.yaml`, run the script (it makes the bucket + uploads tiles).
 3. R2 → bucket `tinyfrankfurt-tiles` → **Settings → Custom Domains** → add `tiles.tinyfrankfurt.de`.
+
+## Impressum / Datenschutz (address or email changed)
+Edit config `ui.legal` (name, address, email; `analytics: false` removes the Web Analytics paragraph) → run `.venv/Scripts/python pipeline/08_deploy.py --district test`. Pages: `/impressum.html`, `/datenschutz.html`.
+
+## Caching
+Nothing to do: every deploy gives changed scripts/data a new `?v=` URL; HTML is always fresh. No hard refresh needed.

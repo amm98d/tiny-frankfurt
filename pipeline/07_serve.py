@@ -2,7 +2,9 @@
 
 http://<viewer.host>:<port>/ shows that port's style (#6: AIC3 only, no switch). /config.json is made here
 (style, district, credits, gestures, background); /tiles/... maps to out/tiles/.
-index.html + about.html are filled from config on every request (pipeline/pages.py, #6). Runs until Ctrl+C.
+Pages (index, about, impressum, datenschutz) + config.json are made from config on every request (pipeline/pages.py, #6/#7).
+#7b caching: pages + config.json no-store; URLs with ?v=<content hash> (scripts, fonts, data) cached forever; the rest
+(tiles, ...) no-cache = revalidated every time. So a changed JS file shows up on a normal reload. Runs until Ctrl+C.
 Default host 127.0.0.1 (this PC only). Never touches the firewall.
 """
 from __future__ import annotations
@@ -24,8 +26,9 @@ class Handler(SimpleHTTPRequestHandler):
     extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".dzi": "application/xml", ".webp": "image/webp",
                       ".js": "text/javascript"}
 
-    def __init__(self, *a: Any, web: Path, tiles: Path, page_cfg: bytes, district: str, **kw: Any) -> None:
-        self.web, self.tiles, self.page_cfg, self.district = web, tiles, page_cfg, district
+    def __init__(self, *a: Any, web: Path, tiles: Path, style: str, district: str, cache: tuple[str, str], **kw: Any) -> None:
+        self.web, self.tiles, self.style, self.district, self.cache = web, tiles, style, district, cache
+        self.cc_sent = False
         super().__init__(*a, directory=str(web), **kw)
 
     def translate_path(self, p: str) -> str:
@@ -43,13 +46,23 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self.cc_sent = True
         self.end_headers()
         self.wfile.write(body)
 
+    def end_headers(self) -> None:   # #7b: files from disk
+        if not self.cc_sent:
+            q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            self.send_header("Cache-Control", self.cache[0] if "v" in q else self.cache[1])
+            self.cc_sent = True
+        super().end_headers()
+
     def do_GET(self) -> None:
+        self.cc_sent = False
         p = urllib.parse.urlsplit(self.path).path
-        if p == "/config.json":
-            self.send_bytes(self.page_cfg, "application/json")
+        if p == "/config.json":   # live too: data versions (?v=) follow the files on disk
+            body = json.dumps(viewer_page_config(load_config(), self.district, self.style)).encode("utf-8")
+            self.send_bytes(body, "application/json")
             return
         page = "index.html" if p == "/" else p.lstrip("/")
         if page in PAGES:   # #6: filled from config live (edit config + reload, no restart for text)
@@ -81,8 +94,9 @@ def main() -> int:
         return 1
     servers = []
     for s in styles:
-        page_cfg = json.dumps(viewer_page_config(cfg, args.district, s))
-        h = partial(Handler, web=path(cfg, "web"), tiles=tiles, page_cfg=page_cfg.encode("utf-8"), district=args.district)
+        viewer_page_config(cfg, args.district, s)   # fail early if broken
+        h = partial(Handler, web=path(cfg, "web"), tiles=tiles, style=s, district=args.district,
+                    cache=(cfg["deploy"]["cache_versioned"], cfg["deploy"]["cache_dev_other"]))
         port = args.port if args.port and s == styles[0] else v["ports"][s]
         srv = ThreadingHTTPServer((v["host"], port), h)
         servers.append(srv)

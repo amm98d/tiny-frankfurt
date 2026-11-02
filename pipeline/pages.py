@@ -1,8 +1,11 @@
-"""#6 launch pages: fills web/index.html + web/about.html from config (ui.about, ui.share, ui.loader, deploy.site_url).
+"""#6 launch pages: fills web/index.html + web/about.html (+ #7 impressum.html, datenschutz.html) from config (ui.about,
+ui.share, ui.loader, ui.legal, deploy.site_url).
 
 Pages carry marker pairs <!--tf:key-->default<!--/tf-->; render_page swaps the part between them, so an unrendered
 file still works (defaults) and rendering twice gives the same result. Used live by 07_serve, as files by 08_deploy.
 Text in config may use **bold** and [text](url).
+#7b: every local src/href/url() to a file (JS, CSS, fonts, icons, tiles/<d>_ui images) gets ?v=<content hash>, so a
+new deploy can never mix a new page with old cached scripts (HTML itself is always revalidated).
 """
 from __future__ import annotations
 
@@ -13,10 +16,12 @@ import re
 from pathlib import Path
 from typing import Any
 
-from common import path
+from common import file_hash, path
 
 MARK = re.compile(r"<!--tf:(\w+)-->.*?<!--/tf-->", re.S)
-PAGES = ("index.html", "about.html")
+PAGES = ("index.html", "about.html", "impressum.html", "datenschutz.html")
+LEGAL = {"impressum.html": "impressum", "datenschutz.html": "datenschutz"}   # page -> ui.legal.pages key
+REF = re.compile(r"""((?:src|href)=")([^"#?:]+)(")|(url\()([^)"'?:]+)(\))""")   # local refs only (no scheme, no query yet)
 
 
 def inline(text: str) -> str:
@@ -25,6 +30,51 @@ def inline(text: str) -> str:
     t = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", t)
     return re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)",
                   lambda m: f'<a href="{html.escape(m[2])}" target="_blank" rel="noopener">{m[1]}</a>', t)
+
+
+def version_refs(cfg: dict[str, Any], text: str) -> str:
+    """#7b: local refs to existing files (not pages) get ?v=<content hash>; tiles/... = out/tiles, rest = web/."""
+    web, tiles, n = path(cfg, "web"), path(cfg, "tiles"), cfg["deploy"]["hash_len"]
+
+    def sub(m: re.Match[str]) -> str:
+        pre, ref, post = (m[1], m[2], m[3]) if m[1] else (m[4], m[5], m[6])
+        f = (tiles / ref[len("tiles/"):]) if ref.startswith("tiles/") else web / ref
+        if ref.endswith(".html") or not f.is_file():
+            return m[0]
+        return f"{pre}{ref}?v={file_hash(f, n)}{post}"
+    return REF.sub(sub, text)
+
+
+def legal_links(cfg: dict[str, Any], skip: str = "") -> str:
+    """'impressum · datenschutz' (the current page is left out)."""
+    L = cfg["ui"]["legal"]
+    return " · ".join(f'<a href="{pg}">{html.escape(txt)}</a>' for pg, txt in zip(LEGAL, L["links"]) if pg != skip)
+
+
+def legal_text(L: dict[str, Any], text: str) -> str:
+    """inline() per line (<br> = line break) + {name}, {address}, {email} from ui.legal."""
+    t = "<br>".join(inline(x) for x in text.split("<br>"))
+    mail = html.escape(L["email"])
+    return (t.replace("{name}", html.escape(L["name"])).replace("{address}", "<br>".join(html.escape(x) for x in L["address"]))
+            .replace("{email}", f'<a href="mailto:{mail}">{mail}</a>'))
+
+
+def legal_body(cfg: dict[str, Any], page: str) -> str:
+    L = cfg["ui"]["legal"]
+    P = L["pages"][LEGAL[page]]
+    out = [f'<p class="back"><a href="./">{html.escape(L["back"])}</a></p>', f'<h1>{html.escape(P["h1"])}</h1>',
+           f'<p class="tag" lang="en">{inline(P["note"])}</p>']
+    for s in P["sections"]:
+        if s.get("when") and not L.get(s["when"]):
+            continue
+        out.append(f'<h2>{legal_text(L, s["h"])}</h2>')
+        out += [f"<p>{legal_text(L, x)}</p>" for x in s.get("p", [])]
+        if s.get("list"):
+            out.append('<ul class="credits">' + "".join(f"<li>{legal_text(L, x)}</li>" for x in s["list"]) + "</ul>")
+    out.append(f'<p class="stand">{html.escape(L["stand"])}</p>')
+    out.append(f'<footer><p><a href="about.html">{html.escape(L["about"])}</a> · {legal_links(cfg, page)}</p>'
+               f'<p class="back"><a href="./">{html.escape(L["back"])}</a></p></footer>')
+    return "\n" + "\n".join(out) + "\n"
 
 
 def made_by(a: dict[str, Any]) -> str:
@@ -79,7 +129,8 @@ def head(cfg: dict[str, Any], district: str, page: str) -> str:
     a, sh, site = cfg["ui"]["about"], cfg["ui"]["share"], cfg["deploy"]["site_url"].rstrip("/")
     bg = cfg["ui"]["background"]
     bg_col = bg["styles"][bg["style"]]["bg"]
-    title = a["title"] if page == "index.html" else a["page_title"]
+    legal = cfg["ui"]["legal"]
+    title = a["title"] if page == "index.html" else legal["pages"][LEGAL[page]]["title"] if page in LEGAL else a["page_title"]
     url = site + "/" + ("" if page == "index.html" else page)
     rel, og_file = og_rel(cfg, district)
     ver = hashlib.sha1(og_file.read_bytes()).hexdigest()[:8] if og_file.exists() else "0"
@@ -103,7 +154,8 @@ def head(cfg: dict[str, Any], district: str, page: str) -> str:
         f'<meta property="og:image:width" content="{w}">',
         f'<meta property="og:image:height" content="{h}">',
         f'<meta property="og:image:alt" content="{e(a["hero_alt"])}">',
-        '<meta property="og:locale" content="en">',
+        f'<meta property="og:locale" content="{"de_DE" if page in LEGAL else "en"}">',
+        *(['<meta name="robots" content="noindex, follow">'] if page in LEGAL and legal.get("noindex") else []),
         '<meta name="twitter:card" content="summary_large_image">',
         f'<meta name="twitter:title" content="{e(title)}">',
         f'<meta name="twitter:description" content="{e(sh["description"])}">',
@@ -139,7 +191,7 @@ def about_body(cfg: dict[str, Any], district: str) -> str:
             out.append('<ul class="credits" id="credits">' + "".join(f"<li>{inline(x.replace('{body_font}', bf))}</li>" for x in s["list"]) + "</ul>")
     links = " · ".join(f'<a href="{html.escape(l["url"])}" target="_blank" rel="noopener">{html.escape(l["text"])}</a>'
                        for l in a.get("links", []))
-    out.append(f'<footer><p>{made_by(a)}</p>{f"<p>{links}</p>" if links else ""}'
+    out.append(f'<footer><p>{made_by(a)}</p>{f"<p>{links}</p>" if links else ""}<p class="legal">{legal_links(cfg)}</p>'
                f'<p class="back"><a href="./">{html.escape(a["back"])}</a></p></footer>')
     return "\n" + "\n".join(out) + "\n"
 
@@ -149,13 +201,16 @@ def parts(cfg: dict[str, Any], district: str, page: str) -> dict[str, str]:
     p = {"head": head(cfg, district, page), "title": html.escape(a["title"]), "tagline": inline(a["tagline"]),
          "made_by": made_by(a), "chip_about": html.escape(a["chip_about"]),
          "chip_label": html.escape(a["chip_about_label"]), "loader_text": html.escape(L["text"]),
-         "loader_cells": "<i></i>" * int(L["cells"])}
+         "loader_cells": "<i></i>" * int(L["cells"]), "legal_links": legal_links(cfg)}
     if page == "about.html":
         p["about"] = about_body(cfg, district)
+    if page in LEGAL:
+        p["legal"] = legal_body(cfg, page)
     return p
 
 
 def render_page(cfg: dict[str, Any], district: str, page: str) -> str:
     src = (path(cfg, "web") / page).read_text(encoding="utf-8")
     P = parts(cfg, district, page)
-    return MARK.sub(lambda m: f"<!--tf:{m[1]}-->{P[m[1]]}<!--/tf-->" if m[1] in P else m[0], src)
+    out = MARK.sub(lambda m: f"<!--tf:{m[1]}-->{P[m[1]]}<!--/tf-->" if m[1] in P else m[0], src)
+    return version_refs(cfg, out)

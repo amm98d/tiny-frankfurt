@@ -1388,7 +1388,12 @@ deploy:
   r2_workers: 8                 # parallel `wrangler r2 object put` calls
   cors_origins: ["https://tinyfrankfurt.de", "https://www.tinyfrankfurt.de", "https://tinyfrankfurt.pages.dev"]
   hash_len: 8                   # style pyramid dirs get a content hash (<d>_<s>-<hash>) -> safe to cache forever
-  cache_tiles: "public, max-age=31536000, immutable"   # hashed pyramids; HTML/config/data keep the Pages default (revalidate)
+  cache_tiles: "public, max-age=31536000, immutable"   # hashed pyramids
+  # #7b cache busting: pages.py adds ?v=<content hash> to every JS/CSS/font/icon/data URL (data dirs: one hash per dir,
+  # config.json "v"), so those can be cached forever; HTML + config.json are always revalidated. Same in 07_serve.
+  cache_versioned: "public, max-age=31536000, immutable"   # web/*.js, vendor/, tiles/<d>_ui|life/ (always loaded with ?v=)
+  cache_html: "no-cache"        # pages + config.json: browser asks every time (304 if unchanged)
+  cache_dev_other: "no-cache"   # 07_serve: anything without ?v= (tiles, ...) revalidates
   skip_files: ["vips-properties.xml"]                  # dzsave metadata, viewer never loads it
   node_dir: "%LOCALAPPDATA%/Programs/nodejs"           # portable Node (no admin); else node on PATH
   wrangler_dir: "%LOCALAPPDATA%/Programs/wrangler"     # `npm install --prefix <this> wrangler@4`; else wrangler/npx on PATH
@@ -1510,8 +1515,10 @@ ui:
     size_px: {landmark: 14, district: 16, landmark_phone: 11, district_phone: 8}
     card: {wiki: "Wikipedia", zoom: "Zoom in", close: "Close", wiki_base: "https://en.wikipedia.org/wiki/", zoom_to: 1.5}
   progress:
-    line: "{done} of {total} squares · {pct} %"
-    line_phone: "{done} of {total} · {pct} %"   # phone: compact progress chip
+    # #6 owner: must read as "work in progress, grows over time", never as "still loading"
+    line: "work in progress · {pct} % of frankfurt built"
+    line2: "{done} of {total} squares · more added over time"   # 2nd, smaller line (desktop only)
+    line_phone: "wip · {pct} % built"   # phone: compact progress chip (one line)
     sub: "Frankfurt, square by square. More coming soon."
     soon: "coming soon"
     colours: {bg: "#e6dfcc", grid: "#c4baa2", soon: "#9d937b", done: "#d8452f", todo: "#cdc3ab", city: "#8a806a"}
@@ -1519,6 +1526,9 @@ ui:
     cell_px: 2                  # mini-outline: CSS px per square (desktop; phone = cell_px_phone)
     cell_px_phone: 1             # round 3: compact phone chip (34 px outline)
     soon_min_scale: 0.03        # dashed "coming soon" squares beyond the map edge from this zoom on
+    # "COMING SOON" words (web/background.js): dark ink on a paper backing, at most max, at least spacing apart, nearest the
+    # map first, never cut by the screen edge (edge_px) or under a UI box. px = Silkscreen pixel grid (8 / 16).
+    soon_label: {px: 16, px_phone: 8, ink: "#4f4739", backing: "#f6f0df", backing_alpha: 0.85, pad_px: 4, edge_px: 8, spacing_px: 260, spacing_phone_px: 150, max: 5, dy: 1}
   # #6 launch polish: title chip + about page (web/about.html), link previews, loader, opening glide.
   # Pages are filled from here by common.render_page (07_serve live, 08_deploy as files). Text links: [text](url).
   about:
@@ -1554,6 +1564,76 @@ ui:
       - h: "Thanks"
         p:
           - "[tiny.london](https://tiny.london), [isometric.nyc](https://isometric.nyc) and [Pixel Berlin](https://pixelberlin.com) showed the way. More tiny cities: [tiny-world](https://github.com/PennyroyalTea/tiny-world)."
+  # #7 Impressum + Datenschutzerklärung (German). pipeline/pages.py renders web/impressum.html + web/datenschutz.html from
+  # here (07 live, 08 as files). Owner details live ONLY here. Address changed -> edit here -> run 08_deploy.py.
+  # Placeholders in texts: {name}, {address} (one line per row), {email} (mailto link). when: <flag> = section only if that
+  # flag below is true. Must match what the site really does (checked 2026-11-02: no cookies, no third-party requests).
+  legal:
+    name: "Ahmed Mustafa Malik"
+    address: ["Siolistraße 7, WNr. 3202", "60323 Frankfurt am Main", "Deutschland"]
+    email: "hello@tinyfrankfurt.de"   # Cloudflare Email Routing -> owner's mailbox (owner sets it up)
+    analytics: true             # Cloudflare Web Analytics on (Pages dashboard) -> privacy section shown; false = removed
+    noindex: true               # legal pages get <meta name="robots" content="noindex, follow"> (address not in search results)
+    links: ["impressum", "datenschutz"]   # link texts: map title card, about + legal page footers
+    stand: "Stand: November 2026"
+    back: "← zurück zur Karte"
+    about: "über tiny frankfurt"   # footer link to the about page
+    pages:
+      impressum:
+        title: "impressum · tiny frankfurt"
+        h1: "Impressum"
+        note: "Legal notice (German law asks for it in German)."
+        sections:
+          - h: "Angaben gemäß § 5 DDG"
+            p: ["{name}<br>{address}"]
+          - h: "Kontakt"
+            p: ["E-Mail: {email}"]
+          - h: "Verantwortlich für den Inhalt nach § 18 Abs. 2 MStV"
+            p: ["{name}<br>{address}"]
+          - h: "Hinweis"
+            p: ["tiny frankfurt ist ein privates, nicht-kommerzielles Hobbyprojekt: keine Werbung, keine Einnahmen, kein Verkauf."]
+          - h: "Haftung für Inhalte"
+            p: ["Ich erstelle die Inhalte dieser Seite mit Sorgfalt, kann für Richtigkeit, Vollständigkeit und Aktualität aber keine Gewähr übernehmen. Für eigene Inhalte bin ich nach den allgemeinen Gesetzen verantwortlich. Die Karte ist eine künstlerische Darstellung, kein amtliches Kartenwerk. Wird mir ein Fehler oder eine Rechtsverletzung bekannt, korrigiere oder entferne ich den Inhalt umgehend."]
+          - h: "Haftung für Links"
+            p: ["Diese Seite verlinkt auf externe Websites (z. B. Wikipedia, OpenStreetMap, GitHub). Auf deren Inhalte habe ich keinen Einfluss; dafür ist der jeweilige Anbieter verantwortlich. Beim Setzen der Links waren keine Rechtsverstöße erkennbar. Wird mir eine Rechtsverletzung bekannt, entferne ich den Link umgehend."]
+          - h: "Kartendaten und Lizenzen"
+            p: ["Quellen und Lizenzen der Kartendaten: siehe [Credits](about.html#credits)."]
+      datenschutz:
+        title: "datenschutz · tiny frankfurt"
+        h1: "Datenschutz­erklärung"
+        note: "Privacy policy (in German, as German law asks). Short version: no cookies, no tracking profiles, no ads."
+        sections:
+          - h: "Verantwortlicher"
+            p: ["{name}<br>{address}<br>E-Mail: {email}"]
+          - h: "Kurz gesagt"
+            list:
+              - "Keine Cookies, keine Werbung, keine Nutzerkonten, keine Tracking-Profile."
+              - "Schriften, Skripte und Kartenbilder kommen alle von dieser Website selbst. Beim Besuch werden keine Daten an Google übertragen."
+              - "Einziger Dienstleister ist Cloudflare (Hosting und Auslieferung der Seite)."
+          - h: "Hosting und Auslieferung (Cloudflare)"
+            p:
+              - "Diese Website liegt bei Cloudflare Pages und wird über das Netz von Cloudflare ausgeliefert. Anbieter: Cloudflare, Inc., 101 Townsend St., San Francisco, CA 94107, USA."
+              - "Beim Aufruf der Seite verarbeitet Cloudflare technisch nötige Daten (Server-Logdaten): IP-Adresse, Datum und Uhrzeit, aufgerufene Adresse, übertragene Datenmenge, Browser und Betriebssystem (User-Agent) und ggf. die zuvor besuchte Seite (Referrer). Das ist nötig, um die Seite auszuliefern und sie stabil und sicher zu halten (z. B. Schutz vor Angriffen). Ich selbst werte keine einzelnen Logdaten aus."
+              - "Rechtsgrundlage ist Art. 6 Abs. 1 lit. f DSGVO (berechtigtes Interesse an einer sicheren, schnellen Website). Cloudflare verarbeitet die Daten als Auftragsverarbeiter (Data Processing Addendum von Cloudflare). Dabei können Daten in die USA übertragen werden; Cloudflare, Inc. ist unter dem EU-US Data Privacy Framework zertifiziert (Angemessenheitsbeschluss, Art. 45 DSGVO). Mehr: [Datenschutzerklärung von Cloudflare](https://www.cloudflare.com/privacypolicy/)."
+          - h: "Besucherstatistik (Cloudflare Web Analytics)"
+            when: analytics
+            p:
+              - "Um zu sehen, wie viele Menschen die Karte besuchen, nutze ich Cloudflare Web Analytics. Dafür lädt die Seite ein kleines Skript von Cloudflare (static.cloudflareinsights.com), das anonyme Messwerte an Cloudflare sendet: aufgerufene Seite, Referrer, Ladezeiten, Browser, Gerätetyp und Land."
+              - "Dabei werden keine Cookies gesetzt, keine Daten in Ihrem Browser gespeichert und keine Nutzerprofile gebildet; Besucher werden nicht über andere Websites hinweg verfolgt. Ich sehe nur zusammengefasste Zahlen. Rechtsgrundlage: Art. 6 Abs. 1 lit. f DSGVO (berechtigtes Interesse an einer einfachen Reichweitenmessung). Anbieter und USA-Übertragung wie oben unter „Hosting“."
+          - h: "Cookies und lokaler Speicher"
+            p:
+              - "Diese Website setzt **keine Cookies**."
+              - "Sie speichert nur Ihre eigenen Einstellungen in Ihrem Browser: ob „life“ (Straßenleben) und „labels“ (Beschriftungen) an oder aus sind (localStorage) und, falls per Link gewählt, die Schrift für die laufende Sitzung (sessionStorage). Diese Werte bleiben in Ihrem Browser und werden weder an mich noch an andere übertragen. Rechtsgrundlage: § 25 Abs. 2 Nr. 2 TDDDG (unbedingt erforderlich für eine von Ihnen gewünschte Funktion). Löschen können Sie sie jederzeit in den Browser-Einstellungen („Websitedaten löschen“)."
+          - h: "Schriften, Skripte und Kartenbilder"
+            p: ["Alle Schriften, Skripte und Bilder liegen auf dieser Website selbst; es werden keine Google Fonts und keine fremden CDNs geladen. Die Farben der Gebäude stammen aus Google Photorealistic 3D Tiles, sind aber fest in die eigenen Kartenbilder eingerechnet: Beim Besuch der Karte wird nichts von Google geladen und nichts an Google gesendet."]
+          - h: "Links zu anderen Websites"
+            p: ["Links zu Wikipedia, OpenStreetMap, GitHub, Hugging Face und anderen Seiten öffnen sich erst, wenn Sie sie anklicken. Vorher wird nichts an diese Anbieter übertragen; danach gilt deren Datenschutzerklärung."]
+          - h: "Kontakt per E-Mail"
+            p: ["Wenn Sie mir eine E-Mail schreiben, verarbeite ich Ihre Adresse und Ihre Nachricht, um zu antworten. Die Mail wird über Cloudflare (Email Routing) an mein privates Postfach bei Google (Gmail, Google Ireland Limited) weitergeleitet und dort gespeichert. Rechtsgrundlage: Art. 6 Abs. 1 lit. f DSGVO (berechtigtes Interesse, Anfragen zu beantworten), bzw. Art. 6 Abs. 1 lit. b DSGVO, wenn es um eine Vereinbarung mit Ihnen geht. Ich lösche die Mail, wenn die Anfrage erledigt ist und keine gesetzliche Aufbewahrungspflicht besteht."]
+          - h: "Ihre Rechte"
+            p:
+              - "Sie haben das Recht auf Auskunft (Art. 15 DSGVO), Berichtigung (Art. 16), Löschung (Art. 17), Einschränkung der Verarbeitung (Art. 18), Datenübertragbarkeit (Art. 20) und Widerspruch gegen Verarbeitungen auf Grundlage berechtigter Interessen (Art. 21). Eine E-Mail an {email} genügt."
+              - "Außerdem können Sie sich bei einer Datenschutz-Aufsichtsbehörde beschweren (Art. 77 DSGVO), z. B. beim Hessischen Beauftragten für Datenschutz und Informationsfreiheit (HBDI), Gustav-Stresemann-Ring 1, 65189 Wiesbaden, [datenschutz.hessen.de](https://datenschutz.hessen.de)."
   # link previews (Open Graph + Twitter) + icons: pipeline/13_share.py --district <d> makes og.png (from the AIC3 mosaic)
   # into out/tiles/<d>_ui/ and the favicons into web/icons/ (+ web/favicon.ico).
   share:
