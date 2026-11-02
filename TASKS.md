@@ -2,26 +2,29 @@
 
 Status: `todo` | `doing` | `done` | `blocked`. Who: `AI` = Claude, `H` = owner.
 Numbering (owner request 2026-11-02): plain numbers #1, #2, … in the order they happen. Open tasks only, in the order they happen; numbers are renumbered when the order changes. Finished tasks move to "Done" below. Old IDs (T01…T5M) are kept below as history, because commits and code comments use them.
+Order set by owner 2026-11-02 (deps dropped; the list order is the plan). Early launch + tiny-world listing come before the city centre on purpose: someone else owns tiny-frankfurt.de, so the owner wants to claim the listing first; the LinkedIn post comes later.
 
-- #1 `todo` AI — Add 2–3 skyline squares (banking towers) to the test area; full chain incl. AIC3. deps: done
-- #2 `todo` H — Owner approves LoRA example pairs. deps: done
-- #3 `todo` AI — Train style LoRA on Modal; redraw the test area with it. deps: #2
-- #4 `todo` H — Owner compares LoRA vs AIC3. deps: #3
-- #5 `todo` AI — City centre (~45 squares): data, render, Google, Z4b, AI redraw on Modal, AIC3, stitch, tile. deps: #1, #4
-- #6 `todo` AI — Seam check sheet for the whole area (was T53). deps: #5
-- #7 `todo` AI — Points of interest: labels for landmarks/districts on the map + clickable info (OSM/Wikidata). deps: #5
-- #8 `todo` AI — `pipeline/08_deploy.py` (wrangler: R2 + Pages) (was T60). deps: #5
-- #9 `todo` H — Cloudflare sign-up + `wrangler login` "Allow" click; deploy (was T61). deps: #8
-- #10 `todo` AI+H — Launch early: put the city centre online with a progress indicator ("X of Y squares done", unfinished areas shown as coming soon), then grow. Owner decides timing. deps: #5, #9
-- #11 `todo` AI — Dice button: jump to a random interesting spot. deps: #7
-- #12 `todo` AI — Cute pixel cursor. deps: —
-- #13 `todo` AI — Minimap (overview with current view box). deps: #5
-- #14 `todo` AI — Lines on the map: toggleable U-Bahn/S-Bahn/tram lines in their colours (OSM route relations). deps: #5
-- #15 `todo` AI — Snow mode (and maybe rain/night): overlay toggle, snow on roofs via roof mask. deps: done
-- #16 `todo` AI — "In view" list: landmarks visible in the current view. deps: #7
-- #17 `todo` AI — History layer: year built / history notes per building or landmark (OSM start_date, Hessen Denkmal list, Wikipedia), e.g. Altstadt rebuilt 2018, war damage 1944. deps: #7
-- #18 `todo` AI — Rest of Frankfurt. deps: #9
-- #19 `todo` H+AI — Very last: add tiny-frankfurt to https://github.com/PennyroyalTea/tiny-world/blob/main/maps.json (PR; owner approves before anything is posted). deps: #9, #18
+- #1 `todo` AI — Add 2–3 skyline squares (banking towers) to the test area; full chain incl. AIC3.
+- #2 `todo` AI — Points of interest: labels for landmarks/districts on the map + clickable info (OSM/Wikidata).
+- #3 `todo` AI — Dice button: jump to a random interesting spot.
+- #4 `todo` AI — Cute pixel cursor.
+- #5 `todo` AI — Minimap (overview with current view box).
+- #6 `todo` AI — Lines on the map: toggleable U-Bahn/S-Bahn/tram lines in their colours (OSM route relations).
+- #7 `todo` AI — Progress bar for the early launch ("X of Y squares done", unfinished areas shown as coming soon).
+- #8 `todo` H — Owner approves LoRA example pairs.
+- #9 `todo` AI — Train style LoRA on Modal; redraw the test area with it.
+- #10 `todo` H — Owner compares LoRA vs AIC3.
+- #11 `todo` AI+H — Website design review rounds for launch (viewer UI, intro, labels, mobile); owner reviews.
+- #12 `todo` AI — `pipeline/08_deploy.py` (wrangler: R2 + Pages) (was T60).
+- #13 `todo` H — Cloudflare sign-up + `wrangler login` "Allow" click; deploy (was T61).
+- #14 `todo` AI+H — Launch early: put the city centre online with a progress indicator ("X of Y squares done", unfinished areas shown as coming soon), then grow. Owner decides timing.
+- #15 `todo` H+AI — Very last: add tiny-frankfurt to https://github.com/PennyroyalTea/tiny-world/blob/main/maps.json (PR; owner approves before anything is posted).
+- #16 `todo` AI — Snow mode (and maybe rain/night): overlay toggle, snow on roofs via roof mask.
+- #17 `todo` AI — City centre (~45 squares): data, render, Google, Z4b, AI redraw on Modal, AIC3, stitch, tile.
+- #18 `todo` AI — Seam check sheet for the whole area (was T53).
+- #19 `todo` AI — "In view" list: landmarks visible in the current view.
+- #20 `todo` AI — History layer: year built / history notes per building or landmark (OSM start_date, Hessen Denkmal list, Wikipedia), e.g. Altstadt rebuilt 2018, war damage 1944.
+- #21 `todo` AI — Rest of Frankfurt.
 
 ---
 # Done (2026-11-02, old numbers)
