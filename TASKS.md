@@ -3,33 +3,33 @@
 Status: `todo` | `doing` | `done` | `blocked`. Who: `AI` = Claude, `H` = owner.
 Numbering (owner request 2026-11-02): plain numbers #1, #2, … in the order they happen. Open tasks only, in the order they happen; numbers are renumbered when the order changes. Finished tasks move to "Done" below. Old IDs (T01…T5M) are kept below as history, because commits and code comments use them.
 
-- #1 `done` AI — Street life v3: fewer cars vs more people, sharp hand-made pixel sprites (no soft halos), cyclists on OSM bike lanes. deps: done
-  - Note: `web/life.js` sprites: cars/trams/boats = direction frames (16 headings) pre-rendered from small box models per zoom step (crisp point-sampled faces, top highlight / side shade, solid 1-px outline, no alpha, no rotation); trams = 3 articulated segments; people + bikes = hand-made pixel grids (4 dirs + mirror, integer scale). Canvas = devicePixelRatio, life grid = integer S device px (CSS px below `life.view.grid_css_below`), nearest only, integer positions; bridge decks = crisp `deck_*.png` chunks from `09_life.py`.
-  - Density: cars -39 % (561 -> 343), crowds 99 -> 190 groups of 4-9, walkers 45 -> 60/km; new cyclists (246) on OSM cycleways, `cycleway:*` lanes and promenades (`life.bikes`). Glints + wakes solid 2-tone.
-  - Perf A/B (`out/qa/life_v3/ab_bench.py`, same harness, ms/frame): GPU desktop default 3.7 (v2 5.5), phone 2.6 (2.3), zoomed 1.5 (0.9); software-only desktop 9.8 (6.9), cost = full-Retina canvas blit. QA: `out/qa/life_v3_default.png`, `out/qa/life_v3_sprites.png`. Gotcha: QA scripts now delete their temp Edge profiles (old runs filled C: with 21 GB).
-- #2 `todo` AI — Add 2–3 skyline squares (banking towers) to the test area; full chain incl. AIC3. deps: done
-- #3 `todo` H — Owner approves LoRA example pairs. deps: done
-- #4 `todo` AI — Train style LoRA on Modal; redraw the test area with it. deps: #3
-- #5 `todo` H — Owner compares LoRA vs AIC3. deps: #4
-- #6 `todo` AI — City centre (~45 squares): data, render, Google, Z4b, AI redraw on Modal, AIC3, stitch, tile. deps: #2, #5
-- #7 `todo` AI — Seam check sheet for the whole area (was T53). deps: #6
-- #8 `todo` AI — Points of interest: labels for landmarks/districts on the map + clickable info (OSM/Wikidata). deps: #6
-- #9 `todo` AI — `pipeline/08_deploy.py` (wrangler: R2 + Pages) (was T60). deps: #6
-- #10 `todo` H — Cloudflare sign-up + `wrangler login` "Allow" click; deploy (was T61). deps: #9
-- #11 `todo` AI+H — Launch early: put the city centre online with a progress indicator ("X of Y squares done", unfinished areas shown as coming soon), then grow. Owner decides timing. deps: #6, #10
-- #12 `todo` AI — Dice button: jump to a random interesting spot. deps: #8
-- #13 `todo` AI — Cute pixel cursor. deps: —
-- #14 `todo` AI — Minimap (overview with current view box). deps: #6
-- #15 `todo` AI — Lines on the map: toggleable U-Bahn/S-Bahn/tram lines in their colours (OSM route relations). deps: #6
-- #16 `todo` AI — Snow mode (and maybe rain/night): overlay toggle, snow on roofs via roof mask. deps: done
-- #17 `todo` AI — "In view" list: landmarks visible in the current view. deps: #8
-- #18 `todo` AI — History layer: year built / history notes per building or landmark (OSM start_date, Hessen Denkmal list, Wikipedia), e.g. Altstadt rebuilt 2018, war damage 1944. deps: #8
-- #19 `todo` AI — Rest of Frankfurt. deps: #10
-- #20 `todo` H+AI — Very last: add tiny-frankfurt to https://github.com/PennyroyalTea/tiny-world/blob/main/maps.json (PR; owner approves before anything is posted). deps: #10, #19
+- #1 `todo` AI — Add 2–3 skyline squares (banking towers) to the test area; full chain incl. AIC3. deps: done
+- #2 `todo` H — Owner approves LoRA example pairs. deps: done
+- #3 `todo` AI — Train style LoRA on Modal; redraw the test area with it. deps: #2
+- #4 `todo` H — Owner compares LoRA vs AIC3. deps: #3
+- #5 `todo` AI — City centre (~45 squares): data, render, Google, Z4b, AI redraw on Modal, AIC3, stitch, tile. deps: #1, #4
+- #6 `todo` AI — Seam check sheet for the whole area (was T53). deps: #5
+- #7 `todo` AI — Points of interest: labels for landmarks/districts on the map + clickable info (OSM/Wikidata). deps: #5
+- #8 `todo` AI — `pipeline/08_deploy.py` (wrangler: R2 + Pages) (was T60). deps: #5
+- #9 `todo` H — Cloudflare sign-up + `wrangler login` "Allow" click; deploy (was T61). deps: #8
+- #10 `todo` AI+H — Launch early: put the city centre online with a progress indicator ("X of Y squares done", unfinished areas shown as coming soon), then grow. Owner decides timing. deps: #5, #9
+- #11 `todo` AI — Dice button: jump to a random interesting spot. deps: #7
+- #12 `todo` AI — Cute pixel cursor. deps: —
+- #13 `todo` AI — Minimap (overview with current view box). deps: #5
+- #14 `todo` AI — Lines on the map: toggleable U-Bahn/S-Bahn/tram lines in their colours (OSM route relations). deps: #5
+- #15 `todo` AI — Snow mode (and maybe rain/night): overlay toggle, snow on roofs via roof mask. deps: done
+- #16 `todo` AI — "In view" list: landmarks visible in the current view. deps: #7
+- #17 `todo` AI — History layer: year built / history notes per building or landmark (OSM start_date, Hessen Denkmal list, Wikipedia), e.g. Altstadt rebuilt 2018, war damage 1944. deps: #7
+- #18 `todo` AI — Rest of Frankfurt. deps: #9
+- #19 `todo` H+AI — Very last: add tiny-frankfurt to https://github.com/PennyroyalTea/tiny-world/blob/main/maps.json (PR; owner approves before anything is posted). deps: #9, #18
 
 ---
 # Done (2026-11-02, old numbers)
 
+- (old #1) `done` AI — Street life v3: fewer cars vs more people, sharp hand-made pixel sprites (no soft halos), cyclists on OSM bike lanes. deps: done
+  - Note: `web/life.js` sprites: cars/trams/boats = direction frames (16 headings) pre-rendered from small box models per zoom step (crisp point-sampled faces, top highlight / side shade, solid 1-px outline, no alpha, no rotation); trams = 3 articulated segments; people + bikes = hand-made pixel grids (4 dirs + mirror, integer scale). Canvas = devicePixelRatio, life grid = integer S device px (CSS px below `life.view.grid_css_below`), nearest only, integer positions; bridge decks = crisp `deck_*.png` chunks from `09_life.py`.
+  - Density: cars -39 % (561 -> 343), crowds 99 -> 190 groups of 4-9, walkers 45 -> 60/km; new cyclists (246) on OSM cycleways, `cycleway:*` lanes and promenades (`life.bikes`). Glints + wakes solid 2-tone.
+  - Perf A/B (`out/qa/life_v3/ab_bench.py`, same harness, ms/frame): GPU desktop default 3.7 (v2 5.5), phone 2.6 (2.3), zoomed 1.5 (0.9); software-only desktop 9.8 (6.9), cost = full-Retina canvas blit. QA: `out/qa/life_v3_default.png`, `out/qa/life_v3_sprites.png`. Gotcha: QA scripts now delete their temp Edge profiles (old runs filled C: with 21 GB).
 - (old #1) `done` AI — Detail audit of the pilot vs Google Earth; out/qa/detail_audit.html + detail_audit_summary.png (pipeline/qa_detail_audit*.py). Owner picked all findings.
 - (old #2) `done` H — Owner picks which details to add. deps: #1
   - Note: owner said yes to all top 8 + extras (Paulskirche dome, bike lanes, U-Bahn signs) on 2026-11-02.
