@@ -49,23 +49,29 @@ def body_font(cfg: dict[str, Any]) -> dict[str, Any]:
     return F["body_options"][F["body"]]
 
 
+def font_vars(o: dict[str, Any]) -> dict[str, str]:
+    """CSS vars of one body font: family, size factor, line-height factor, letter-spacing, size snap (px grid)."""
+    return {"--tf-body": f'"{o["family"]}", {o["fallback"]}', "--tf-bs": str(o["scale"]), "--tf-lh": str(o.get("lh", 1)),
+            "--tf-ls": f'{o.get("ls", 0)}em', "--tf-snap": f'{o.get("snap") or 0.01}px'}
+
+
 def fonts_head(cfg: dict[str, Any]) -> list[str]:
     """Running-text font (ui.fonts.body): @font-face for every option (browsers only fetch the one in use), the chosen one as
-    CSS vars --tf-body (family) + --tf-bs (size factor), preloaded. ?font=a|b|c|d|<name> swaps it live (kept in sessionStorage)."""
+    CSS vars (font_vars), preloaded. ?font=<key>|<name> swaps it live (kept in sessionStorage; ?font=default resets)."""
     F = cfg["ui"]["fonts"]
     faces, live = [], {}
     for name, o in F["body_options"].items():
         for w, f in o["files"].items():
             faces.append(f'@font-face {{ font-family: "{o["family"]}"; src: url(vendor/fonts/{f}) format("woff2"); '
                          f'font-weight: {w}; font-display: swap; }}')
-        live[name] = live[str(o["key"])] = [f'"{o["family"]}", {o["fallback"]}', o["scale"]]
-    fam, sc = live[F["body"]]
+        live[name] = live[str(o["key"])] = font_vars(o)
+    root = "; ".join(f"{k}: {v}" for k, v in live[F["body"]].items())
     first = next(iter(body_font(cfg)["files"].values()))
     js = ("(function(){try{var F=" + json.dumps(live) + ",q=new URLSearchParams(location.search).get('font'),S=sessionStorage;"
-          "if(q!==null){if(F[q])S.setItem('tf_font',q);else S.removeItem('tf_font');}var k=S.getItem('tf_font'),f=F[k];"
-          "if(f){var r=document.documentElement.style;r.setProperty('--tf-body',f[0]);r.setProperty('--tf-bs',f[1]);}}catch(e){}})();")
+          "if(q!==null){if(F[q])S.setItem('tf_font',q);else S.removeItem('tf_font');}var f=F[S.getItem('tf_font')];"
+          "if(f){var r=document.documentElement.style;for(var k in f)r.setProperty(k,f[k]);}}catch(e){}})();")
     return [f'<link rel="preload" href="vendor/fonts/{first}" as="font" type="font/woff2" crossorigin>',
-            "<style>\n" + "\n".join(faces) + f"\n:root {{ --tf-body: {fam}; --tf-bs: {sc}; }}\n</style>",
+            "<style>\n" + "\n".join(faces) + f"\n:root {{ {root}; }}\n</style>",
             f"<script>{js}</script>"]
 
 
@@ -123,7 +129,7 @@ def about_body(cfg: dict[str, Any], district: str) -> str:
         txt = a["progress"].replace("{done}", str(pr["done"])).replace("{total}", str(pr["total"])).replace("{pct}", str(pr["pct"]))
         pct = max(0.0, min(100.0, float(pr["pct"])))
         out.append(f'<p class="prog">{inline(txt)}</p><div class="bar"><i style="width:{pct}%"></i></div>')
-    bf = body_font(cfg)["name"]
+    bf = f'{body_font(cfg)["name"]} ({body_font(cfg)["licence"]})'
     for s in a["sections"]:
         out.append(f'<h2>{inline(s["h"])}</h2>')
         out += [f"<p>{inline(p)}</p>" for p in s.get("p", [])]

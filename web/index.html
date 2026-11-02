@@ -30,7 +30,9 @@
      Phones: collapsed to "title · pct ?"; tap the title row to open (the body then takes the header's width). */
   #hud { position: fixed; z-index: 5; top: max(8px, env(safe-area-inset-top)); right: 8px; box-sizing: border-box; max-width: calc(100vw - 16px);
          padding: 5px 6px 6px 8px; background: #f6f0df; color: #20232b; border: 2px solid #20232b; box-shadow: 2px 2px 0 rgba(20,22,28,.55);
-         font: calc(13px * var(--tf-bs, 1))/1.35 var(--tf-body, "Pixelify Sans", ui-monospace, monospace); }
+         font: calc(13px * var(--tf-bs, 1))/calc(1.35 * var(--tf-lh, 1)) var(--tf-body, "Pixelify Sans", ui-monospace, monospace);
+         font-size: round(calc(13px * var(--tf-bs, 1)), var(--tf-snap, .01px)); }  /* body font vars: see about.html */
+  #hud .tag, #hud .ln, #hud .by { letter-spacing: var(--tf-ls, 0); }
   #hud a { color: inherit; }
   #hud .hd { display: flex; align-items: center; gap: 8px; }
   #hud .tg { all: unset; flex: 1; display: flex; align-items: baseline; gap: 6px; cursor: default; white-space: nowrap; }
@@ -50,7 +52,7 @@
   #hud .by:empty { display: none; }
   #hud:not(.has-pr) canvas, #hud:not(.has-pr) .ln, #hud:not(.has-pr) .bar, #hud:not(.has-pr) .pc { display: none; }
   @media (max-width: 600px) {
-    #hud { padding: 3px 3px 3px 6px; font-size: calc(12.5px * var(--tf-bs, 1)); }
+    #hud { padding: 3px 3px 3px 6px; font-size: calc(12.5px * var(--tf-bs, 1)); font-size: round(calc(12.5px * var(--tf-bs, 1)), var(--tf-snap, .01px)); }
     #hud .tg { cursor: pointer; } #hud .tg::after { content: ""; align-self: center; border: 4px solid transparent; border-top: 4px solid #6b6a66; border-bottom: 0; margin-left: -2px; }
     #hud.open .tg::after { border-top: 0; border-bottom: 4px solid #6b6a66; }
     #hud .nm { font-size: 13px; } #hud .pc { font-size: 12px; } #hud.has-pr .pc { display: inline; }
