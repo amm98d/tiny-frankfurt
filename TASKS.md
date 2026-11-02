@@ -1,44 +1,48 @@
 # Task board
 
 Status: `todo` | `doing` | `done` | `blocked`. Who: `AI` = Claude, `H` = owner.
-Numbering (owner request 2026-11-02): plain numbers #1, #2, … in the order they happen. New tasks get the next free number. Finished tasks stay where they are, marked `done`. Old IDs (T01…T5M) are kept below as history, because commits and code comments use them.
+Numbering (owner request 2026-11-02): plain numbers #1, #2, … in the order they happen. Open tasks only, in the order they happen; numbers are renumbered when the order changes. Finished tasks move to "Done" below. Old IDs (T01…T5M) are kept below as history, because commits and code comments use them.
 
-- #1 `doing` AI — Detail audit: zoom through the pilot (AIC3 + Z4b) vs Google Earth Frankfurt; picture list of missing / wrong / OK details (rooftops, street markings, tram tracks, footpaths, bike lanes, crossings, lamps, benches, Litfaßsäulen, bridges incl. Eiserner Steg truss + love locks, Holbeinsteg cables, bridge supports, ships, quays, fountains, Schrebergärten, landmarks). deps: —
-- #2 `done` H — Owner picks which details to add. deps: #1
+- #1 `doing` AI — Street life v3: fewer cars vs more people, sharp hand-made pixel sprites (no soft halos), cyclists on OSM bike lanes. deps: done
+- #2 `todo` AI — Add 2–3 skyline squares (banking towers) to the test area; full chain incl. AIC3. deps: done
+- #3 `todo` H — Owner approves LoRA example pairs. deps: done
+- #4 `todo` AI — Train style LoRA on Modal; redraw the test area with it. deps: #3
+- #5 `todo` H — Owner compares LoRA vs AIC3. deps: #4
+- #6 `todo` AI — City centre (~45 squares): data, render, Google, Z4b, AI redraw on Modal, AIC3, stitch, tile. deps: #2, #5
+- #7 `todo` AI — Seam check sheet for the whole area (was T53). deps: #6
+- #8 `todo` AI — Points of interest: labels for landmarks/districts on the map + clickable info (OSM/Wikidata). deps: #6
+- #9 `todo` AI — `pipeline/08_deploy.py` (wrangler: R2 + Pages) (was T60). deps: #6
+- #10 `todo` H — Cloudflare sign-up + `wrangler login` "Allow" click; deploy (was T61). deps: #9
+- #11 `todo` AI+H — Launch early: put the city centre online with a progress indicator ("X of Y squares done", unfinished areas shown as coming soon), then grow. Owner decides timing. deps: #6, #10
+- #12 `todo` AI — Dice button: jump to a random interesting spot. deps: #8
+- #13 `todo` AI — Cute pixel cursor. deps: —
+- #14 `todo` AI — Minimap (overview with current view box). deps: #6
+- #15 `todo` AI — Lines on the map: toggleable U-Bahn/S-Bahn/tram lines in their colours (OSM route relations). deps: #6
+- #16 `todo` AI — Snow mode (and maybe rain/night): overlay toggle, snow on roofs via roof mask. deps: done
+- #17 `todo` AI — "In view" list: landmarks visible in the current view. deps: #8
+- #18 `todo` AI — History layer: year built / history notes per building or landmark (OSM start_date, Hessen Denkmal list, Wikipedia), e.g. Altstadt rebuilt 2018, war damage 1944. deps: #8
+- #19 `todo` AI — Rest of Frankfurt. deps: #10
+- #20 `todo` H+AI — Very last: add tiny-frankfurt to https://github.com/PennyroyalTea/tiny-world/blob/main/maps.json (PR; owner approves before anything is posted). deps: #10, #19
+
+---
+# Done (2026-11-02, old numbers)
+
+- (old #1) `done` AI — Detail audit of the pilot vs Google Earth; out/qa/detail_audit.html + detail_audit_summary.png (pipeline/qa_detail_audit*.py). Owner picked all findings.
+- (old #2) `done` H — Owner picks which details to add. deps: #1
   - Note: owner said yes to all top 8 + extras (Paulskirche dome, bike lanes, U-Bahn signs) on 2026-11-02.
-- #3 `done` AI — Build the picked details into Z4b (OSM + our 3D objects, reuse B street details) so the AI redraw draws them; regenerate AI + AIC3 for the pilot. deps: #2
+- (old #3) `done` AI — Build the picked details into Z4b (OSM + our 3D objects, reuse B street details) so the AI redraw draws them; regenerate AI + AIC3 for the pilot. deps: #2
   - Note: `pipeline/z4_details.py` (config `style.variants.Z4b.z4.details`): pre-AI into Z4b = B's OSM lines (kerbs, rails/tram, dashes, zebras, landing piers, rail-yard bed), red OSM cycle-lane strips + Google red on roads -> grey, B's 3D street + roof objects (snapped to Z's palette), stone on Alte Brücke LoD2 piers, numpy 3D models (Steg truss + piers, Ignatz-Bubis piers, Holbeinsteg pylons/cables, Justitia column), Paulskirche copper dome, Nikolaikirche colours. After AI: RGBA stamp `out/mosaic/pilot_Z4b_stamp.png` on AIC3 (05c `stamp`): markings, rails, bike strips, piers, street objects, lamps, benches, U/stop signs, love locks, truss, cables. Preview `out/qa/details_before_after.png` (`qa_details_before_after.py`).
   - AI on Modal: `05b_ai_redraw.py --district pilot --force --modal` (ComfyUI behind a Modal tunnel, fp8): 18 windows, 9 s/window, 8 min wall, ~$0.47 incl. tests. Seams 47.1 -> 7.0/255 (T5D 6.3). AIC3old = old tiles (no port). `osm_layers.py` -> `data/layers/pilot.geojson` (roads, tram, rail, water, ... for #9).
   - Gotchas: AI drops thin lines + the river pass paints over piers -> those are stamped again after the AI. AIC2 mosaic is rebuilt but its tiles (8011) are still the old ones. Holbeinsteg cables were added after the AI input (stamp only).
-- #4 `todo` AI — Add 2–3 skyline squares (banking towers) to the test area; full chain incl. AIC3. deps: #3
-- #5 `todo` H — Owner approves LoRA example pairs. deps: #3
-- #6 `todo` AI — Train style LoRA on Modal; redraw the test area with it. deps: #5
-- #7 `todo` H — Owner compares LoRA vs AIC3. deps: #6
-- #8 `done` H — Raise Google "3D Tiles renderer requests per day" quota to 500k; root cap stays 30/day.
+- (old #8) `done` H — Raise Google "3D Tiles renderer requests per day" quota to 500k; root cap stays 30/day.
   - Note: done 2026-11-02; $1 budget alert. Per Google docs only root requests are billed (1,000/month free).
-- #9 `done` AI — Animated street life + water in the viewer (overlay, not baked): cars on roads, trams on tracks, boats on the Main, people, moving river streaks; build on the test area so it scales to the city (was T54). deps: —
+- (old #9) `done` AI — Animated street life + water in the viewer (overlay, not baked): cars on roads, trams on tracks, boats on the Main, people, moving river streaks; build on the test area so it scales to the city (was T54). deps: —
   - Note: `pipeline/09_life.py --district pilot [--qa]` → `out/tiles/pilot_life/life.json` (95 KB: car lanes keep right, trams, footpaths + plaza strolls, boat + glint lanes, water, bridge decks; mosaic px, ~6 s) + 15 one-bit mask chunks (Google depth > `life.mask.z_min_m` = buildings/trees in front hide life). Bridges + river get their real height from the depth (decks ~5-9 m, Main -3 m). Config `life`.
   - Viewer: `web/life.js` (canvas over OSD, map-px offscreen + nearest upscale, seeded, culled, thinned/hidden when zoomed out), button "life: on/off" (remembered; `?life=0`), `?life=debug` = paths + mask + ms/frame, `?at=x,y,s` = open at map px. ~2-3.5 ms/frame in software-only headless Edge. Align check: `out/qa/life_align.png`. #12 deploy must upload `pilot_life/` too.
-- #10 `todo` AI — City centre (~45 squares): data, render, Google, Z4b, AI redraw on Modal, AIC3, stitch, tile. deps: #4, #7
-- #11 `todo` AI — Seam check sheet for the whole area (was T53). deps: #10
-- #12 `todo` AI — `pipeline/08_deploy.py` (wrangler: R2 + Pages) (was T60). deps: #10
-- #13 `todo` H — Cloudflare sign-up + `wrangler login` "Allow" click; deploy (was T61). deps: #12
-- #14 `todo` AI — Rest of Frankfurt. deps: #13
-- #15 `done` AI — Street life v2: readable at the DEFAULT zoom (first impression), still right zoomed in; trams findable; a few more boats (owner feedback 2026-11-02). deps: #9
+- (old #15) `done` AI — Street life v2: readable at the DEFAULT zoom (first impression), still right zoomed in; trams findable; a few more boats (owner feedback 2026-11-02). deps: #9
   - Note: "game scale" (DECISIONS T22): sprites grow when zoomed out (`life.view.game`/`gain`, G≈2.9 desktop default, 4 phone, 1 from ~1.2 px/map px), bright cars + dark outline, busier main roads, crowds on plazas + river promenade, boat V-wakes, bigger glints + slow shimmer bands, boats 1.4→2.0/km (5→7). Nothing hidden at the default view any more.
   - Tram bug: trams were hidden at default (min_scale 0.3 ≈ default 0.31 → only ~15 % drawn, ~1.5 px wide) and ~75 % of pilot track is behind buildings in the oblique view (Braubachstr., Battonnstr., Allerheiligenstr.). Now life spawns by the visible share of each path (`life.json` `vis`); clearly visible trams: Kurt-Schumacher-Str. + the N-S line over the Main (lon 8.693).
   - Perf (software headless Edge, real time): ~8 ms/frame default desktop (capped 30 fps zoomed out), ~4-5 ms phone, 1-5 ms zoomed in. Map first: life starts once the first view is loaded. QA: `out/qa/life_v2_default.png`, shots + CDP tools in `out/qa/life_v2/` (`--screenshot` resizes at capture and misaligns; use `cdp_shot.py`, `?drawer=canvas`). Owner: hard-refresh (old life.js may be cached).
-- #16 `doing` AI — Street life v3: fewer cars vs more people, sharp hand-made pixel sprites (no soft halos), cyclists on OSM bike lanes. deps: #15
-- #17 `todo` H+AI — Very last: add tiny-frankfurt to https://github.com/PennyroyalTea/tiny-world/blob/main/maps.json (PR; owner approves before anything is posted). deps: #13, #14
-- #18 `todo` AI — Points of interest: labels for landmarks/districts on the map + clickable info (OSM/Wikidata). deps: #10
-- #19 `todo` AI — Lines on the map: toggleable U-Bahn/S-Bahn/tram lines in their colours (OSM route relations). deps: #10
-- #20 `todo` AI — Minimap (overview with current view box). deps: #10
-- #21 `todo` AI — History layer: year built / history notes per building or landmark (OSM start_date, Hessen Denkmal list, Wikipedia), e.g. Altstadt rebuilt 2018, war damage 1944. deps: #18
-- #22 `todo` AI — Cute pixel cursor. deps: —
-- #23 `todo` AI — Dice button: jump to a random interesting spot. deps: #18
-- #24 `todo` AI — Snow mode (and maybe rain/night): overlay toggle, snow on roofs via roof mask. deps: #9
-- #25 `todo` AI — "In view" list: landmarks visible in the current view. deps: #18
-- #26 `todo` AI+H — Launch early: put the city centre online with a progress indicator ("X of Y squares done", unfinished areas shown as coming soon), then grow. Owner decides timing. deps: #10, #13
 
 ---
 # History (old IDs)
