@@ -1491,6 +1491,8 @@ ui:
     card: {wiki: "Wikipedia", zoom: "Zoom in", close: "Close", wiki_base: "https://en.wikipedia.org/wiki/", zoom_to: 1.5}
   progress:
     line: "{done} of {total} squares · {pct} %"
+    line_phone: "{done} of {total} squares"   # phone: the info card body (the % is in its title row)
+    short: "{pct} %"            # phone: collapsed info card shows this next to the title
     sub: "Frankfurt, square by square. More coming soon."
     soon: "coming soon"
     colours: {bg: "#e6dfcc", grid: "#c4baa2", soon: "#9d937b", done: "#d8452f", todo: "#cdc3ab", city: "#8a806a"}
@@ -1505,9 +1507,9 @@ ui:
     tagline: "Frankfurt as a tiny pixel-art city, square by square."
     author: "amm98d"
     link: "https://github.com/amm98d"   # link on the author name
-    made_by: "made with ❤️ by {author}"   # {author} = linked name; shown in the chip (desktop) + about page footer
+    made_by: "made with ❤️ by {author}"   # {author} = linked name; shown in the info card + about page footer
     links: []                   # extra links under the footer: [{text: "...", url: "https://..."}]
-    chip_about: "?"             # small button in the title chip (opens the about page)
+    chip_about: "?"             # small button in the info card (top right) (opens the about page)
     chip_about_label: "about tiny frankfurt / how it was made"
     page_title: "about · tiny frankfurt"
     back: "← back to the map"
