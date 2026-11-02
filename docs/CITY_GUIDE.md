@@ -75,16 +75,3 @@ All tunable numbers in one `config/project.yaml`. Fixed seeds everywhere.
 4. Fix details/seams on the pilot until happy.
 5. Scale district by district (centre first), check seams per district.
 6. Deploy, add extras (labels, transit lines, minimap, street life).
-
-## 8. Working with AI agents (setup from scratch)
-Give the agent this guide and ask it to set up the project. Files to start with:
-- `INIT.md` – start here: goal, the pipeline in one line, setup commands, read order.
-- `AGENTS.md` – rules: one task at a time, every step a separate script, all numbers in config,
-  never spend money or enter passwords without asking.
-- `docs/DECISIONS.md` – table of what's decided + why (so agents don't re-ask).
-- `TASKS.md` – numbered todo list (#1, #2, …), each with status, who (AI or you), deps.
-  Agent sets it to done, adds a short note, commits `#n: summary`.
-- `config/project.yaml` – CRS, grid origin, square size, camera, district bboxes, style numbers.
-
-Folders: `pipeline/` (scripts, `NN_name.py`), `pipeline/blender/` (Blender scripts), `web/` (viewer),
-`data/` + `out/` (big files, gitignored). First tasks: env check → data sources → pilot render.
