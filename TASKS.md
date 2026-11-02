@@ -1,6 +1,29 @@
 # Task board
 
 Status: `todo` | `doing` | `done` | `blocked`. Who: `AI` = Claude, `H` = owner.
+Numbering (owner request 2026-11-02): plain numbers #1, #2, … in the order they happen. New tasks get the next free number. Finished tasks stay where they are, marked `done`. Old IDs (T01…T5M) are kept below as history, because commits and code comments use them.
+
+## Open — test area (4 pilot squares)
+- #1 `todo` AI — Detail audit: zoom through the pilot (AIC3 + Z4b) vs Google Earth Frankfurt; picture list of missing / wrong / OK details (rooftops, street markings, tram tracks, footpaths, bike lanes, crossings, lamps, benches, Litfaßsäulen, bridges incl. Eiserner Steg truss + love locks, Holbeinsteg cables, bridge supports, ships, quays, fountains, Schrebergärten, landmarks). Owner picks. deps: —
+- #2 `todo` AI — Build the picked details into Z4b (OSM + our 3D objects, reuse B street details) so the AI redraw draws them; regenerate AI + AIC3 for the pilot. deps: #1
+- #3 `todo` AI — Add 2–3 skyline squares (banking towers) to the test area; full chain incl. AIC3. deps: #2
+- #4 `todo` AI+H — LoRA test: example pairs (owner approves) → train on Modal → pilot again; owner compares with AIC3. deps: #2
+
+## Open — city
+- #5 `todo` H — Raise Google "3D Tiles renderer requests per day" quota (e.g. 500k); keep root cap 30/day. deps: —
+- #6 `todo` AI — City centre (~45 squares): data, render, Google, Z4b, AI redraw on Modal, AIC3, stitch, tile. deps: #3, #5
+- #7 `todo` AI — Seam check sheet for the whole area (was T53). deps: #6
+
+## Open — online
+- #8 `todo` AI — `pipeline/08_deploy.py` (wrangler: R2 + Pages) (was T60). deps: #6
+- #9 `todo` H — Cloudflare sign-up + `wrangler login` "Allow" click; deploy (was T61). deps: #8
+
+## Later
+- #10 `todo` AI — Animated street life + water in the viewer: cars, trams, boats, people, moving river streaks (was T54). deps: #6
+- #11 `todo` AI — Rest of Frankfurt. deps: #6
+
+---
+# History (old IDs)
 
 ## M0 Setup
 - T01 `done` AI — Repo skeleton per ARCHITECTURE folders, `.gitignore` (data/, out/, .venv), `requirements.txt` (pyyaml, pyvips, requests, numpy, pillow, pyproj). deps: —
@@ -65,7 +88,7 @@ Status: `todo` | `doing` | `done` | `blocked`. Who: `AI` = Claude, `H` = owner.
   - `pipeline/osm_street.py` places everything once per cached OSM file (3rd Overpass query `street_*.json` + ground + buildings), crc32-seeded -> 02 `street.json`. 3D in Blender (AOV `so`, class street, rim pixels take the nearest pure colour, silhouette outline): cars (OSM `parking:*` + lots + sparse fallback), shelters, ad columns, parasols (cafes `outdoor_seating`, Römerberg/Paulsplatz edge band), boats (piers + `street.boats.moorings`, snapped to the quay). 2D depth-tested sprites in `shader_style.street_sprites`: lamps (OSM + every 32 m fallback), benches, bins, bollards, bike racks. Fountain rims in `osm_ground`. Config `street`.
   - x21_y16: 3,314 cars, 2,285 lamps, 177 parasols, 37 shelters, 56 columns, 12 boats, ~970 small sprites. ~35 s/square. Overlap x21_y16/x22_y16 0.146/255 (was 0.141), 5 of 25.6k object px differ. Map: 8001 = B3 (pre-T39), 8002 = B; restart `07_serve.py`. Page `qa_before_after.py --page street` -> `out/qa/street.html`.
   - Gotchas: cars are mostly hidden by buildings/trees in the dense Altstadt (30° pitch); AA rims mixed with the photo ground = speckle -> rim fill. Bash heredocs with triple quotes break in the agent shell.
-- T3A `todo` H — Owner judges detailed B on the map. deps: T39
+- T3A `superseded (owner chose AIC3)` H — Owner judges detailed B on the map. deps: T39
 
 ## M4 AI test
 - T40 `done` AI — Install ComfyUI (portable Windows) + needed models. deps: T22
@@ -79,7 +102,7 @@ Status: `todo` | `doing` | `done` | `blocked`. Who: `AI` = Claude, `H` = owner.
 - T42 `done` AI — Side-by-side page shader vs AI → `out/qa/compare.html`. deps: T31, T41
   - `pipeline/qa_compare.py --tiles x21_y16` → `out/qa/compare.html` (+ crops in `out/qa/compare/`): B vs AI, 2 columns, spots Paulskirche, Towers, Dom, Tree square, River bank (config `qa.compare_crops`), 2× zoom rows (Paulskirche, Dom), overview. Never runs Blender/AI.
   - Owner verdict so far: AI adds trees/detail but building outlines get worse; far from a nice modern pixel-art look. Final call = T43.
-- T43 `todo` H — Decide shader vs AI (D4). AI recommends; owner says yes or no. deps: T42
+- T43 `superseded (owner chose AIC3)` H — Decide shader vs AI (D4). AI recommends; owner says yes or no. deps: T42
   - Paused until T35 (owner first enriches the open data: trees, facades, colours). Still paused (T36–T3A first).
 
 ## M5 Stitch / tile / viewer
@@ -91,8 +114,8 @@ Status: `todo` | `doing` | `done` | `blocked`. Who: `AI` = Claude, `H` = owner.
 - T52 `done` AI — `web/index.html` OpenSeadragon viewer, local test server. deps: T51
   - OSD 6.1.1 vendored in `web/vendor/` (+ licence). `07_serve.py --district pilot` serves web/ + tiles, one port per style (config `viewer.ports`: B 8001, F 8002, host 127.0.0.1); `?style=X` overrides; tap the label = switch style keeping the view. Pixelated zoom (no smoothing, max 4×), credits bottom right.
   - Phone access: host `0.0.0.0` needs a firewall rule / tunnel → owner decides.
-- T53 `todo` AI — `pipeline/qa_contact_sheet.py` + seam score. deps: T50
-- T54 `todo` AI — Animated street life (later, owner idea 2026-11-01): moving cars on OSM roads, trams on tram tracks, boats on the Main, walking people — small pixel sprites drawn as an overlay in the viewer (canvas on top of OpenSeadragon, positions projected with common.render_frame math), not baked into tiles. deps: T52, T39
+- T53 `→ #7` AI — `pipeline/qa_contact_sheet.py` + seam score. deps: T50
+- T54 `→ #10` AI — Animated street life (later, owner idea 2026-11-01): moving cars on OSM roads, trams on tram tracks, boats on the Main, walking people — small pixel sprites drawn as an overlay in the viewer (canvas on top of OpenSeadragon, positions projected with common.render_frame math), not baked into tiles. deps: T52, T39
   - Owner idea 2026-11-02: animated water. AI draws faint white streaks on the river; animate moving highlights/streaks as a viewer overlay on the OSM water mask (keep baked streaks subtle so they don't clash).
 - T55 `done` AI — Google 3D tiles colour test, part A: fetch Google Photorealistic 3D Tiles for 1 square (x21_y15), render them with our frozen camera to an aligned colour image (`pipeline/google_tiles.py`, `pipeline/blender/render_google.py`). Key in `.secrets/google_maps_key.txt` (gitignored). Owner set quotas: 30 root req/day, 20k renderer req/day. deps: T39
   - Note: `google_tiles.py --tiles x21_y15` -> out/google/<id>.png, _depth.exr (Depth.Z like ours), _overlay.png, _align.json, _preview.png. 1571 leaf tiles (finest = geomErr 2.0 m), cached in data/google/. ECEF -> ITRF2020@2026.8 -> ETRF2000 -> UTM32 + GCG2016, minus terrain from LoD2 base heights (we flatten); + 0.38 m constant shift (config `google.shift_m`). Align 0.16 px global; local height windows up to ~±4 px.
@@ -126,12 +149,12 @@ Status: `todo` | `doing` | `done` | `blocked`. Who: `AI` = Claude, `H` = owner.
   - Note: `pipeline/05b_ai_redraw.py --district pilot` (config `ai_map`, workflows `comfy/qwen_edit_encode.json` + `qwen_edit_inpaint.json`, node `comfy/custom_nodes/tf_cond_io.py` auto-copied) -> `out/mosaic/pilot_AI.tif` -> `06_tile.py --style AI`; work files in `E:/tiny-frankfurt-work/ai/pilot/` (meta.json = all numbers). 18 windows (6x3), 4 checkerboard rounds; one ComfyUI session (encode all -> /free -> diffuse all), 0 crashes. Preview `out/qa/t5D_preview.png` (`qa_t5d_ai_map.py`).
   - Speed: 37.5 s/window steady, mean 43 s incl. occasional reloads (+6 s encode); pilot 24 min incl. 12 seam-test windows. Overlap diff /255: alone 42.8 -> checkerboard 6.3. Reference moved (-4, +1) px fixes Qwen's shift (left-over 0-3 px). Windows without OSM water get `prompt_dry` (the word "river" made ponds); invented-water check + seed retry + blob redraw never needed after that. All water = one colour from OSM + Z4b mask at the end (AI drew one river window white). Gotcha: thin white halo where our bridge differs from Google's.
   - Models: Qwen set on C: SSD (on E: HDD = 92 s/window), SDXL set moved to `E:/tiny-frankfurt-models` via `extra_model_paths.yaml`. Full Frankfurt (~500 squares, ~2700 windows): ~35 h GPU.
-- T5F `todo` AI — Speed test: Qwen-Image-Edit Q2_K vs Q3_K_M on the T5C crops (s/tile + side-by-side for owner). deps: T5D
-- T5G `todo` AI — Overlap test: smaller tile overlap on pilot, measure tile count saved + seam score, show owner. deps: T5D
-- T5H `todo` H — Owner adds a card on Modal + spending limit (EUR 10); unblocks T5E. deps: -
-- T5I `todo` AI — Train style LoRA on Modal (example pairs from best AI outputs; owner approves pairs first). deps: T5E, T5H
-- T5J `todo` AI — Pilot AI map again with the LoRA; owner compares. deps: T5I
-- T5K `todo` AI — Full-city run (data, render, Z4b, AI redraw on PC + Modal, stitch, tile). deps: T5J
+- T5F `dropped (Modal is 20× faster)` AI — Speed test: Qwen-Image-Edit Q2_K vs Q3_K_M on the T5C crops (s/tile + side-by-side for owner). deps: T5D
+- T5G `dropped (Modal is 20× faster)` AI — Overlap test: smaller tile overlap on pilot, measure tile count saved + seam score, show owner. deps: T5D
+- T5H `done (owner added card, spend limit $1)` H — Owner adds a card on Modal + spending limit (EUR 10); unblocks T5E. deps: -
+- T5I `→ #4` AI — Train style LoRA on Modal (example pairs from best AI outputs; owner approves pairs first). deps: T5E, T5H
+- T5J `→ #4` AI — Pilot AI map again with the LoRA; owner compares. deps: T5I
+- T5K `→ #6` AI — Full-city run (data, render, Z4b, AI redraw on PC + Modal, stitch, tile). deps: T5J
 - T5L `done` AI — Style `AIC` "AI-C: AI sharpness + Z4b colours": AI map's lines/detail recoloured with Z4b's colours (owner: AI too white, Z4b/G feel like Frankfurt). No new AI run. deps: T5D
   - `pipeline/05c_ai_recolour.py --district pilot` (config `ai_recolour`, ~26 s) -> `out/mosaic/pilot_AIC.tif` + `pilot_AIC2.tif` (a bit more vivid) -> `06_tile.py`; ports 8010 / 8011. Preview `out/qa/aic_preview_pilot.png` (Z4b | AI | AIC | AIC2, 2x nearest).
   - Method (picked from 3 on crops): AI image cut into flat-colour regions (quantized Oklab + pyvips labelregions); each region gets Z4b's median colour, AI's lightness detail on top; small regions (lines, windows) take neighbours' colour; AI water kept. Lab high-pass and guided filter gave colour smears + dark halos at the river.
@@ -141,5 +164,5 @@ Status: `todo` | `doing` | `done` | `blocked`. Who: `AI` = Claude, `H` = owner.
   - Mask = 05b's OSM water alpha, applied as a colour shift (bank AA px keep their land part) + AI water outside it on Z4b water + AI's white rims (bridge piers) -> water. Water mean = Z4b (50,60,73), ripple std ~3.
 
 ## M6 Deploy — on hold (DECISIONS D9)
-- T60 `todo` AI — `pipeline/08_deploy.py` (wrangler: R2 upload + Pages). deps: T52
-- T61 `todo` AI — Run `wrangler login` + deploy. Owner only signs up / clicks "Allow" in the browser once. deps: T60
+- T60 `→ #8` AI — `pipeline/08_deploy.py` (wrangler: R2 upload + Pages). deps: T52
+- T61 `→ #9` AI — Run `wrangler login` + deploy. Owner only signs up / clicks "Allow" in the browser once. deps: T60
