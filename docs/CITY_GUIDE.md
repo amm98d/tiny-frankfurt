@@ -23,7 +23,27 @@ Tips:
 - Use the local metric CRS (UTM zone of the city), not lat/lon.
 - Note every license now; add credits in the viewer ("© OpenStreetMap contributors" etc.).
 
-## 3. Decide these early, then freeze them
+## 3. No 3D data for the city? (e.g. Rawalpindi)
+Still doable. Build simple boxes and let the AI redraw add the detail.
+
+- **Skip photogrammetry**: needs thousands of overlapping drone/oblique photos. Drones need permits
+  (and some areas are military, e.g. in Rawalpindi); stereo satellite images cost money.
+- **Check Google Earth first**: if the city shows real 3D buildings, Google 3D Tiles exist = best option (mind the ToS).
+- **Building outlines** (free):
+  - **Microsoft Global ML Building Footprints** – covers Pakistan (checked 2026-11: ~451k outlines in the
+    Rawalpindi tile), but **no heights** there. Index: `minedbuildings.z5.web.core.windows.net/global-buildings/dataset-links.csv`.
+  - OpenStreetMap buildings.
+  - Google Open Buildings – does **not** cover Pakistan (fine for India, Bangladesh, Africa, …).
+- **Heights** (pick what exists, best first):
+  1. OSM `height` / `building:levels` (often sparse).
+  2. **GHSL built-up height** (EU, free, worldwide, average height per 100 m cell) → area-wise heights.
+  3. Guess per area (e.g. 2–4 floors × 3 m), hand-set heights for landmarks.
+- **3D** = extrude each outline to its height → boxes with flat roofs (fits flat-roof cities well).
+  Add a little seeded height variation so blocks don't look like one slab.
+- **Detail** (windows, water tanks, signs, clutter) comes from the AI redraw step on top of the boxes.
+- **Ground** = OSM as usual. Expect less accuracy than with real 3D data; at pixel-art scale it's fine.
+
+## 4. Decide these early, then freeze them
 - **Grid**: fixed origin SW of the city, square size ~700 m, square ID `x{col}_y{row}`.
 - **Scale**: ~0.35 m per pixel at max zoom (700 m → 2048 px).
 - **Camera**: orthographic, fixed yaw + pitch (we use yaw -15°, pitch 30°). Test 3–4 angles on one
@@ -32,7 +52,7 @@ Tips:
 - Key trick: all squares are windows of **one global image** (same camera math) → neighbours line up
   pixel-exactly, no warping.
 
-## 4. Pipeline (one small script per step)
+## 5. Pipeline (one small script per step)
 Each step reads from disk, writes to disk, skips work already done, takes `--district` / `--tiles`.
 
 1. `check_env` – Python 3.11+, Blender, pyvips, git, GPU.
@@ -48,7 +68,7 @@ Each step reads from disk, writes to disk, skips work already done, takes `--dis
 
 All tunable numbers in one `config/project.yaml`. Fixed seeds everywhere.
 
-## 5. Making it look good (the hard part)
+## 6. Making it look good (the hard part)
 - Start with a **2×2 pilot** around the most famous spot. Do everything on the pilot first.
 - Make 3–4 style variants side by side, pick by eye. Judge at the **default zoom first** –
   if a detail is invisible at a glance, it does not matter.
@@ -63,12 +83,12 @@ All tunable numbers in one `config/project.yaml`. Fixed seeds everywhere.
 - Seams: deterministic styles = no seams. AI = run windows in a **checkerboard** (draw half,
   then the rest using drawn neighbours as fixed context). Measure overlap diff; fix the worst.
 
-## 6. Hardware + cost
+## 7. Hardware + cost
 - Works on a gaming PC (we have RTX 5060 8 GB, 16 GB RAM). Use pyvips for big images (never load a full mosaic in RAM).
 - AI redraw locally is slow; a rented cloud GPU (Modal) was ~20× faster, cents per small area.
 - Data, tools, hosting can all be €0. Set hard spending caps on any paid API.
 
-## 7. Order of work
+## 8. Order of work
 1. Data sources + licenses for the city.
 2. Pilot 2×2: fetch → render → freeze camera.
 3. Style tests on 1 square → pick look → pilot map in local viewer.
