@@ -2,6 +2,7 @@
 
 The script: `.venv/Scripts/python pipeline/08_deploy.py --district pilot`
 (`--dry-run` = build `out/site/` and show what would be uploaded, nothing is sent).
+Before it: `pipeline/13_share.py --district <d>` (link-preview image `og.jpg` + favicons). Pages text/meta: config `ui.about`, `ui.share`, `deploy.site_url`.
 Node + wrangler are already installed (portable, no admin) in `%LOCALAPPDATA%/Programs/nodejs` and `.../wrangler`.
 
 ## 1. Cloudflare account (once, free)

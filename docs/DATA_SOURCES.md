@@ -64,3 +64,7 @@ Verified 2026-10-31. No login, no captcha, free.
   ([Nutzungsbedingungen](https://gds.hessen.de/INTERSHOP/web/WFS/HLBG-Geodaten-Site/de_DE/-/EUR/ViewTemplate-View?Template=content%2Fmain_agb&SelectedMenuItem=Nutzungsbedingungen)).
   Catalogue names it DL-DE/Zero-2.0 (unverified). Fine for a public repo.
 - Credit anyway: "Geobasisdaten © Hessische Verwaltung für Bodenmanagement und Geoinformation (HVBG)".
+
+## Google Photorealistic 3D Tiles attribution (#6, checked 2026-11-02)
+- [Map Tiles API policies](https://developers.google.com/maps/documentation/tile/policies): show the tiles' data attribution (glTF `asset.copyright`; all our cached tiles say `Google`) in one line on the map, plus "Google Maps" (logo, or text if space is short), and say which part of a hybrid scene is Google's.
+- Ours: credits line `Map data ©2026 Google (Google Maps 3D Tiles: colours)` (config `viewer.credits`) + about page.

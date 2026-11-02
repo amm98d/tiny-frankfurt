@@ -1,7 +1,8 @@
 """Publish the map as a static site on Cloudflare (#4): build out/site/, then upload with wrangler.
 
 site/ = web/ (viewer) + static config.json (what 07_serve makes live) + public style pyramids
-(config deploy.styles, dir <d>_<s>-<hash>/ so tiles can be cached forever) + data dirs
+(config deploy.styles, dir <d>_<s>-<hash>/ so tiles can be cached forever) + index.html / about.html filled from
+config (pipeline/pages.py: meta, Open Graph, about text; run 13_share.py first for og image + icons) + data dirs
 out/tiles/<d>_<x>/ where x is not a style (life, labels, progress, ...) + _headers (cache rules).
 deploy.tiles_host: pages = everything on Cloudflare Pages; r2 = pyramids go to the R2 bucket
 (Pages free limit: 20,000 files), site/ keeps the rest. --dry-run builds + prints, uploads nothing.
@@ -21,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from common import ROOT, base_args, district_squares, load_config, path, resolve_squares, viewer_page_config
+from pages import PAGES, render_page
 
 MIME = {".dzi": "application/xml", ".webp": "image/webp", ".js": "text/javascript", ".json": "application/json",
         ".png": "image/png", ".html": "text/html"}
@@ -115,7 +117,9 @@ def build(cfg: dict[str, Any], district: str, host: str, force: bool) -> dict[st
         dzi = {s: f"tiles/{h}/{district}_{s}.dzi" for s, (_, _, h) in pyramids.items()}
     page_cfg = viewer_page_config(cfg, district, styles[0], allowed=styles, dzi=dzi, cross_origin=host == "r2")
 
-    plan: list[tuple[Path, str]] = [(p, p.relative_to(web).as_posix()) for p in files_of(web, skip)]
+    plan: list[tuple[Path, str]] = [(p, p.relative_to(web).as_posix()) for p in files_of(web, skip) if p.name not in PAGES
+                                    or p.parent != web]
+    pages = {pg: render_page(cfg, district, pg) for pg in PAGES}   # #6: written, not linked
     bg = cfg["ui"]["background"]
     bg_png = f"bg_{bg['styles'][bg['style']].get('image', '')}.png"   # #6: only the public background picture
     for d in data_dirs:
@@ -131,7 +135,7 @@ def build(cfg: dict[str, Any], district: str, host: str, force: bool) -> dict[st
     headers = "".join(f"/tiles/{h}/*\n  Cache-Control: {dep['cache_tiles']}\n" for _, _, h in pyramids.values()) \
         if host == "pages" else ""
 
-    stamp_src = json.dumps([page_cfg, headers, [(k, p.stat().st_size, p.stat().st_mtime_ns) for p, k in plan]])
+    stamp_src = json.dumps([page_cfg, headers, pages, [(k, p.stat().st_size, p.stat().st_mtime_ns) for p, k in plan]])
     stamp = hashlib.sha1(stamp_src.encode()).hexdigest()
     stamp_file = site / ".build_stamp"
     if not force and stamp_file.exists() and stamp_file.read_text() == stamp:
@@ -141,6 +145,8 @@ def build(cfg: dict[str, Any], district: str, host: str, force: bool) -> dict[st
             shutil.rmtree(site)
         for p, k in plan:
             place(p, site / k)
+        for pg, txt in pages.items():
+            (site / pg).write_text(txt, encoding="utf-8")
         (site / "config.json").write_text(json.dumps(page_cfg, ensure_ascii=False, indent=1), encoding="utf-8")
         if headers:
             (site / "_headers").write_text(headers, encoding="utf-8")
@@ -249,6 +255,11 @@ def main() -> int:
     resolve_squares(cfg, args)
     dep = cfg["deploy"]
     host = args.tiles_host or dep["tiles_host"]
+    _, og = __import__("pages").og_rel(cfg, args.district)
+    if not og.exists():
+        print(f"WARNING: no link-preview image {og.name}: run 13_share.py --district {args.district}")
+    if "TODO" in (cfg["ui"]["about"]["author"], cfg["ui"]["about"].get("link")):
+        print("WARNING: ui.about author/link still TODO")
     b = build(cfg, args.district, host, args.force)
     ok = report(cfg, args.district, host, b)
     w, env = wrangler_cmd(dep)

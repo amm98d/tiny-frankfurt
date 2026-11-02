@@ -212,7 +212,7 @@
   // #6 loader + opening glide (config ui.loader / ui.intro). The map opens slightly zoomed out (some sketch around it);
   // once that first view is fully drawn the loader fades and the map glides into the default view. Any interaction
   // first skips the glide; prefers-reduced-motion and ?at= skip it too; ?intro=0 = off (headless checks).
-  const LD = cfg.ui_loader, IN = cfg.ui_intro, loaderEl = document.getElementById("loader");
+  const LD = cfg.ui_loader || { fade_ms: 0, max_wait_ms: 0 }, IN = cfg.ui_intro || { enabled: false }, loaderEl = document.getElementById("loader");
   loaderEl.style.transitionDuration = LD.fade_ms + "ms";
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let glide = IN.enabled && !reduced && at.length !== 3 && params.get("intro") !== "0", raf = 0, hidden = false;

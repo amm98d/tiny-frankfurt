@@ -6,3 +6,5 @@ pillow>=10.0
 pyproj>=3.6
 OpenEXR>=3.3
 shapely>=2.0
+fonttools>=4.50
+brotli>=1.1

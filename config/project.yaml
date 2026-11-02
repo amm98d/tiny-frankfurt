@@ -1544,11 +1544,12 @@ ui:
     description: "An isometric pixel-art map of Frankfurt am Main: zoom in, watch trams, boats and people. Growing square by square."
     theme_colour: "#ece6d4"
     og:
-      file: "og.png"
+      file: "og.jpg"            # JPEG: small enough for every preview bot (WhatsApp, Signal, ...)
+      quality: 88
       style: AIC3
       size: [1200, 630]
-      crop_px: [0, 150, 3700, 1943]   # mosaic px [x, y, w, h]: skyline + Main + Eiserner Steg (scaled to size, same aspect)
-      chip: {title_px: 64, tagline_px: 30, url_px: 22, pad_px: 22, border_px: 4, shadow_px: 6, margin_px: 32}
+      crop_px: [200, 284, 4400, 2310]   # mosaic px [x, y, w, h]: skyline top left, the Main across (scaled to size, same aspect)
+      chip: {corner: tr, title_px: 48, tagline_px: 22, url_px: 16, pad_px: 16, border_px: 4, shadow_px: 5, margin_px: 26}
     icon:                         # 16x16 pixel Römer (3 stepped gables); . = transparent
       grid:
         - "................"

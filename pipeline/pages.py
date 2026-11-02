@@ -1,0 +1,128 @@
+"""#6 launch pages: fills web/index.html + web/about.html from config (ui.about, ui.share, ui.loader, deploy.site_url).
+
+Pages carry marker pairs <!--tf:key-->default<!--/tf-->; render_page swaps the part between them, so an unrendered
+file still works (defaults) and rendering twice gives the same result. Used live by 07_serve, as files by 08_deploy.
+Text in config may use **bold** and [text](url).
+"""
+from __future__ import annotations
+
+import hashlib
+import html
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+from common import path
+
+MARK = re.compile(r"<!--tf:(\w+)-->.*?<!--/tf-->", re.S)
+PAGES = ("index.html", "about.html")
+
+
+def inline(text: str) -> str:
+    """Escape, then **bold** and [text](url) (links open in a new tab)."""
+    t = html.escape(text, quote=False)
+    t = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", t)
+    return re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)",
+                  lambda m: f'<a href="{html.escape(m[2])}" target="_blank" rel="noopener">{m[1]}</a>', t)
+
+
+def made_by(a: dict[str, Any]) -> str:
+    name = html.escape(a["author"])
+    if a.get("link"):
+        name = f'<a href="{html.escape(a["link"])}" target="_blank" rel="noopener">{name}</a>'
+    return html.escape(a["made_by"], quote=False).replace("{author}", name)
+
+
+def progress_data(cfg: dict[str, Any], district: str) -> dict[str, Any] | None:
+    f = path(cfg, "tiles") / f"{district}_ui" / "progress.json"
+    return json.loads(f.read_text(encoding="utf-8")) if f.exists() else None
+
+
+def og_rel(cfg: dict[str, Any], district: str) -> tuple[str, Path]:
+    f = cfg["ui"]["share"]["og"]["file"]
+    return f"tiles/{district}_ui/{f}", path(cfg, "tiles") / f"{district}_ui" / f
+
+
+def head(cfg: dict[str, Any], district: str, page: str) -> str:
+    a, sh, site = cfg["ui"]["about"], cfg["ui"]["share"], cfg["deploy"]["site_url"].rstrip("/")
+    bg = cfg["ui"]["background"]
+    bg_col = bg["styles"][bg["style"]]["bg"]
+    title = a["title"] if page == "index.html" else a["page_title"]
+    url = site + "/" + ("" if page == "index.html" else page)
+    rel, og_file = og_rel(cfg, district)
+    ver = hashlib.sha1(og_file.read_bytes()).hexdigest()[:8] if og_file.exists() else "0"
+    img = f"{site}/{rel}?v={ver}"
+    w, h = sh["og"]["size"]
+    e = lambda s: html.escape(str(s))  # noqa: E731
+    tags = [
+        f'<title>{e(title)}</title>',
+        f'<meta name="description" content="{e(sh["description"])}">',
+        f'<link rel="canonical" href="{e(url)}">',
+        f'<meta name="theme-color" content="{e(sh["theme_colour"])}">',
+        '<link rel="icon" href="favicon.ico" sizes="16x16 32x32 48x48">',
+        '<link rel="icon" href="icons/icon.svg" type="image/svg+xml">',
+        '<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">',
+        '<meta property="og:type" content="website">',
+        f'<meta property="og:site_name" content="{e(a["title"])}">',
+        f'<meta property="og:title" content="{e(title)}">',
+        f'<meta property="og:description" content="{e(sh["description"])}">',
+        f'<meta property="og:url" content="{e(url)}">',
+        f'<meta property="og:image" content="{e(img)}">',
+        f'<meta property="og:image:width" content="{w}">',
+        f'<meta property="og:image:height" content="{h}">',
+        f'<meta property="og:image:alt" content="{e(a["hero_alt"])}">',
+        '<meta property="og:locale" content="en">',
+        '<meta name="twitter:card" content="summary_large_image">',
+        f'<meta name="twitter:title" content="{e(title)}">',
+        f'<meta name="twitter:description" content="{e(sh["description"])}">',
+        f'<meta name="twitter:image" content="{e(img)}">',
+        f'<meta name="twitter:image:alt" content="{e(a["hero_alt"])}">',
+        f'<style>:root {{ --tf-bg: {e(bg_col)}; }}</style>',
+    ]
+    return "\n" + "\n".join(tags) + "\n"
+
+
+def about_body(cfg: dict[str, Any], district: str) -> str:
+    a = cfg["ui"]["about"]
+    pr = progress_data(cfg, district)
+    rel, og_file = og_rel(cfg, district)
+    out = [f'<p class="back"><a href="./">{html.escape(a["back"])}</a></p>']
+    if og_file.exists():
+        w, h = cfg["ui"]["share"]["og"]["size"]
+        out.append(f'<img class="hero" src="{rel}" width="{w}" height="{h}" alt="{html.escape(a["hero_alt"])}">')
+    out.append(f'<h1>{html.escape(a["title"])}</h1>')
+    out.append(f'<p class="tag">{inline(a["tagline"])}</p>')
+    if pr:
+        txt = a["progress"].replace("{done}", str(pr["done"])).replace("{total}", str(pr["total"])).replace("{pct}", str(pr["pct"]))
+        pct = max(0.0, min(100.0, float(pr["pct"])))
+        out.append(f'<p class="prog">{inline(txt)}</p><div class="bar"><i style="width:{pct}%"></i></div>')
+    for s in a["sections"]:
+        out.append(f'<h2>{inline(s["h"])}</h2>')
+        out += [f"<p>{inline(p)}</p>" for p in s.get("p", [])]
+        if s.get("steps"):
+            out.append("<ol>" + "".join(f"<li>{inline(x)}</li>" for x in s["steps"]) + "</ol>")
+        if s.get("list"):
+            out.append('<ul class="credits">' + "".join(f"<li>{inline(x)}</li>" for x in s["list"]) + "</ul>")
+    links = " · ".join(f'<a href="{html.escape(l["url"])}" target="_blank" rel="noopener">{html.escape(l["text"])}</a>'
+                       for l in a.get("links", []))
+    out.append(f'<footer><p>{made_by(a)}</p>{f"<p>{links}</p>" if links else ""}'
+               f'<p class="back"><a href="./">{html.escape(a["back"])}</a></p></footer>')
+    return "\n" + "\n".join(out) + "\n"
+
+
+def parts(cfg: dict[str, Any], district: str, page: str) -> dict[str, str]:
+    a, L = cfg["ui"]["about"], cfg["ui"]["loader"]
+    p = {"head": head(cfg, district, page), "title": html.escape(a["title"]), "tagline": inline(a["tagline"]),
+         "made_by": made_by(a), "chip_about": html.escape(a["chip_about"]),
+         "chip_label": html.escape(a["chip_about_label"]), "loader_text": html.escape(L["text"]),
+         "loader_cells": "<i></i>" * int(L["cells"])}
+    if page == "about.html":
+        p["about"] = about_body(cfg, district)
+    return p
+
+
+def render_page(cfg: dict[str, Any], district: str, page: str) -> str:
+    src = (path(cfg, "web") / page).read_text(encoding="utf-8")
+    P = parts(cfg, district, page)
+    return MARK.sub(lambda m: f"<!--tf:{m[1]}-->{P[m[1]]}<!--/tf-->" if m[1] in P else m[0], src)
