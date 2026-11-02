@@ -140,18 +140,27 @@ def graded(cfg: dict[str, Any], square: str, frame: dict[str, Any], v: dict[str,
     return kuwahara(lab, v["kuwahara_r"]), zb
 
 
-def style_google(frame: dict[str, Any], v: dict[str, Any], cfg: dict[str, Any]) -> Image.Image:
+def z_index(frame: dict[str, Any], v: dict[str, Any], cfg: dict[str, Any]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Steps 1-4: (palette index per block (h, w) uint8, drawn palette (n, 3) uint8, block depth (h, w))."""
     st = cfg["style"]
-    square, f = frame["square"], v["pixel"]
-    lab, zb = graded(cfg, square, frame, v)
+    lab, zb = graded(cfg, frame["square"], frame, v)
     rgb = oklab_to_rgb8(lab)
     pal = st["palettes"][v["palette"]]
     show = np.reshape(display_colours(pal, v), (-1, 3)).astype(np.uint8)
     img = Image.fromarray(palette_index(rgb, pal, st), "P")
-    img.putpalette(show.reshape(-1).tolist())
     for _ in range(v["mode_passes"]):
         img = img.filter(ImageFilter.ModeFilter(v["mode_filter"]))
-    out = np.asarray(img.convert("RGB")).copy()
+    return np.asarray(img), show, zb
+
+
+def style_google(frame: dict[str, Any], v: dict[str, Any], cfg: dict[str, Any]) -> Image.Image:
+    if v.get("z4"):  # T5B: Z's pixels + our outlines (+ region tidy), google_z4.py
+        from google_z4 import style_z4
+        return style_z4(frame, v, cfg)
+    st = cfg["style"]
+    f = v["pixel"]
+    idx, show, zb = z_index(frame, v, cfg)
+    out = show[idx]
     o = v["outline"]
     if o:
         e = outline(zb, frame["m_per_px"] * f, o, cfg)

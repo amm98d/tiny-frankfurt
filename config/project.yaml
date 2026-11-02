@@ -124,6 +124,28 @@ style:
       mode_filter: 3            # majority window after palette
       mode_passes: 2            # repeated majority: photo speckle -> flat patches
       outline: {depth_m: 1.5, normal_deg: 50, smooth_px: 2, min_run: 2, darken: 0.6}   # Google depth: jumps + creases of depth normals (box-smoothed smooth_px); min_run = min edge neighbours (drops mesh-noise dots)
+    Z4a:                        # T5B: Z's exact pixels, Z's own outlines off, OUR outlines (pipeline/google_z4.py)
+      label: "Z4a: Z + our outlines"
+      google_pixel: true
+      z4:
+        from: "Z"               # everything (de-haze .. majority, palette, outline darken) taken from this variant
+        outline_from: "B"       # outline_mask numbers (our render passes)
+        outline_skip: [tree, street, roofobj]
+        green: {a_max: -0.03, c_min: 0.04}   # Z palette colours this green (Oklab a, chroma) = Google trees: no outlines on them, tidy keeps them
+        tidy: null
+    Z4b:                        # T5B: Z4a + region tidy (colour bleed fix + region-limited majority), only Z's colours
+      label: "Z4b: Z + outlines + tidy"
+      google_pixel: true
+      z4:
+        from: "Z"
+        outline_from: "B"
+        outline_skip: [tree, street, roofobj]
+        green: {a_max: -0.03, c_min: 0.04}   # Z palette colours this green (Oklab a, chroma) = Google trees: no outlines on them, tidy keeps them
+        tidy:
+          bins: {wall: 16, roof: 8, flat_deg: 10}   # regions: building x wall/roof x face direction (as Z2/Z3), OSM ground class
+          skip: [tree]          # our trees: left exactly as Z
+          bleed: {band_px: 3, r: 5, min_own: 6, own_max: 0.1, other_min: 0.25}   # px within band_px of a border: Z colour <= own_max of own-region px (r disc, >= band_px inside) and >= other_min of neighbour-region px -> own region's most common nearby colour
+          mode_passes: 2        # 3x3 majority, same-region pixels only
     Z2:                         # T59: Z's real Google look on OUR clean structure (pipeline/google_clean.py, called from stylize)
       <<: *style_b
       label: "Z2: Google look, clean edges"
@@ -308,7 +330,7 @@ tiles:
 # overrides the port's style. host 127.0.0.1 = this PC only (0.0.0.0 = LAN, may trigger a firewall popup).
 viewer:
   host: "127.0.0.1"
-  ports: {G: 8002, GP: 8003, Z: 8004, Z3: 8006}   # B (8001) and Z2 (8005) hidden 2026-11-02 by owner; tiles kept in out/
+  ports: {G: 8002, GP: 8003, Z: 8004, Z3: 8006, Z4a: 8007, Z4b: 8008}   # B (8001) and Z2 (8005) hidden 2026-11-02 by owner; tiles kept in out/
   styles:                        # label shown in the corner; tap it to switch style in place
     B0: "Before: photo ground"   # frozen pre-T36 PNGs (out/styled/B0)
     B1: "Before: no roof detail (T36)"   # frozen pre-T37 PNGs (out/styled/B1)
@@ -321,6 +343,8 @@ viewer:
     Z: "Z: all Google, pixel-art shader"
     Z2: "Z2: Google look, clean edges"
     Z3: "Z3: Z colours, sharp"
+    Z4a: "Z4a: Z + our outlines"
+    Z4b: "Z4b: Z + outlines + tidy"
   max_zoom_pixel_ratio: 4        # max zoom = 4 screen px per map px (pixelated, no smoothing)
   background: "#1b1b1b"
   credits: "Geobasisdaten © HVBG Hessen · Baumkataster: Stadt Frankfurt am Main, Grünflächenamt (dl-de/by-2.0) · © OpenStreetMap contributors (ODbL)"
