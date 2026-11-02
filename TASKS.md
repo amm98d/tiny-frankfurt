@@ -3,7 +3,10 @@
 Status: `todo` | `doing` | `done` | `blocked`. Who: `AI` = Claude, `H` = owner.
 Numbering (owner request 2026-11-02): plain numbers #1, #2, … in the order they happen. Open tasks only, in the order they happen; numbers are renumbered when the order changes. Finished tasks move to "Done" below. Old IDs (T01…T5M) are kept below as history, because commits and code comments use them.
 
-- #1 `doing` AI — Street life v3: fewer cars vs more people, sharp hand-made pixel sprites (no soft halos), cyclists on OSM bike lanes. deps: done
+- #1 `done` AI — Street life v3: fewer cars vs more people, sharp hand-made pixel sprites (no soft halos), cyclists on OSM bike lanes. deps: done
+  - Note: `web/life.js` sprites: cars/trams/boats = direction frames (16 headings) pre-rendered from small box models per zoom step (crisp point-sampled faces, top highlight / side shade, solid 1-px outline, no alpha, no rotation); trams = 3 articulated segments; people + bikes = hand-made pixel grids (4 dirs + mirror, integer scale). Canvas = devicePixelRatio, life grid = integer S device px (CSS px below `life.view.grid_css_below`), nearest only, integer positions; bridge decks = crisp `deck_*.png` chunks from `09_life.py`.
+  - Density: cars -39 % (561 -> 343), crowds 99 -> 190 groups of 4-9, walkers 45 -> 60/km; new cyclists (246) on OSM cycleways, `cycleway:*` lanes and promenades (`life.bikes`). Glints + wakes solid 2-tone.
+  - Perf A/B (`out/qa/life_v3/ab_bench.py`, same harness, ms/frame): GPU desktop default 3.7 (v2 5.5), phone 2.6 (2.3), zoomed 1.5 (0.9); software-only desktop 9.8 (6.9), cost = full-Retina canvas blit. QA: `out/qa/life_v3_default.png`, `out/qa/life_v3_sprites.png`. Gotcha: QA scripts now delete their temp Edge profiles (old runs filled C: with 21 GB).
 - #2 `todo` AI — Add 2–3 skyline squares (banking towers) to the test area; full chain incl. AIC3. deps: done
 - #3 `todo` H — Owner approves LoRA example pairs. deps: done
 - #4 `todo` AI — Train style LoRA on Modal; redraw the test area with it. deps: #3

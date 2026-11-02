@@ -263,15 +263,16 @@ window.TinyLife = (() => {
       return cv;
     }
     // hand-made grid -> canvas (pal: char -> hex), mirrored for W; anchor bottom centre
-    function grid(rows, pal, mirror) {
-      const h = rows.length, w = rows[0].length, buf = new Uint8ClampedArray(w * h * 4);
+    // m = integer pixel scale baked in (no scaled drawImage per frame)
+    function grid(rows, pal, mirror, m = 1) {
+      const h = rows.length * m, w = rows[0].length * m, buf = new Uint8ClampedArray(w * h * 4);
       for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
-        const ch = rows[j][mirror ? w - 1 - i : i], col = pal[ch];
+        const gi = Math.floor(i / m), ch = rows[Math.floor(j / m)][mirror ? rows[0].length - 1 - gi : gi], col = pal[ch];
         if (!col) continue;
         const q = 4 * (j * w + i), c = hex(col);
         buf[q] = c[0]; buf[q + 1] = c[1]; buf[q + 2] = c[2]; buf[q + 3] = 255;
       }
-      return { cv: toCanvas(buf, w, h), ax: Math.floor(w / 2), ay: h };
+      return { cv: toCanvas(buf, w, h), ax: Math.floor(rows[0].length / 2) * m, ay: h };
     }
     // sprite cache (zoom step x variant x direction), filled lazily
     const cache = new Map();
@@ -452,9 +453,24 @@ window.TinyLife = (() => {
 
     // people + bikes: hand-made grids, integer scale m (life px per grid px) from the game gain
     const pm = () => Math.max(1, Math.round(k * GN.walk[1]));
-    function personSprite(c, still) {
+    function personSprite(c, still, m) {
       const fr = still ? 0 : (Math.floor(simT * 4 + c.ph) & 1), rows = (still ? PERSON.still : PERSON.walk)[fr];
-      return pixSprite(`p${c.skin}${c.shirt}${c.legs}${still ? 2 : fr}`, () => grid(rows, { h: c.skin, s: c.shirt, l: c.legs, d: PP.shadow }));
+      return pixSprite(`p${c.skin}${c.shirt}${c.legs}${still ? 2 : fr}${m}`, () => grid(rows, { h: c.skin, s: c.shirt, l: c.legs, d: PP.shadow }, false, m));
+    }
+    // zoomed out: a crowd baked into one sprite per heading / zoom step (members standing; saves ~1 draw per person)
+    function groupSprite(a, dir, m, s) {
+      const key = `${dir}|${m}|${Q(k * s)}`;
+      if (a.gk === key) return a.gs;
+      const ph = dir * 2 * Math.PI / ND, c = Math.cos(ph), sn = Math.sin(ph), f = s * k;
+      const tx = A[0] * c + A[1] * sn, ty = A[2] * c + A[3] * sn, nx = A[0] * -sn + A[1] * c, ny = A[2] * -sn + A[3] * c;
+      const pts = a.m.map(q => [Math.round((tx * q.da + nx * q.dn) * f), Math.round((ty * q.da + ny * q.dn) * f), personSprite(q, true, m)]).sort((u, v) => u[1] - v[1]);
+      let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+      for (const [x, y, sp] of pts) { x0 = Math.min(x0, x - sp.ax); y0 = Math.min(y0, y - sp.ay); x1 = Math.max(x1, x - sp.ax + sp.cv.width); y1 = Math.max(y1, y - sp.ay + sp.cv.height); }
+      const cv = document.createElement("canvas"); cv.width = x1 - x0; cv.height = y1 - y0;
+      const g = cv.getContext("2d");
+      for (const [x, y, sp] of pts) g.drawImage(sp.cv, x - sp.ax - x0, y - sp.ay - y0);
+      a.gk = key; a.gs = { cv, ax: -x0, ay: -y0 };
+      return a.gs;
     }
     const drawers = {
       car(a) {
@@ -479,19 +495,20 @@ window.TinyLife = (() => {
       },
       walk(a) {
         const [x, y] = headXY(a);
-        blit(personSprite(a, false), x, y, pm());
+        blit(personSprite(a, false, pm()), x, y);
       },
       crowd(a) {
         const [x, y] = headXY(a), p = a.p, i = a.si, s = GN.crowd[1], m = pm(), still = a.v0 === 0;
-        for (const c of a.m) blit(personSprite(c, still), x + (p.tx[i] * c.da + p.nx[i] * c.dn) * s, y + (p.ty[i] * c.da + p.ny[i] * c.dn) * s, m);
+        if (stats.S > 1 && k < 1) { blit(groupSprite(a, dirOf(p.hd[i]), m, s), x, y); return; }  // zoomed out: whole group = 1 cached sprite
+        for (const c of a.m) blit(personSprite(c, still, m), x + (p.tx[i] * c.da + p.nx[i] * c.dn) * s, y + (p.ty[i] * c.da + p.ny[i] * c.dn) * s);
       },
       bike(a) {
         const [x, y] = headXY(a), p = a.p, i = a.si, tx = p.tx[i], ty = p.ty[i];
         const d = Math.abs(tx) >= Math.abs(ty) ? (tx >= 0 ? "E" : "W") : (ty < 0 ? "N" : "S");
-        const fr = Math.floor(simT * 5 + a.ph) & 1;
-        const s = pixSprite(`b${d}${a.skin}${a.shirt}${a.legs}${a.bike}${fr}`, () =>
-          grid(BIKE[d === "W" ? "E" : d][fr], { h: a.skin, s: a.shirt, l: a.legs, b: a.bike, w: PP.wheel }, d === "W"));
-        blit(s, x, y, pm());
+        const fr = Math.floor(simT * 5 + a.ph) & 1, m = pm();
+        const s = pixSprite(`b${d}${a.skin}${a.shirt}${a.legs}${a.bike}${fr}${m}`, () =>
+          grid(BIKE[d === "W" ? "E" : d][fr], { h: a.skin, s: a.shirt, l: a.legs, b: a.bike, w: PP.wheel }, d === "W", m));
+        blit(s, x, y);
       },
     };
 
@@ -523,17 +540,17 @@ window.TinyLife = (() => {
       const dpr = window.devicePixelRatio || 1, cw = cv.clientWidth, ch = cv.clientHeight, sDev = sCss * dpr;
       if (cv.width !== Math.round(cw * dpr) || cv.height !== Math.round(ch * dpr)) { cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr); }
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, cv.width, cv.height);
       stats.scale = sCss;
-      if (sCss < Math.min(...Object.values(V.min_scale))) return;
+      if (sCss < Math.min(...Object.values(V.min_scale))) { ctx.clearRect(0, 0, cv.width, cv.height); return; }
       stats.gain = setGain(sCss);
-      const S = stats.S = Math.max(1, Math.round(sDev));
+      // zoomed out (below life.view.grid_css_below screen px per map px) the grid is CSS px (S = dpr): 4x fewer px on Retina
+      const S = stats.S = sCss < (V.grid_css_below ?? 0) ? Math.max(1, Math.round(dpr)) : Math.max(1, Math.round(sDev));
       k = sDev / S;   // life px per map px
       const mx0 = (b.x - r.x) * W / r.width, my0 = (b.y - r.y) * W / r.width;
       const mx1 = mx0 + vc.x / sCss, my1 = my0 + vc.y / sCss;
       ox = Math.max(0, Math.floor(mx0)); oy = Math.max(0, Math.floor(my0));
       ex = Math.min(W, Math.ceil(mx1)); ey = Math.min(H, Math.ceil(my1));
-      if (ex <= ox || ey <= oy) return;
+      if (ex <= ox || ey <= oy) { ctx.clearRect(0, 0, cv.width, cv.height); return; }
       const ow = Math.ceil((ex - ox) * k), oh = Math.ceil((ey - oy) * k);
       if (off.width < ow || off.height < oh) { off.width = Math.max(off.width, ow); off.height = Math.max(off.height, oh); }
       oc.setTransform(1, 0, 0, 1, 0, 0);
@@ -561,14 +578,16 @@ window.TinyLife = (() => {
       }
       if (fr.glint > 0) {
         const g = GN.glint, show = gl.show || [0.5, 0.2];
-        for (const a of T.glint) {
-          if (a.rank >= fr.glint) continue;
-          const e = Math.sin(Math.PI * a.age / a.life) * fade(a.p, a.d);
-          if (e <= show[1]) continue;
-          const [x, y] = headXY(a);
-          if (!inView(x, y, a.L * pxmMax * g[0])) continue;
-          oc.fillStyle = glintCol[e > show[0] ? 0 : 1];
-          mark(a, a.L * g[0], Math.max(1, Math.round(gl.wid_m * a.p.perp[a.si] * k * g[1])));
+        for (const core of [false, true]) {  // one pass per colour (no fillStyle switch per glint)
+          oc.fillStyle = glintCol[core ? 0 : 1];
+          for (const a of T.glint) {
+            if (a.rank >= fr.glint) continue;
+            const e = Math.sin(Math.PI * a.age / a.life) * fade(a.p, a.d);
+            if (e <= show[1] || (e > show[0]) !== core) continue;
+            const [x, y] = headXY(a);
+            if (!inView(x, y, a.L * pxmMax * g[0])) continue;
+            mark(a, a.L * g[0], Math.max(1, Math.round(gl.wid_m * a.p.perp[a.si] * k * g[1])));
+          }
         }
       }
       const vs = [];
@@ -597,6 +616,7 @@ window.TinyLife = (() => {
       }
       occl.cut();  // buildings / trees in front hide life
       ctx.imageSmoothingEnabled = false;
+      ctx.clearRect(0, 0, cv.width, cv.height);
       ctx.drawImage(off, 0, 0, ow, oh, Math.round((ox - mx0) * sDev), Math.round((oy - my0) * sDev), ow * S, oh * S);
       if (opts.debug) {  // ?life=debug: path lines on top (alignment check)
         ctx.setTransform(sDev, 0, 0, sDev, -mx0 * sDev, -my0 * sDev);
@@ -646,19 +666,18 @@ window.TinyLife = (() => {
       return out;
     }
     // QA: sprite sheet of every model / design at life px per map px kk (zoom) and gain G (#16 sprite close-up)
-    function sheet(kk = 1, G = 1, scale = 4) {
+    function sheet(kk = 1, G = 1, scale = 4, kinds = ["car", "tram", "boat"]) {
       const kOld = k; k = kk;
       setGain(V.game.ref_scale / Math.pow(G, 1 / V.game.power));
       const rows = [];
-      for (const kind of ["car", "tram", "boat"]) for (let v = 0; v < MODELS[kind].length; v += kind === "tram" ? 1 : 1) {
+      for (const kind of kinds) for (let v = 0; v < MODELS[kind].length; v += kind === "tram" ? 1 : 1) {
         if (kind === "car" && v > 3) break;
         rows.push(Array.from({ length: ND }, (_, d) => sprite(kind, v, d, GN[kind][0], GN[kind][1])));
       }
       const pc = { skin: wk.skin[0], shirt: wk.shirt[0], legs: wk.legs[0], ph: 0, bike: PP.bike[0] };
       const m = Math.max(1, Math.round(kk * GN.walk[1]));
-      rows.push([0, 1].map(f => grid(PERSON.walk[f], { h: pc.skin, s: pc.shirt, l: pc.legs, d: PP.shadow }))
-        .concat(["E", "W", "N", "S"].map(d => grid(BIKE[d === "W" ? "E" : d][0], { h: pc.skin, s: pc.shirt, l: pc.legs, b: pc.bike, w: PP.wheel }, d === "W")))
-        .map(s => ({ ...s, m })));
+      rows.push([0, 1].map(f => grid(PERSON.walk[f], { h: pc.skin, s: pc.shirt, l: pc.legs, d: PP.shadow }, false, m))
+        .concat(["E", "W", "N", "S"].map(d => grid(BIKE[d === "W" ? "E" : d][0], { h: pc.skin, s: pc.shirt, l: pc.legs, b: pc.bike, w: PP.wheel }, d === "W", m))));
       const pad = 3, wd = Math.max(...rows.map(r => r.reduce((s, x) => s + x.cv.width * (x.m || 1) + pad, pad)));
       const ht = rows.reduce((s, r) => s + Math.max(...r.map(x => x.cv.height * (x.m || 1))) + pad, pad);
       const c = document.createElement("canvas"); c.width = wd * scale; c.height = ht * scale;

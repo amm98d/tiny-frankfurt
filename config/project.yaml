@@ -1316,7 +1316,7 @@ life:
     # #15: must read at the DEFAULT view (whole pilot: desktop ~0.3, phone ~0.09 screen px per map px), so nothing is hidden there
     min_scale: {car: 0.05, tram: 0.05, walk: 0.35, crowd: 0.05, bike: 0.05, boat: 0.05, glint: 0.05, shimmer: 0.05}   # screen px per map px below which a kind is hidden
     full_scale: {car: 0.14, tram: 0.06, walk: 1.5, crowd: 0.12, bike: 0.12, boat: 0.06, glint: 0.5, shimmer: 0.06}  # ... and from which all are drawn (thinned out between)
-    caps: {car: 700, tram: 30, walk: 2000, crowd: 260, bike: 260, boat: 16, glint: 1200, shimmer: 40}
+    caps: {car: 700, tram: 30, walk: 2000, crowd: 190, bike: 260, boat: 16, glint: 1200, shimmer: 40}
     spawn_vis: 0.15             # density x (spawn_vis + (1 - spawn_vis) x share of the path not hidden by buildings): life goes where it is seen
     # game scale: sprites grow when zoomed out. G = clamp((ref_scale / screen px per map px) ^ power, 1, max); G = 1 = true size.
     game: {ref_scale: 1.2, power: 0.8, max: 4}
@@ -1325,6 +1325,7 @@ life:
     # outline, top = highlight, right-facing sides = shade; drawn on an integer pixel grid (S device px per life px, nearest only)
     sprite: {dirs: 16, outline: "#15161b", top: 1.12, lit: 0.9, shade: 0.66, shade_dot: 0.35, cache: 4000}
     people: {shadow: "#3a3b42", bike: ["#c8352c", "#2d5fb0", "#202226", "#3f8f4a", "#e0b030"], wheel: "#2a2b30"}
+    grid_css_below: 1.0         # #16 life pixel grid = CSS px (S = devicePixelRatio, still integer + crisp) below this zoom; above: ~map px
     fps_zoomed_out: 30          # frame cap below 0.5 screen px per map px (whole-map view: many sprites, slow motion)
     start_wait_ms: 3000         # #15: map first - life starts when the first view is fully loaded, at the latest after this
     fade_m: 12                  # fade in/out at path ends (hides the wrap-around)
