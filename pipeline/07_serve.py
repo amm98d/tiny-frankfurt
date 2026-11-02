@@ -15,7 +15,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from common import base_args, load_config, path, resolve_squares
+from common import base_args, load_config, path, resolve_squares, viewer_page_config
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -70,8 +70,7 @@ def main() -> int:
         return 1
     servers = []
     for s in styles:
-        page_cfg = json.dumps({"style": s, "district": args.district, "styles": v["styles"], "cycle": styles, "credits": v["credits"],
-                               "max_zoom_pixel_ratio": v["max_zoom_pixel_ratio"], "background": v["background"]})
+        page_cfg = json.dumps(viewer_page_config(cfg, args.district, s, styles))
         h = partial(Handler, web=path(cfg, "web"), tiles=tiles, page_cfg=page_cfg.encode("utf-8"))
         srv = ThreadingHTTPServer((v["host"], v["ports"][s]), h)
         servers.append(srv)
