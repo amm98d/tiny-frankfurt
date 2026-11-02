@@ -17,8 +17,8 @@ Order set by owner 2026-11-02 (deps dropped; the list order is the plan). Early 
 - #11 `todo` AI+H — Website design review rounds for launch (viewer UI, intro, labels, mobile); owner reviews.
 - #12 `todo` AI — `pipeline/08_deploy.py` (wrangler: R2 + Pages) (was T60).
 - #13 `todo` H — Cloudflare sign-up + `wrangler login` "Allow" click; deploy (was T61).
-- #14 `todo` AI+H — Launch early: put the city centre online with a progress indicator ("X of Y squares done", unfinished areas shown as coming soon), then grow. Owner decides timing.
-- #15 `todo` H+AI — Very last: add tiny-frankfurt to https://github.com/PennyroyalTea/tiny-world/blob/main/maps.json (PR; owner approves before anything is posted).
+- #14 `todo` AI+H — Launch early: put the current map (test area + skyline) online with a progress indicator ("X of Y squares done", unfinished areas shown as coming soon), then grow. Owner decides timing.
+- #15 `todo` H+AI — Claim the listing: add tiny-frankfurt to https://github.com/PennyroyalTea/tiny-world/blob/main/maps.json (PR; owner approves before anything is posted).
 - #16 `todo` AI — Snow mode (and maybe rain/night): overlay toggle, snow on roofs via roof mask.
 - #17 `todo` AI — City centre (~45 squares): data, render, Google, Z4b, AI redraw on Modal, AIC3, stitch, tile.
 - #18 `todo` AI — Seam check sheet for the whole area (was T53).
