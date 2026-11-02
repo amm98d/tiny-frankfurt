@@ -1,0 +1,7 @@
+{
+  "clip": {"class_type": "CLIPLoaderGGUF", "inputs": {"clip_name": "CLIP", "type": "qwen_image"}},
+  "vae": {"class_type": "VAELoader", "inputs": {"vae_name": "VAE"}},
+  "img": {"class_type": "LoadImage", "inputs": {"image": "INPUT"}},
+  "pos": {"class_type": "TextEncodeQwenImageEditPlus", "inputs": {"clip": ["clip", 0], "vae": ["vae", 0], "image1": ["img", 0], "prompt": "PROMPT"}},
+  "save": {"class_type": "TFSaveConditioning", "inputs": {"conditioning": ["pos", 0], "path": "OUT.pt"}}
+}

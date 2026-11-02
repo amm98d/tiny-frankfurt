@@ -1,0 +1,16 @@
+{
+  "unet": {"class_type": "UnetLoaderGGUF", "inputs": {"unet_name": "UNET"}},
+  "lora": {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["unet", 0], "lora_name": "LORA", "strength_model": 1.0}},
+  "shift": {"class_type": "ModelSamplingAuraFlow", "inputs": {"model": ["lora", 0], "shift": 3.0}},
+  "norm": {"class_type": "CFGNorm", "inputs": {"model": ["shift", 0], "strength": 1.0}},
+  "vae": {"class_type": "VAELoader", "inputs": {"vae_name": "VAE"}},
+  "pos": {"class_type": "TFLoadConditioning", "inputs": {"path": "COND.pt"}},
+  "neg": {"class_type": "ConditioningZeroOut", "inputs": {"conditioning": ["pos", 0]}},
+  "img": {"class_type": "LoadImage", "inputs": {"image": "CANVAS"}},
+  "mask": {"class_type": "LoadImageMask", "inputs": {"image": "MASK", "channel": "red"}},
+  "enc": {"class_type": "VAEEncode", "inputs": {"pixels": ["img", 0], "vae": ["vae", 0]}},
+  "lat": {"class_type": "SetLatentNoiseMask", "inputs": {"samples": ["enc", 0], "mask": ["mask", 0]}},
+  "sample": {"class_type": "KSampler", "inputs": {"model": ["norm", 0], "positive": ["pos", 0], "negative": ["neg", 0], "latent_image": ["lat", 0], "seed": 0, "steps": 4, "cfg": 1.0, "sampler_name": "euler", "scheduler": "simple", "denoise": 1.0}},
+  "dec": {"class_type": "VAEDecode", "inputs": {"samples": ["sample", 0], "vae": ["vae", 0]}},
+  "out": {"class_type": "PreviewImage", "inputs": {"images": ["dec", 0]}}
+}

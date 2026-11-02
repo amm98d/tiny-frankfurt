@@ -1,0 +1,522 @@
+"""AI map (T5D): Qwen-Image-Edit-2509 redraws a stitched district mosaic (config ai_map.source_style, Z4b)
+into the illustrated look of T5C. Writes out/mosaic/<district>_AI.tif (+ .json metrics) for 06_tile.py.
+
+Method (config ai_map):
+- overlapping window_px windows spread evenly over the mosaic, drawn in 4 checkerboard rounds (Pixel
+  Berlin): a window's already drawn neighbours are pasted in as fixed context (latent noise mask), only
+  the rest is drawn; the paste is feathered over blend_px.
+- two ComfyUI sessions (16 GB RAM): A = text encoder only, all windows -> conditioning .pt;
+  B = diffusion model only, all windows. Custom node comfy/custom_nodes/tf_cond_io.py.
+- reference moved by pre_shift_px (Qwen shifts content ~5 px); round-1 windows re-aligned to the input.
+- checks per window vs OSM water (from the class_style mosaic) + input edges: invented water / lost
+  buildings -> next seed; still invented water -> only those blobs redrawn with prompt_dry; still there ->
+  input pixels. Windows without OSM water use prompt_dry from the start (the word "river" makes ponds).
+  Water is shifted to one colour (water_rgb) in every window; at the end all OSM water -> water_rgb
+  + faint AI ripples (water_final), so the river has one shape and colour.
+Work files (big for a city) in ai_map.workdir/<district>/. Skips finished windows unless --force.
+"""
+from __future__ import annotations
+
+import io
+import json
+import math
+import shutil
+import sys
+import time
+import uuid
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pyvips
+import requests
+from PIL import Image
+
+from common import ROOT, base_args, load_config, path, resolve_squares
+from qa_t5c_redraw import dilate, edges, shift_px, upload
+from tools import comfy_alive, comfy_dir, comfy_url, start_comfy, stop_comfy
+
+Image.MAX_IMAGE_PIXELS = None
+Win = dict[str, Any]
+
+
+# --- small numpy helpers -------------------------------------------------------------------------
+
+
+def box(m: np.ndarray, r: int) -> np.ndarray:
+    """Mean of m over a (2r+1)^2 box (edge padded)."""
+    if r <= 0:
+        return m.astype(np.float32)
+    p = np.pad(m.astype(np.float32), r + 1, mode="edge")
+    c = p.cumsum(0).cumsum(1)
+    k = 2 * r + 1
+    s = c[k:, k:] - c[:-k, k:] - c[k:, :-k] + c[:-k, :-k]
+    return s[: m.shape[0], : m.shape[1]] / (k * k)
+
+
+def crop(a: np.ndarray, x0: int, y0: int, n: int) -> np.ndarray:
+    """n x n crop, edge padded where it leaves the image."""
+    h, w = a.shape[:2]
+    pad = n + 32
+    pw = [(pad, pad), (pad, pad)] + [(0, 0)] * (a.ndim - 2)
+    xa, ya = x0 + pad, y0 + pad
+    if 0 <= x0 and 0 <= y0 and x0 + n <= w and y0 + n <= h:
+        return a[y0:y0 + n, x0:x0 + n].copy()
+    return np.pad(a, pw, mode="edge")[ya:ya + n, xa:xa + n].copy()
+
+
+def ramp(n: int, f: int) -> np.ndarray:
+    d = np.arange(n, dtype=np.float32)
+    d = np.minimum(d, n - 1 - d) + 0.5
+    return np.minimum(d, f) / f
+
+
+# --- windows -------------------------------------------------------------------------------------
+
+
+def windows(cfg: dict[str, Any], w: int, h: int) -> list[Win]:
+    m = cfg["ai_map"]
+    n, ov = m["window_px"], m["min_overlap_px"]
+
+    def pos(size: int) -> list[int]:
+        k = max(1, math.ceil((size - n) / (n - ov)) + 1)
+        return [0] if k == 1 else [round(i * (size - n) / (k - 1)) for i in range(k)]
+
+    xs, ys = pos(w), pos(h)
+    rounds = [tuple(r) for r in m["rounds"]]
+    out = [{"id": f"c{c}_r{r}", "col": c, "row": r, "x0": x, "y0": y, "round": rounds.index((c % 2, r % 2))}
+           for r, y in enumerate(ys) for c, x in enumerate(xs)]
+    for i, wi in enumerate(out):
+        wi["index"] = i
+    return sorted(out, key=lambda q: (q["round"], q["index"]))
+
+
+# --- checks + fixes ------------------------------------------------------------------------------
+
+
+def water_mask(img: np.ndarray, c: dict[str, Any]) -> np.ndarray:
+    a = img.astype(np.int16)
+    m = (a[..., 2] - a[..., 0] >= c["b_minus_r"]) & (a[..., 2] - a[..., 1] >= c["b_minus_g"])
+    return m & (box(m, c["density_r"]) >= c["density"])
+
+
+def check(inp: np.ndarray, out: np.ndarray, cls: np.ndarray, regen: np.ndarray, cfg: dict[str, Any]) -> dict:
+    c = cfg["ai_map"]["checks"]
+    wo, wi = water_mask(out, c["water_out"]), water_mask(cls, c["water_in"])
+    invented = wo & ~(box(wi, c["water_tol_px"]) > 0) & regen
+    nreg = max(int(regen.sum()), 1)
+    a = cfg["ai_redraw"]
+    ei = edges(Image.fromarray(inp), a["edge_top_frac"])
+    eo = dilate(edges(Image.fromarray(out), a["edge_top_frac"]), a["edge_tol_px"])
+    b = c["edge_block_px"]
+    lost = total = 0
+    for y in range(0, inp.shape[0] - b + 1, b):
+        for x in range(0, inp.shape[1] - b + 1, b):
+            if regen[y:y + b, x:x + b].mean() < 0.5:
+                continue
+            e = ei[y:y + b, x:x + b]
+            if e.mean() < c["edge_block_min"]:
+                continue
+            total += 1
+            lost += (e & eo[y:y + b, x:x + b]).sum() / e.sum() < c["edge_block_recall"]
+    inv, lb = invented.sum() / nreg, lost / max(total, 1)
+    green_in = float(((inp[..., 1].astype(int) - inp[..., 0] > 15) & regen).sum() / nreg)
+    green_out = float(((out[..., 1].astype(int) - out[..., 0] > 15) & regen).sum() / nreg)
+    return {"invented_water": round(float(inv), 4), "lost_blocks": round(float(lb), 3),
+            "green_in": round(green_in, 3), "green_out": round(green_out, 3),
+            "ok": bool(inv <= c["invented_water_max"] and lb <= c["lost_blocks_max"]),
+            "score": float(inv / c["invented_water_max"] + lb / c["lost_blocks_max"]), "_invented": invented}
+
+
+def fix_water(inp: np.ndarray, out: np.ndarray, cls: np.ndarray, regen: np.ndarray, invented: np.ndarray,
+              cfg: dict[str, Any], replace_invented: bool) -> tuple[np.ndarray, dict]:
+    m = cfg["ai_map"]
+    c = m["checks"]
+    o = out.astype(np.float32)
+    info: dict[str, Any] = {}
+    if replace_invented and invented.any():  # fallback: input pixels where the AI made up water
+        w = box(box(invented, 4) > 0, 4)[..., None]
+        o = o * (1 - w) + inp.astype(np.float32) * w
+        info["invented_replaced_px"] = int(invented.sum())
+    core = (box(water_mask(cls, c["water_in"]), 3) >= 0.999) & regen
+    if core.any():
+        t = np.array(m["water_rgb"], np.float32)
+        a = o.astype(np.int16)
+        like = core & (a[..., 2] - a[..., 0] >= 5)
+        if like.sum() > 200:
+            mean = o[like].mean(0)
+            o[like] = o[like] - mean + t
+            info["water_mean_before"] = [round(float(v)) for v in mean]
+        land = core & ~like
+        dense = land & (box(land, 7) >= m["water_fill_density"])
+        o[dense] = t
+        info["water_filled_px"] = int(dense.sum())
+    return np.clip(o + 0.5, 0, 255).astype(np.uint8), info
+
+
+def osm_water(canvas: np.ndarray, cls: np.ndarray, src: np.ndarray, cfg: dict[str, Any]) -> np.ndarray:
+    """Whole-mosaic pass: water -> water_rgb + a little of the AI's ripple texture. Same river shape + colour
+    everywhere, so no water seams between windows. Water = OSM water (class mosaic) + the source's water
+    colour near it (our bridges/banks differ a bit from the Google geometry the AI follows)."""
+    m = cfg["ai_map"]
+    w = m["water_final"]
+    osm = water_mask(cls, m["checks"]["water_in"])
+    zw = (src == np.array(w["src_rgb"], np.uint8)).all(-1)
+    zw &= (box(zw, 7) >= 0.6) & (box(osm, w["near_px"]) > 0)
+    core = box(osm | zw, w["erode_px"]) >= 0.999
+    a = box(core, w["feather_px"])[..., None]
+    o = canvas.astype(np.float32)
+    lum = o.mean(-1, keepdims=True)
+    tex = np.clip((lum - box(lum[..., 0], 15)[..., None]) * w["texture"], -w["texture_max"], w["texture_max"])
+    water = np.array(m["water_rgb"], np.float32) + tex
+    return np.clip(o * (1 - a) + water * a + 0.5, 0, 255).astype(np.uint8)
+
+
+# --- ComfyUI -------------------------------------------------------------------------------------
+
+
+def install_node(cfg: dict[str, Any]) -> None:
+    src = ROOT / cfg["ai_map"]["custom_node"]
+    dst = comfy_dir(cfg) / "ComfyUI" / "custom_nodes" / src.name
+    if not dst.exists() or dst.read_bytes() != src.read_bytes():
+        shutil.copyfile(src, dst)
+
+
+def submit(cfg: dict[str, Any], graph: dict[str, Any]) -> dict[str, Any]:
+    url = comfy_url(cfg)
+    r = requests.post(url + "/prompt", json={"prompt": graph, "client_id": uuid.uuid4().hex})
+    if r.status_code != 200:
+        raise SystemExit(f"/prompt rejected: {r.text[:2000]}")
+    pid = r.json()["prompt_id"]
+    deadline = time.time() + cfg["comfy"]["job_timeout_s"]
+    while time.time() < deadline:
+        hist = requests.get(f"{url}/history/{pid}", timeout=30).json().get(pid, {})
+        st = hist.get("status", {})
+        if st.get("completed"):
+            return hist
+        if st.get("status_str") == "error":
+            raise SystemExit(f"job failed: {json.dumps(st, indent=1)[:3000]}")
+        time.sleep(0.25)
+    raise TimeoutError("ComfyUI job timed out")
+
+
+class Session:
+    """ComfyUI that restarts itself if it dies (counts crashes)."""
+
+    def __init__(self, cfg: dict[str, Any], log: Path) -> None:
+        self.cfg, self.log, self.proc, self.crashes, self.starts = cfg, log, None, 0, []
+
+    def ensure(self) -> None:
+        if comfy_alive(self.cfg):
+            return
+        if self.proc is not None:
+            self.crashes += 1
+            stop_comfy(self.proc)
+        t = time.time()
+        log = self.log.with_name(f"{self.log.stem}_{len(self.starts)}.log")
+        self.proc = start_comfy(self.cfg, log=log, extra=self.cfg["ai_map"]["comfy_args"])
+        self.starts.append(round(time.time() - t, 1))
+
+    def run(self, make: Any) -> dict[str, Any]:
+        for k in range(3):
+            self.ensure()
+            try:
+                return submit(self.cfg, make())
+            except (requests.ConnectionError, requests.Timeout):
+                print("  ComfyUI died, restarting", flush=True)
+                time.sleep(3)
+        raise RuntimeError("ComfyUI keeps dying")
+
+    def free(self) -> None:
+        """Unload all models (text encoder done -> room for the diffusion model)."""
+        if comfy_alive(self.cfg):
+            requests.post(comfy_url(self.cfg) + "/free", json={"unload_models": True, "free_memory": True}, timeout=60)
+            time.sleep(2)
+
+    def close(self) -> None:
+        stop_comfy(self.proc)
+
+
+def graph(cfg: dict[str, Any], key: str) -> dict[str, Any]:
+    return json.loads((ROOT / cfg["ai_map"][key]).read_text("utf-8"))
+
+
+def encode_graph(cfg: dict[str, Any], img: str, out_pt: Path, prompt: str) -> dict[str, Any]:
+    a = cfg["ai_redraw"]
+    g = graph(cfg, "encode_workflow")
+    g["clip"]["inputs"]["clip_name"] = a["clip"]
+    g["vae"]["inputs"]["vae_name"] = a["vae"]
+    g["img"]["inputs"]["image"] = img
+    g["pos"]["inputs"]["prompt"] = a[prompt]
+    g["save"]["inputs"]["path"] = str(out_pt)
+    return g
+
+
+def sample_graph(cfg: dict[str, Any], cond: Path, canvas: str, mask: str, seed: int, denoise: float) -> dict:
+    a = cfg["ai_redraw"]
+    g = graph(cfg, "sample_workflow")
+    g["unet"]["inputs"]["unet_name"] = a["unet"]
+    g["lora"]["inputs"]["lora_name"] = a["lora"]
+    g["vae"]["inputs"]["vae_name"] = a["vae"]
+    g["shift"]["inputs"]["shift"] = a["shift"]
+    g["pos"]["inputs"]["path"] = str(cond)
+    g["img"]["inputs"]["image"] = canvas
+    g["mask"]["inputs"]["image"] = mask
+    g["sample"]["inputs"].update(seed=seed, steps=a["steps"], denoise=denoise)
+    return g
+
+
+def fetch(cfg: dict[str, Any], hist: dict[str, Any]) -> np.ndarray:
+    img = hist["outputs"]["out"]["images"][0]
+    r = requests.get(comfy_url(cfg) + "/view", params=img, timeout=60)
+    return np.asarray(Image.open(io.BytesIO(r.content)).convert("RGB"))
+
+
+def save_png(a: np.ndarray, p: Path) -> Path:
+    Image.fromarray(a).save(p)
+    return p
+
+
+def up(cfg: dict[str, Any], p: Path) -> str:
+    """Upload inside the job builder: a restarted ComfyUI has lost its temp uploads."""
+    return upload(comfy_url(cfg), p)
+
+
+# --- main ----------------------------------------------------------------------------------------
+
+
+def paste(canvas: np.ndarray, known: np.ndarray, wi: Win, out: np.ndarray, regen: np.ndarray, blend: int) -> None:
+    n = out.shape[0]
+    x0, y0 = wi["x0"], wi["y0"]
+    k = known[y0:y0 + n, x0:x0 + n]
+    w = np.where(k, box(regen, blend // 2), 1.0)[..., None]
+    c = canvas[y0:y0 + n, x0:x0 + n].astype(np.float32)
+    canvas[y0:y0 + n, x0:x0 + n] = np.clip(c * (1 - w) + out * w + 0.5, 0, 255).astype(np.uint8)
+    known[y0:y0 + n, x0:x0 + n] = True
+
+
+def overlap_diffs(wins: list[Win], tiles: dict[str, np.ndarray]) -> list[float]:
+    out = []
+    for i, a in enumerate(wins):
+        for b in wins[i + 1:]:
+            if a["id"] not in tiles or b["id"] not in tiles:
+                continue
+            n = tiles[a["id"]].shape[0]
+            ox0, oy0 = max(a["x0"], b["x0"]), max(a["y0"], b["y0"])
+            ox1, oy1 = min(a["x0"], b["x0"]) + n, min(a["y0"], b["y0"]) + n
+            if ox1 - ox0 < 32 or oy1 - oy0 < 32:
+                continue
+            ca = tiles[a["id"]][oy0 - a["y0"]:oy1 - a["y0"], ox0 - a["x0"]:ox1 - a["x0"]].astype(np.float32)
+            cb = tiles[b["id"]][oy0 - b["y0"]:oy1 - b["y0"], ox0 - b["x0"]:ox1 - b["x0"]].astype(np.float32)
+            out.append(round(float(np.abs(ca - cb).mean()), 2))
+    return out
+
+
+def naive_blend(wins: list[Win], tiles: dict[str, np.ndarray], h: int, w: int, feather: int) -> np.ndarray:
+    acc = np.zeros((h, w, 3), np.float32)
+    ws = np.zeros((h, w), np.float32)
+    for wi in wins:
+        t = tiles[wi["id"]]
+        n = t.shape[0]
+        r = ramp(n, feather)
+        wt = r[:, None] * r[None, :]
+        y0, x0 = wi["y0"], wi["x0"]
+        acc[y0:y0 + n, x0:x0 + n] += t * wt[..., None]
+        ws[y0:y0 + n, x0:x0 + n] += wt
+    return (acc / np.maximum(ws, 1e-6)[..., None] + 0.5).astype(np.uint8)
+
+
+def main() -> int:
+    ap = base_args(__doc__.splitlines()[0])
+    ap.add_argument("--limit", type=int, default=0, help="only the first N windows (test)")
+    args = ap.parse_args()
+    if not args.district:
+        print("05b_ai_redraw needs --district (works on a stitched mosaic)")
+        return 1
+    cfg = load_config()
+    resolve_squares(cfg, args)
+    m = cfg["ai_map"]
+    n, blend = m["window_px"], m["blend_px"]
+    mos = path(cfg, "mosaic")
+    src_tif = mos / f"{args.district}_{m['source_style']}.tif"
+    cls_tif = mos / f"{args.district}_{m['class_style']}.tif"
+    for p in (src_tif, cls_tif):
+        if not p.exists():
+            print(f"missing {p}: run 05_stitch.py --district {args.district} --style ...")
+            return 1
+    src = np.asarray(Image.open(src_tif).convert("RGB"))
+    cls = np.asarray(Image.open(cls_tif).convert("RGB"))
+    h, w = src.shape[:2]
+    wins = windows(cfg, w, h)
+    if args.limit:
+        wins = wins[: args.limit]
+    work = Path(m["workdir"]) / args.district
+    for sub in ("in", "cond", "raw", "tiles", "indep", "logs"):
+        (work / sub).mkdir(parents=True, exist_ok=True)
+    if args.force:
+        for sub in ("cond", "raw", "tiles", "indep"):
+            for f in (work / sub).iterdir():
+                f.unlink()
+    meta_p = work / "meta.json"
+    meta: dict[str, Any] = json.loads(meta_p.read_text("utf-8")) if meta_p.exists() and not args.force else {}
+    meta.setdefault("tiles", {})
+    t_all = time.time()
+    install_node(cfg)
+    if comfy_alive(cfg):
+        print(f"a ComfyUI already answers on {comfy_url(cfg)}: stop it first (this script needs its own flags)")
+        return 1
+
+    # session A: text encoder only -> conditioning per window (reference moved by pre_shift_px)
+    sx, sy = m["pre_shift_px"]
+    wmask = water_mask(cls, m["checks"]["water_in"])
+    for wi in wins:
+        wi["water"] = round(float(wmask[wi["y0"]:wi["y0"] + n, wi["x0"]:wi["x0"] + n].mean()), 4)
+        wi["prompt"] = "prompt_dry" if wi["water"] < m["dry_water_max"] else m["prompt"]
+    todo = [wi for wi in wins if not (work / "cond" / f"{wi['id']}_dry.pt").exists()]
+    if todo:
+        s = sA = Session(cfg, work / "logs" / "comfy_A.log")
+        t0 = time.time()
+        times = []
+        try:
+            for wi in todo:
+                ref = crop(src, wi["x0"] - sx, wi["y0"] - sy, n)
+                t = time.time()
+                rp = save_png(ref, work / "in" / f"{wi['id']}_ref.png")
+                for key, pt in ((wi["prompt"], work / "cond" / f"{wi['id']}.pt"),
+                                ("prompt_dry", work / "cond" / f"{wi['id']}_dry.pt")):
+                    s.run(lambda: encode_graph(cfg, up(cfg, rp), pt, key))
+                times.append(round(time.time() - t, 1))
+                print(f"encode {wi['id']}: {times[-1]} s", flush=True)
+        finally:
+            if m["one_session"]:
+                s.free()
+            else:
+                s.close()
+        meta["encode"] = {"n": len(todo), "seconds": round(time.time() - t0, 1), "per_job_s": times,
+                          "comfy_start_s": s.starts, "crashes": s.crashes}
+
+    # session B: diffusion model only, checkerboard rounds
+    canvas = src.copy()
+    known = np.zeros((h, w), bool)
+    if m["one_session"] and todo:
+        s = sA  # same ComfyUI: encode all -> /free -> diffuse all
+    else:
+        s = Session(cfg, work / "logs" / "comfy_B.log")
+    jobs: list[float] = []
+    t0 = time.time()
+    try:
+        for wi in wins:
+            tid = wi["id"]
+            tp = work / "tiles" / f"{tid}.png"
+            x0, y0 = wi["x0"], wi["y0"]
+            inp = src[y0:y0 + n, x0:x0 + n]
+            k = known[y0:y0 + n, x0:x0 + n]
+            regen = ~(box(k, blend) >= 0.999) if k.any() else np.ones((n, n), bool)
+            if not tp.exists():
+                ctx = np.where(k[..., None], canvas[y0:y0 + n, x0:x0 + n], inp)
+                cp = save_png(ctx, work / "in" / f"{tid}_canvas.png")
+                mp = save_png((regen * 255).astype(np.uint8), work / "in" / f"{tid}_mask.png")
+                cond = work / "cond" / f"{tid}.pt"
+                tries = []
+                best = None
+                dn = 1.0
+                for ai, so in enumerate(m["attempts"]):
+                    seed = cfg["seed"] + wi["index"] * 100 + so
+                    t = time.time()
+                    out = fetch(cfg, s.run(lambda: sample_graph(cfg, cond, up(cfg, cp), up(cfg, mp), seed, dn)))
+                    jobs.append(round(time.time() - t, 1))
+                    Image.fromarray(out).save(work / "raw" / f"{tid}_a{ai}.png")
+                    dx, dy = shift_px(Image.fromarray(inp), Image.fromarray(out))
+                    if wi["round"] == 0 and 2 <= max(abs(dx), abs(dy)) <= m["align_max_px"]:
+                        out = crop(out, int(dx), int(dy), n)  # move content back by (dx, dy)
+                    c = check(inp, out, cls[y0:y0 + n, x0:x0 + n], regen, cfg)
+                    tries.append({"attempt": ai, "seed": seed, "denoise": dn, "seconds": jobs[-1],
+                                  "shift": [dx, dy], **{k2: v for k2, v in c.items() if not k2.startswith("_")}})
+                    print(f"{tid} r{wi['round']} a{ai}: {jobs[-1]} s, {tries[-1]}", flush=True)
+                    if best is None or c["score"] < best[1]["score"]:
+                        best = (out, c, ai)
+                    if c["ok"]:
+                        break
+                out, c, ai = best
+                if not c["ok"] and c["_invented"].any():  # redraw only the made-up water, no-water prompt
+                    fm = (box(c["_invented"], m["fix_grow_px"]) > 0) & regen
+                    fp = save_png(out, work / "in" / f"{tid}_fix.png")
+                    fmp = save_png((fm * 255).astype(np.uint8), work / "in" / f"{tid}_fixmask.png")
+                    seed = cfg["seed"] + wi["index"] * 100 + m["fix_seed"]
+                    t = time.time()
+                    out2 = fetch(cfg, s.run(lambda: sample_graph(cfg, work / "cond" / f"{tid}_dry.pt", up(cfg, fp),
+                                                                 up(cfg, fmp), seed, 1.0)))
+                    jobs.append(round(time.time() - t, 1))
+                    Image.fromarray(out2).save(work / "raw" / f"{tid}_fix.png")
+                    c2 = check(inp, out2, cls[y0:y0 + n, x0:x0 + n], regen, cfg)
+                    tries.append({"attempt": "fix", "seed": seed, "seconds": jobs[-1],
+                                  **{k2: v for k2, v in c2.items() if not k2.startswith("_")}})
+                    print(f"{tid} fix: {tries[-1]}", flush=True)
+                    if c2["score"] < c["score"]:
+                        out, c, ai = out2, c2, "fix"
+                out, info = fix_water(inp, out, cls[y0:y0 + n, x0:x0 + n], regen, c["_invented"], cfg,
+                                      replace_invented=not c["ok"])
+                Image.fromarray(out).save(tp)
+                meta["tiles"][tid] = {**{k2: wi[k2] for k2 in ("x0", "y0", "round", "index", "water", "prompt")}, "chosen": ai,
+                                      "tries": tries, "fix": info}
+                meta_p.write_text(json.dumps(meta, indent=1), "utf-8")
+            paste(canvas, known, wi, np.asarray(Image.open(tp).convert("RGB")), regen, blend)
+
+        # "before": rounds 2-4 windows drawn alone (no context), for the seam numbers + naive mosaic
+        if m["measure_seams"]:
+            for wi in wins:
+                ip = work / "indep" / f"{wi['id']}.png"
+                if wi["round"] == 0 or ip.exists():
+                    continue
+                x0, y0 = wi["x0"], wi["y0"]
+                inp = src[y0:y0 + n, x0:x0 + n]
+                cp = save_png(inp, work / "in" / f"{wi['id']}_alone.png")
+                mp = save_png(np.full((n, n), 255, np.uint8), work / "in" / "full_mask.png")
+                seed = cfg["seed"] + wi["index"] * 100
+                t = time.time()
+                out = fetch(cfg, s.run(lambda: sample_graph(cfg, work / "cond" / f"{wi['id']}.pt", up(cfg, cp),
+                                                            up(cfg, mp), seed, 1.0)))
+                jobs.append(round(time.time() - t, 1))
+                print(f"alone {wi['id']}: {jobs[-1]} s", flush=True)
+                Image.fromarray(out).save(ip)
+    finally:
+        s.close()
+    if jobs:
+        meta["sample"] = {"jobs": len(jobs), "seconds": round(time.time() - t0, 1), "per_job_s": jobs,
+                          "median_job_s": float(np.median(jobs)), "comfy_start_s": s.starts, "crashes": s.crashes}
+        meta["run_seconds"] = round(time.time() - t_all, 1)
+
+    # seams: overlap mean diff /255 between neighbouring windows, alone vs with context
+    final = {wi["id"]: np.asarray(Image.open(work / "tiles" / f"{wi['id']}.png").convert("RGB")) for wi in wins}
+    alone = {wi["id"]: np.asarray(Image.open(work / ("raw" if wi["round"] == 0 else "indep") /
+                                             (f"{wi['id']}_a0.png" if wi["round"] == 0 else f"{wi['id']}.png"))
+                                  .convert("RGB")) for wi in wins
+             if (work / "indep" / f"{wi['id']}.png").exists() or wi["round"] == 0}
+    before, after = overlap_diffs(wins, alone), overlap_diffs(wins, final)
+    meta["seams"] = {"before_alone": before, "after_checkerboard": after,
+                     "before_mean": round(float(np.mean(before)), 2) if before else None,
+                     "after_mean": round(float(np.mean(after)), 2) if after else None}
+    meta["windows"] = wins
+    meta_p.write_text(json.dumps(meta, indent=1), "utf-8")
+    if len(alone) == len(wins):
+        Image.fromarray(naive_blend(wins, alone, h, w, m["min_overlap_px"] // 2)).save(work / "naive.png")
+
+    canvas = osm_water(canvas, cls, src, cfg)
+    tif = mos / f"{args.district}_AI.tif"
+    t = cfg["stitch"]["tiff"]
+    img = pyvips.Image.new_from_memory(canvas.tobytes(), w, h, 3, "uchar").copy(interpretation="srgb")
+    tmp = tif.with_suffix(".tmp.tif")
+    img.tiffsave(str(tmp), compression=t["compression"], tile=True, tile_width=t["tile_px"],
+                 tile_height=t["tile_px"], bigtiff=True)
+    tmp.replace(tif)
+    src_meta = json.loads((mos / f"{args.district}_{m['source_style']}.json").read_text("utf-8"))
+    (mos / f"{args.district}_AI.json").write_text(json.dumps(
+        {"style": "AI", "source": m["source_style"], "squares": src_meta["squares"],
+         "origin_px": src_meta["origin_px"], "size_px": [w, h], "windows": len(wins), "seams": meta["seams"]},
+        indent=1), "utf-8")
+    print(f"{tif.name}: {w}x{h}, seams before {meta['seams']['before_mean']} -> after {meta['seams']['after_mean']}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

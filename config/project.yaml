@@ -330,7 +330,7 @@ tiles:
 # overrides the port's style. host 127.0.0.1 = this PC only (0.0.0.0 = LAN, may trigger a firewall popup).
 viewer:
   host: "127.0.0.1"
-  ports: {G: 8002, GP: 8003, Z: 8004, Z3: 8006, Z4a: 8007, Z4b: 8008}   # B (8001) and Z2 (8005) hidden 2026-11-02 by owner; tiles kept in out/
+  ports: {G: 8002, GP: 8003, Z: 8004, Z3: 8006, Z4a: 8007, Z4b: 8008, AI: 8009}   # B (8001) and Z2 (8005) hidden 2026-11-02 by owner; tiles kept in out/
   styles:                        # label shown in the corner; tap it to switch style in place
     B0: "Before: photo ground"   # frozen pre-T36 PNGs (out/styled/B0)
     B1: "Before: no roof detail (T36)"   # frozen pre-T37 PNGs (out/styled/B1)
@@ -345,6 +345,7 @@ viewer:
     Z3: "Z3: Z colours, sharp"
     Z4a: "Z4a: Z + our outlines"
     Z4b: "Z4b: Z + outlines + tidy"
+    AI: "AI: Qwen redraw of Z4b"
   max_zoom_pixel_ratio: 4        # max zoom = 4 screen px per map px (pixelated, no smoothing)
   background: "#1b1b1b"
   credits: "Geobasisdaten © HVBG Hessen · Baumkataster: Stadt Frankfurt am Main, Grünflächenamt (dl-de/by-2.0) · © OpenStreetMap contributors (ODbL)"
@@ -1067,6 +1068,14 @@ ai_redraw:
     shadow side, neat regular rows of windows, roofs in slate grey and terracotta, trees as rounded dark-green
     cloud-like clusters with ink outlines, light grey streets with thin white lane markings, calm muted
     natural colours with a warm tone. No text, no labels.
+  prompt_dry: >-
+    Redraw this image as a detailed hand-drawn isometric city illustration with pen-and-ink linework.
+    Keep the exact same layout, camera angle, geometry and position of every building, street, square and tree.
+    Fine dark ink outlines on every building edge and roof ridge, flat soft-shaded faces with a lit side and a
+    shadow side, neat regular rows of windows, roofs in slate grey and terracotta, trees as rounded dark-green
+    cloud-like clusters with ink outlines, light grey streets and paved squares with thin white lane markings, calm muted
+    natural colours with a warm tone. There is no water in this image: no river, no pond, no lake, no fountain pool.
+    No text, no labels.
   variants:                     # name: [ref or null, denoise, prompt key]
     berlin_d100: [berlin, 1.0, prompt]
     berlin_d075: [berlin, 0.75, prompt]
@@ -1076,3 +1085,61 @@ ai_redraw:
     ink_d100: [null, 1.0, prompt_ink]
   edge_tol_px: 2                # faithfulness: input edges with an output edge within this many px
   edge_top_frac: 0.12           # strongest X of Sobel magnitude count as edges
+  modal:                        # T5E: same redraw on Modal cloud GPU (pipeline/modal_redraw.py), ComfyUI headless
+    app: "tf-redraw"
+    volume: "tf-qwen-weights"   # cached weights (~31 GB)
+    gpu: "L40S"                 # 48 GB: fp8 unet + text encoder fit. NOTE: every Modal GPU (even T4) needs a payment method
+    comfy_ref: "v0.43.0"        # same ComfyUI as local
+    torch_index: "https://download.pytorch.org/whl/cu128"
+    cpu: 4
+    memory_mb: 40960
+    gpu_timeout_s: 900          # hard stop per GPU container
+    download_timeout_s: 1800
+    scaledown_s: 2              # idle container dies fast
+    crops: [oldtown, park, river, south]
+    warmup_crop: oldtown_shift  # first (cold) job, not timed as warm
+    variant: ink_d100
+    weights:                    # ComfyUI models subfolder: [HF repo, file in repo]
+      diffusion_models: ["Comfy-Org/Qwen-Image-Edit", "split_files/diffusion_models/qwen_image_edit_2509_fp8_e4m3fn.safetensors"]
+      text_encoders: ["Comfy-Org/Qwen-Image", "split_files/text_encoders/qwen_2.5_vl_7b_fp8_scaled.safetensors"]
+      vae: ["Comfy-Org/Qwen-Image", "split_files/vae/qwen_image_vae.safetensors"]
+      loras: ["lightx2v/Qwen-Image-Lightning", "Qwen-Image-Edit-2509/Qwen-Image-Edit-2509-Lightning-4steps-V1.0-bf16.safetensors"]
+
+# T5D: AI map = Qwen redraw of a stitched district mosaic (pipeline/05b_ai_redraw.py -> out/mosaic/<d>_AI.tif).
+# Uses ai_redraw (models, prompt_ink, steps, shift). Two ComfyUI sessions: A = text encoder only (all tiles ->
+# conditioning .pt), B = diffusion model only (all tiles); both in one session crash on 16 GB RAM.
+ai_map:
+  source_style: Z4b             # mosaic redrawn
+  class_style: B                # same pixel space; its flat OSM colours give water masks
+  workdir: "E:/tiny-frankfurt-work/ai"   # tiles, conditioning, logs (big for a whole city; C: is full)
+  encode_workflow: "comfy/qwen_edit_encode.json"
+  sample_workflow: "comfy/qwen_edit_inpaint.json"
+  custom_node: "comfy/custom_nodes/tf_cond_io.py"   # copied into ComfyUI/custom_nodes
+  comfy_args: ["--disable-pinned-memory"]
+  one_session: true             # encode all windows, POST /free, then diffuse all in the same ComfyUI
+  prompt: prompt_ink            # key in ai_redraw
+  window_px: 1024
+  min_overlap_px: 224           # windows spread evenly over the mosaic, overlap >= this
+  rounds: [[0, 0], [1, 0], [0, 1], [1, 1]]   # Berlin-style checkerboard: (col % 2, row % 2) per round
+  blend_px: 24                  # regenerate this far into already drawn context, feather the paste over it
+  pre_shift_px: [-4, 1]         # Qwen moves content ~(+4, -1) px: feed the reference moved back (T5C)
+  align_max_px: 12              # round-1 tiles: undo any left-over shift up to this
+  attempts: [0, 1, 2]           # seed offsets (denoise 1.0) until a window passes the checks (0.9 tested: pale, washed out)
+  dry_water_max: 0.005          # window with less OSM water than this: prompt_dry (the "river" word makes it invent ponds)
+  fix_seed: 50                  # still invented water: redraw only those blobs with prompt_dry, this seed offset
+  fix_grow_px: 24
+  checks:
+    water_out: {b_minus_r: 25, b_minus_g: 0, density_r: 15, density: 0.7}   # blue-ish dense areas in AI output
+    water_in: {b_minus_r: 60, b_minus_g: 25, density_r: 7, density: 0.6}    # B's flat water colours
+    water_tol_px: 24            # AI water this close to OSM water is fine
+    invented_water_max: 0.01    # of regenerated px
+    edge_block_px: 64
+    edge_block_min: 0.08        # input edge density for a block to count
+    edge_block_recall: 0.3      # block "lost" when output keeps fewer input edges
+    lost_blocks_max: 0.12
+  water_rgb: [92, 112, 126]     # AI water mean colour (T5C ink river); every tile's water is shifted to it
+  water_final: {erode_px: 2, feather_px: 2, texture: 0.35, texture_max: 8, src_rgb: [50, 60, 73], near_px: 48}   # last pass, whole mosaic; src_rgb = Z4b water
+  water_fill_density: 0.5       # OSM water painted over as land (dense) -> water_rgb
+  measure_seams: true           # also draw rounds 2-4 tiles without context (= "before" overlap diff)
+  preview_px: 640               # qa_t5d_ai_map.py: crop size of each preview spot
+  preview_spots: {oldtown: [1500, 350], river: [2600, 900], south: [3200, 1700]}   # top-left, mosaic px
