@@ -4,15 +4,16 @@ Status: `todo` | `doing` | `done` | `blocked`. Who: `AI` = Claude, `H` = owner.
 Numbering (owner request 2026-11-02): plain numbers #1, #2, … in the order they happen. New tasks get the next free number. Finished tasks stay where they are, marked `done`. Old IDs (T01…T5M) are kept below as history, because commits and code comments use them.
 
 - #1 `doing` AI — Detail audit: zoom through the pilot (AIC3 + Z4b) vs Google Earth Frankfurt; picture list of missing / wrong / OK details (rooftops, street markings, tram tracks, footpaths, bike lanes, crossings, lamps, benches, Litfaßsäulen, bridges incl. Eiserner Steg truss + love locks, Holbeinsteg cables, bridge supports, ships, quays, fountains, Schrebergärten, landmarks). deps: —
-- #2 `todo` H — Owner picks which details to add. deps: #1
-- #3 `todo` AI — Build the picked details into Z4b (OSM + our 3D objects, reuse B street details) so the AI redraw draws them; regenerate AI + AIC3 for the pilot. deps: #2
+- #2 `done` H — Owner picks which details to add. deps: #1
+  - Note: owner said yes to all top 8 + extras (Paulskirche dome, bike lanes, U-Bahn signs) on 2026-11-02.
+- #3 `doing` AI — Build the picked details into Z4b (OSM + our 3D objects, reuse B street details) so the AI redraw draws them; regenerate AI + AIC3 for the pilot. deps: #2
 - #4 `todo` AI — Add 2–3 skyline squares (banking towers) to the test area; full chain incl. AIC3. deps: #3
 - #5 `todo` H — Owner approves LoRA example pairs. deps: #3
 - #6 `todo` AI — Train style LoRA on Modal; redraw the test area with it. deps: #5
 - #7 `todo` H — Owner compares LoRA vs AIC3. deps: #6
 - #8 `done` H — Raise Google "3D Tiles renderer requests per day" quota to 500k; root cap stays 30/day.
   - Note: done 2026-11-02; $1 budget alert. Per Google docs only root requests are billed (1,000/month free).
-- #9 `todo` AI — Animated street life + water in the viewer (overlay, not baked): cars on roads, trams on tracks, boats on the Main, people, moving river streaks; build on the test area so it scales to the city (was T54). deps: —
+- #9 `doing` AI — Animated street life + water in the viewer (overlay, not baked): cars on roads, trams on tracks, boats on the Main, people, moving river streaks; build on the test area so it scales to the city (was T54). deps: —
 - #10 `todo` AI — City centre (~45 squares): data, render, Google, Z4b, AI redraw on Modal, AIC3, stitch, tile. deps: #4, #7
 - #11 `todo` AI — Seam check sheet for the whole area (was T53). deps: #10
 - #12 `todo` AI — `pipeline/08_deploy.py` (wrangler: R2 + Pages) (was T60). deps: #10
