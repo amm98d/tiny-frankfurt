@@ -132,6 +132,10 @@ Status: `todo` | `doing` | `done` | `blocked`. Who: `AI` = Claude, `H` = owner.
 - T5I `todo` AI — Train style LoRA on Modal (example pairs from best AI outputs; owner approves pairs first). deps: T5E, T5H
 - T5J `todo` AI — Pilot AI map again with the LoRA; owner compares. deps: T5I
 - T5K `todo` AI — Full-city run (data, render, Z4b, AI redraw on PC + Modal, stitch, tile). deps: T5J
+- T5L `done` AI — Style `AIC` "AI-C: AI sharpness + Z4b colours": AI map's lines/detail recoloured with Z4b's colours (owner: AI too white, Z4b/G feel like Frankfurt). No new AI run. deps: T5D
+  - `pipeline/05c_ai_recolour.py --district pilot` (config `ai_recolour`, ~26 s) -> `out/mosaic/pilot_AIC.tif` + `pilot_AIC2.tif` (a bit more vivid) -> `06_tile.py`; ports 8010 / 8011. Preview `out/qa/aic_preview_pilot.png` (Z4b | AI | AIC | AIC2, 2x nearest).
+  - Method (picked from 3 on crops): AI image cut into flat-colour regions (quantized Oklab + pyvips labelregions); each region gets Z4b's median colour, AI's lightness detail on top; small regions (lines, windows) take neighbours' colour; AI water kept. Lab high-pass and guided filter gave colour smears + dark halos at the river.
+  - Gotchas: Z4b's red bike lanes / odd patches show as red streaks on some streets; trees take Z4b's brighter greens.
 
 ## M6 Deploy — on hold (DECISIONS D9)
 - T60 `todo` AI — `pipeline/08_deploy.py` (wrangler: R2 upload + Pages). deps: T52

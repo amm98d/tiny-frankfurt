@@ -330,7 +330,7 @@ tiles:
 # overrides the port's style. host 127.0.0.1 = this PC only (0.0.0.0 = LAN, may trigger a firewall popup).
 viewer:
   host: "127.0.0.1"
-  ports: {G: 8002, Z4b: 8008, AI: 8009}   # owner 2026-11-02 kept G, Z4b, AI; others hidden (tiles kept in out/)
+  ports: {G: 8002, Z4b: 8008, AI: 8009, AIC: 8010, AIC2: 8011}   # owner 2026-11-02 kept G, Z4b, AI; others hidden (tiles kept in out/)
   styles:                        # label shown in the corner; tap it to switch style in place
     B0: "Before: photo ground"   # frozen pre-T36 PNGs (out/styled/B0)
     B1: "Before: no roof detail (T36)"   # frozen pre-T37 PNGs (out/styled/B1)
@@ -346,6 +346,8 @@ viewer:
     Z4a: "Z4a: Z + our outlines"
     Z4b: "Z4b: Z + outlines + tidy"
     AI: "AI: Qwen redraw of Z4b"
+    AIC: "AI-C: AI sharpness + Z4b colours"
+    AIC2: "AI-C2: AI-C, a bit more vivid"
   max_zoom_pixel_ratio: 4        # max zoom = 4 screen px per map px (pixelated, no smoothing)
   background: "#1b1b1b"
   credits: "Geobasisdaten © HVBG Hessen · Baumkataster: Stadt Frankfurt am Main, Grünflächenamt (dl-de/by-2.0) · © OpenStreetMap contributors (ODbL)"
@@ -1143,3 +1145,20 @@ ai_map:
   measure_seams: true           # also draw rounds 2-4 tiles without context (= "before" overlap diff)
   preview_px: 640               # qa_t5d_ai_map.py: crop size of each preview spot
   preview_spots: {oldtown: [1500, 350], river: [2600, 900], south: [3200, 1700]}   # top-left, mosaic px
+
+# T5L: AI-C = AI map's lines/detail + Z4b's colours (pipeline/05c_ai_recolour.py, no new AI generation).
+# Regions = connected areas of the quantized AI image (Oklab); each gets Z4b's median colour, AI's
+# lightness detail on top. Owner: AI was "too white, all the same"; Z4b/G have the Frankfurt colours.
+ai_recolour:
+  source_style: Z4b
+  quant: {L: 0.06, ab: 0.03}    # Oklab bin size for the AI regions
+  min_px: 60                    # smaller regions (lines, windows, specks) take nearby big regions' colour
+  min_land: 0.5                 # region needs >= this share of non-water Z4b px (else filled from neighbours)
+  fill_r: 8                     # box radius for that fill
+  water: {tol: 22, density_r: 6, density: 0.6, grow_px: 1, feather_px: 1}   # AI px near ai_map.water_rgb keep the AI pixels
+  variants:                     # lift = Oklab L added, chroma = Z4b a/b scale, k_ab = AI a/b detail kept
+    AIC: {lift: 0.0, chroma: 1.0, k_ab: 0.3, ab_max: 0.03, detail_lo: -0.7, detail_hi: 0.12, l_max: 0.99}
+    AIC2: {lift: 0.02, chroma: 1.2, k_ab: 0.3, ab_max: 0.03, detail_lo: -0.7, detail_hi: 0.12, l_max: 0.99}   # a bit more vivid
+  preview_px: 300
+  preview_scale: 2              # nearest upscale
+  preview_spots: {oldtown: [1650, 400], river: [2650, 950], south: [3200, 1700], park_river: [900, 1300]}
