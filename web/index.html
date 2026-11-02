@@ -6,31 +6,45 @@
 <title>tiny.frankfurt</title>
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #1b1b1b; font-family: system-ui, sans-serif; }
+  /* #2: self-hosted pixel fonts (OFL, web/vendor/fonts) */
+  @font-face { font-family: "Pixelify Sans"; src: url(vendor/fonts/pixelify-sans.woff2) format("woff2"); font-weight: 400 700; font-display: swap; }
+  @font-face { font-family: "Silkscreen"; src: url(vendor/fonts/silkscreen-400.woff2) format("woff2"); font-weight: 400; font-display: swap; }
+  @font-face { font-family: "Silkscreen"; src: url(vendor/fonts/silkscreen-700.woff2) format("woff2"); font-weight: 700; font-display: swap; }
   #map { position: fixed; inset: 0; }
-  #label { position: fixed; top: max(8px, env(safe-area-inset-top)); left: 8px; z-index: 5; padding: 6px 10px;
-           border: 0; border-radius: 6px; background: rgba(0,0,0,.6); color: #fff; font-size: 14px; cursor: pointer; }
-  #life { position: fixed; top: calc(max(8px, env(safe-area-inset-top)) + 38px); left: 8px; z-index: 5; padding: 5px 10px;
-          border: 0; border-radius: 6px; background: rgba(0,0,0,.6); color: #fff; font-size: 13px; cursor: pointer; display: none; }
+  #tools { position: fixed; top: max(8px, env(safe-area-inset-top)); left: 8px; z-index: 5; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+  #tools button { padding: 3px 8px 4px; border: 2px solid #20232b; border-radius: 0; background: #f6f0df; color: #20232b; box-shadow: 2px 2px 0 rgba(20,22,28,.55);
+                  font: 13px/1.15 "Pixelify Sans", ui-monospace, monospace; cursor: pointer; }
+  #tools button:active { transform: translate(2px, 2px); box-shadow: none; }
+  #life, #labelsBtn { display: none; }
   #credits { position: fixed; right: 4px; bottom: max(2px, env(safe-area-inset-bottom)); z-index: 5; max-width: 90vw;
-             padding: 2px 6px; border-radius: 4px; background: rgba(0,0,0,.45); color: #ddd; font-size: 10px; text-align: right; }
+             padding: 2px 6px; border-radius: 0; background: rgba(32,35,43,.6); color: #eee; font-size: 10px; text-align: right; }
+  @media (max-width: 600px) { #tools button { font-size: 11px; padding: 2px 6px 3px; } }
 </style>
 </head>
 <body>
 <div id="map"></div>
+<link rel="preload" href="vendor/fonts/pixelify-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="vendor/fonts/silkscreen-400.woff2" as="font" type="font/woff2" crossorigin>
+<div id="tools">
 <button id="label" title="tap: switch style"></button>
 <button id="life" title="tap: animated street life on/off"></button>
+<button id="labelsBtn" title="tap: map labels on/off"></button>
+</div>
 <div id="credits"></div>
 <script src="vendor/openseadragon.min.js"></script>
 <script src="life.js"></script>
+<script src="labels.js"></script>
+<script src="progress.js"></script>
 <script>
-// config.json comes from pipeline/07_serve.py (style of this port, labels, district, credits).
+// config.json comes from pipeline/07_serve.py (style of this port, labels, district, credits) or is a static file
+// written by pipeline/08_deploy.py (public site: cfg.dzi = per-style DZI URL, cfg.cross_origin = tiles on another host).
 // ?style=B / ?style=F overrides the port's style. Tapping the label switches style, keeping the view.
 (async () => {
   const cfg = await (await fetch("config.json")).json();
   const names = cfg.cycle || Object.keys(cfg.styles);  // tap cycles through the served styles only
   const params = new URLSearchParams(location.search);
   let style = Object.keys(cfg.styles).includes(params.get("style")) ? params.get("style") : cfg.style;
-  const dzi = s => `tiles/${cfg.district}_${s}/${cfg.district}_${s}.dzi`;
+  const dzi = s => (cfg.dzi || {})[s] || `tiles/${cfg.district}_${s}/${cfg.district}_${s}.dzi`;
   const label = document.getElementById("label");
   document.getElementById("credits").textContent = cfg.credits;
   document.body.style.background = cfg.background;
@@ -39,6 +53,7 @@
     element: document.getElementById("map"),
     tileSources: dzi(style),
     prefixUrl: "",
+    ...(cfg.cross_origin ? { crossOriginPolicy: "Anonymous" } : {}),
     showNavigationControl: false,
     imageSmoothingEnabled: false,       // pixel art: nearest neighbour when zoomed past 1:1
     maxZoomPixelRatio: cfg.max_zoom_pixel_ratio,
@@ -56,6 +71,7 @@
   });
   const show = () => { label.textContent = cfg.styles[style] + "  ⇄"; document.title = "tiny.frankfurt · " + style; };
   show();
+  if (names.length < 2) label.style.display = "none";   // one public style: nothing to switch
   label.onclick = () => {
     style = names[(names.indexOf(style) + 1) % names.length];
     const bounds = viewer.viewport.getBounds();
@@ -65,6 +81,20 @@
     history.replaceState(null, "", "?" + params);
     show();
   };
+
+  // #2 labels + #3 progress (web/labels.js, web/progress.js; data from pipeline/10_poi.py + 11_progress.py, text from
+  // config ui). Not awaited: the map and life do not wait for them. ?labels=0 starts labels off; choice is remembered.
+  const uiBase = `tiles/${cfg.district}_ui`;
+  fetch(`${uiBase}/progress.json`).then(r => r.ok ? r.json() : Promise.reject(r.status))
+    .then(d => { window.tinyProgress = TinyProgress.init(d, viewer); }).catch(e => console.warn("no progress:", e));
+  fetch(`${uiBase}/poi.json`).then(r => r.ok ? r.json() : Promise.reject(r.status)).then(d => {
+    const labels = window.tinyLabels = TinyLabels.init(d, viewer);
+    const btn = document.getElementById("labelsBtn"), B = d.ui.button;
+    const apply = v => { labels.set(v); btn.textContent = B[v ? 0 : 1]; localStorage.setItem("tf_labels", v ? "1" : "0"); };
+    btn.onclick = () => apply(!labels.on);
+    btn.style.display = "block";
+    apply((params.get("labels") ?? localStorage.getItem("tf_labels") ?? "1") !== "0");
+  }).catch(e => console.warn("no labels:", e));
 
   // #9 street life overlay (web/life.js, data from pipeline/09_life.py). ?life=0 starts it off; choice is remembered.
   const lifeBtn = document.getElementById("life");

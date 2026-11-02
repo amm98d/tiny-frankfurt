@@ -427,6 +427,12 @@ districts:
   pilot:                  # 2x2 squares around Römer/Paulskirche (Römer ~ 477269, 5550976)
     bbox: [476700, 5550000, 478100, 5551400]   # cols 21-22, rows 15-16
     landmark: [477269, 5550976]                # Römer, marked in QA previews
+  test:                   # #1: pilot + skyline column west of it (banking towers: Commerzbank, Main Tower, Omniturm,
+                          # FOUR, Taunusturm, Trianon, Westend Tower, Opernturm). x20_y17 only for the tower tops (crop
+                          # keeps the pilot's full height; the mosaic stays one rectangle 6551 x 2594 px).
+    squares: [x20_y15, x21_y15, x22_y15, x20_y16, x21_y16, x22_y16, x20_y17]
+    landmark: [477269, 5550976]
+    ai_base: pilot        # 05b: reuse the pilot's AI windows as fixed context, only draw the new area
 
 # T1 + docs/DATA_SOURCES.md: Hessen open data download.
 fetch:
@@ -1091,7 +1097,7 @@ google:
   root_url: "https://tile.googleapis.com/v1/3dtiles/root.json"
   cache_dir: "data/google"
   out_dir: "out/google"
-  limits: {root_per_run: 3, tile_per_run: 8000, root_per_day: 30, tile_per_day: 20000, day_reserve: {root: 2, tile: 500}}
+  limits: {root_per_run: 3, tile_per_run: 20000, root_per_day: 30, tile_per_day: 500000, day_reserve: {root: 2, tile: 5000}}   # #1: owner raised renderer quota to 500k/day (2026-11-02)
   timeout_s: 60
   workers: 8
   max_geometric_error_m: 1.0     # select tiles whose geometricError <= this, else the finest leaf (Frankfurt leaves: 2.006 m)
@@ -1345,3 +1351,133 @@ life:
     wake: {len_m: 60, spread: 0.3, foam_m: 4, line_m: 0.7, colour: "#f2f5f7", colour2: "#b9d2e2"}   # #16 solid: near half colour, far half colour2   # white V behind boats (spread = sideways m per m back)
     glint: {kmh: 3.0, len_m: [1.2, 4.0], wid_m: 0.5, life_s: [2.5, 6.0], colour: "#ffffff", colour2: "#bcd6e6", show: [0.72, 0.4]}   # #16 solid 2-tone: core colour while sin(age) > show[0], colour2 > show[1], else off
     shimmer: {kmh: 2.0, len_m: [40, 130], wid_m: 1.6, life_s: [9, 18], alpha: 0.12, colour: "#d6e2ec"}
+
+# #4: public static site on Cloudflare (pipeline/08_deploy.py, docs/DEPLOY.md, DECISIONS T24).
+# site/ = web/ + static config.json + public style pyramids + data dirs out/tiles/<district>_<x> (x not a style).
+deploy:
+  site: "out/site"              # built static folder (Cloudflare Pages uploads this)
+  styles: [AIC3]                # public styles, first = default; others stay local only
+  tiles_host: "pages"           # pages = tiles inside site/ | r2 = style pyramids in the R2 bucket (big areas)
+  pages_project: "tinyfrankfurt"   # <project>.pages.dev; custom domain tinyfrankfurt.de set in the dashboard
+  pages_branch: "main"          # production branch
+  pages_max_files: 20000        # Cloudflare Pages free: files per deployment
+  pages_max_file_mib: 25        # Cloudflare Pages: max size of one file
+  pages_warn_frac: 0.8          # warn (switch to r2) above this share of pages_max_files
+  r2_bucket: "tinyfrankfurt-tiles"
+  r2_public_url: "https://tiles.tinyfrankfurt.de"   # bucket custom domain (dashboard, docs/DEPLOY.md)
+  r2_workers: 8                 # parallel `wrangler r2 object put` calls
+  cors_origins: ["https://tinyfrankfurt.de", "https://www.tinyfrankfurt.de", "https://tinyfrankfurt.pages.dev"]
+  hash_len: 8                   # style pyramid dirs get a content hash (<d>_<s>-<hash>) -> safe to cache forever
+  cache_tiles: "public, max-age=31536000, immutable"   # hashed pyramids; HTML/config/data keep the Pages default (revalidate)
+  skip_files: ["vips-properties.xml"]                  # dzsave metadata, viewer never loads it
+  node_dir: "%LOCALAPPDATA%/Programs/nodejs"           # portable Node (no admin); else node on PATH
+  wrangler_dir: "%LOCALAPPDATA%/Programs/wrangler"     # `npm install --prefix <this> wrangler@4`; else wrangler/npx on PATH
+
+# #2 points of interest: map labels (pipeline/10_poi.py -> out/tiles/<district>_ui/poi.json, drawn by web/labels.js).
+# Positions use 09_life's projection (mosaic px). Buildings are anchored at their top, found in the depth (highest z
+# where the depth agrees with the footprint lifted to z). Only things really drawn on this district's map get a label.
+poi:
+  # Overpass query (cached, file prefix "poi", same area as 01_fetch_data): named sights, bridges, stations, quarters.
+  query: >-
+    [out:json][timeout:240];
+    (
+    nwr["tourism"~"^(attraction|museum|gallery|viewpoint)$"]["name"]({bbox});
+    nwr["historic"]["name"]({bbox});
+    nwr["building"]["name"]["wikidata"]({bbox});
+    nwr["amenity"~"^(place_of_worship|theatre|townhall|arts_centre|marketplace)$"]["name"]({bbox});
+    way["man_made"="bridge"]["name"]({bbox});
+    way["bridge"]["name"]["highway"]({bbox});
+    nwr["railway"="station"]["name"]({bbox});
+    nwr["place"~"^(suburb|quarter|neighbourhood|square)$"]["name"]({bbox});
+    rel["boundary"="administrative"]["admin_level"="10"]({bbox});
+    );
+    out body geom;
+  wikidata_api: "https://www.wikidata.org/w/api.php"   # short English description + enwiki link for OSM extras (cache: data/raw/osm/wikidata.json)
+  sample_m: 1.5                 # footprint sample grid for the roof-top search
+  z_step_m: 1.0                 # roof-top search step ...
+  z_max_m: 300                  # ... up to this height
+  z_tol_m: 2.0                  # depth must agree within this
+  min_hits: 4                   # samples that must agree at the top (also = "is really drawn")
+  min_hit_share: 0.02           # ... and at least this share of the footprint samples (no chance hits)
+  dedupe_px: 30                 # OSM extras this close (mosaic px) to a better label are dropped (tower of a church, ...)
+  min_desc_words: 3             # shorter Wikidata descriptions ("Building.") are not shown
+  min_drawn_m: 4                # building top lower than this = not in the render (outside the squares) -> no label
+  bridge_z: [0, 20]             # deck height search range for bridges (m)
+  edge_px: 40                   # labels closer than this to the map edge (mosaic px) are dropped
+  district_levels: ["10"]       # OSM admin_level of the city quarters (Stadtteile) used as district labels
+  district_min_share: 0.10      # a quarter needs this share of the visible map ground to get a label
+  extras:                       # OSM sights not in the curated list: need a wikidata tag + one of these tags, or a tower
+    max: 30
+    min_height_m: 100
+    tags: {tourism: [attraction, museum, gallery], historic: [building, monument, church, castle, tower, city_gate, memorial], amenity: [place_of_worship, theatre]}
+  # Curated must-haves, in rank order (rank 1 first). match = regex on the OSM name; label = shown name (default = OSM name).
+  # at = [E, N, z_m] (EPSG:25832) overrides the OSM position; desc = 1-2 short English lines; wiki = English Wikipedia title.
+  curated:
+    - {match: "^Römer$", label: "Römer", wiki: "Römer (Frankfurt)", desc: "City hall since 1405: three gabled houses on the Römerberg square."}
+    - {match: "^Kaiserdom", label: "Dom", wiki: "Frankfurt Cathedral", desc: "Imperial cathedral where German kings were elected and crowned. Its 95 m tower tops the old town."}
+    - {match: "^Paulskirche$", wiki: "St. Paul's Church, Frankfurt", desc: "Seat of Germany's first freely elected parliament (1848-49)."}
+    - {match: "^Eiserner Steg$", wiki: "Eiserner Steg", desc: "Iron footbridge over the Main from 1869, covered in love locks."}
+    - {match: "^Alte Brücke$", wiki: "Alte Brücke (Frankfurt)", desc: "Bridge on the oldest crossing of the Main, used since the 1200s."}
+    - {match: "^Main Tower$", wiki: "Main Tower", desc: "200 m office tower with a public viewing deck on top."}
+    - {match: "^Commerzbank Tower$", wiki: "Commerzbank Tower", desc: "259 m: the tallest building in Germany (1997), with sky gardens inside."}
+    - {match: "^Städel", label: "Städel", wiki: "Städel", desc: "Art museum on the Museumsufer: 700 years of European painting."}
+    - {match: "^(Frankfurt \\(Main\\) )?Hauptbahnhof$", label: "Hauptbahnhof", wiki: "Frankfurt Central Station", desc: "Central station of 1888, one of Europe's busiest."}
+    - {match: "^Opernturm$", wiki: "Opernturm", desc: "170 m office tower next to the Alte Oper (2009)."}
+    - {match: "^Alte Oper$", wiki: "Alte Oper", desc: "Opera house of 1880, burnt out in 1944, reopened as a concert hall in 1981."}
+    - {match: "^(Europäische Zentralbank|EZB)", label: "European Central Bank", wiki: "Seat of the European Central Bank", desc: "ECB headquarters: a 185 m twin tower on the old market hall (2014)."}
+    - {match: "^Hauptwache$", wiki: "Hauptwache", desc: "Baroque guardhouse of 1730 on the city's busiest square, now a café."}
+    - {match: "^Historisches Museum", label: "Historisches Museum", wiki: "Historical Museum, Frankfurt", desc: "The city's history museum, by the river next to the Römer."}
+    - {match: "^Schirn", label: "Schirn", wiki: "Schirn Kunsthalle Frankfurt", desc: "Exhibition hall for modern and contemporary art (1986)."}
+    - {match: "^Alte Nikolaikirche$", wiki: "Old St. Nicholas Church", desc: "Gothic church on the Römerberg, once the council's own chapel."}
+    - {match: "^Kleinmarkthalle$", wiki: "Kleinmarkthalle", desc: "Covered food market from 1954, about 60 stalls."}
+    - {match: "^Goethe-Haus", label: "Goethe-Haus", wiki: "Goethe House", desc: "Birthplace of Johann Wolfgang von Goethe (1749), rebuilt after the war."}
+    - {match: "^Holbeinsteg$", wiki: "Holbeinsteg", desc: "Suspension footbridge of 1990 between the Städel and the city."}
+    - {match: "^Liebieghaus", label: "Liebieghaus", wiki: "Liebieghaus", desc: "Sculpture museum in an 1890s villa on the Museumsufer."}
+    - {match: "^Museum Angewandte Kunst$", wiki: "Museum Angewandte Kunst", desc: "Museum of applied arts: design, books and crafts."}
+    - {match: "^(Deutsches Filmmuseum|DFF)", label: "Filmmuseum", wiki: "Deutsches Filmmuseum", desc: "German film museum and cinema on the Museumsufer."}
+    - {match: "^Museum für Kommunikation", label: "Museum für Kommunikation", wiki: "Museum für Kommunikation Frankfurt", desc: "Museum of post, phones and media."}
+    - {match: "^Deutsches Architekturmuseum", label: "Architekturmuseum", wiki: "Deutsches Architekturmuseum", desc: "German architecture museum: a house built inside a house."}
+    - {match: "^Jüdisches Museum", label: "Jüdisches Museum", wiki: "Jewish Museum Frankfurt", desc: "Jewish life in Frankfurt, in the Rothschild palace."}
+    - {match: "^(MMK|Museum für Moderne Kunst)", label: "MMK", wiki: "Museum für Moderne Kunst", desc: "Modern art museum, nicknamed the 'slice of cake' for its shape."}
+    - {match: "^Untermainbrücke$", wiki: "Untermainbrücke", desc: "Road bridge of 1874 between the city and Sachsenhausen."}
+    - {match: "^Dreikönigskirche$", wiki: "Dreikönigskirche", desc: "Gothic revival church on the Sachsenhausen bank of the Main."}
+    - {match: "^Eschenheimer Turm$", wiki: "Eschenheimer Turm", desc: "Gate tower of 1428 from the old city wall."}
+    - {match: "^Börse$", label: "Börse", wiki: "Frankfurt Stock Exchange", desc: "Stock exchange building of 1879, with the bull and bear outside."}
+    - {match: "^Silberturm$", wiki: "Silberturm", desc: "166 m silver tower from 1978, once the tallest in Germany."}
+    - {match: "^Messeturm$", wiki: "Messeturm", desc: "257 m 'pencil' tower at the trade fair (1991)."}
+  district_names: {"Sachsenhausen Nord": "Sachsenhausen", "Sachsenhausen Süd": "Sachsenhausen", "Westend Süd": "Westend", "Westend Nord": "Westend", "Nordend West": "Nordend", "Nordend Ost": "Nordend"}   # OSM quarter -> shown name ("" = hide)
+
+# #3 progress: how much of Frankfurt is done (pipeline/11_progress.py -> out/tiles/<district>_ui/progress.json).
+progress:
+  # City boundary (OSM relation 62400 = Frankfurt am Main, admin_level 6; by id = cheap query; cached once as
+  # data/raw/osm/boundary_city.json). Y = grid squares touching it.
+  boundary_query: >-
+    [out:json][timeout:120];
+    rel(62400);
+    out body geom;
+  min_share: 0.02               # a square counts when at least this share of it lies inside the city
+  simplify_m: 30                # boundary outline tolerance (viewer)
+  done_districts: []            # extra finished districts (besides the served one) counted as done
+
+# #2 + #3 viewer UI (web/labels.js, web/progress.js). All shown text lives here (copied into poi.json / progress.json).
+ui:
+  fonts: {label: "Pixelify Sans", district: "Silkscreen"}   # self-hosted in web/vendor/fonts (OFL)
+  colours: {paper: "#f6f0df", ink: "#20232b", muted: "#6b6a66", pin: "#d8452f", district: "#fffaf0"}
+  labels:
+    button: ["labels: on", "labels: off"]   # [on, off] (a list: YAML reads on/off keys as true/false)
+    default_count: 8            # landmark labels at the default (whole-map) view ...
+    grow_power: 1.5             # ... x (zoom / default zoom) ^ power when zoomed in
+    district_max_scale: 1.0     # district names hide above this zoom (screen px per map px)
+    pad_px: 3                   # min gap between labels (CSS px)
+    phone_px: 600               # viewport narrower than this = phone sizes
+    size_px: {landmark: 14, district: 16, landmark_phone: 11, district_phone: 8}
+    card: {wiki: "Wikipedia", zoom: "Zoom in", close: "Close", wiki_base: "https://en.wikipedia.org/wiki/", zoom_to: 1.5}
+  progress:
+    line: "{done} of {total} squares · {pct} %"
+    sub: "Frankfurt, square by square. More coming soon."
+    soon: "coming soon"
+    colours: {bg: "#e6dfcc", grid: "#c4baa2", soon: "#9d937b", done: "#d8452f", todo: "#cdc3ab", city: "#8a806a"}
+    halo_px: 26                 # soft fade from the map edge into the paper (CSS px)
+    cell_px: 2                  # mini-outline: CSS px per square (desktop; phone = cell_px_phone)
+    cell_px_phone: 2
+    soon_min_scale: 0.03        # dashed "coming soon" squares beyond the map edge from this zoom on

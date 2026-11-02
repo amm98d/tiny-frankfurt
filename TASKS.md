@@ -5,9 +5,15 @@ Numbering (owner request 2026-11-02): plain numbers #1, #2, … in the order the
 Order agreed with owner 2026-11-02 (claim-first plan): launch + tiny-world listing right after skyline, labels and progress bar, because someone else owns tiny-frankfurt.de; the other features follow as updates to the live site. Owner domain: tinyfrankfurt.de.
 
 - #1 `doing` AI — Add 2–3 skyline squares (banking towers) to the test area; full chain incl. AIC3.
-- #2 `doing` AI — Points of interest: labels for landmarks/districts on the map + clickable info (OSM/Wikidata).
-- #3 `doing` AI — Progress bar for the early launch ("X of Y squares done", unfinished areas shown as coming soon).
-- #4 `doing` AI — `pipeline/08_deploy.py` (wrangler: R2 + Pages) (was T60).
+- #2 `done` AI — Points of interest: labels for landmarks/districts on the map + clickable info (OSM/Wikidata).
+  - Note: `pipeline/10_poi.py --district <d>` -> `out/tiles/<d>_ui/poi.json` (cached Overpass `poi_*.json` + Wikidata cache; curated must-haves in config `poi.curated`, rank order + short English text; OSM extras with wikidata after them). Anchor = visible building top found in the depth (also proves it is drawn), bridges on the deck, quarters (admin_level 10) at their visible label point. Viewer `web/labels.js`: pixel chips + pointer, quarter names, top 8 at default, more when zoomed, no overlaps, tap = card (text, zoom in, Wikipedia), button "labels: on/off" (`?labels=0`). Pilot: 22 curated + 26 extras + 3 quarters.
+  - Fonts self-hosted: Pixelify Sans + Silkscreen (OFL, `web/vendor/fonts/`). QA: `out/qa/ui_v1_default.png`, `out/qa/ui_v1_card.png` (shots + `sheet.py` in `out/qa/ui_v1/`). New district: run 10 + 11 after 05_stitch.
+- #3 `done` AI — Progress bar for the early launch ("X of Y squares done", unfinished areas shown as coming soon).
+  - Note: `pipeline/11_progress.py --district <d>` -> `out/tiles/<d>_ui/progress.json`: Y = 584 squares touching the city boundary (OSM rel 62400, cached `boundary_city.json`), X = squares of the served district (+ `progress.done_districts`); pilot "4 of 584 · 0.7 %". `web/progress.js`: chip top right with a mini outline of Frankfurt (done squares red), paper background with dashed "coming soon" squares + city line in the map projection, soft fade at the map edge. Text/colours in config `ui`. Perf: labels + background ~0.1 ms per view change, life unchanged.
+- #4 `done` AI — `pipeline/08_deploy.py` (wrangler: R2 + Pages) (was T60).
+  - `pipeline/08_deploy.py --district pilot [--dry-run]` -> `out/site/` (web/ + static config.json + AIC3 tiles in hashed dir + all non-style `out/tiles/<d>_*` data dirs, e.g. life, ui) -> `wrangler pages deploy`; `deploy.tiles_host: r2` = tiles to R2 bucket (CORS + immutable). Config `deploy`, guide `docs/DEPLOY.md`, DECISIONS T24.
+  - Portable Node 26 + wrangler 4 in `%LOCALAPPDATA%/Programs/{nodejs,wrangler}`. Not logged in -> script prints owner steps, exit 2. Dry run pilot: 324 files, 5.9 MiB; checked with plain http.server + headless Edge (`out/qa/deploy_site.png`). No `test` district yet.
+  - Gotcha: R2 mode uploads 1 file per wrangler call (8 parallel, resumable) -> city (~30k files) takes ~1-2 h.
 - #5 `todo` H — Cloudflare sign-up + `wrangler login` "Allow" click; deploy (was T61).
   - Note: owner owns the domain tinyfrankfurt.de (bought 2026-11-02, likely at Porkbun) → connect it to Cloudflare Pages as custom domain. tiny-frankfurt.de (with dash) belongs to someone else.
 - #6 `todo` AI+H — Quick design review round before launch (owner).
