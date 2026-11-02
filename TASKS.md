@@ -17,7 +17,8 @@ Order agreed with owner 2026-11-02 (claim-first plan): launch + tiny-world listi
   - `pipeline/08_deploy.py --district pilot [--dry-run]` -> `out/site/` (web/ + static config.json + AIC3 tiles in hashed dir + all non-style `out/tiles/<d>_*` data dirs, e.g. life, ui) -> `wrangler pages deploy`; `deploy.tiles_host: r2` = tiles to R2 bucket (CORS + immutable). Config `deploy`, guide `docs/DEPLOY.md`, DECISIONS T24.
   - Portable Node 26 + wrangler 4 in `%LOCALAPPDATA%/Programs/{nodejs,wrangler}`. Not logged in -> script prints owner steps, exit 2. Dry run pilot: 324 files, 5.9 MiB; checked with plain http.server + headless Edge (`out/qa/deploy_site.png`). No `test` district yet.
   - Gotcha: R2 mode uploads 1 file per wrangler call (8 parallel, resumable) -> city (~30k files) takes ~1-2 h.
-- #5 `todo` H — Cloudflare sign-up + `wrangler login` "Allow" click; deploy (was T61).
+- #5 `done` H — Cloudflare sign-up + `wrangler login` "Allow" click; deploy (was T61).
+  - Note: done 2026-11-02 via API token (no wrangler login): .secrets/cloudflare.env; tinyfrankfurt.de added to Cloudflare (Free), Porkbun nameservers → phil/rose.ns.cloudflare.com.
   - Note: owner owns the domain tinyfrankfurt.de (bought 2026-11-02, likely at Porkbun) → connect it to Cloudflare Pages as custom domain. tiny-frankfurt.de (with dash) belongs to someone else.
 - #6 `doing` AI+H — Quick design review round before launch (owner).
   - Round 1 (AI done, owner reviews): style label/switch removed (also in 08 static build); life/labels = pixel toggles in one row. Gestures Google-Maps-like (own wheel/pinch/touch-pinch/two-finger-tap/keys, +/- buttons bottom right, min zoom 0.55x, map cannot be lost), config `viewer.gestures`, check `out/qa/gestures/gesture_test.py` -> `result.md`.
