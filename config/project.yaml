@@ -1702,7 +1702,7 @@ ui:
     life_margin_phone_px: 160   # phones: life canvas reaches this far (CSS px) past each screen edge, so a pan only moves it
                                 # (no redraw) until the view leaves it; then it re-anchors (one full redraw)
   toggles:                      # #6 life / labels toggle icons (bottom right). Sheet: out/qa/toggle_icons.png
-    icon_style: tram_bubble     # tram_bubble (tram like the loader + a map-label bubble), car_pin, walker_tag, dot (old square); try ?icons=<name>
+    icon_style: dot             # tram_bubble (tram like the loader + a map-label bubble), car_pin, walker_tag, dot (old square); try ?icons=<name>
     px: 1.25                    # CSS px per icon pixel, rounded to whole device px (crisp)
     colours: {k: "#20232b", r: "#d8452f", p: "#f6f0df", off_k: "#8f8b80", off_r: "#cdc5b1"}   # ink, red accent, paper; off = greyed
   recenter:                     # #6 owner: button in the zoom stack (also on phones) + "0" key: back to the exact start view
