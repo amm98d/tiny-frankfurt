@@ -1692,6 +1692,19 @@ ui:
   perf:                         # #6 mobile perf (A34 lag; numbers in TASKS #6). phone = coarse pointer + screen < 600 px
     life_fps_phone: 30          # street life frame cap on phones (0 = none; zoomed out life.view.fps_zoomed_out still applies)
     life_hide_zooming_phone: true   # phones: life hides while the zoom changes (pinch / double tap / glide), back when it holds
+    # v2 (A34 still not smooth): an idle view is redrawn only when the fastest visible sprite may have moved this many
+    # life px (sprites sit on whole life px, so drawing more often shows the same picture). Default phone view ~15 fps,
+    # desktop default ~30, zoomed in = every frame. The canvas follows pans every frame (CSS move). 0 = every frame.
+    life_redraw_px: 0.33
+    life_fps_min: 15            # ... but at least this often (walk/pedal cycles, glints, shimmer)
+    life_atlas_px: 1024         # all sprites in one atlas canvas of this size (one texture -> batched draws on the GPU)
+    life_atlas_pages: 4         # up to this many atlas pages (other zoom steps) before it is cleared and refilled
+    life_margin_phone_px: 160   # phones: life canvas reaches this far (CSS px) past each screen edge, so a pan only moves it
+                                # (no redraw) until the view leaves it; then it re-anchors (one full redraw)
+  toggles:                      # #6 life / labels toggle icons (bottom right). Sheet: out/qa/toggle_icons.png
+    icon_style: tram_bubble     # tram_bubble (tram like the loader + a map-label bubble), car_pin, walker_tag, dot (old square); try ?icons=<name>
+    px: 1.25                    # CSS px per icon pixel, rounded to whole device px (crisp)
+    colours: {k: "#20232b", r: "#d8452f", p: "#f6f0df", off_k: "#8f8b80", off_r: "#cdc5b1"}   # ink, red accent, paper; off = greyed
   recenter:                     # #6 owner: button in the zoom stack (also on phones) + "0" key: back to the exact start view
     title: "back to start"      # tooltip + aria-label
     duration_ms: 700            # one eased move (zoom + centre together)

@@ -22,6 +22,9 @@
   #tools button { text-align: left; white-space: nowrap; }
   #tools .dot { display: inline-block; width: 6px; height: 6px; margin-right: 5px; border: 2px solid #20232b; vertical-align: -1px; background: #f6f0df; }
   #tools .on .dot { background: #d8452f; }
+  /* #6 toggle icons (ui.toggles): pixel grids as inline SVG, one art px = whole device px (set in JS), crisp */
+  #tools .ic { display: inline-block; margin-right: 5px; vertical-align: middle; position: relative; top: -1px; }
+  #tools .ic svg { display: block; shape-rendering: crispEdges; }
   #life, #labelsBtn { display: none; }
   /* #6 zoom buttons bottom right, just above the credits (+/- hidden on touch-only phones, like Google Maps); #home = back to the start view */
   #zoom { display: flex; flex-direction: column; gap: var(--tf-gap, 6px); }
@@ -545,11 +548,51 @@ addEventListener("DOMContentLoaded", async () => {
     const B = cfg.ui_background, bg = B.styles[params.get("bg")] ? params.get("bg") : B.style;
     window.tinyBackground = TinyBackground.init(d, viewer, B, bg, uiBase, TF.sharp, uiQ);
   }).catch(e => console.warn("no progress:", e));
-  const toggle = (btn, on, text) => { btn.innerHTML = '<i class="dot"></i>'; btn.append(text); btn.classList.toggle("on", on); };
+  // #6 toggle icons: ui.toggles.icon_style (try others live with ?icons=<name>; "dot" = the old square). Pixel grids:
+  // k ink, r accent, p paper, . empty. Off = greyed (off_k / off_r) + an ink slash. 1 art px = ui.toggles.px CSS px,
+  // rounded to whole device px (crisp at any devicePixelRatio).
+  const TG = cfg.ui_toggles || {}, TC = TG.colours || {};
+  const ICONS = {
+    tram_bubble: {
+      life: ["....kkk....", ".....k.....", ".kkkkkkkkk.", "krrrrrrrrrk", "kppkppkpprk", "krrrrrrrrrk", "kkkkkkkkkkk", ".kk.....kk."],
+      labels: [".kkkkkkkkk.", "kpppppppppk", "kpkkkkkkppk", "kpppppppppk", "kprrrrrpppk", "kpppppppppk", ".kkkkkpkkk.", "....kpk....", ".....k....."],
+    },
+    car_pin: {
+      life: ["...kkkkk...", "..kppkppk..", ".kkrrkrrkk.", "krrrrrrrrrk", "krrrrrrrrrp", "kkkkkkkkkkk", ".kpk...kpk.", "..k.....k.."],
+      labels: [".kkkkk.", "krrrrrk", "krrprrk", "krrrrrk", ".krrrk.", "..krk..", "..krk..", "...k..."],
+    },
+    walker_tag: {
+      life: ["...kk..", "...kk..", "..rrrr.", ".r.rr.r", "...rr..", "...kk..", "..k..k.", ".k....k"],
+      labels: ["..kkkkkkk", ".krrrrrrk", "krrrrrrrk", "krprrrrrk", "krrrrrrrk", ".krrrrrrk", "..kkkkkkk"],
+    },
+  };
+  const iconStyle = ICONS[params.get("icons")] ? params.get("icons") : params.get("icons") === "dot" ? "dot" : TG.icon_style || "dot";
+  function pixIcon(rows, on) {
+    const dpr = window.devicePixelRatio || 1, px = Math.max(1, Math.round(dpr * (TG.px || 1.25))) / dpr;
+    const h = rows.length, w = rows[0].length;
+    const col = { k: on ? TC.k : TC.off_k, r: on ? TC.r : TC.off_r, p: TC.p };
+    let r = "";
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {   // row runs of one colour = one rect
+      const c = rows[j][i];
+      if (!col[c]) continue;
+      let e = i; while (e + 1 < w && rows[j][e + 1] === c) e++;
+      r += `<rect x="${i}" y="${j}" width="${e - i + 1}" height="1" fill="${col[c]}"/>`;
+      i = e;
+    }
+    if (!on) {   // ink slash, bottom left -> top right
+      const n = Math.max(w, h);
+      for (let t = 0; t < n; t++) r += `<rect x="${Math.round(t * (w - 1) / (n - 1))}" y="${Math.round((h - 1) - t * (h - 1) / (n - 1))}" width="1" height="1" fill="${TC.k}"/>`;
+    }
+    return `<span class="ic"><svg width="${w * px}" height="${h * px}" viewBox="0 0 ${w} ${h}" aria-hidden="true">${r}</svg></span>`;
+  }
+  const toggle = (btn, on, text, kind) => {
+    btn.innerHTML = iconStyle === "dot" ? '<i class="dot"></i>' : pixIcon(ICONS[iconStyle][kind], on);
+    btn.append(text); btn.classList.toggle("on", on);
+  };
   TF.ready.then(() => getJSON(`${uiBase}/poi.json${uiQ}`)).then(d => {
     const labels = window.tinyLabels = TinyLabels.init(d, viewer);
     const btn = document.getElementById("labelsBtn"), B = d.ui.button;
-    const apply = v => { labels.set(v); toggle(btn, v, B[v ? 0 : 1]); localStorage.setItem("tf_labels", v ? "1" : "0"); };
+    const apply = v => { labels.set(v); toggle(btn, v, B[v ? 0 : 1], "labels"); localStorage.setItem("tf_labels", v ? "1" : "0"); };
     btn.onclick = () => apply(!labels.on);
     btn.style.display = "block";
     apply((params.get("labels") ?? localStorage.getItem("tf_labels") ?? "1") !== "0");
@@ -566,7 +609,9 @@ addEventListener("DOMContentLoaded", async () => {
     const data = await res.json();
     const life = TinyLife.init(data, viewer, { base, q, debug: params.get("life") === "debug", stats: params.get("life") === "stats",
       halo: cfg.halo_px || 0, fps: TF.phone ? PF.life_fps_phone || 0 : 0,
-      hideZoom: TF.phone && !!PF.life_hide_zooming_phone });
+      hideZoom: TF.phone && !!PF.life_hide_zooming_phone,
+      redrawPx: PF.life_redraw_px || 0, fpsMin: PF.life_fps_min || 15, atlas: PF.life_atlas_px || 1024, atlasPages: PF.life_atlas_pages || 4,
+      margin: TF.phone ? PF.life_margin_phone_px || 0 : 0, slowLog: params.has("slowlog") });
     // ?life=stats: ms/frame on screen + a bench of 60 full frames written to <body data-life-bench> (headless --dump-dom)
     if (params.get("life") === "stats") setTimeout(() => {
       lifeBtn.textContent = document.body.dataset.lifeBench = `${life.bench(60).toFixed(2)} ms/frame, scale ${life.stats.scale.toFixed(3)}, G ${life.stats.gain.toFixed(2)}, drawn ${life.stats.drawn}, counts ${JSON.stringify(life.counts)}`;
@@ -574,7 +619,7 @@ addEventListener("DOMContentLoaded", async () => {
       if (pr.length >= 2) document.body.dataset.lifeProbe = JSON.stringify(life.probe(pr[0], pr[1], pr[2] || 40));
     }, +(params.get("bench_ms") || 5000));
     const want = params.get("life") ?? localStorage.getItem("tf_life") ?? "1";
-    const apply = v => { life.set(v); toggle(lifeBtn, v, v ? "life: on" : "life: off"); localStorage.setItem("tf_life", v ? "1" : "0"); };
+    const apply = v => { life.set(v); toggle(lifeBtn, v, v ? "life: on" : "life: off", "life"); localStorage.setItem("tf_life", v ? "1" : "0"); };
     lifeBtn.onclick = () => apply(!life.on);
     lifeBtn.style.display = "block";
     // map first, then life: start once the first map view is fully loaded (or after life.view.start_wait_ms)

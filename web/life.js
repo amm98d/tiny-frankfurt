@@ -7,6 +7,13 @@
 // bikes: hand-made pixel grids, 4 directions with mirroring), drawn at integer positions, no rotation, no alpha, solid
 // 1-px outline. #15 "game scale": zoomed out, sprites grow (gain G, config life.view.game) so life reads at the default view.
 // Deterministic: seeded PRNG, fixed time step per frame.
+// #6 mobile perf v2 (A34 still not smooth): all sprites live in one atlas canvas (one texture, batched draws); the building
+// mask + edge fade are one cached canvas per view (idle frame = 1 cut instead of N chunks + 4 gradients); an idle view is
+// drawn only as often as the fastest visible sprite can move ui.perf.life_redraw_px life px (default phone view ~15 fps,
+// zoomed in = every frame; same look: positions are whole life px anyway); paths outside the view are skipped.
+// Two canvases: water (shimmer, glints, wakes, boats; redrawn whole, cheap) under street (cars, trams, bikes, people):
+// the street layer is redrawn only in 16 px tiles where a sprite moved / changed frame (most sprites at the default view
+// move ~2 px per second, so most of the street layer stays as it is from frame to frame).
 "use strict";
 window.TinyLife = (() => {
   const KINDS = ["shimmer", "glint", "boat", "tram", "car", "bike", "walk", "crowd"];
@@ -97,7 +104,7 @@ window.TinyLife = (() => {
         acc -= n;
         for (let j = 0; j < n; j++) {
           const a = make(it, ((j + 0.15 + 0.7 * R()) / n) * it.p.len);
-          a.p = it.p; a.rank = R(); a.si = 0;
+          a.p = it.p; a.rank = R(); a.si = 0; a.id = T[kind].length + 1e5 * KINDS.indexOf(kind);
           it.p.agents.push(a);
           T[kind].push(a);
         }
@@ -244,7 +251,7 @@ window.TinyLife = (() => {
         }
       }
       outline(buf, w, h);
-      return { cv: toCanvas(buf, w, h), ax: -ox0, ay: -oy0 };
+      return { buf, w, h, ax: -ox0, ay: -oy0 };
     }
     function outline(buf, w, h) {
       const on = new Uint8Array(w * h);
@@ -273,7 +280,27 @@ window.TinyLife = (() => {
         const q = 4 * (j * w + i), c = hex(col);
         buf[q] = c[0]; buf[q + 1] = c[1]; buf[q + 2] = c[2]; buf[q + 3] = 255;
       }
-      return { cv: toCanvas(buf, w, h), ax: Math.floor(rows[0].length / 2) * m, ay: h };
+      return { buf, w, h, ax: Math.floor(rows[0].length / 2) * m, ay: h };
+    }
+    // #6 v2 sprite atlas: every sprite is a slot (sx, sy, w, h) in an atlas page (shelf packing). Page full -> a new page
+    // (up to ui.perf.life_atlas_pages, so zooming back and forth keeps its sprites), then all cleared and refilled
+    // (gen++ invalidates cached group sprites). Too big for a page -> own canvas.
+    const ATS = opts.atlas || 1024, ATP = opts.atlasPages || 4, AT = { cv: null, g: null, pages: 0, x: 0, y: 0, h: 0, gen: 0 };
+    function newPage() {
+      AT.cv = document.createElement("canvas"); AT.cv.width = AT.cv.height = ATS;
+      AT.g = AT.cv.getContext("2d"); AT.pages++; AT.x = AT.y = AT.h = 0;
+    }
+    newPage();
+    function resetAtlas() { AT.pages = 0; newPage(); AT.gen++; cache.clear(); }
+    function pack(s) {   // s = {buf, w, h, ax, ay} (pixels) or {cv, ax, ay} (canvas)
+      const w = s.w ?? s.cv.width, h = s.h ?? s.cv.height;
+      if (w + 1 > ATS || h + 1 > ATS) return { cv: s.cv || toCanvas(s.buf, w, h), sx: 0, sy: 0, w, h, ax: s.ax, ay: s.ay };
+      if (AT.x + w + 1 > ATS) { AT.x = 0; AT.y += AT.h + 1; AT.h = 0; }
+      if (AT.y + h + 1 > ATS) { if (AT.pages < ATP) newPage(); else resetAtlas(); }
+      if (s.buf) AT.g.putImageData(new ImageData(s.buf, w, h), AT.x, AT.y); else AT.g.drawImage(s.cv, AT.x, AT.y);
+      const r = { cv: AT.cv, sx: AT.x, sy: AT.y, w, h, ax: s.ax, ay: s.ay };
+      AT.x += w + 1; AT.h = Math.max(AT.h, h);
+      return r;
     }
     // sprite cache (zoom step x variant x direction), filled lazily
     const cache = new Map();
@@ -282,15 +309,15 @@ window.TinyLife = (() => {
       const qL = Q(k * gL), qW = Q(k * gW), key = `${kind}${v}|${dir}|${qL}|${qW}`;
       let s = cache.get(key);
       if (!s) {
-        if (cache.size > SP.cache) cache.clear();
-        s = render(MODELS[kind][v], dir, 2 ** (qL / 16), 2 ** (qW / 16));
+        if (cache.size > SP.cache) resetAtlas();
+        s = pack(render(MODELS[kind][v], dir, 2 ** (qL / 16), 2 ** (qW / 16)));
         cache.set(key, s);
       }
       return s;
     }
     function pixSprite(key, make) {
       let s = cache.get(key);
-      if (!s) { if (cache.size > SP.cache) cache.clear(); s = make(); cache.set(key, s); }
+      if (!s) { if (cache.size > SP.cache) resetAtlas(); s = pack(make()); cache.set(key, s); }
       return s;
     }
 
@@ -309,31 +336,77 @@ window.TinyLife = (() => {
       // Chunks are now scaled once per zoom (k) into small canvases and drawn 1:1; while k changes (pinch) they are
       // drawn scaled directly, as before.
       let sk = -1, scaled = new Map(), kSeen = -1, kSame = 0;
+      // #6 v2: power-of-two copies of each chunk (1/2, 1/4, ...; made once each, nearest) are the source for the zoom's
+      // scaled copy: a new zoom (after a pinch) no longer scales every full 1024 px chunk again (that was ~170 ms at CPU 6x)
+      const levels = new Map();
+      // Levels <= 1/4 are made all at once from one full-size decode (1/4 -> 1/8 -> ... -> 1/64, each from the one above):
+      // a zoom step to another level costs no new 1024 px decode (that was ~600 ms at CPU 6x on the first pinch).
+      function level(src, L, key, img) {
+        const c = document.createElement("canvas");
+        c.width = Math.max(1, Math.round(img.naturalWidth * L)); c.height = Math.max(1, Math.round(img.naturalHeight * L));
+        const g = c.getContext("2d"); g.imageSmoothingEnabled = false;
+        g.drawImage(src, 0, 0, c.width, c.height);
+        levels.set(key + "|" + L, c);
+        return c;
+      }
+      function base(key, img) {
+        const L = Math.max(1 / 64, Math.min(1, 2 ** Math.ceil(Math.log2(Math.max(k, 1e-3)))));
+        if (L >= 1) return [img, 1];
+        let c = levels.get(key + "|" + L);
+        if (!c && L <= 0.25) { let src = img; for (let l = 0.25; l >= 1 / 64; l /= 2) src = levels.get(key + "|" + l) || level(src, l, key, img); c = levels.get(key + "|" + L); }
+        if (!c) c = level(img, L, key, img);
+        return [c, L];
+      }
       function small(key, img) {
         if (sk !== k) { sk = k; scaled = new Map(); }
         let c = scaled.get(key);
         if (!c) {
+          const [src] = base(key, img);
           c = document.createElement("canvas");
           c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
           const g = c.getContext("2d"); g.imageSmoothingEnabled = false;
-          g.drawImage(img, 0, 0, img.naturalWidth * k, img.naturalHeight * k);
+          g.drawImage(src, 0, 0, img.naturalWidth * k, img.naturalHeight * k);
           scaled.set(key, c);
         }
         return c;
       }
-      function cut() {
-        oc.globalCompositeOperation = "destination-out";
-        if (k === kSeen) kSame++; else { kSeen = k; kSame = 0; }
-        const steady = kSame >= 2;   // same zoom for a few frames: use (and fill) the scaled chunk cache
+      function paint(g, steady) {
         for (let cy = Math.max(0, Math.floor(oy / MC)); cy * MC < ey; cy++) for (let cx = Math.max(0, Math.floor(ox / MC)); cx * MC < ex; cx++) {
           const img = chunk(cx, cy);
           if (!img) continue;
-          if (steady) oc.drawImage(small(cx + "_" + cy, img), Math.round((cx * MC - ox) * k), Math.round((cy * MC - oy) * k));
-          else oc.drawImage(img, (cx * MC - ox) * k, (cy * MC - oy) * k, img.naturalWidth * k, img.naturalHeight * k);
+          if (steady) g.drawImage(small(cx + "_" + cy, img), Math.round((cx * MC - ox) * k), Math.round((cy * MC - oy) * k));
+          else g.drawImage(base(cx + "_" + cy, img)[0], (cx * MC - ox) * k, (cy * MC - oy) * k, img.naturalWidth * k, img.naturalHeight * k);
         }
+      }
+      // #6 v2: the whole cut (chunks + extra, e.g. the edge fade) is drawn once into its own canvas when the view holds
+      // for a few frames (key = view + loaded chunks); then every frame = one destination-out drawImage
+      let cKey = "", cSame = 0, cc = null, ccKey = "";
+      function cut(bb, extra, extraKey = "") {
+        if (k === kSeen) kSame++; else { kSeen = k; kSame = 0; }
+        const steady = kSame >= 2;   // same zoom for a few frames: use (and fill) the scaled chunk cache
+        let ready = 0;
+        for (let cy = Math.max(0, Math.floor(oy / MC)); cy * MC < ey; cy++) for (let cx = Math.max(0, Math.floor(ox / MC)); cx * MC < ex; cx++) if (chunk(cx, cy)) ready++;
+        const key = `${ox}|${oy}|${k}|${off.width}|${off.height}|${ready}|${extraKey}`;
+        if (key === cKey) cSame++; else { cKey = key; cSame = 0; }
+        const bx = Math.max(0, Math.floor(bb[0])), by = Math.max(0, Math.floor(bb[1]));
+        const bw = Math.min(off.width, Math.ceil(bb[2])) - bx, bh = Math.min(off.height, Math.ceil(bb[3])) - by;
+        if (bw <= 0 || bh <= 0) return;   // nothing drawn: nothing to cut
+        oc.globalCompositeOperation = "destination-out";
+        if (cSame >= 2 && steady) {
+          if (ccKey !== key) {
+            if (!cc) cc = document.createElement("canvas");
+            const g = cc.getContext("2d");
+            if (cc.width !== off.width || cc.height !== off.height) { cc.width = off.width; cc.height = off.height; } else g.clearRect(0, 0, cc.width, cc.height);
+            g.imageSmoothingEnabled = false; g.globalCompositeOperation = "source-over";
+            paint(g, true);
+            if (extra) extra(g);   // source-over union of the cuts = the same result as cutting them one by one
+            ccKey = key;
+          }
+          oc.drawImage(cc, bx, by, bw, bh, bx, by, bw, bh);   // only where something was drawn
+        } else { oc.save(); oc.beginPath(); oc.rect(bx, by, bw, bh); oc.clip(); paint(oc, steady); if (extra) extra(oc); oc.restore(); }
         oc.globalCompositeOperation = "source-over";
       }
-      return { chunk, cut, MC, any: chunks.size > 0 };
+      return { chunk, cut, MC, any: chunks.size > 0, get state() { return cKey + (ccKey === cKey ? "|c" : "|d"); } };
     }
     const occl = Mask(data.mask, "mask"), decks = Mask(data.decks, "deck");
 
@@ -344,32 +417,46 @@ window.TinyLife = (() => {
     const wrap = document.createElement("div");
     wrap.id = "lifew";
     wrap.style.cssText = "position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:2";
-    const cv = document.createElement("canvas");
-    cv.style.cssText = "position:absolute;left:0;top:0;transform-origin:0 0;image-rendering:pixelated;image-rendering:crisp-edges";
-    wrap.appendChild(cv);
+    const mk = () => {
+      const c = document.createElement("canvas");
+      c.style.cssText = "position:absolute;left:0;top:0;transform-origin:0 0;image-rendering:pixelated;image-rendering:crisp-edges";
+      wrap.appendChild(c);
+      return c;
+    };
+    const wcv = mk(), cv = mk();   // #6 v2: water layer under the street layer
     document.body.appendChild(wrap);
-    const ctx = cv.getContext("2d");
-    const off = cv, oc = ctx;   // draw straight into the visible grid canvas
+    const wc = wcv.getContext("2d"), ctx = cv.getContext("2d");
+    let off = cv, oc = ctx;   // the layer being drawn (both have the same size + place)
+    const clearAll = () => { wc.clearRect(0, 0, wcv.width, wcv.height); ctx.clearRect(0, 0, cv.width, cv.height); full = true; };
     let cssKey = "";
     const halo = opts.halo || 0;
     // edge fade like the map's CSS mask: alpha x ramp(0 -> 1 over halo life px) on all 4 map edges (x pass, then y pass)
-    function edgeFade(L, T0, R, B, h) {
+    // drawn on g with the caller's composite op (destination-out on the life canvas, or source-over into the cached cut)
+    function edgeFade(g, L, T0, R, B, h) {
       if (!(h > 0)) return;
-      oc.globalCompositeOperation = "destination-out";
       const band = (x0, y0, x1, y1, w, ht) => {
-        const g = oc.createLinearGradient(x0, y0, x1, y1);
-        g.addColorStop(0, "rgba(0,0,0,1)"); g.addColorStop(1, "rgba(0,0,0,0)");
-        oc.fillStyle = g; oc.fillRect(Math.min(x0, x1), Math.min(y0, y1), w, ht);
+        const gr = g.createLinearGradient(x0, y0, x1, y1);
+        gr.addColorStop(0, "rgba(0,0,0,1)"); gr.addColorStop(1, "rgba(0,0,0,0)");
+        g.fillStyle = gr; g.fillRect(Math.min(x0, x1), Math.min(y0, y1), w, ht);
       };
       const cwid = off.width, chgt = off.height;
       if (L + h > 0 && L < cwid) band(L, 0, L + h, 0, h, chgt);
       if (R - h < cwid && R > 0) band(R, 0, R - h, 0, h, chgt);
       if (T0 + h > 0 && T0 < chgt) band(0, T0, 0, T0 + h, cwid, h);
       if (B - h < chgt && B > 0) band(0, B, 0, B - h, cwid, h);
-      oc.globalCompositeOperation = "source-over";
+      // #6 v2: nothing outside the map rect (sprites at a path end could stick out past the edge as dark specks)
+      g.fillStyle = "#000";
+      if (L > 0) g.fillRect(0, 0, Math.ceil(L), chgt);
+      if (R < cwid) g.fillRect(Math.floor(R), 0, cwid, chgt);
+      if (T0 > 0) g.fillRect(0, 0, cwid, Math.ceil(T0));
+      if (B < chgt) g.fillRect(0, Math.floor(B), cwid, chgt);
     }
     // #6 phones: frame cap for the whole loop (ui.perf.life_fps_phone; 0 = none)
     const fpsCap = opts.fps || 0;
+    // #6 v2: idle view -> draw again once the fastest visible kind may have moved redrawPx life px (>= fpsMin, <= every frame)
+    const redrawPx = opts.redrawPx || 0, fpsMin = opts.fpsMin || 15;
+    let drawGap = 0, lastView = "";
+    const viewKey = () => { const b = viewer.viewport.getBoundsNoRotate(true); return `${b.x}|${b.y}|${b.width}|${innerWidth}|${innerHeight}`; };
     let sPrev = 0, zoomHidden = false;
     let on = false, raf = 0, last = 0, simT = 0, k = 1, ox = 0, oy = 0, ex = 0, ey = 0;
     // current game gain per kind: [length, width/height]; G = 1 is true size
@@ -389,6 +476,7 @@ window.TinyLife = (() => {
     }
     const fade = (p, d) => Math.max(0, Math.min(1, d / V.fade_m, (p.len - d) / V.fade_m));
 
+    const shown = { walk: true, crowd: true, bike: true }, owed = { walk: 0, crowd: 0, bike: 0 };
     function step(dt) {
       simT += dt;
       for (const kind of ["car", "tram", "boat"]) {
@@ -411,10 +499,14 @@ window.TinyLife = (() => {
           }
         }
       }
-      for (const kind of ["walk", "crowd", "bike"]) for (const a of T[kind]) {
-        a.d += a.v0 * dt;
-        if (a.d >= a.p.len) a.d -= a.p.len;
-        if (a.d < 0) a.d += a.p.len;
+      for (const kind of ["walk", "crowd", "bike"]) {
+        if (!shown[kind]) { owed[kind] += dt; continue; }   // #6 v2: hidden kind (e.g. walkers at the default view): catch up later
+        const t = dt + owed[kind];
+        owed[kind] = 0;
+        for (const a of T[kind]) {
+          a.d += a.v0 * t;
+          if (a.d >= a.p.len || a.d < 0) a.d = ((a.d % a.p.len) + a.p.len) % a.p.len;
+        }
       }
       for (const a of T.glint) {
         a.age += dt; a.d += a.v0 * dt;
@@ -434,12 +526,49 @@ window.TinyLife = (() => {
       const t = (d - p.cum[i]) / Math.max(p.cum[i + 1] - p.cum[i], 1e-6);
       PX = p.xs[i] + (p.xs[i + 1] - p.xs[i]) * t; PY = p.ys[i] + (p.ys[i + 1] - p.ys[i]) * t;
     }
-    function headXY(a) { at(a.p, a.d, a.si); a.si = PI; return [PX, PY]; }
+    function headXY(a) { at(a.p, a.d, a.si); a.si = PI; }   // -> PX, PY (no array per call)
+    // #6 v2: box of everything drawn this frame (life px): clear / cut only there; BATCH: rects go into one path (1 fill)
+    const BB = [1e9, 1e9, -1e9, -1e9], PREV = [0, 0, 0, 0];
+    let BATCH = false;
+    function grow(x, y, w, h) { if (x < BB[0]) BB[0] = x; if (y < BB[1]) BB[1] = y; if (x + w > BB[2]) BB[2] = x + w; if (y + h > BB[3]) BB[3] = y + h; }
+    function rect(x, y, w, h) { grow(x, y, w, h); if (BATCH) oc.rect(x, y, w, h); else oc.fillRect(x, y, w, h); }
     // sprite at map px (x, y), integer life px, scaled by integer m
-    function blit(s, x, y, m = 1) {
-      const X = Math.round((x - ox) * k) - s.ax * m, Y = Math.round((y - oy) * k) - s.ay * m;
-      if (m === 1) oc.drawImage(s.cv, X, Y);
-      else oc.drawImage(s.cv, X, Y, s.cv.width * m, s.cv.height * m);
+    function blit(s, x, y) {
+      const X = Math.round((x - ox) * k) - s.ax, Y = Math.round((y - oy) * k) - s.ay;
+      if (X >= off.width || Y >= off.height || X + s.w <= 0 || Y + s.h <= 0) return;
+      if (REC) { record(s, X, Y); return; }
+      oc.drawImage(s.cv, s.sx, s.sy, s.w, s.h, X, Y, s.w, s.h);
+      grow(X, Y, s.w, s.h);
+      stats.blits++;
+    }
+    // ---- #6 v2 street layer: record the blits, compare with each agent's last ones, redraw only the dirty tiles ----
+    const TS = 8;   // tile size (life px)
+    let REC = false, CUR = null, CJ = 0, full = true, fullKey = "", frameNo = 0, tw = 0, th = 0, tiles = new Uint8Array(0);
+    let RN = 0, prevA = [], curA = [];
+    const RS = [], RX = [], RY = [];
+    function dirty(s, X, Y) {
+      const i0 = Math.max(0, Math.floor(X / TS)), i1 = Math.min(tw - 1, Math.floor((X + s.w - 1) / TS));
+      const j0 = Math.max(0, Math.floor(Y / TS)), j1 = Math.min(th - 1, Math.floor((Y + s.h - 1) / TS));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) tiles[j * tw + i] = 1;
+    }
+    function hits(s, X, Y) {
+      const i0 = Math.max(0, Math.floor(X / TS)), i1 = Math.min(tw - 1, Math.floor((X + s.w - 1) / TS));
+      const j0 = Math.max(0, Math.floor(Y / TS)), j1 = Math.min(th - 1, Math.floor((Y + s.h - 1) / TS));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (tiles[j * tw + i]) return true;
+      return false;
+    }
+    function record(s, X, Y) {
+      RS[RN] = s; RX[RN] = X; RY[RN] = Y; RN++;
+      const a = CUR, j = 3 * CJ++, pb = a.pb || (a.pb = []), pn = 3 * (a.pn || 0);
+      if (!full && (j >= pn || pb[j] !== s || pb[j + 1] !== X || pb[j + 2] !== Y)) {
+        if (j < pn) dirty(pb[j], pb[j + 1], pb[j + 2]);
+        stats.changed++;
+        dirty(s, X, Y);
+      }
+      pb[j] = s; pb[j + 1] = X; pb[j + 2] = Y;
+    }
+    function forget(a, from) {   // old blits of a that are gone this frame -> dirty
+      if (!full) for (let j = 3 * from; j < 3 * (a.pn || 0); j += 3) dirty(a.pb[j], a.pb[j + 1], a.pb[j + 2]);
     }
 
     // stamps of the path behind the head (glints, wakes): map px centres -> life px. px = stamp spacing (life px)
@@ -465,19 +594,19 @@ window.TinyLife = (() => {
         const n = Math.max(1, Math.ceil(Math.abs(dy) / Math.max(1, h))), sx = dx / n, sy = dy / n;
         for (let j = 0; j < n; j++) {
           const xa = x0 + sx * j, xb = xa + sx;
-          oc.fillRect(Math.floor(Math.min(xa, xb) - h), Math.floor(y0 + sy * (j + 0.5) - h), Math.ceil(Math.abs(sx)) + w, w);
+          rect(Math.floor(Math.min(xa, xb) - h), Math.floor(y0 + sy * (j + 0.5) - h), Math.ceil(Math.abs(sx)) + w, w);
         }
       } else {
         const n = Math.max(1, Math.ceil(Math.abs(dx) / Math.max(1, h))), sx = dx / n, sy = dy / n;
         for (let j = 0; j < n; j++) {
           const ya = y0 + sy * j, yb = ya + sy;
-          oc.fillRect(Math.floor(x0 + sx * (j + 0.5) - h), Math.floor(Math.min(ya, yb) - h), w, Math.ceil(Math.abs(sy)) + w);
+          rect(Math.floor(x0 + sx * (j + 0.5) - h), Math.floor(Math.min(ya, yb) - h), w, Math.ceil(Math.abs(sy)) + w);
         }
       }
     }
     function mark(a, L, w) {
       const n = trace(a, 0, L, Math.max(8, 4 * w));
-      if (n === 1) oc.fillRect(Math.floor(SX[0] - w / 2), Math.floor(SY[0] - w / 2), w, w);
+      if (n === 1) rect(Math.floor(SX[0] - w / 2), Math.floor(SY[0] - w / 2), w, w);
       for (let j = 1; j < n; j++) line(SX[j - 1], SY[j - 1], SX[j], SY[j], w);
     }
     // solid V wake + stern foam behind a boat (near half colour, far half colour2); 4 straight pieces per arm
@@ -508,16 +637,20 @@ window.TinyLife = (() => {
     // zoomed out: a crowd baked into one sprite per heading / zoom step (members standing; saves ~1 draw per person)
     function groupSprite(a, dir, m, s) {
       const key = `${dir}|${m}|${Q(k * s)}`;
-      if (a.gk === key) return a.gs;
+      if (a.gk === key && a.gg === AT.gen) return a.gs;
       const ph = dir * 2 * Math.PI / ND, c = Math.cos(ph), sn = Math.sin(ph), f = s * k;
       const tx = A[0] * c + A[1] * sn, ty = A[2] * c + A[3] * sn, nx = A[0] * -sn + A[1] * c, ny = A[2] * -sn + A[3] * c;
-      const pts = a.m.map(q => [Math.round((tx * q.da + nx * q.dn) * f), Math.round((ty * q.da + ny * q.dn) * f), personSprite(q, true, m)]).sort((u, v) => u[1] - v[1]);
+      let pts, gen;
+      do {   // members come from the atlas; if it was refilled meanwhile, fetch them again
+        gen = AT.gen;
+        pts = a.m.map(q => [Math.round((tx * q.da + nx * q.dn) * f), Math.round((ty * q.da + ny * q.dn) * f), personSprite(q, true, m)]).sort((u, v) => u[1] - v[1]);
+      } while (gen !== AT.gen);
       let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
-      for (const [x, y, sp] of pts) { x0 = Math.min(x0, x - sp.ax); y0 = Math.min(y0, y - sp.ay); x1 = Math.max(x1, x - sp.ax + sp.cv.width); y1 = Math.max(y1, y - sp.ay + sp.cv.height); }
+      for (const [x, y, sp] of pts) { x0 = Math.min(x0, x - sp.ax); y0 = Math.min(y0, y - sp.ay); x1 = Math.max(x1, x - sp.ax + sp.w); y1 = Math.max(y1, y - sp.ay + sp.h); }
       const cv = document.createElement("canvas"); cv.width = x1 - x0; cv.height = y1 - y0;
       const g = cv.getContext("2d");
-      for (const [x, y, sp] of pts) g.drawImage(sp.cv, x - sp.ax - x0, y - sp.ay - y0);
-      a.gk = key; a.gs = { cv, ax: -x0, ay: -y0 };
+      for (const [x, y, sp] of pts) g.drawImage(sp.cv, sp.sx, sp.sy, sp.w, sp.h, x - sp.ax - x0, y - sp.ay - y0, sp.w, sp.h);
+      a.gs = pack({ cv, ax: -x0, ay: -y0 }); a.gk = key; a.gg = AT.gen;
       return a.gs;
     }
     const drawers = {
@@ -542,16 +675,18 @@ window.TinyLife = (() => {
         blit(sprite("boat", ti, dirOf(a.p.hd[PI]), gL, gW), PX, PY);
       },
       walk(a) {
-        const [x, y] = headXY(a);
-        blit(personSprite(a, false, pm()), x, y);
+        headXY(a);
+        blit(personSprite(a, false, pm()), PX, PY);
       },
       crowd(a) {
-        const [x, y] = headXY(a), p = a.p, i = a.si, s = GN.crowd[1], m = pm(), still = a.v0 === 0;
+        headXY(a);
+        const x = PX, y = PY, p = a.p, i = a.si, s = GN.crowd[1], m = pm(), still = a.v0 === 0;
         if (stats.S > 1 && k < 1) { blit(groupSprite(a, dirOf(p.hd[i]), m, s), x, y); return; }  // zoomed out: whole group = 1 cached sprite
         for (const c of a.m) blit(personSprite(c, still, m), x + (p.tx[i] * c.da + p.nx[i] * c.dn) * s, y + (p.ty[i] * c.da + p.ny[i] * c.dn) * s);
       },
       bike(a) {
-        const [x, y] = headXY(a), p = a.p, i = a.si, tx = p.tx[i], ty = p.ty[i];
+        headXY(a);
+        const x = PX, y = PY, p = a.p, i = a.si, tx = p.tx[i], ty = p.ty[i];
         const d = Math.abs(tx) >= Math.abs(ty) ? (tx >= 0 ? "E" : "W") : (ty < 0 ? "N" : "S");
         const fr = Math.floor(simT * 5 + a.ph) & 1, m = pm();
         const s = pixSprite(`b${d}${a.skin}${a.shirt}${a.legs}${a.bike}${fr}${m}`, () =>
@@ -560,70 +695,118 @@ window.TinyLife = (() => {
       },
     };
 
-    const stats = { ms: 0, drawn: 0, frames: 0, gain: 1, scale: 0, S: 1 };
+    const stats = { ms: 0, drawn: 0, frames: 0, gain: 1, scale: 0, S: 1, blits: 0, fps: 0 };
+    // fastest agent per kind (m/s; cars: + the speed wobble in step()) for the redraw rate
+    const VMAX = Object.fromEntries(KINDS.map(kd => [kd, T[kd].reduce((m, a) => Math.max(m, Math.abs(a.v0 || 0)), 0) * (kd === "car" ? 1.1 : 1)]));
+    const VS = [];   // visible agents this frame (reused)
+    // #6 v2 frame loop: the canvases follow the map on every frame (CSS move only, while the canvas still covers the view);
+    // sprites are drawn again only when due (adaptive rate, phone cap, zoomed-out cap) or when the canvas must re-anchor
     function frame(now) {
       raf = requestAnimationFrame(frame);
-      // zoomed out (lots on screen, slow on-screen motion): cap the frame rate (life.view.fps_zoomed_out)
-      if (last && V.fps_zoomed_out && stats.scale < 0.5 && now - last < 1000 / V.fps_zoomed_out - 4) return;
-      if (last && fpsCap && now - last < 1000 / fpsCap - 4) return;
-      const dt = Math.min(0.1, last ? (now - last) / 1000 : 0);
+      const vk = viewKey(), moved = vk !== lastView;
+      lastView = vk;
+      let due = !last;
+      if (!due) {
+        let gap = redrawPx > 0 ? drawGap : 0;
+        if (fpsCap) gap = Math.max(gap, 1000 / fpsCap);
+        if (V.fps_zoomed_out && stats.scale < 0.5) gap = Math.max(gap, 1000 / V.fps_zoomed_out);   // whole-map view: slow motion
+        due = now - last >= gap - 4;
+      }
+      if (!due && (!moved || layout() !== 3)) return;   // nothing due, or the view moved and the canvas still covers it
+      const dt = Math.min(0.25, last ? (now - last) / 1000 : 0);
       last = now;
       const t0 = performance.now();
       step(dt);
       draw();
       stats.frames++;
       stats.ms += (performance.now() - t0 - stats.ms) * (stats.frames < 20 ? 0.3 : 0.05);
+      if (opts.slowLog) { const ms = performance.now() - t0; if (ms > 30) (stats.slow = stats.slow || []).push(Math.round(ms)); }
       if (opts.debug || opts.stats) {
         ctx.fillStyle = "rgba(0,0,0,.6)"; ctx.fillRect(0, cv.height - 30, 310, 15);
         ctx.fillStyle = "#fff"; ctx.font = "10px monospace";
         ctx.fillText(`life ${stats.ms.toFixed(2)} ms/frame, ${stats.drawn} drawn, G ${stats.gain.toFixed(2)}, S ${stats.S}`, 4, cv.height - 19);
       }
     }
-    function draw() {
+    // view -> life grid + canvas place. 0 = nothing to draw (cleared), 1 = hidden (zooming), 2 = placed (the canvas still
+    // covers the view: content stays valid), 3 = (re)anchored: grid origin (ox, oy) / zoom / size changed -> draw all.
+    // #6 v2: phones get a margin around the screen (ui.perf.life_margin_phone_px), so short pans only move the canvas.
+    let sC = 0, dprC = 1;
+    function layout() {
       const ti = viewer.world.getItemAt(0);
-      if (!ti) { ctx.clearRect(0, 0, cv.width, cv.height); return; }
+      if (!ti) { clearAll(); return 0; }
       const b = viewer.viewport.getBoundsNoRotate(true), r = ti.getBounds(true);
       const vc = viewer.viewport.getContainerSize();
-      const sCss = (r.width / W) * vc.x / b.width;
+      const sCss = sC = (r.width / W) * vc.x / b.width;
       // #16: life grid = S device px, S integer (#6: the canvas is that grid, scaled x S by the browser)
-      const dpr = window.devicePixelRatio || 1, cw = wrap.clientWidth, ch = wrap.clientHeight, sDev = sCss * dpr;
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      const dpr = dprC = window.devicePixelRatio || 1, cw = wrap.clientWidth, ch = wrap.clientHeight, sDev = sCss * dpr;
       stats.scale = sCss;
       // #6 phones (ui.perf.life_hide_zooming_phone): while the zoom changes (pinch, double tap, glide) life hides instead of
       // re-rendering every sprite + mask for each zoom step; it is back on the first frame the zoom holds still
       const zooming = opts.hideZoom && sPrev > 0 && Math.abs(sCss / sPrev - 1) > 1e-4;
       sPrev = sCss;
-      if (zooming !== zoomHidden) { zoomHidden = zooming; cv.style.visibility = zooming ? "hidden" : ""; }
-      if (zooming) return;
-      if (sCss < Math.min(...Object.values(V.min_scale))) { ctx.clearRect(0, 0, cv.width, cv.height); return; }
-      stats.gain = setGain(sCss);
+      if (zooming !== zoomHidden) { zoomHidden = zooming; wrap.style.visibility = zooming ? "hidden" : ""; }
+      if (zooming) { full = true; return 1; }
+      if (sCss < Math.min(...Object.values(V.min_scale))) { clearAll(); return 0; }
       // zoomed out (below life.view.grid_css_below screen px per map px) the grid is CSS px (S = dpr): 4x fewer px on Retina
-      const S = stats.S = sCss < (V.grid_css_below ?? 0) ? Math.max(1, Math.round(dpr)) : Math.max(1, Math.round(sDev));
-      k = sDev / S;   // life px per map px
+      const S = sCss < (V.grid_css_below ?? 0) ? Math.max(1, Math.round(dpr)) : Math.max(1, Math.round(sDev));
+      const kk = sDev / S;   // life px per map px
       const mx0 = (b.x - r.x) * W / r.width, my0 = (b.y - r.y) * W / r.width;
       const mx1 = mx0 + vc.x / sCss, my1 = my0 + vc.y / sCss;
-      ox = Math.max(0, Math.floor(mx0)); oy = Math.max(0, Math.floor(my0));
-      ex = Math.min(W, Math.ceil(mx1)); ey = Math.min(H, Math.ceil(my1));
-      if (ex <= ox || ey <= oy) { ctx.clearRect(0, 0, cv.width, cv.height); return; }
-      const ow = Math.ceil((ex - ox) * k), oh = Math.ceil((ey - oy) * k);
-      // canvas = screen / S + a small margin (resized only when S or the screen changes, or a view needs more)
-      const gw = Math.max(ow, Math.ceil(cw * dpr / S) + 4), gh = Math.max(oh, Math.ceil(ch * dpr / S) + 4);
-      if (off.width !== gw || off.height !== gh) { off.width = gw; off.height = gh; cssKey = ""; }
+      const vx0 = Math.max(0, mx0), vy0 = Math.max(0, my0), vx1 = Math.min(W, mx1), vy1 = Math.min(H, my1);
+      if (vx1 <= vx0 || vy1 <= vy0) { clearAll(); return 0; }
+      // canvas = screen / S + margin + 4 px slack (resized only when S or the screen changes)
+      const mg = Math.round((opts.margin || 0) * dpr / S);
+      const gw = Math.ceil(cw * dpr / S) + 4 + 2 * mg, gh = Math.ceil(ch * dpr / S) + 4 + 2 * mg;
+      let st = 2;
+      if (kk !== k || S !== stats.S || cv.width !== gw || cv.height !== gh || vx0 < ox || vy0 < oy || (vx1 - ox) * k > gw || (vy1 - oy) * k > gh) {
+        st = 3;
+        k = kk; stats.S = S;
+        ox = Math.max(0, Math.floor(mx0 - mg / k)); oy = Math.max(0, Math.floor(my0 - mg / k));
+        ex = Math.min(W, Math.ceil(ox + gw / k)); ey = Math.min(H, Math.ceil(oy + gh / k));
+      }
+      if (cv.width !== gw || cv.height !== gh) {
+        for (const c of [wcv, cv]) { c.width = gw; c.height = gh; }
+        cssKey = ""; PREV[2] = PREV[0] - 1;
+        tw = Math.ceil(gw / TS); th = Math.ceil(gh / TS); tiles = new Uint8Array(tw * th);
+      }
       // place it: grid origin = map px (ox, oy) at a whole device px; CSS size = canvas x S device px (nearest, crisp)
       const dx = Math.round((ox - mx0) * sDev), dy = Math.round((oy - my0) * sDev), key = `${gw}|${gh}|${S}|${dx}|${dy}|${dpr}`;
       if (key !== cssKey) {
         cssKey = key;
-        cv.style.width = gw * S / dpr + "px"; cv.style.height = gh * S / dpr + "px";
-        cv.style.transform = `translate(${dx / dpr}px,${dy / dpr}px)`;
+        for (const c of [wcv, cv]) {
+          c.style.width = gw * S / dpr + "px"; c.style.height = gh * S / dpr + "px";
+          c.style.transform = `translate(${dx / dpr}px,${dy / dpr}px)`;
+        }
       }
-      oc.setTransform(1, 0, 0, 1, 0, 0);
-      oc.globalCompositeOperation = "source-over";
-      oc.globalAlpha = 1;
-      oc.imageSmoothingEnabled = false;
-      oc.clearRect(0, 0, off.width, off.height);
+      return st;
+    }
+    function draw() {
+      if (layout() < 2) return;
+      const sCss = sC, dpr = dprC, S = stats.S;
+      stats.gain = setGain(sCss);
+      for (const g of [wc, ctx]) {
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        g.globalCompositeOperation = "source-over";
+        g.globalAlpha = 1;
+        g.imageSmoothingEnabled = false;
+      }
+      // water layer: cleared (last frame's box) and drawn again every frame
+      off = wcv; oc = wc;
+      if (PREV[2] > PREV[0]) oc.clearRect(PREV[0] - 1, PREV[1] - 1, PREV[2] - PREV[0] + 2, PREV[3] - PREV[1] + 2);
+      BB[0] = BB[1] = 1e9; BB[2] = BB[3] = -1e9;
       const M = 260 * GN.boat[0] + (wake ? wake.len_m * 4 : 0);  // map px margin (long boats + wakes)
       const inView = (x, y, m) => x > ox - m && x < ex + m && y > oy - m && y < ey + m;
       const fr = {}; for (const kd of KINDS) fr[kd] = V.min_scale[kd] === undefined || SKIP.has(kd) ? 0 : frac(kd, sCss);
+      let vmax = 0;
+      for (const kd of KINDS) if (fr[kd] > 0) vmax = Math.max(vmax, VMAX[kd]);
+      for (const kd in shown) {
+        const was = shown[kd];
+        shown[kd] = fr[kd] > 0;
+        if (shown[kd] && !was) step(0);   // apply the owed time before drawing them
+      }
+      stats.fps = Math.min(60, Math.max(fpsMin, vmax * pxmMax * k / Math.max(redrawPx, 1e-6)));
+      drawGap = 1000 / stats.fps;
+      stats.blits = 0; stats.atlas = [AT.gen, AT.pages, AT.y, cache.size];
 
       // water: shimmer bands (faint tint), glints (solid 2-tone blink), wakes, boats; then cut out bridge decks
       if (sh && fr.shimmer > 0) {
@@ -631,8 +814,8 @@ window.TinyLife = (() => {
         oc.fillStyle = shimCol;
         for (const a of T.shimmer) {
           if (a.rank >= fr.shimmer) continue;
-          const [x, y] = headXY(a);
-          if (!inView(x, y, a.L * pxmMax * g[0])) continue;
+          headXY(a);
+          if (!inView(PX, PY, a.L * pxmMax * g[0])) continue;
           const e = Math.sin(Math.PI * a.age / a.life);
           oc.globalAlpha = sh.alpha * e * e * fade(a.p, a.d);
           mark(a, a.L * g[0], Math.max(1, Math.round(sh.wid_m * a.p.perp[a.si] * k * g[1])));
@@ -643,42 +826,108 @@ window.TinyLife = (() => {
         const g = GN.glint, show = gl.show || [0.5, 0.2];
         for (const core of [false, true]) {  // one pass per colour (no fillStyle switch per glint)
           oc.fillStyle = glintCol[core ? 0 : 1];
+          oc.beginPath(); BATCH = true;   // #6 v2: all glints of a colour = one fill (was ~1 fillRect per piece)
           for (const a of T.glint) {
             if (a.rank >= fr.glint) continue;
             const e = Math.sin(Math.PI * a.age / a.life) * fade(a.p, a.d);
             if (e <= show[1] || (e > show[0]) !== core) continue;
-            const [x, y] = headXY(a);
-            if (!inView(x, y, a.L * pxmMax * g[0])) continue;
+            headXY(a);
+            if (!inView(PX, PY, a.L * pxmMax * g[0])) continue;
             mark(a, a.L * g[0], Math.max(1, Math.round(gl.wid_m * a.p.perp[a.si] * k * g[1])));
           }
+          BATCH = false; oc.fill();
         }
       }
-      const vs = [];
-      const collect = kind => {
+      const vs = VS;
+      vs.length = 0;
+      const collect = kind => {   // paths whose box is off screen are skipped whole
         if (!(fr[kind] > 0)) return;
-        for (const a of T[kind]) {
-          if (a.rank >= fr[kind]) continue;
-          const [x, y] = headXY(a);
-          if (inView(x, y, kind === "boat" ? M : 40 * GN[kind][0])) vs.push({ a, y, kind });
+        const f = fr[kind], m = kind === "boat" ? M : 40 * GN[kind][0];
+        for (const p of paths[kind]) {
+          const bx = p.box;
+          if (bx[2] < ox - m || bx[0] > ex + m || bx[3] < oy - m || bx[1] > ey + m) continue;
+          for (const a of p.agents) {
+            if (a.rank >= f) continue;
+            headXY(a);
+            if (inView(PX, PY, m)) { a.y = PY; a.kq = Math.round((PY - oy) * k); a.kind = kind; vs.push(a); }
+          }
         }
       };
+      // back to front by whole life px row, ties by a fixed id: the order only changes when a row changes (dirty tiles)
+      const byY = (p, q) => p.kq - q.kq || p.id - q.id;
       collect("boat");
-      vs.sort((p, q) => p.y - q.y);
-      for (const v of vs) if (fade(v.a.p, v.a.d) > 0.35) { if (wake) drawWake(v.a); drawers.boat(v.a); }
+      vs.sort(byY);
+      for (const a of vs) if (fade(a.p, a.d) > 0.35) { if (wake) drawWake(a); drawers.boat(a); }
       let drawn = vs.length;
-      if (vs.length || fr.glint > 0) decks.cut();
-      // street: trams, cars, bikes, people, groups, back to front (no alpha: pop in/out at path ends)
+      if (vs.length || fr.glint > 0) decks.cut(BB);   // water box only
+      // buildings / trees in front hide life; + the soft map edge (one cached cut while the view holds)
+      const hl = halo * dpr / S, fadeCut = g => edgeFade(g, -ox * k, -oy * k, (W - ox) * k, (H - oy) * k, hl);
+      occl.cut(BB, fadeCut, hl);
+      PREV[0] = BB[0]; PREV[1] = BB[1]; PREV[2] = BB[2]; PREV[3] = BB[3];
+
+      // street layer: trams, cars, bikes, people, groups, back to front (no alpha: pop in/out at path ends)
+      off = cv; oc = ctx;
       vs.length = 0;
       collect("tram"); collect("car"); collect("bike"); collect("walk"); collect("crowd");
-      vs.sort((p, q) => p.y - q.y);
+      vs.sort(byY);
       stats.drawn = drawn + vs.length;
-      for (const v of vs) {
-        const ppl = v.kind === "walk" || v.kind === "crowd" || v.kind === "bike";
-        const f = fade(v.a.p, v.a.d), tail = ppl ? 1 : fade(v.a.p, Math.max(0, v.a.d - v.a.len * GN[v.kind][0]));
-        if (Math.min(f, tail) > 0.5) drawers[v.kind](v.a);
+      if (opts.stats || opts.debug) { const n = stats.kinds = { boat: drawn }; for (const a of vs) n[a.kind] = (n[a.kind] || 0) + 1; }
+      const fk = `${ox}|${oy}|${k}|${cv.width}|${cv.height}|${occl.state}`;
+      if (fk !== fullKey || opts.debug || opts.stats || SKIP.size) { full = true; fullKey = fk; }
+      let gen;
+      do {   // record the blits (atlas refilled meanwhile: records point at old slots -> record again, full redraw)
+        gen = AT.gen; RN = 0; frameNo++; curA.length = 0; REC = true; stats.changed = 0;
+        if (!full) tiles.fill(0);
+        for (const a of vs) {
+          const ppl = a.kind === "walk" || a.kind === "crowd" || a.kind === "bike";
+          const f = fade(a.p, a.d), tail = ppl ? 1 : fade(a.p, Math.max(0, a.d - a.len * GN[a.kind][0]));
+          if (!(Math.min(f, tail) > 0.5)) continue;
+          CUR = a; CJ = 0;
+          drawers[a.kind](a);
+          if (CJ) {
+            forget(a, CJ);
+            if (!full && a.kq !== a.pkq) for (let i = RN - CJ; i < RN; i++) dirty(RS[i], RX[i], RY[i]);   // moved in the order
+            a.pn = CJ; a.pf = frameNo; a.pkq = a.kq; curA.push(a);
+          }
+        }
+        REC = false;
+        if (gen !== AT.gen) full = true;
+      } while (gen !== AT.gen);
+      for (const a of prevA) if (a.pf !== frameNo) { forget(a, 0); a.pn = 0; }   // gone since last frame
+      [prevA, curA] = [curA, prevA];
+      vs.length = 0;
+      let n = 0;
+      if (!full) for (let i = 0; i < tiles.length; i++) n += tiles[i];
+      if (!full && n > 0.5 * tiles.length) full = true;   // most of it changed: a plain full redraw is cheaper
+      if (full) {
+        ctx.clearRect(0, 0, cv.width, cv.height);
+        BB[0] = BB[1] = 1e9; BB[2] = BB[3] = -1e9;
+        for (let i = 0; i < RN; i++) { const s = RS[i]; ctx.drawImage(s.cv, s.sx, s.sy, s.w, s.h, RX[i], RY[i], s.w, s.h); grow(RX[i], RY[i], s.w, s.h); }
+        stats.blits += RN;
+        occl.cut(BB, fadeCut, hl);
+        full = false;
+      } else if (n) {   // clip to the dirty tiles (row runs), clear them, draw what touches them, cut again there
+        ctx.save(); ctx.beginPath();
+        let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+        for (let j = 0; j < th; j++) for (let i = 0; i < tw; i++) {
+          if (!tiles[j * tw + i]) continue;
+          let e = i;
+          while (e + 1 < tw && tiles[j * tw + e + 1]) e++;
+          ctx.rect(i * TS, j * TS, (e - i + 1) * TS, TS);
+          x0 = Math.min(x0, i * TS); x1 = Math.max(x1, (e + 1) * TS); y0 = Math.min(y0, j * TS); y1 = Math.max(y1, (j + 1) * TS);
+          i = e;
+        }
+        ctx.clip();
+        ctx.clearRect(x0, y0, x1 - x0, y1 - y0);
+        for (let i = 0; i < RN; i++) {
+          const s = RS[i];
+          if (hits(s, RX[i], RY[i])) { ctx.drawImage(s.cv, s.sx, s.sy, s.w, s.h, RX[i], RY[i], s.w, s.h); stats.blits++; }
+        }
+        BB[0] = x0; BB[1] = y0; BB[2] = x1; BB[3] = y1;
+        occl.cut(BB, fadeCut, hl);
+        ctx.restore();
       }
-      occl.cut();  // buildings / trees in front hide life
-      edgeFade(-ox * k, -oy * k, (W - ox) * k, (H - oy) * k, halo * dpr / S);
+      stats.tiles = n;
       if (opts.debug) {  // ?life=debug: path lines on top (alignment check)
         ctx.setTransform(k, 0, 0, k, -ox * k, -oy * k);
         ctx.globalAlpha = 0.25;
@@ -703,7 +952,7 @@ window.TinyLife = (() => {
       cancelAnimationFrame(raf);
       last = 0;
       if (on) raf = requestAnimationFrame(frame);
-      else ctx.clearRect(0, 0, cv.width, cv.height);
+      else clearAll();
     }
     // fixed warm-up so the first view is already "in motion" and the same every load
     for (let i = 0; i < 300; i++) step(0.1);
@@ -721,7 +970,8 @@ window.TinyLife = (() => {
     function probe(x, y, r = 40) {
       const out = [];
       for (const kd of KINDS) for (const a of T[kd]) {
-        const [hx, hy] = headXY(a);
+        headXY(a);
+        const hx = PX, hy = PY;
         if (Math.hypot(hx - x, hy - y) < r) out.push([kd, Math.round(hx), Math.round(hy), Math.round(a.p.xs[0]), Math.round(a.p.ys[0]), Math.round(a.p.len)]);
       }
       return out;
@@ -739,20 +989,35 @@ window.TinyLife = (() => {
       const m = Math.max(1, Math.round(kk * GN.walk[1]));
       rows.push([0, 1].map(f => grid(PERSON.walk[f], { h: pc.skin, s: pc.shirt, l: pc.legs, d: PP.shadow }, false, m))
         .concat(["E", "W", "N", "S"].map(d => grid(BIKE[d === "W" ? "E" : d][0], { h: pc.skin, s: pc.shirt, l: pc.legs, b: pc.bike, w: PP.wheel }, d === "W", m))));
-      const pad = 3, wd = Math.max(...rows.map(r => r.reduce((s, x) => s + x.cv.width * (x.m || 1) + pad, pad)));
-      const ht = rows.reduce((s, r) => s + Math.max(...r.map(x => x.cv.height * (x.m || 1))) + pad, pad);
+      const raw = rows.map(r => r.map(s => s.buf ? { cv: toCanvas(s.buf, s.w, s.h), sx: 0, sy: 0, w: s.w, h: s.h } : s));
+      const pad = 3, wd = Math.max(...raw.map(r => r.reduce((s, x) => s + x.w + pad, pad)));
+      const ht = raw.reduce((s, r) => s + Math.max(...r.map(x => x.h)) + pad, pad);
       const c = document.createElement("canvas"); c.width = wd * scale; c.height = ht * scale;
       const g = c.getContext("2d"); g.imageSmoothingEnabled = false;
       let y = pad;
-      for (const r of rows) {
+      for (const r of raw) {
         let x = pad;
-        for (const s of r) { const mm = (s.m || 1) * scale; g.drawImage(s.cv, x * scale, y * scale, s.cv.width * mm, s.cv.height * mm); x += s.cv.width * (s.m || 1) + pad; }
-        y += Math.max(...r.map(s => s.cv.height * (s.m || 1))) + pad;
+        for (const s of r) { g.drawImage(s.cv, s.sx, s.sy, s.w, s.h, x * scale, y * scale, s.w * scale, s.h * scale); x += s.w + pad; }
+        y += Math.max(...r.map(s => s.h)) + pad;
       }
       k = kOld;
       return c.toDataURL("image/png");
     }
-    return { set, get on() { return on; }, counts, stats, bench, probe, sheet };
+    // QA (#6 v2): n steps drawn with dirty tiles, then the same state drawn whole: number of street px that differ (want 0)
+    function selfcheck(n = 30, dt = 0.25) {
+      for (let i = 0; i < n; i++) { step(dt); draw(); }
+      const tilesUsed = stats.tiles, a = ctx.getImageData(0, 0, cv.width, cv.height).data;
+      full = true; draw();
+      const b = ctx.getImageData(0, 0, cv.width, cv.height).data;
+      let bad = 0;
+      const where = [];
+      for (let i = 0; i < a.length; i += 4) if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2] || a[i + 3] !== b[i + 3]) {
+        bad++;
+        if (where.length < 5) where.push([(i / 4) % cv.width, Math.floor(i / 4 / cv.width), [...a.slice(i, i + 4)], [...b.slice(i, i + 4)]]);
+      }
+      return { bad, where, tiles: tilesUsed, of: tiles.length };
+    }
+    return { set, get on() { return on; }, counts, stats, bench, probe, sheet, selfcheck };
   }
 
   return { init };
