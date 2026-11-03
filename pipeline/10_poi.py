@@ -260,7 +260,7 @@ def main() -> int:
             continue
         p, z, tags = r
         labels.append({"n": c.get("label") or tags.get("name", c["match"]), "k": "l", "x": round(float(p[0]), 1), "y": round(float(p[1]), 1),
-                       "z": round(z), "d": c.get("desc", ""), "w": c.get("wiki", ""), "q": tags.get("wikidata", "")})
+                       "z": round(z), "d": c.get("desc", ""), "w": c.get("wiki", ""), "q": tags.get("wikidata", ""), "c": 1})   # c = curated (#11 dice)
         used_names.update(names)
     n_cur = len(labels)
     # OSM extras with a wikidata tag

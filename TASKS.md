@@ -53,11 +53,16 @@ Order agreed with owner 2026-11-02 (claim-first plan): launch + tiny-world listi
 - #9 `doing` H+AI — Claim the listing: add tiny-frankfurt to https://github.com/PennyroyalTea/tiny-world/blob/main/maps.json (PR; owner approves before anything is posted).
   - Note: PR https://github.com/PennyroyalTea/tiny-world/pull/8 opened 2026-11-03 (wip: true); waiting for merge.
 - #10 `todo` AI+H — GoatCounter (free, cookieless) for events like label taps / life toggles, before the LinkedIn post; owner signs up.
-- #11 `todo` AI — Dice button: jump to a random interesting spot.
+- #11 `done` AI — Dice button: jump to a random interesting spot.
+  - Note: die button above recenter (+ key `r`): shuffle bag of landmarks with text (25 curated first, then 23 OSM extras), eased glide (zooms out on the way when far), arrival zoom fits tall towers, then opens the card; die rolls 3 faces. Config `ui.dice`; code `web/index.html` (initDice, flyTo), `labels.js` exports lms/close.
+  - Gotcha: `10_poi.py` now marks curated labels `"c": 1` -> poi.json must be rebuilt for the live site (done for test). No life-only spots (bridges with boats are already landmarks). QA: out/qa/dice/ (48/48 spots OK on 412 + 1440, layout 320-480 OK).
 - #12 `todo` AI — Cute pixel cursor.
 - #13 `todo` AI — Minimap (overview with current view box).
-- #14 `todo` AI — Lines on the map: toggleable U-Bahn/S-Bahn/tram lines in their colours (OSM route relations).
+- #14 `done` AI — Lines on the map: toggleable U-Bahn/S-Bahn/tram lines in their colours (OSM route relations).
+  - `pipeline/14_lines.py --district test` -> `out/tiles/test_ui/lines.json` (27 lines, 31 stations, 45 KB); viewer `web/lines.js`, "lines" toggle (off by default), config `lines:`. Pixel strokes, lines sharing a track sit side by side, tunnels dashed, parts behind buildings checkered, tap = card. Trams have no OSM colour (all red). Run 14_lines before 08_deploy. QA: `out/qa/lines/`.
 - #15 `todo` H — Owner approves LoRA example pairs.
+  - Note: 41 candidate pairs (Z4b 05b input | AIC3 target, 1024²) in `out/lora/pairs_v1/` via `pipeline/qa_lora_pairs.py --district test` (config `lora`). Owner: check `out/lora/review_v1_1..7.png` / `review_v1.html`, say "drop …"; 8 flagged weak (11, 13, 19, 20, 29, 33, 34, 37).
+  - Training plan `out/lora/plan_v1.md`: ai-toolkit on Modal H100, ~$8–12 per run; Modal limit must go from $1 to ~$25/month first.
 - #16 `todo` AI — Train style LoRA on Modal; redraw the test area with it.
 - #17 `todo` H — Owner compares LoRA vs AIC3.
 - #18 `todo` AI+H — Website design review rounds for launch (viewer UI, intro, labels, mobile); owner reviews.

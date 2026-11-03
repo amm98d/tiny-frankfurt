@@ -1708,6 +1708,17 @@ ui:
   recenter:                     # #6 owner: button in the zoom stack (also on phones) + "0" key: back to the exact start view
     title: "back to start"      # tooltip + aria-label
     duration_ms: 700            # one eased move (zoom + centre together)
+  dice:                         # #11 dice button (control column, above recenter) + "r" key: glide to a random landmark, open its card
+    title: "random spot"        # tooltip + aria-label
+    extras: true                # after all curated landmarks: OSM extras with a text too (false = curated only)
+    scale: 1.6                  # arrival zoom: screen CSS px per map px ...
+    min_scale: 0.5              # ... lower for tall towers (chip to ground fits in fit x the free height), never below this
+    fit: 0.85
+    chip_px: 36                 # room above the anchor for the label chip (CSS px)
+    duration_ms: 1600           # one eased glide (zoom + centre together)
+    dip_fill: 0.8               # far spot: zoom out on the way so start and spot both fit in this share of the screen
+    roll_ms: 420                # die icon roll on tap: roll_faces faces in this time (none with prefers-reduced-motion)
+    roll_faces: 3
   intro:                        # opening glide: start zoomed out (some sketch around), glide into the default view
     enabled: true
     start_zoom: 0.72            # x the default (home) zoom (>= viewer.gestures.min_zoom_ratio)
@@ -1795,3 +1806,115 @@ sketch:
       line: "#2c3550"
       lamp: "#f2c46d"
       window: "#e8b75a"
+
+# #15: candidate training pairs for a style LoRA (Z4b window -> AIC3), pipeline/qa_lora_pairs.py. No training here (#16).
+lora:
+  set: v1                       # out/lora/pairs_v1/, review_v1_*.png, review_v1.html
+  target_style: AIC3
+  trigger: "tfaic3 style"       # caption prefix (trigger words), then the 05b prompt (prompt_ink / prompt_dry)
+  extra:                        # extra 1024 crops of the test mosaic, half a window off the grid (straddle seams)
+    district: test
+    xs: [395, 1185, 2334, 3044, 3754, 4464, 5174]
+    ys: [392, 1178]
+  metrics: {edge_grad: 40, edge_dilate_px: 2, block_px: 64, block_edge_min: 0.08, flat_block_px: 16, flat_std: 4}
+  flags: {water_max: 0.35, flat_max: 0.35, recall_min: 0.6, detail_min: 0.7}   # flag (not drop) when over / under
+  sheet: {per_sheet: 6, cell_px: 600, thumb_px: 512}
+  notes:                        # "<district>:<id>": "tags; note" by eye; "weak: why" = flag for the owner
+    "pilot:c0_r0": "city centre, towers, squares; tower tops touch the window top"
+    "pilot:c1_r0": "city centre, Zeil, towers"
+    "pilot:c2_r0": "Altstadt, Dom, roofs"
+    "pilot:c3_r0": "city centre, Dom, tram street"
+    "pilot:c4_r0": "park, city blocks, river bank"
+    "pilot:c5_r0": "park, pond, city blocks"
+    "pilot:c0_r1": "towers, river, bridge"
+    "pilot:c1_r1": "Altstadt, river, bridge"
+    "pilot:c2_r1": "Altstadt, river, Eiserner Steg, boats; river ripples as ink strokes"
+    "pilot:c3_r1": "river, island, bridge, Sachsenhausen"
+    "pilot:c4_r1": "river, island, bridge, Sachsenhausen; weak: island trees soft/smudgy, dark halo in the river"
+    "pilot:c5_r1": "river, bridge, Sachsenhausen houses"
+    "pilot:c0_r2": "river, Holbeinsteg, park; weak: 31% flat river"
+    "pilot:c1_r2": "river, bridge, park, Sachsenhausen"
+    "pilot:c2_r2": "Sachsenhausen, trees"
+    "pilot:c3_r2": "Sachsenhausen houses"
+    "pilot:c4_r2": "Sachsenhausen, railway"
+    "pilot:c5_r2": "Sachsenhausen, railway"
+    "test:c0_r0": "skyline towers, park; weak: towers cut at the map top"
+    "test:c1_r0": "skyline towers, Alte Oper, park; weak: one blue glass tower turned near-black"
+    "test:c2_r0": "skyline towers, square"
+    "test:c0_r1": "skyline towers, city blocks"
+    "test:c1_r1": "skyline towers, park"
+    "test:c2_r1": "skyline towers, park"
+    "test:c2_r2": "river, Holbeinsteg, Bahnhofsviertel"
+    "test:c0_r2": "railway, Hauptbahnhof, city blocks"
+    "test:c1_r2": "Bahnhofsviertel, river bank"
+    "test:mid_x395_y392": "skyline towers, park"
+    "test:mid_x1185_y392": "skyline towers, dense; weak: one blue glass tower turned near-black"
+    "test:mid_x2334_y392": "city centre, squares"
+    "test:mid_x3044_y392": "Altstadt, Römer, Paulskirche, river"
+    "test:mid_x3754_y392": "Altstadt, Dom, river, boats"
+    "test:mid_x4464_y392": "river, island, bridge; weak: island trees soft/smudgy, dark halo in the river"
+    "test:mid_x5174_y392": "river, bridge, island, park; weak: faint vertical seam line in the river"
+    "test:mid_x395_y1178": "Bahnhofsviertel, city blocks, tower"
+    "test:mid_x1185_y1178": "city blocks, park, towers"
+    "test:mid_x2334_y1178": "river, bridge, tower; weak: 32% flat river"
+    "test:mid_x3044_y1178": "river, Eiserner Steg, Sachsenhausen trees"
+    "test:mid_x3754_y1178": "Sachsenhausen, river, church, trees"
+    "test:mid_x4464_y1178": "Sachsenhausen houses, church"
+    "test:mid_x5174_y1178": "Sachsenhausen houses"
+
+# #14 transit lines overlay (pipeline/14_lines.py -> out/tiles/<d>_ui/lines.json, drawn by web/lines.js, OFF by default).
+# OSM route relations (one cached Overpass query, prefix "lines", same area as the map + margin_m). Colour = OSM colour
+# tag (route, else its route_master), else colour_fallback[ref], else the mode colour below.
+lines:
+  query: >-
+    [out:json][timeout:180];
+    (
+    relation["type"="route"]["route"~"^(subway|light_rail|tram)$"]({bbox});
+    relation["type"="route"]["route"~"^(train|light_rail)$"]["ref"~"^S[0-9]"]({bbox});
+    )->.r;
+    .r out geom({bbox});
+    rel(br.r)["type"="route_master"];
+    out body;
+    way(r.r)({bbox});
+    out tags;
+    node(r.r)({bbox});
+    out tags;
+  retries: 4                    # Overpass is often busy (502/504): rounds over all mirrors ...
+  retry_wait_s: 20              # ... with this pause between rounds
+  margin_m: 300                 # fetch area = ground seen by the map + this
+  modes:                        # S-Bahn, U-Bahn, tram. Order = order inside a shared corridor
+    S: {name: "S-Bahn", colour: "#00a650"}
+    U: {name: "U-Bahn", colour: "#0068b4"}
+    T: {name: "Tram", colour: "#d6001c"}
+  colour_fallback: {}           # ref -> "#rrggbb" when OSM has no colour (Frankfurt trams have none: all get the T colour)
+  skip_refs: [EEx]              # Ebbelwei-Express (sightseeing tram)
+  densify_m: 10                 # vertex spacing before corridor + occlusion checks
+  simplify_px: 0.5              # map px tolerance of the final polylines
+  min_len_m: 80                 # drop shorter pieces
+  other_dir_m: 18               # 2nd direction of a line: only its parts farther than this from the 1st are kept
+  corridor_m: 30                # other lines closer than this (and parallel) share the corridor -> side by side
+  corridor_cos: 0.8             # |cos| of the angle between them at least this
+  smooth_n: 7                   # running median (vertices) over the side-by-side slot
+  hidden_min_m: 30              # behind-building runs shorter than this are drawn as seen ...
+  seen_min_m: 20                # ... seen gaps shorter than this inside a hidden run count as hidden
+  hidden_probe_px: [0, 2]       # occlusion sampled at the line px and this many px around (all must be covered)
+  station_merge_m: 300          # stop positions with the same name within this = one station
+  pad_px: 60                    # keep this much past the map edge (the viewer fades the edge)
+  ui:
+    button: ["lines: on", "lines: off"]   # [on, off]
+    default_on: false
+    px: 1                       # CSS px per art px, rounded to whole device px (crisp)
+    width: 3                    # line width (art px), seen parts; + 1 px ink outline each side
+    width_tunnel: 2             # tunnel parts: thinner, dashed (dashes outlined too)
+    gap: 1                      # art px between lines side by side (seen parts; the outline shows through)
+    gap_tunnel: 0               # ... tunnel parts (dashed stripes touch)
+    dash: [6, 3]                # tunnel dash on / off (art px)
+    thin: {below_scale: 0.12, px: 0.75, width: 2, width_tunnel: 1, gap: 0, gap_tunnel: 0, station_size: 3}   # zoomed out below this (CSS px per map px; phone default ~0.06, desktop ~0.22)
+    hidden: checker             # behind buildings: checker = every 2nd px (pixel "see-through"); solid = like seen
+    outline: "#20232b"
+    station: {size: 5, size_zoomed: 7, zoomed_scale: 0.6, fill: "#ffffff", ink: "#20232b"}   # dot (art px); bigger when zoomed in
+    badge: {font: "Pixelify Sans", size_px: 14, size_px_phone: 12, pad: [3, 1], max_default: 1, max_zoomed: 2, gap_px: 220, step_px: 40}   # DOM chips; max per line at default / zoomed view
+    margin_px: 160              # canvas reaches this far past the screen (CSS px): pans only move it
+    settle_ms: 120              # redraw this long after the view stops changing
+    tap_px: 10                  # tap tolerance (CSS px) for the line / station card
+    card: {close: "Close"}

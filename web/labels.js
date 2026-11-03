@@ -56,7 +56,7 @@ window.TinyLabels = (() => {
     });
     const lms = items.filter(i => i.l.k === "l"), dss = items.filter(i => i.l.k === "d");
     let on = true, phone = null, sel = null, raf = 0;
-    const UI_IDS = ["title", "prog", "ctrl", "credits", "card"];
+    const UI_IDS = ["title", "prog", "ctrl", "credits", "card", "linecard"];
     let ui = null;
     const uiChanged = () => { ui = null; req(); };
 
@@ -161,7 +161,7 @@ window.TinyLabels = (() => {
     const F = document.fonts;  // re-measure once the pixel fonts are in (widths change)
     if (F) Promise.all([F.load(`14px "${U.fonts.label}"`), F.load(`16px "${U.fonts.district}"`)]).catch(() => 0).then(() => { phone = null; req(); });
     req();
-    return { set, get on() { return on; }, open: i => open(lms[i]), layout, items, uiChanged };
+    return { set, get on() { return on; }, open: i => open(lms[i]), close, lms, layout, items, uiChanged };   // lms / close: #11 dice
   }
   return { init };
 })();

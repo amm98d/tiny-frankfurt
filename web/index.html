@@ -25,7 +25,7 @@
   /* #6 toggle icons (ui.toggles): pixel grids as inline SVG, one art px = whole device px (set in JS), crisp */
   #tools .ic { display: inline-block; margin-right: 5px; vertical-align: middle; position: relative; top: -1px; }
   #tools .ic svg { display: block; shape-rendering: crispEdges; }
-  #life, #labelsBtn { display: none; }
+  #life, #labelsBtn, #dice { display: none; }
   /* #6 zoom buttons bottom right, just above the credits (+/- hidden on touch-only phones, like Google Maps); #home = back to the start view */
   #zoom { display: flex; flex-direction: column; gap: var(--tf-gap, 6px); }
   #zoom button { width: 32px; height: 32px; padding: 0 0 2px; font-size: 22px; line-height: 1; }
@@ -246,8 +246,9 @@ window.TF = (() => {
 <div id="ctrl"><div id="tools">
 <button id="life" title="animated street life on/off"></button>
 <button id="labelsBtn" title="map labels on/off"></button>
+<button id="linesBtn" title="U-Bahn, S-Bahn and tram lines on/off" style="display:none"></button>
 </div>
-<div id="zoom"><button id="home" title="<!--tf:recenter_title-->back to start<!--/tf-->" aria-label="<!--tf:recenter_title-->back to start<!--/tf-->"><svg width="18" height="18" viewBox="0 0 9 9" aria-hidden="true" style="display:block;margin:auto;shape-rendering:crispEdges"><path d="M4 0h1v2h-1zM4 7h1v2h-1zM0 4h2v1h-2zM7 4h2v1h-2zM2 2h5v1h-5zM2 6h5v1h-5zM2 3h1v3h-1zM6 3h1v3h-1zM4 4h1v1h-1z" fill="currentColor"/></svg></button><button id="zin" title="zoom in (+)" aria-label="zoom in">+</button><button id="zout" title="zoom out (-)" aria-label="zoom out">&minus;</button></div></div>
+<div id="zoom"><button id="dice" title="<!--tf:dice_title-->random spot<!--/tf--> (r)" aria-label="<!--tf:dice_title-->random spot<!--/tf-->"><svg width="18" height="18" viewBox="0 0 9 9" aria-hidden="true" style="display:block;margin:auto;shape-rendering:crispEdges"><path d="M1 0h7v1h-7zM1 8h7v1h-7zM0 1h1v7h-1zM8 1h1v7h-1zM2 2h1v1h-1zM6 2h1v1h-1zM4 4h1v1h-1zM2 6h1v1h-1zM6 6h1v1h-1z" fill="currentColor"/></svg></button><button id="home" title="<!--tf:recenter_title-->back to start<!--/tf-->" aria-label="<!--tf:recenter_title-->back to start<!--/tf-->"><svg width="18" height="18" viewBox="0 0 9 9" aria-hidden="true" style="display:block;margin:auto;shape-rendering:crispEdges"><path d="M4 0h1v2h-1zM4 7h1v2h-1zM0 4h2v1h-2zM7 4h2v1h-2zM2 2h5v1h-5zM2 6h5v1h-5zM2 3h1v3h-1zM6 3h1v3h-1zM4 4h1v1h-1z" fill="currentColor"/></svg></button><button id="zin" title="zoom in (+)" aria-label="zoom in">+</button><button id="zout" title="zoom out (-)" aria-label="zoom out">&minus;</button></div></div>
 <div id="credits"></div>
 <div id="title" class="box"><div class="hd"><a class="nm" href="about.html"><!--tf:title-->tiny frankfurt<!--/tf--></a><a class="q" href="about.html" title="<!--tf:chip_label-->about<!--/tf-->" aria-label="<!--tf:chip_label-->about<!--/tf-->"><!--tf:chip_about-->?<!--/tf--></a></div><span class="tag"><!--tf:tagline-->Frankfurt as a tiny pixel-art city, square by square.<!--/tf--></span><span class="by"><!--tf:made_by--><!--/tf--><span class="lg"><b> · </b><!--tf:legal_links--><a href="impressum.html">impressum</a> · <a href="datenschutz.html">datenschutz</a><!--/tf--></span></span></div>
 <div id="prog" class="box" hidden><canvas></canvas><span class="pt"><span class="ln"></span><span class="ln2"></span><span class="ln3"></span><span class="bar"><i></i></span></span></div>
@@ -256,6 +257,7 @@ window.TF = (() => {
 <script defer src="progress.js"></script>
 <script defer src="background.js"></script>
 <script defer src="life.js"></script>
+<script defer src="lines.js"></script>
 <script>
 // config.json comes from pipeline/07_serve.py (style, district, credits, gestures, background) or is a static file
 // written by pipeline/08_deploy.py (public site: cfg.dzi = per-style DZI URL, cfg.cross_origin = tiles on another host).
@@ -401,6 +403,7 @@ addEventListener("DOMContentLoaded", async () => {
     else if (e.key === "+" || e.key === "=") zoomAt(G.zoom_per_click, ...centre(), false);
     else if (e.key === "-" || e.key === "_") zoomAt(1 / G.zoom_per_click, ...centre(), false);
     else if (e.key === "0") window.tinyHome();
+    else if ((e.key === "r" || e.key === "R") && window.tinyDice) window.tinyDice();
     else return;
     e.preventDefault();
   });
@@ -446,25 +449,27 @@ addEventListener("DOMContentLoaded", async () => {
   const LD = cfg.ui_loader || { fade_ms: 0, max_wait_ms: 0 }, IN = cfg.ui_intro || { enabled: false }, loaderEl = document.getElementById("loader");
   loaderEl.style.transitionDuration = LD.fade_ms + "ms";
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  let glide = IN.enabled && !reduced && at.length !== 3 && params.get("intro") !== "0", raf = 0, hidden = false;
-  const stopGlide = () => { glide = false; if (raf) { cancelAnimationFrame(raf); raf = 0; } };
+  let glide = IN.enabled && !reduced && at.length !== 3 && params.get("intro") !== "0", raf = 0, hidden = false, after = null;
+  const stopGlide = () => { glide = false; if (raf) { cancelAnimationFrame(raf); raf = 0; } const a = after; after = null; if (a) a(); };
   for (const t of ["pointerdown", "wheel", "touchstart", "keydown", "gesturestart"]) addEventListener(t, stopGlide, { capture: true, passive: true });
   const ease = t => t < .5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
   // fly to the default view (home): zoom (geometric) + centre together in one eased move. Used by the intro glide and
   // the recenter button / "0" key (#6 owner: back to the exact start view, pan + zoom, one smooth animation).
-  const flyHome = (ms, done) => {
+  // #11 flyTo = the same move to any zoom + centre; dip > 0 = zoom out on the way (far targets: start and end both fit)
+  const flyTo = (z1, c1, ms, done, dip = 0) => {
     if (raf) cancelAnimationFrame(raf);
-    const z0 = vp.getZoom(true), z1 = vp.getHomeZoom(), c0 = vp.getCenter(true), c1 = vp.getHomeBounds().getCenter(), t0 = performance.now();
+    const z0 = vp.getZoom(true), c0 = vp.getCenter(true), t0 = performance.now();
     const step = now => {
       const t = Math.min(1, (now - t0) / ms), e = ease(t);
-      vp.zoomTo(z0 * (z1 / z0) ** e, null, true); vp.panTo(c0.plus(c1.minus(c0).times(e)), true);
+      vp.zoomTo(z0 * (z1 / z0) ** e * Math.exp(-dip * 4 * e * (1 - e)), null, true); vp.panTo(c0.plus(c1.minus(c0).times(e)), true);
       if (t < 1) raf = requestAnimationFrame(step);
-      else { raf = 0; vp.goHome(true); if (done) done(); }
+      else { raf = 0; done(); }
     };
     raf = requestAnimationFrame(step);
   };
+  const flyHome = (ms, done) => flyTo(vp.getHomeZoom(), vp.getHomeBounds().getCenter(), ms, () => { vp.goHome(true); if (done) done(); });
   const startGlide = () => { if (glide) flyHome(IN.duration_ms, () => { glide = false; document.body.dataset.intro = "done"; }); };
-  window.tinyHome = () => { glide = false; flyHome(reduced ? 1 : cfg.ui_recenter.duration_ms); };
+  window.tinyHome = () => { glide = false; after = null; flyHome(reduced ? 1 : cfg.ui_recenter.duration_ms); };
   const ti0 = () => viewer.world.getItemAt(0);
   // soft map edge (masks) + low-res background picture follow the map (TF.place); the preview (#pv, TF in <head>) too,
   // until the sharp view is loaded, then it fades out
@@ -596,7 +601,92 @@ addEventListener("DOMContentLoaded", async () => {
     btn.onclick = () => apply(!labels.on);
     btn.style.display = "block";
     apply((params.get("labels") ?? localStorage.getItem("tf_labels") ?? "1") !== "0");
+    initDice(labels);
   }).catch(e => console.warn("no labels:", e));
+  // #14 transit lines (web/lines.js, data from pipeline/14_lines.py): OFF by default (lines.ui.default_on); ?lines=1|0;
+  // the choice is remembered. Data (~45 KB) loads after the sharp view (TF.sharp), never competes with map tiles.
+  TF.sharp.then(() => getJSON(`${uiBase}/lines.json${uiQ}`)).then(d => {
+    const lines = window.tinyLines = TinyLines.init(d, viewer, { halo: cfg.halo_px || 0, phonePx: cfg.ui_layout && cfg.ui_layout.phone_px });
+    const btn = document.getElementById("linesBtn"), B = d.ui.button;
+    const apply = v => {
+      lines.set(v);
+      if (iconStyle === "dot" || (ICONS[iconStyle] || {}).lines) toggle(btn, v, B[v ? 0 : 1], "lines");
+      else { btn.innerHTML = '<i class="dot"></i>'; btn.append(B[v ? 0 : 1]); btn.classList.toggle("on", v); }
+      localStorage.setItem("tf_lines", v ? "1" : "0");
+    };
+    btn.onclick = () => apply(!lines.on);
+    btn.style.display = "block";
+    apply((params.get("lines") ?? localStorage.getItem("tf_lines") ?? (d.ui.default_on ? "1" : "0")) !== "0");
+  }).catch(e => console.warn("no lines:", e));
+
+  // #11 dice (config ui.dice): button above recenter + "r" key. Picks a landmark from a shuffle bag (curated first, then
+  // OSM extras with a text; no repeat until all were shown; per page load), glides there (one eased move, zooming out on
+  // the way when far) and opens its card as if its label was tapped. Arrival zoom: ui.dice.scale, lower for tall towers
+  // so chip to ground fits the free screen (beside or above the card). The die icon shows roll_faces faces on tap.
+  // No per-frame work besides the glide itself (same as recenter); reduced motion = no roll, one-frame jump.
+  function initDice(labels) {
+    const D = cfg.ui_dice || {}, btn = document.getElementById("dice"), svgPath = btn.querySelector("path");
+    const all = labels.lms.map((it, i) => ({ i, l: it.l })).filter(s => s.l.d);
+    const cur = all.filter(s => s.l.c), pools = cur.length ? [cur, D.extras ? all.filter(s => !s.l.c) : []] : [all];
+    if (!all.length) return;
+    let bag = [], last = -1;
+    const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+    const next = () => {
+      if (!bag.length) {   // refill: curated (shuffled), then extras (shuffled); never the last spot twice in a row
+        bag = pools.flatMap(p => shuffle([...p])).reverse();
+        if (bag.length > 1 && bag[bag.length - 1].i === last) [bag[0], bag[bag.length - 1]] = [bag[bag.length - 1], bag[0]];
+      }
+      const s = bag.pop(); last = s.i; return s;
+    };
+    // die faces on the 9x9 icon grid (outline with cut corners + 1 px pips)
+    const PIPS = { 1: [[4, 4]], 2: [[2, 2], [6, 6]], 3: [[2, 2], [4, 4], [6, 6]], 4: [[2, 2], [6, 2], [2, 6], [6, 6]],
+                   5: [[2, 2], [6, 2], [4, 4], [2, 6], [6, 6]], 6: [[2, 2], [6, 2], [2, 4], [6, 4], [2, 6], [6, 6]] };
+    let face = 5, rollT = 0;
+    const show = f => { face = f; svgPath.setAttribute("d", "M1 0h7v1h-7zM1 8h7v1h-7zM0 1h1v7h-1zM8 1h1v7h-1z" + PIPS[f].map(([x, y]) => `M${x} ${y}h1v1h-1z`).join("")); };
+    const other = () => { let f; do f = 1 + Math.floor(Math.random() * 6); while (f === face); return f; };
+    const roll = () => {
+      clearTimeout(rollT);
+      if (reduced) { show(other()); return; }
+      const n0 = Math.max(1, D.roll_faces ?? 3);
+      let n = n0;
+      const tick = () => { show(other()); if (--n > 0) rollT = setTimeout(tick, (D.roll_ms ?? 400) / n0); };
+      tick();
+    };
+    // free screen part for the spot: above the card (phones) or right of it (desktop), below the top boxes
+    const freeRect = card => {
+      const r = id => { const e = document.getElementById(id); return e && !e.hidden && e.offsetWidth ? e.getBoundingClientRect() : null; };
+      const top = Math.max(0, ...["title", "prog"].map(r).filter(Boolean).map(b => b.bottom)) + gap;
+      const k = r("ctrl"), cr = r("credits"), bot = cr ? cr.top - gap : innerHeight;
+      const A = [0, top, innerWidth, card ? card.top - gap : bot];
+      const B = card ? [card.right + gap, top, k ? k.left - gap : innerWidth, bot] : A;
+      const area = q => Math.max(0, q[2] - q[0]) * Math.max(0, q[3] - q[1]);
+      return area(B) > area(A) ? B : A;
+    };
+    window.tinyDice = () => {
+      roll();
+      const s = next(), l = s.l, W = viewer.world.getItemAt(0).source.dimensions.x;
+      labels.open(s.i);   // measure the card it will open (opened again on arrival; no paint in between)
+      const cardEl = document.getElementById("card"), card = cardEl.hidden ? null : cardEl.getBoundingClientRect();
+      labels.close();
+      const f = freeRect(card), fh = f[3] - f[1], hpx = (l.z || 0) * (D.px_per_m || 0);
+      const chip = D.chip_px ?? 36, cs = vp.getContainerSize();
+      const sc = Math.max(D.min_scale ?? 0.5, Math.min(D.scale ?? 1.6, hpx ? (fh * (D.fit ?? 0.85) - chip) / hpx : Infinity));
+      const z1 = Math.min(vp.getMaxZoom(), sc * W / cs.x), s1 = z1 * cs.x / W;   // CSS px per map px after the clamp
+      // anchor (building top) on screen: chip above it + building below it, centred in the free part
+      const ax = (f[0] + f[2]) / 2, ay = (f[1] + f[3]) / 2 - (hpx * s1 - chip) / 2;
+      const c1 = new P((l.x + (cs.x / 2 - ax) / s1) / W, (l.y + (cs.y / 2 - ay) / s1) / W);
+      // far: zoom out on the way so start and spot both fit in dip_fill of the screen
+      const c0 = vp.getCenter(true), z0 = vp.getZoom(true), d = c1.minus(c0);
+      const zFit = Math.max(vp.getMinZoom(), (D.dip_fill ?? 0.8) / Math.max(Math.abs(d.x), Math.abs(d.y) * cs.x / cs.y, 1e-9));
+      const dip = Math.max(0, Math.log(Math.sqrt(z0 * z1) / zFit));
+      const arrive = () => { after = null; labels.open(s.i); };
+      glide = false;
+      flyTo(z1, c1, reduced ? 1 : D.duration_ms ?? 1600, () => { vp.zoomTo(z1, null, true); vp.panTo(c1, true); vp.applyConstraints(true); arrive(); }, reduced ? 0 : dip);
+      after = arrive;   // an interrupted glide (drag, wheel, key) still opens the card
+    };
+    btn.onclick = () => window.tinyDice();
+    btn.style.display = "block";
+  }
 
   // #9 street life overlay (web/life.js, data from pipeline/09_life.py). ?life=0 starts it off; choice is remembered.
   // Life data (~170 KB + masks) loads only after the sharp view is drawn (loader v2: TF.sharp).
