@@ -50,8 +50,8 @@ Order agreed with owner 2026-11-02 (claim-first plan): launch + tiny-world listi
   - Left (owner): set up `hello@tinyfrankfurt.de` (Cloudflare Email Routing); turn on Web Analytics for the Pages project after launch, then I check the beacon and the text match. Restart 07_serve on 8012 for the new code. Mail goes to the owner's private mailbox: if that is Gmail etc., say so and I name it in the Datenschutz text.
 - #8 `done` AI+H — Launch early: put the current map (test area + skyline) online with a progress indicator ("X of Y squares done", unfinished areas shown as coming soon), then grow. Owner decides timing.
   - Note: live 2026-11-03 at https://tinyfrankfurt.de + www (Pages custom domains; proxied CNAMEs to tinyfrankfurt.pages.dev created via API, token now has Zone DNS Edit). Web Analytics on (beacon injected on deploy). Some ISP resolvers cached the old Porkbun parking IP for up to a day.
-- #9 `doing` H+AI — Claim the listing: add tiny-frankfurt to https://github.com/PennyroyalTea/tiny-world/blob/main/maps.json (PR; owner approves before anything is posted).
-  - Note: PR https://github.com/PennyroyalTea/tiny-world/pull/8 opened 2026-11-03 (wip: true); waiting for merge.
+- #9 `done` H+AI — Claim the listing: add tiny-frankfurt to https://github.com/PennyroyalTea/tiny-world/blob/main/maps.json (PR; owner approves before anything is posted).
+  - Note: PR https://github.com/PennyroyalTea/tiny-world/pull/8 opened 2026-11-03 (wip: true); merged 2026-11-03 18:37 UTC.
 - #10 `todo` AI+H — GoatCounter (free, cookieless) for events like label taps / life toggles, before the LinkedIn post; owner signs up.
 - #11 `done` AI — Dice button: jump to a random interesting spot.
   - Note: die button above recenter (+ key `r`): shuffle bag of landmarks with text (25 curated first, then 23 OSM extras), eased glide (zooms out on the way when far), arrival zoom fits tall towers, then opens the card; die rolls 3 faces. Config `ui.dice`; code `web/index.html` (initDice, flyTo), `labels.js` exports lms/close.
