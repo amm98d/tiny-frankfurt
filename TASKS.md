@@ -65,13 +65,22 @@ Order agreed with owner 2026-11-02 (claim-first plan): launch + tiny-world listi
   - Training plan `out/lora/plan_v1.md`: ai-toolkit on Modal H100, ~$8–12 per run; Modal limit must go from $1 to ~$25/month first.
 - #16 `todo` AI — Train style LoRA on Modal; redraw the test area with it.
 - #17 `todo` H — Owner compares LoRA vs AIC3.
-- #18 `todo` AI+H — Website design review rounds for launch (viewer UI, intro, labels, mobile); owner reviews.
+- #18 `doing` AI+H — Website design review rounds for launch (viewer UI, intro, labels, mobile); owner reviews.
+  - Round 2 (owner feedback 2026-11-05, agreed plan; dev only via local server + trycloudflare tunnel, no Pages deploys):
+    - a) Controls in 3 groups: zoom (+, −, ⌖) bottom right; life / labels / lines = separate toggle buttons; dice on its own. 3 mockups first, owner picks.
+    - b) Credits box back bottom left; all current content stays visible, only tighter.
+    - c) Landmark card opens at the landmark (arrow, follows pan/zoom, flips at edges, highlight); phone = bottom sheet.
+    - d) Phone layout designed for phone, Google-Maps-like (no +/−, keep ⌖; mockup shows both).
+    - e) Lines: hover/tap tooltip with line name, that line highlighted, others dimmed; RMV colours; thinner trams, no checkered parts.
+    - f) Phone: life + lines off by default (labels on), all toggleable; life button eye-catching. Measure A34 with all on.
+    - g) Life loads without the jerk: measure, toggle visible at once (spinner), fade in, move slow setup into pipeline.
 - #19 `todo` AI — Snow mode (and maybe rain/night): overlay toggle, snow on roofs via roof mask.
 - #20 `todo` AI — City centre (~45 squares): data, render, Google, Z4b, AI redraw on Modal, AIC3, stitch, tile.
 - #21 `todo` AI — Seam check sheet for the whole area (was T53).
 - #22 `todo` AI — "In view" list: landmarks visible in the current view.
 - #23 `todo` AI — History layer: year built / history notes per building or landmark (OSM start_date, Hessen Denkmal list, Wikipedia), e.g. Altstadt rebuilt 2018, war damage 1944.
 - #24 `todo` AI — Rest of Frankfurt.
+- #25 `todo` AI — Cleanup at the end: remove old preview/test deploys on Pages (keep tinyfrankfurt.pages.dev, it serves tinyfrankfurt.de), other leftovers.
 
 ---
 # Done (2026-11-02, old numbers)
