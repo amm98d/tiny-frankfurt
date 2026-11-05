@@ -46,3 +46,6 @@ Edit config `ui.legal` (name, address, email; `analytics: false` removes the Web
 
 ## Caching
 Nothing to do: every deploy gives changed scripts/data a new `?v=` URL; HTML is always fresh. No hard refresh needed.
+
+## pages.dev redirect
+Account Bulk Redirect list `pages_to_domain` (+ rule in phase `http_request_redirect`): `tinyfrankfurt.pages.dev/*` -> 301 `https://tinyfrankfurt.de/*` (path + query kept). Preview URLs (`<hash>.tinyfrankfurt.pages.dev`) are not redirected. Set up 2026-11-05 via API.
