@@ -1684,12 +1684,18 @@ ui:
     max_wait_ms: 6000           # hand off anyway this long after navigation start (preview stays under the map)
     extras_after_ms: 2500       # life + background picture wait for the sharp view, at most this long after the handoff
     bg_lo_wait_ms: 1500         # first frame: the preview waits for the low-res background picture at most this long (both appear together)
-  layout:                       # #6 owner: about box top left (compact), all controls in one column bottom right
-    edge_px: 8                  # distance of the boxes from the screen edge
-    gap_px: 6                   # between buttons / boxes
-    above_credits_px: 10        # control column bottom: this far above the credits line
-    title_max_px: 220           # about box (top left) max width
-    card_w_px: 320              # info card (bottom left) width; narrower when the control column is close (phones)
+  layout:                       # #18 round 2 (owner pick: desktop A, phone A with +/-). index.html sets these as CSS vars
+    phone_px: 600               # viewport narrower than this = phone layout (same as ui.labels.phone_px)
+    # one control column bottom right: layer toggles (life, labels, lines), dice, joined + / - / recenter block;
+    # about box bottom left, progress chip top right, credits bottom right (desktop) / full-width strip (phone)
+    desktop: {edge_px: 10, gap_px: 6, group_gap_px: 16, above_credits_px: 10, btn_h_px: 26, btn_pad_px: 9, btn_font_px: 13, sq_px: 32, sq_font_px: 22}
+    phone:   {edge_px: 12, gap_px: 6, group_gap_px: 12, above_credits_px: 12, btn_h_px: 34, btn_pad_px: 10, btn_font_px: 14, sq_px: 40, sq_font_px: 24}
+    title_max_px: 220           # about box max width
+    # landmark card. Desktop: popover beside the selected label (pixel arrow, follows pan/zoom, flips at the screen edges)
+    card: {w_px: 300, gap_px: 18, tip_dy_px: 30, arrow_px: 2, edge_px: 10}   # tip_dy = card top this far above the label middle
+    # phone: bottom sheet above the credits strip; a landmark under it (or under the top chip) is panned to pan_to x the sheet top
+    sheet: {pan_margin_px: 40, pan_to: 0.6, swipe_px: 40}   # swipe_px = swipe down on the sheet this far = close
+    linecard_w_px: 320          # station card (web/lines.js, desktop: above the about box)
   perf:                         # #6 mobile perf (A34 lag; numbers in TASKS #6). phone = coarse pointer + screen < 600 px
     life_fps_phone: 30          # street life frame cap on phones (0 = none; zoomed out life.view.fps_zoomed_out still applies)
     life_hide_zooming_phone: true   # phones: life hides while the zoom changes (pinch / double tap / glide), back when it holds
@@ -1706,10 +1712,8 @@ ui:
     life_fade_ms: 300           # #18 g: life fades in / out instead of popping
     life_slice_ms: 6            # #18 g: life setup runs in idle slices of at most this long (map stays smooth while it loads)
     life_still_wait_ms: 3000    # #18 g: zoom-dependent setup (masks, sprites) waits until the view holds (intro glide), at most this long
-  toggles:                      # #6 life / labels toggle icons (bottom right). Sheet: out/qa/toggle_icons.png
-    icon_style: dot             # tram_bubble (tram like the loader + a map-label bubble), car_pin, walker_tag, dot (old square); try ?icons=<name>
-    px: 1.25                    # CSS px per icon pixel, rounded to whole device px (crisp)
-    colours: {k: "#20232b", r: "#d8452f", p: "#f6f0df", off_k: "#8f8b80", off_r: "#cdc5b1"}   # ink, red accent, paper; off = greyed
+  toggles:                      # #18 layer buttons (bottom right): dot (red = on, muted = off) + name, same on phone and desktop
+    names: {life: "life", labels: "labels", lines: "lines"}
   recenter:                     # #6 owner: button in the zoom stack (also on phones) + "0" key: back to the exact start view
     title: "back to start"      # tooltip + aria-label
     duration_ms: 700            # one eased move (zoom + centre together)

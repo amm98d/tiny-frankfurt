@@ -153,7 +153,7 @@ window.TinyBackground = (() => {
         g.textAlign = "center"; g.textBaseline = "middle";
         const txt = U.soon.toUpperCase(), bw = Math.ceil(g.measureText(txt).width) + 2 * pad, bh = fs + 2 * pad;
         const gap = ph ? (T.spacing_phone_px || 120) : (T.spacing_px || 240), mx = (o.x + e.x) / 2, my = (o.y + e.y) / 2;
-        const ui = ["title", "prog", "credits", "zoom", "tools"].map(i => document.getElementById(i)).filter(Boolean)
+        const ui = ["title", "prog", "credits", "zoom", "tools", "dice"].map(i => document.getElementById(i)).filter(Boolean)
           .map(el => el.getBoundingClientRect()).filter(r => r.width > 0);
         const hit = (x0, y0, x1, y1, r) => x0 < r.right && r.left < x1 && y0 < r.bottom && r.top < y1;
         const placed = [];

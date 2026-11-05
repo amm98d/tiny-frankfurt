@@ -98,7 +98,7 @@ window.TinyLines = (() => {
       #linesw .bd { position: absolute; left: 0; top: 0; pointer-events: auto; cursor: pointer; white-space: nowrap; box-sizing: border-box;
         border: 2px solid ${C.ink}; box-shadow: 1px 1px 0 rgba(20,22,28,.55); font: 400 var(--lfs)/1 "${BG.font}", ui-monospace, monospace;
         padding: ${BG.pad[1]}px ${BG.pad[0]}px; -webkit-tap-highlight-color: transparent; }
-      #linecard { position: fixed; z-index: 6; left: var(--tf-edge, 8px); bottom: var(--tf-card-b, 34px); width: var(--tf-card-w, min(320px, calc(100vw - 16px)));
+      #linecard { position: fixed; z-index: 6;   /* placed by index.html (#18: desktop above the about box, phone bottom sheet) */
         box-sizing: border-box; padding: 9px 11px 10px; background: ${C.paper}; color: ${C.ink}; border: 2px solid ${C.ink}; box-shadow: 3px 3px 0 ${C.ink};
         font: calc(14.5px * var(--tf-bs, 1))/calc(1.45 * var(--tf-lh, 1)) var(--tf-body, "${data.ui.fonts.label}", ui-monospace, monospace); }
       #linecard[hidden], #linetip[hidden] { display: none; }
@@ -285,7 +285,7 @@ window.TinyLines = (() => {
     }
     function placeBadges(v, A) {
       const { gx0, gy0, mx1, my1, S, dpr, mg, art, boxes, zoomed } = A;
-      const ui = ["title", "prog", "ctrl", "credits", "card", "linecard"].map(i => document.getElementById(i)).filter(e => e && !e.hidden && e.offsetWidth)
+      const ui = ["title", "prog", "tools", "dice", "zoom", "credits", "card", "linecard"].map(i => document.getElementById(i)).filter(e => e && !e.hidden && e.offsetWidth)
         .map(e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; });
       if (window.tinyLabels) for (const it of tinyLabels.items) if (it.shown) ui.push([it.x, it.y, it.x + it.w, it.y + it.h]);
       const hc = opts.halo || 0, mL = (0 - v.mx) * v.s + hc, mT = (0 - v.my) * v.s + hc, mR = (W - v.mx) * v.s - hc, mB = (H - v.my) * v.s - hc;
