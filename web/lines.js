@@ -1,12 +1,17 @@
-// #14 transit lines overlay: U-Bahn, S-Bahn and tram lines in their colours, stations, line badges, tap = small card.
+// #14 transit lines overlay: U-Bahn, S-Bahn and tram lines in their colours, stations, line badges.
 // Data: tiles/<district>_ui/lines.json (pipeline/14_lines.py): polylines in map (mosaic) px; per vertex a flag (0 seen,
 // 1 behind a building, 2 tunnel) and a side-by-side slot (lines sharing a corridor sit next to each other; the offset is
 // in screen px, so bundles stay readable at every zoom). Config: lines.ui (copied into lines.json).
 // Pixel look: lines are rasterised by hand into a small canvas on an integer art grid (1 art px = S whole device px,
-// shown x S with nearest scaling): no anti-aliasing, square brushes, ink outline, tunnels dashed + thinner, parts behind
-// buildings as a checker (every 2nd px). Badges are DOM chips (crisp browser text) in the same moving layer.
-// Perf: zero cost while idle. The layer covers the screen + ui.margin_px; a pan only moves it (one CSS transform), a zoom
-// scales the old picture; it is drawn again only when the view holds still (and the zoom changed / the view left it).
+// shown x S with nearest scaling): no anti-aliasing, square brushes, ink outline. Badges are DOM chips (crisp browser
+// text) in the same moving layer.
+// #18e: S-Bahn lines sharing a corridor come as one band (line with trunk: true; per vertex g -> data.groups = its S
+// lines); per-mode widths (thin trams); dashes / checker only if the config asks. Hover (mouse) / tap on a line = small
+// tip with the line (ref · from – to) or all lines on that track; those are highlighted, the others dimmed. Station tap =
+// card. Hit test: grid of segments in map px (built once), only cells near the pointer are checked.
+// Perf: zero cost while idle / off. The layer covers the screen + ui.margin_px; a pan only moves it (one CSS transform), a
+// zoom scales the old picture; it is drawn again only when the view holds still (and the zoom changed / the view left it)
+// or the highlighted set changes.
 "use strict";
 window.TinyLines = (() => {
   const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
@@ -14,9 +19,10 @@ window.TinyLines = (() => {
   const lum = c => (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) / 255;
 
   function init(data, viewer, opts = {}) {
-    const U = data.ui, C = U.colours, W = data.size[0], H = data.size[1], Pt = OpenSeadragon.Point;
-    const INK = hex(U.outline), OUT = px32(INK);
-    const BG = U.badge, ST = U.station;
+    const U = data.ui, C = U.colours, W = data.size[0], H = data.size[1];
+    const INK = hex(U.outline);
+    const BG = U.badge, ST = U.station, TIP = U.tip || {};
+    const DIM = Math.round(255 * (TIP.dim_alpha ?? 0.3));
     // ---- data: chains with vertex normals (map px, left of the line's own direction; mitred, capped) ----
     const lines = data.lines.map((l, li) => {
       const col = hex(l.colour);
@@ -35,27 +41,41 @@ window.TinyLines = (() => {
             if (m > 1e-6) { const d = Math.max(0.5, (mx * b[0] + my * b[1]) / m); a[0] = mx / m / d; a[1] = my / m / d; } else { a[0] = b[0]; a[1] = b[1]; } }
           nx[i] = a[0]; ny[i] = a[1];
         }
-        return { n, xs, ys, nx, ny, f: Uint8Array.from(c.f), o: Int8Array.from(c.o), box: [x0, y0, x1, y1] };
+        return { n, xs, ys, nx, ny, f: Uint8Array.from(c.f), o: Int8Array.from(c.o), g: c.g ? Uint8Array.from(c.g) : null, box: [x0, y0, x1, y1] };
       });
-      return { ...l, li, col, c32: px32(col), chains, dark: lum(col) < 0.6 };
+      return { ...l, li, col, chains, dark: lum(col) < 0.6, ws: 1, wt: 1, c32: 0, o32: 0 };
     });
-    const byRef = new Map(lines.map(l => [l.ref, l]));
-    // stations: for each of its lines the nearest point on that line (chain, segment, t) -> drawn as a pill across the bundle
+    const groups = data.groups || [[]];
+    const byRef = new Map(lines.filter(l => !l.trunk).map(l => [l.ref, l]));
+    const trunks = lines.filter(l => l.trunk);
+    // ---- hit grid: segments by map px cell (unoffset centreline), flat [line, chain, segment] triples ----
+    const GC = TIP.grid_px || 96, GW = Math.ceil(W / GC) + 4, grid = new Map();
+    let maxO = 0;   // biggest |slot| (half spacings): widens the search by the screen offset
+    lines.forEach((l, li) => l.chains.forEach((c, ci) => { for (let i = 0; i < c.n - 1; i++) {
+      maxO = Math.max(maxO, Math.abs(c.o[i]));
+      const a0 = Math.floor(Math.min(c.xs[i], c.xs[i + 1]) / GC), a1 = Math.floor(Math.max(c.xs[i], c.xs[i + 1]) / GC);
+      const b0 = Math.floor(Math.min(c.ys[i], c.ys[i + 1]) / GC), b1 = Math.floor(Math.max(c.ys[i], c.ys[i + 1]) / GC);
+      for (let a = a0; a <= a1; a++) for (let b = b0; b <= b1; b++) {
+        const key = (b + 2) * GW + a + 2; let e = grid.get(key); if (!e) grid.set(key, e = []); e.push(li, ci, i);
+      } } }));
+    // stations: for each of its lines the nearest point on that line (chain, segment, t) -> drawn as a pill across the
+    // bundle; an S line's stop may lie on the band (its own parts are elsewhere)
     const stations = data.stations.map(s => {
-      const at = [];
+      const at = [], seen = new Set();
       for (const ref of s.l) {
-        const l = byRef.get(ref); if (!l) continue;
+        const own = byRef.get(ref); if (!own) continue;
         let best = null, bd = 80 * 80;   // map px
-        l.chains.forEach((c, ci) => { for (let i = 0; i < c.n - 1; i++) {
+        for (const l of own.mode === "S" ? [own, ...trunks] : [own]) l.chains.forEach((c, ci) => { for (let i = 0; i < c.n - 1; i++) {
           const ax = c.xs[i], ay = c.ys[i], dx = c.xs[i + 1] - ax, dy = c.ys[i + 1] - ay, L2 = dx * dx + dy * dy || 1;
           const t = Math.max(0, Math.min(1, ((s.x - ax) * dx + (s.y - ay) * dy) / L2)), ex = ax + t * dx - s.x, ey = ay + t * dy - s.y, d = ex * ex + ey * ey;
           if (d < bd) { bd = d; best = [l, ci, i, t]; } } });
-        if (best) at.push(best);
+        const k = best && best[0].li + ":" + best[1] + ":" + best[2];
+        if (best && !seen.has(k)) { seen.add(k); at.push(best); }
       }
       return { ...s, at };
     });
 
-    // ---- DOM: wrap (fixed, clips) > layer (moved / scaled as one) > canvas + badges; card ----
+    // ---- DOM: wrap (fixed, clips) > layer (moved / scaled as one) > canvas + badges; station card; line tip ----
     const wrap = document.createElement("div");
     wrap.id = "linesw";
     wrap.style.cssText = "position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:3;display:none";
@@ -70,6 +90,9 @@ window.TinyLines = (() => {
     const card = document.createElement("div");
     card.id = "linecard"; card.hidden = true;
     document.body.appendChild(card);
+    const tip = document.createElement("div");
+    tip.id = "linetip"; tip.hidden = true;
+    document.body.appendChild(tip);
     const css = document.createElement("style");
     css.textContent = `
       #linesw .bd { position: absolute; left: 0; top: 0; pointer-events: auto; cursor: pointer; white-space: nowrap; box-sizing: border-box;
@@ -78,11 +101,15 @@ window.TinyLines = (() => {
       #linecard { position: fixed; z-index: 6; left: var(--tf-edge, 8px); bottom: var(--tf-card-b, 34px); width: var(--tf-card-w, min(320px, calc(100vw - 16px)));
         box-sizing: border-box; padding: 9px 11px 10px; background: ${C.paper}; color: ${C.ink}; border: 2px solid ${C.ink}; box-shadow: 3px 3px 0 ${C.ink};
         font: calc(14.5px * var(--tf-bs, 1))/calc(1.45 * var(--tf-lh, 1)) var(--tf-body, "${data.ui.fonts.label}", ui-monospace, monospace); }
-      #linecard[hidden] { display: none; }
+      #linecard[hidden], #linetip[hidden] { display: none; }
       #linecard h3 { margin: 0 22px 4px 0; font: 400 19px/1.2 "${data.ui.fonts.label}", ui-monospace, monospace; }
       #linecard p { margin: 0; }
-      #linecard .ch { display: inline-block; margin: 0 4px 3px 0; padding: 1px 4px 2px; border: 2px solid ${C.ink}; font: 400 13px/1 "${BG.font}", ui-monospace, monospace; vertical-align: 1px; }
+      #linecard .ch, #linetip .ch { display: inline-block; margin: 0 4px 3px 0; padding: 1px 4px 2px; border: 2px solid ${C.ink}; font: 400 13px/1 "${BG.font}", ui-monospace, monospace; vertical-align: 1px; }
       #linecard .x { position: absolute; top: 4px; right: 6px; border: 0; background: none; color: ${C.ink}; font: 20px/1 "${data.ui.fonts.label}", monospace; cursor: pointer; padding: 2px 4px; }
+      #linetip { position: fixed; left: 0; top: 0; z-index: 5; pointer-events: none; max-width: min(340px, calc(100vw - 16px)); box-sizing: border-box;
+        padding: 2px 6px 3px; background: ${C.paper}; color: ${C.ink}; border: 2px solid ${C.ink}; box-shadow: 2px 2px 0 rgba(20,22,28,.55);
+        font: 400 var(--lfs, 14px)/1.3 "${data.ui.fonts.label}", ui-monospace, monospace; }
+      #linetip .ch { margin: 1px 3px 1px 0; padding: 1px 3px; font-size: calc(var(--lfs, 14px) - 2px); }
     `;
     document.head.appendChild(css);
     const chipCss = l => `background:${l.colour};color:${l.dark ? "#fff" : C.ink}`;
@@ -91,7 +118,10 @@ window.TinyLines = (() => {
       for (let j = 0; j < BG.max_zoomed; j++) {
         const e = document.createElement("span");
         e.className = "bd"; e.textContent = l.ref; e.style.cssText = chipCss(l) + ";display:none";
-        e.onclick = ev => { ev.stopPropagation(); openLine(l); };
+        const at = () => { const r = e.getBoundingClientRect(), o = viewer.element.getBoundingClientRect(); return [(r.left + r.right) / 2 - o.left, r.top - o.top]; };
+        e.onclick = ev => { ev.stopPropagation(); pin(badgeHit(l), ...at()); };
+        e.onmouseenter = () => { if (!pinned) showTip(badgeHit(l), ...at(), false); };
+        e.onmouseleave = () => { if (!pinned) clearTip(); };
         bl.appendChild(e); els.push(e);
       }
       return { l, els, w: 0, h: 0 };
@@ -101,7 +131,8 @@ window.TinyLines = (() => {
       const p = innerWidth < (opts.phonePx || 600);
       if (p === phone) return;
       phone = p;
-      bl.style.setProperty("--lfs", (p ? BG.size_px_phone : BG.size_px) + "px");
+      const fs = (p ? BG.size_px_phone : BG.size_px) + "px";
+      bl.style.setProperty("--lfs", fs); tip.style.setProperty("--lfs", fs);
       for (const b of badges) { const e = b.els[0]; e.style.display = "block"; b.w = e.offsetWidth; b.h = e.offsetHeight; e.style.display = "none"; }
     }
 
@@ -115,7 +146,7 @@ window.TinyLines = (() => {
     }
 
     // ---- raster ----
-    let on = false, R = null, buf = null, img = null, sel = null, tm = 0;
+    let on = false, R = null, buf = null, img = null, hl = null, tm = 0;   // hl: Set of highlighted lines (others dimmed)
     const st = { ms: 0, n: 0, px: 0 };
     function raster() {
       tm = 0;
@@ -134,7 +165,14 @@ window.TinyLines = (() => {
       if (!img) { img = g.createImageData(gw, gh); buf = new Uint32Array(img.data.buffer); } else buf.fill(0);
       const ph = (Math.round(gx0 * k) + Math.round(gy0 * k)) & 1, ox = Math.round(gx0 * k), oy = Math.round(gy0 * k);
       const w0 = Z.width, wt = Z.width_tunnel, sp0 = w0 + (Z.gap ?? 1), spT = wt + (Z.gap_tunnel ?? 0);
-      const dOn = U.dash[0], dP = U.dash[0] + U.dash[1], checker = U.hidden === "checker";
+      const dash = Array.isArray(U.dash), dOn = dash ? U.dash[0] : 0, dP = dash ? U.dash[0] + U.dash[1] : 1, checker = U.hidden === "checker";
+      const WM = Z.width_mode || {};
+      for (const l of lines) {   // per line: widths (band / mode / default), colour + outline words (dimmed when others are highlighted)
+        l.ws = l.trunk ? Z.width_trunk ?? w0 : WM[l.mode] ?? w0;
+        l.wt = l.trunk ? Z.width_trunk ?? wt : WM[l.mode] ?? wt;
+        const a = hl && !hl.has(l) ? DIM : 255;
+        l.c32 = px32(l.col, a); l.o32 = px32(INK, a);
+      }
       // square brush at (x, y), w px; pat 0 solid, 1 checker
       const stamp = (x, y, w, col, pat) => {
         const ix = Math.round(x - w / 2), iy = Math.round(y - w / 2);
@@ -144,7 +182,7 @@ window.TinyLines = (() => {
       };
       // segment in art px, clipped to the canvas (+ brush); dashes from the absolute major-axis coordinate (in step across
       // parallel lines, stable across redraws)
-      const seg = (x0, y0, x1, y1, w, col, pat, dash) => {
+      const seg = (x0, y0, x1, y1, w, col, pat, dsh) => {
         let ta = 0, tb = 1;
         const dx = x1 - x0, dy = y1 - y0, m = w + 2;
         for (const [p, q] of [[-dx, x0 + m], [dx, gw + m - x0], [-dy, y0 + m], [dy, gh + m - y0]]) {
@@ -155,7 +193,7 @@ window.TinyLines = (() => {
         const n = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) * (tb - ta))), xm = Math.abs(dx) >= Math.abs(dy);
         for (let i = 0; i <= n; i++) {
           const t = ta + (tb - ta) * i / n, x = x0 + dx * t, y = y0 + dy * t;
-          if (dash) { const d = Math.floor(xm ? x + ox : y + oy); if (((d % dP) + dP) % dP >= dOn) continue; }
+          if (dsh) { const d = Math.floor(xm ? x + ox : y + oy); if (((d % dP) + dP) % dP >= dOn) continue; }
           stamp(x, y, w, col, pat);
         }
       };
@@ -170,17 +208,18 @@ window.TinyLines = (() => {
         }
         return [ax, ay];
       };
-      const order = sel ? lines.filter(l => l !== sel).concat([sel]) : lines;
-      // passes: tunnels (outline, colour), behind buildings, seen (outline, colour)
-      const PASS = [[2, wt + 2, true], [2, wt, false], [1, w0, false], [0, w0 + 2, true], [0, w0, false]];
+      // dimmed lines first, highlighted on top
+      const order = hl ? lines.filter(l => !hl.has(l)).concat(lines.filter(l => hl.has(l))) : lines;
+      // passes: tunnels (outline, colour), behind buildings (checker only), seen (outline, colour); hidden: solid = seen
+      const PASS = [[2, true], [2, false], [1, false], [0, true], [0, false]];
       let segs = 0;
-      for (const [fl, w, outl] of PASS) for (const l of order) for (const c of l.chains) {
+      for (const [fl, outl] of PASS) for (const l of order) for (const c of l.chains) {
         if (c.box[2] < gx0 - pad || c.box[0] > mx1 + pad || c.box[3] < gy0 - pad || c.box[1] > my1 + pad) continue;
-        const [ax, ay] = art(l, c);
+        const [ax, ay] = art(l, c), w = (fl === 2 ? l.wt : l.ws) + (outl ? 2 : 0);
         for (let i = 0; i < c.n - 1; i++) {
-          if (c.f[i] !== fl) continue;
-          if (fl === 1 && outl) continue;
-          seg(ax[i], ay[i], ax[i + 1], ay[i + 1], w, outl ? OUT : l.c32, fl === 1 && checker ? 1 : 0, fl === 2);
+          const f = c.f[i] === 1 && !checker ? 0 : c.f[i];
+          if (f !== fl || (fl === 1 && outl)) continue;
+          seg(ax[i], ay[i], ax[i + 1], ay[i + 1], w, outl ? l.o32 : l.c32, fl === 1 ? 1 : 0, fl === 2 && dash);
           segs++;
         }
       }
@@ -212,28 +251,40 @@ window.TinyLines = (() => {
           boxes.push([Math.min(a[0], b[0]) * S / dpr - mg - r, Math.min(a[1], b[1]) * S / dpr - mg - r, Math.max(a[0], b[0]) * S / dpr - mg + r, Math.max(a[1], b[1]) * S / dpr - mg + r]);
         }
       }
-      // soft map edge (like the map: halo CSS px ramp) + nothing outside the map
-      const L = (0 - gx0) * k, T = (0 - gy0) * k, Rr = (W - gx0) * k, B = (H - gy0) * k, hl = (opts.halo || 0) * dpr / S;
+      // soft map edge (like the map: halo CSS px ramp) + nothing outside the map; keeps a dimmed line's alpha
+      const L = (0 - gx0) * k, T = (0 - gy0) * k, Rr = (W - gx0) * k, B = (H - gy0) * k, hl_ = (opts.halo || 0) * dpr / S;
+      const fade = (p, f) => f <= 0 ? 0 : ((p & 0xffffff) | (Math.round((p >>> 24) * Math.min(1, f)) << 24)) >>> 0;
       for (let y = 0; y < gh; y++) {
-        const fy = y + 0.5 < T || y + 0.5 > B ? 0 : hl > 0 ? Math.min(1, (y + 0.5 - T) / hl, (B - y - 0.5) / hl) : 1;
+        const fy = y + 0.5 < T || y + 0.5 > B ? 0 : hl_ > 0 ? Math.min(1, (y + 0.5 - T) / hl_, (B - y - 0.5) / hl_) : 1;
         const row = y * gw;
         if (fy >= 1) {   // only the left / right bands
-          for (const [xa, xb] of [[0, Math.min(gw, Math.ceil(L + hl))], [Math.max(0, Math.floor(Rr - hl)), gw]]) for (let x = xa; x < xb; x++) {
+          for (const [xa, xb] of [[0, Math.min(gw, Math.ceil(L + hl_))], [Math.max(0, Math.floor(Rr - hl_)), gw]]) for (let x = xa; x < xb; x++) {
             const p = buf[row + x]; if (!p) continue;
-            const f = x + 0.5 < L || x + 0.5 > Rr ? 0 : Math.min(1, (x + 0.5 - L) / hl, (Rr - x - 0.5) / hl);
-            buf[row + x] = f <= 0 ? 0 : ((p & 0xffffff) | (Math.round(255 * f) << 24)) >>> 0;
+            buf[row + x] = fade(p, x + 0.5 < L || x + 0.5 > Rr ? 0 : Math.min(1, (x + 0.5 - L) / hl_, (Rr - x - 0.5) / hl_));
           }
           continue;
         }
         for (let x = 0; x < gw; x++) {
           const p = buf[row + x]; if (!p) continue;
-          const fx = x + 0.5 < L || x + 0.5 > Rr ? 0 : hl > 0 ? Math.min(1, (x + 0.5 - L) / hl, (Rr - x - 0.5) / hl) : 1, f = Math.min(fx, fy);
-          buf[row + x] = f <= 0 ? 0 : ((p & 0xffffff) | (Math.round(255 * Math.min(1, f)) << 24)) >>> 0;
+          const fx = x + 0.5 < L || x + 0.5 > Rr ? 0 : hl_ > 0 ? Math.min(1, (x + 0.5 - L) / hl_, (Rr - x - 0.5) / hl_) : 1;
+          buf[row + x] = fade(p, Math.min(fx, fy));
         }
       }
       g.putImageData(img, 0, 0);
       // badges (DOM, CSS px): candidates every gap_px along each line inside the screen + map (minus halo), greedy, no overlap
-      // with stations, other badges, UI boxes or map labels; round robin: first one per line, then more when zoomed in
+      // with stations, other badges, UI boxes or map labels; round robin: first one per line, then more when zoomed in.
+      // Kept in place while only the highlight changes (no jumping under the pointer).
+      if (!R || R.s !== v.s || R.mx !== v.mx || R.my !== v.my || R.cw !== v.cw || R.ch !== v.ch || !R.badged) placeBadges(v, { gx0, gy0, mx1, my1, k, S, dpr, mg, art, boxes, zoomed });
+      for (const b of badges) for (const e of b.els) e.style.opacity = hl && !hl.has(b.l) ? (TIP.dim_alpha ?? 0.3) : "";
+      // canvas place: its top left = screen (-mg, -mg) at raster time; CSS size = canvas x S device px
+      cv.style.left = cv.style.top = -mg + "px";
+      cv.style.width = gw * S / dpr + "px"; cv.style.height = gh * S / dpr + "px";
+      R = { s: v.s, mx: v.mx, my: v.my, cw: v.cw, ch: v.ch, gx0, gy0, k, gw, gh, S, dpr, sp0, spT, mg, badged: true };
+      follow();
+      st.ms = performance.now() - t0; st.n++; st.segs = segs; st.px = gw * gh;
+    }
+    function placeBadges(v, A) {
+      const { gx0, gy0, mx1, my1, S, dpr, mg, art, boxes, zoomed } = A;
       const ui = ["title", "prog", "ctrl", "credits", "card", "linecard"].map(i => document.getElementById(i)).filter(e => e && !e.hidden && e.offsetWidth)
         .map(e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; });
       if (window.tinyLabels) for (const it of tinyLabels.items) if (it.shown) ui.push([it.x, it.y, it.x + it.w, it.y + it.h]);
@@ -273,12 +324,6 @@ window.TinyLines = (() => {
         const u = used[bi][j];
         if (u) { e.style.transform = `translate(${u[2]}px,${u[3]}px)`; e.style.display = "block"; } else e.style.display = "none";
       }));
-      // canvas place: its top left = screen (-mg, -mg) at raster time; CSS size = canvas x S device px
-      cv.style.left = cv.style.top = -mg + "px";
-      cv.style.width = gw * S / dpr + "px"; cv.style.height = gh * S / dpr + "px";
-      R = { s: v.s, mx: v.mx, my: v.my, cw: v.cw, ch: v.ch, gx0, gy0, k, gw, gh, S, dpr, sp0, spT, mg };
-      follow();
-      st.ms = performance.now() - t0; st.n++; st.segs = segs; st.px = gw * gh;
     }
     // move / scale the drawn layer to the current view (whole device px when the zoom is the same: stays crisp)
     function follow() {
@@ -290,76 +335,184 @@ window.TinyLines = (() => {
       else layer.style.transform = `translate(${dx}px,${dy}px) scale(${f})`;
       // redraw when the view holds still and: the zoom changed, the view left the drawn area, or it moved > half the margin
       const out = Math.abs(f - 1) > 1e-6 || Math.abs(dx) > U.margin_px / 2 || Math.abs(dy) > U.margin_px / 2 || v.cw !== R.cw || v.ch !== R.ch;
+      if (out) R.badged = false;
       clearTimeout(tm); tm = out ? setTimeout(raster, U.settle_ms ?? 120) : 0;
+      placeTip(v);
     }
     viewer.addHandler("update-viewport", () => { if (on) follow(); });
     addEventListener("resize", () => { phone = null; if (on) { clearTimeout(tm); tm = setTimeout(raster, 60); } });
 
-    // ---- tap: nearest station / line within ui.tap_px -> card ----
-    function hit(cx, cy) {
+    // ---- hit test (CSS px relative to the viewer): grid cells near the pointer, exact distance on the offset line ----
+    // -> {hits: [{l, d, i (segment), c (chain)}] nearest first, x, y (map px of the nearest)} or null
+    function hitLines(cx, cy, tol) {
       const v = view(); if (!v || !R) return null;
-      const dpr = window.devicePixelRatio || 1, u = R.S / dpr, tol = U.tap_px;
+      const u = R.S / R.dpr, offMax = maxO / 2 * Math.max(R.sp0, R.spT) * u;   // CSS px
+      const qx = v.mx + cx / v.s, qy = v.my + cy / v.s, rq = (tol + offMax) / v.s;
+      const a0 = Math.floor((qx - rq) / GC), a1 = Math.floor((qx + rq) / GC), b0 = Math.floor((qy - rq) / GC), b1 = Math.floor((qy + rq) / GC);
+      const best = new Map();   // line -> hit
+      for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) {
+        const e = grid.get((b + 2) * GW + a + 2); if (!e) continue;
+        for (let j = 0; j < e.length; j += 3) {
+          const l = lines[e[j]], c = l.chains[e[j + 1]], i = e[j + 2];
+          const o0 = c.o[i] / 2 * (c.f[i] === 2 ? R.spT : R.sp0) * u, o1 = c.o[i + 1] / 2 * (c.f[i + 1] === 2 ? R.spT : R.sp0) * u;
+          const px = (c.xs[i] - v.mx) * v.s + c.nx[i] * o0, py = (c.ys[i] - v.my) * v.s + c.ny[i] * o0;
+          const dx = (c.xs[i + 1] - v.mx) * v.s + c.nx[i + 1] * o1 - px, dy = (c.ys[i + 1] - v.my) * v.s + c.ny[i + 1] * o1 - py;
+          const t = Math.max(0, Math.min(1, ((cx - px) * dx + (cy - py) * dy) / (dx * dx + dy * dy || 1)));
+          const d = Math.hypot(px + t * dx - cx, py + t * dy - cy);
+          const h = best.get(l);
+          if (!h || d < h.d) best.set(l, { l, c, i, t, d });
+        }
+      }
+      const all = [...best.values()].sort((p, q) => p.d - q.d);
+      if (!all.length || all[0].d > tol) return null;
+      // same track: the nearest + lines of the same mode (S / U / tram) that are bundled with it and whose centreline is
+      // within share_px (map px); other modes side by side are separate track (only the nearest line counts)
+      const n = all[0], nc = n.c, nxm = nc.xs[n.i] + (nc.xs[n.i + 1] - nc.xs[n.i]) * n.t, nym = nc.ys[n.i] + (nc.ys[n.i + 1] - nc.ys[n.i]) * n.t;
+      const share = TIP.share_px ?? 60, out = [n];
+      for (const h of all.slice(1)) {
+        if (h.l.mode !== n.l.mode || (!nc.o[n.i] && !h.c.o[h.i])) continue;
+        const c = h.c, ax = c.xs[h.i], ay = c.ys[h.i], dx = c.xs[h.i + 1] - ax, dy = c.ys[h.i + 1] - ay;
+        const t = Math.max(0, Math.min(1, ((nxm - ax) * dx + (nym - ay) * dy) / (dx * dx + dy * dy || 1)));
+        if (Math.hypot(ax + t * dx - nxm, ay + t * dy - nym) <= share) out.push(h);
+      }
+      return { hits: out, x: nxm, y: nym };
+    }
+    function hitStation(cx, cy, tol) {
+      const v = view(); if (!v || !R) return null;
       let best = null, bd = tol;
       for (const s of stations) for (const [sx, sy] of s.pills || []) {
         const d = Math.hypot(sx * v.s / R.s + (R.mx - v.mx) * v.s - cx, sy * v.s / R.s + (R.my - v.my) * v.s - cy) - 3;
-        if (d < bd) { bd = d; best = { s }; }
-      }
-      if (best) return best;
-      for (const l of lines) for (const c of l.chains) {
-        let px = 0, py = 0;
-        for (let i = 0; i < c.n; i++) {
-          const off = c.o[i] / 2 * (c.f[i] === 2 ? R.spT : R.sp0) * u;
-          const x = (c.xs[i] - v.mx) * v.s + c.nx[i] * off, y = (c.ys[i] - v.my) * v.s + c.ny[i] * off;
-          if (i) { const dx = x - px, dy = y - py, L2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((cx - px) * dx + (cy - py) * dy) / L2));
-            const d = Math.hypot(px + t * dx - cx, py + t * dy - cy); if (d < bd) { bd = d; best = { l }; } }
-          px = x; py = y;
-        }
+        if (d < bd) { bd = d; best = s; }
       }
       return best;
     }
-    const chip = l => `<span class="ch" style="${chipCss(l)}">${l.ref}</span>`;
+    // a badge = its line at the badge (trunk: all its S lines)
+    function badgeHit(l) {
+      return { hits: [{ l, c: l.chains[0], i: 0, t: 0, d: 0, all: true }], x: null, y: null };
+    }
+    // hits -> refs (line order; a band = its group at the hit, or all its groups for a badge) + highlighted lines
+    function resolve(H) {
+      const refs = new Set(), set = new Set();
+      for (const h of H.hits) {
+        set.add(h.l);
+        if (!h.l.trunk) { refs.add(h.l.ref); continue; }
+        const gs = h.all ? new Set(h.l.chains.flatMap(c => [...c.g])) : [h.c.g[h.i]];
+        for (const gi of gs) for (const r of groups[gi] || []) refs.add(r);
+      }
+      for (const r of refs) { const l = byRef.get(r); if (l) set.add(l); }
+      const R_ = [...refs].map(r => byRef.get(r)).filter(Boolean).sort((a, b) => a.li - b.li);
+      return { refs: R_, set };
+    }
+
+    // ---- tip ----
+    const esc = t => String(t).replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
+    const chip = l => `<span class="ch" style="${chipCss(l)}">${esc(l.ref)}</span>`;
+    let pinned = false, tipAt = null, tipKey = "";   // tipAt: [map x, map y] (follows the map) or [screen x, y] (badge)
+    function showTip(H, sx, sy, pin_) {
+      const { refs, set } = resolve(H);
+      if (!refs.length) return clearTip();
+      const key = refs.map(l => l.ref).join(",");
+      if (key !== tipKey) {
+        tipKey = key;
+        const one = refs[0];
+        tip.innerHTML = refs.length === 1
+          ? chip(one) + esc((TIP.sep ?? " · ").trimStart()) + esc([one.from, one.to].filter(Boolean).join(TIP.to ?? " – ") || data.modes[one.mode] || "")
+          : refs.map(chip).join("");
+      }
+      tip.hidden = false;
+      const v = view();
+      tipAt = H.x != null && v ? { mx: H.x, my: H.y, sx: sx, sy: sy, ox: sx - (H.x - v.mx) * v.s, oy: sy - (H.y - v.my) * v.s } : { sx, sy };
+      pinned = !!pin_;
+      placeTip(v);
+      setHl(set);
+      viewer.canvas.style.cursor = "pointer";
+    }
+    function placeTip(v) {
+      if (tip.hidden || !tipAt) return;
+      v = v || view();
+      let x = tipAt.sx, y = tipAt.sy;
+      if (tipAt.mx != null && v) { x = (tipAt.mx - v.mx) * v.s + tipAt.ox; y = (tipAt.my - v.my) * v.s + tipAt.oy; }
+      const r = viewer.element.getBoundingClientRect(), off = TIP.offset_px ?? 14, w = tip.offsetWidth, h = tip.offsetHeight;
+      let X = r.left + x - w / 2, Y = r.top + y - off - h;
+      if (Y < 4) Y = r.top + y + off;
+      X = Math.max(4, Math.min(innerWidth - w - 4, X)); Y = Math.max(4, Math.min(innerHeight - h - 4, Y));
+      tip.style.transform = `translate(${Math.round(X)}px,${Math.round(Y)}px)`;
+    }
+    function clearTip() {
+      pinned = false; tipAt = null; tipKey = "";
+      if (!tip.hidden) tip.hidden = true;
+      viewer.canvas.style.cursor = "";
+      setHl(null);
+    }
+    function setHl(set) {
+      const same = (!set && !hl) || (set && hl && set.size === hl.size && [...set].every(l => hl.has(l)));
+      if (same) return;
+      hl = set;
+      if (on && R) { clearTimeout(tm); raster(); }
+    }
+    const pin = (H, sx, sy) => { closeCard(); showTip(H, sx, sy, true); };
+
+    // ---- station card ----
     function show(html) {
       const lc = document.querySelector("#card:not([hidden]) .x");   // one card at a time (labels.js info card)
       if (lc) lc.click();
       card.innerHTML = `<button class="x" aria-label="${U.card.close}" title="${U.card.close}">×</button>` + html;
-      card.querySelector(".x").onclick = close;
+      card.querySelector(".x").onclick = closeCard;
       card.hidden = false;
       if (window.tinyLabels) tinyLabels.uiChanged();
     }
-    const esc = t => String(t).replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
-    function openLine(l) {
-      sel = l;
-      show(`<h3>${chip(l)}${esc(data.modes[l.mode] || "")}</h3><p>${esc(l.from)}${l.from && l.to ? " ↔ " : ""}${esc(l.to)}</p>`);
-      raster();
-    }
     function openStation(s) {
-      sel = null;
+      clearTip();
       show(`<h3>${esc(s.n)}</h3><p>${s.l.map(r => byRef.get(r)).filter(Boolean).map(chip).join("")}</p>`);
-      raster();
+      R && (R.badged = false); raster();
     }
-    function close() {
+    function closeCard() {
       if (card.hidden) return;
       card.hidden = true;
       if (window.tinyLabels) tinyLabels.uiChanged();
-      if (sel) { sel = null; if (on) raster(); }
     }
+
+    // ---- input: mouse hover (rAF), tap / click (OSD quick click), leave ----
+    let mv = null, raf = 0;
+    const vp = ev => { const r = viewer.element.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; };
+    viewer.canvas.addEventListener("pointermove", ev => {
+      if (!on || ev.pointerType !== "mouse" || pinned) return;
+      if (ev.buttons) { if (tipAt) clearTip(); return; }   // dragging the map
+      mv = vp(ev);
+      if (!raf) raf = requestAnimationFrame(() => {
+        raf = 0;
+        if (!on || pinned || !mv) return;
+        const H = hitLines(mv[0], mv[1], U.hover_px ?? 6);
+        if (H) showTip(H, mv[0], mv[1], false); else if (tipAt) clearTip();
+      });
+    });
+    viewer.element.addEventListener("pointerleave", () => { mv = null; if (on && !pinned && tipAt) clearTip(); });
     viewer.addHandler("canvas-click", e => {
       if (!on || !e.quick) return;
-      const h = hit(e.position.x, e.position.y);
-      if (h && h.s) openStation(h.s); else if (h && h.l) openLine(h.l); else close();
+      const x = e.position.x, y = e.position.y, s = hitStation(x, y, U.tap_px);
+      if (s) return openStation(s);
+      const H = hitLines(x, y, U.tap_px);
+      if (H) pin(H, x, y); else { clearTip(); closeCard(); }
     });
-    addEventListener("keydown", e => { if (e.key === "Escape") close(); });
-    document.addEventListener("click", e => { if (e.target.closest && e.target.closest("#labels .lm")) close(); }, true);
+    addEventListener("keydown", e => { if (e.key === "Escape") { clearTip(); closeCard(); } });
+    document.addEventListener("click", e => { if (e.target.closest && e.target.closest("#labels .lm")) { clearTip(); closeCard(); } }, true);
 
     function set(v) {
       on = v;
       wrap.style.display = on ? "" : "none";
       clearTimeout(tm); tm = 0;
-      if (on) raster(); else { close(); R = null; }
+      if (on) raster(); else { clearTip(); closeCard(); R = null; }
     }
     const F = document.fonts;   // badge widths change once the pixel font is in
-    if (F) F.load(`12px "${BG.font}"`).catch(() => 0).then(() => { phone = null; if (on) raster(); });
-    return { set, get on() { return on; }, raster, stats: st, hit, openLine: i => openLine(lines[i]), lines, stations };
+    if (F) F.load(`12px "${BG.font}"`).catch(() => 0).then(() => { phone = null; if (on) { R && (R.badged = false); raster(); } });
+    // QA / API: openLine(i) pins the tip of line i at the middle of its first chain
+    function openLine(l) {
+      const v = view(), c = l.chains[0]; if (!v || !c) return;
+      const i = c.n >> 1;
+      pin({ hits: [{ l, c, i: Math.min(i, c.n - 2), t: 0, d: 0 }], x: c.xs[i], y: c.ys[i] }, (c.xs[i] - v.mx) * v.s, (c.ys[i] - v.my) * v.s);
+    }
+    return { set, get on() { return on; }, raster, stats: st, hit: hitLines, hitStation, openLine: i => openLine(lines[i]), clearTip, lines, stations,
+      get tip() { return tip.hidden ? null : tip.textContent; } };
   }
   return { init };
 })();

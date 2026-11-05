@@ -119,8 +119,9 @@ def build(cfg: dict[str, Any], district: str, host: str, force: bool) -> dict[st
         dzi = {s: f"tiles/{h}/{district}_{s}.dzi" for s, (_, _, h) in pyramids.items()}
     page_cfg = viewer_page_config(cfg, district, styles[0], allowed=styles, dzi=dzi, cross_origin=host == "r2")
 
-    plan: list[tuple[Path, str]] = [(p, p.relative_to(web).as_posix()) for p in files_of(web, skip) if p.name not in PAGES
-                                    or p.parent != web]
+    plan: list[tuple[Path, str]] = [(p, p.relative_to(web).as_posix()) for p in files_of(web, skip)
+                                    if (p.name not in PAGES or p.parent != web)
+                                    and p.relative_to(web).parts[0] not in dep.get("skip_dirs", [])]   # web/dev/: never shipped
     pages = {pg: render_page(cfg, district, pg) for pg in PAGES}   # #6: written, not linked
     bg = cfg["ui"]["background"]
     bg_png = f"bg_{bg['styles'][bg['style']].get('image', '')}.{cfg['sketch']['format']}"   # #6: only the public background picture

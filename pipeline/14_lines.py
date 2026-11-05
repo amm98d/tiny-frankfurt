@@ -5,7 +5,8 @@ Data: OSM route relations (config lines.query; one cached Overpass query, prefix
 runs elsewhere), merged into chains, densified, projected to MOSAIC px (09_life projection, same crop as 05_stitch).
 Per vertex: flag 0 = seen, 1 = behind a building (depth map, like 09_life's occlusion mask), 2 = tunnel; slot = side-by-
 side offset (half line spacings) where lines share a corridor; the viewer offsets in screen px, so bundles stay readable
-at every zoom. Bridges sit on their deck height (depth fit). Stations = stop positions merged by name. Drawn by
+at every zoom. #18e: where S-Bahn lines share a corridor they become one band (extra line "trunk", ref lines.trunk.ref,
+per vertex g = index into "groups" = the S lines on that piece); the member lines drop those parts. Bridges sit on their deck height (depth fit). Stations = stop positions merged by name. Drawn by
 web/lines.js.
 """
 from __future__ import annotations
@@ -229,10 +230,14 @@ def densify(cfg: dict[str, Any], lines: list[dict[str, Any]], osm: dict[str, Any
     return out
 
 
-def corridors(lc: dict[str, Any], V: list[dict[str, Any]]) -> None:
+def corridors(lc: dict[str, Any], V: list[dict[str, Any]], modes: list[str], groups: list[tuple[int, ...]]) -> None:
     """v['slot'] per vertex: position inside the bundle of lines sharing the corridor (0 = alone / middle). Lines in a
     bundle are ordered S, U, tram + number; the side follows the first line's direction, so lines running the other way
-    get the sign flipped (the viewer offsets to the left of each line's own direction)."""
+    get the sign flipped (the viewer offsets to the left of each line's own direction).
+    #18e S trunk: v['part'] per vertex 0 = own, 1 = drawn as the trunk band (this line is the group's first S line),
+    2 = left out (another S line draws the band); v['grp'] = index into groups (S lines sharing, by line index).
+    In the slot order all S lines of a bundle count as one (the band)."""
+    S_ = {i for i, m in enumerate(modes) if m == "S"} if lc["trunk"]["enabled"] else set()
     ctree = shapely.STRtree([v["line"] for v in V])
     for v in V:
         li, xy = v["li"], v["xy"]
@@ -251,16 +256,36 @@ def corridors(lc: dict[str, Any], V: list[dict[str, Any]]) -> None:
                 if abs(cs) >= lc["corridor_cos"]:
                     cand[p_][int(o_)] = 1.0 if cs >= 0 else -1.0
         slot = np.zeros(len(xy))
+        part, grp = np.zeros(len(xy), int), np.zeros(len(xy), int)
         for i, cd in enumerate(cand):
+            sm = sorted(o for o in cd if o in S_)
+            if li in S_ and sm:
+                g = tuple(sorted([li, *sm]))
+                part[i] = 1 if g[0] == li else 2
+                if g not in groups:
+                    groups.append(g)
+                grp[i] = groups.index(g)
             if cd:
-                S = sorted([li, *cd])   # line index order = (mode, ref) order
-                slot[i] = (1.0 if S[0] == li else cd[S[0]]) * (S.index(li) - (len(S) - 1) / 2)
+                mem = {o: d for o, d in cd.items() if o not in S_ or not sm or o == min(sm + ([li] if li in S_ else []))}
+                S = sorted([li, *(o for o in mem if o != li)])   # line index order = (mode, ref) order; S lines = one band
+                slot[i] = (1.0 if S[0] == li else mem[S[0]]) * (S.index(li) - (len(S) - 1) / 2)
         v["slot"] = median(slot, lc["smooth_n"])
+        if part.any():   # short flickers (metres along the chain) -> like the neighbours
+            tm = lc["trunk"]["min_m"]
+            skip = clean_hidden((part == 2).astype(int), v["cum"], {"seen_min_m": tm, "hidden_min_m": tm})
+            band = clean_hidden((part == 1).astype(int), v["cum"], {"seen_min_m": tm, "hidden_min_m": tm})
+            part = np.where(skip == 1, 2, np.where(band == 1, 1, 0))
+            for i in np.flatnonzero((part == 1) & (grp == 0)):   # filled in: take the nearest real group
+                j = np.flatnonzero(grp)
+                grp[i] = grp[j[np.argmin(np.abs(j - i))]] if len(j) else 0
+        v["part"], v["grp"] = part, grp
 
 
-def to_px(cfg: dict[str, Any], v: dict[str, Any], pr: Any, hm: np.ndarray, clip: Any) -> list[dict[str, Any]]:
-    """One densified chain -> viewer chains {p: [x0, y0, ...] map px, f: flag per vertex, o: 2 x slot per vertex}.
-    Flag / slot of vertex i hold for the segment i -> i+1. Clipped to the map (+ pad), simplified per run."""
+def to_px(cfg: dict[str, Any], v: dict[str, Any], pr: Any, hm: np.ndarray, clip: Any, keep: np.ndarray,
+          grp: np.ndarray | None = None) -> list[dict[str, Any]]:
+    """One densified chain -> viewer chains {p: [x0, y0, ...] map px, f: flag per vertex, o: 2 x slot per vertex
+    (+ g: group per vertex when grp is given)}. Flag / slot of vertex i hold for the segment i -> i+1. Only vertices
+    in keep, clipped to the map (+ pad), simplified per run."""
     lc, mc = cfg["lines"], cfg["life"]["mask"]
     px = pr.img(v["xy"], v["z"])
     probes = [(0, 0)] + [(dx * r, dy * r) for r in lc["hidden_probe_px"] if r for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))]
@@ -270,8 +295,9 @@ def to_px(cfg: dict[str, Any], v: dict[str, Any], pr: Any, hm: np.ndarray, clip:
         hid &= h > v["z"] + mc["z_min_m"]
     hid = clean_hidden(hid.astype(int), v["cum"], lc)
     flag = np.where(v["tn"], 2, hid)
-    attr = list(zip(flag.tolist(), np.rint(v["slot"] * 2).astype(int).tolist()))
-    inside = shapely.contains_xy(clip, px[:, 0], px[:, 1])
+    g = (grp if grp is not None else np.zeros(len(px), int)).tolist()
+    attr = list(zip(flag.tolist(), np.rint(v["slot"] * 2).astype(int).tolist(), g))
+    inside = shapely.contains_xy(clip, px[:, 0], px[:, 1]) & keep
     out = []
     for val, s, e in runs(inside.tolist()):
         if not val:
@@ -282,7 +308,7 @@ def to_px(cfg: dict[str, Any], v: dict[str, Any], pr: Any, hm: np.ndarray, clip:
         a = attr[s:e]
         a[-1] = a[-2]
         P: list[np.ndarray] = []
-        A: list[tuple[int, int]] = []
+        A: list[tuple[int, int, int]] = []
         for at, rs, re_ in runs(a):
             seg = px[s + rs: s + min(re_ + 1, e - s)]   # run + the next run's first vertex (shared)
             if len(seg) >= 2:
@@ -293,7 +319,10 @@ def to_px(cfg: dict[str, Any], v: dict[str, Any], pr: Any, hm: np.ndarray, clip:
             P.extend(pts)
             A.extend([at] * len(pts))
         if len(P) >= 2:
-            out.append({"p": np.round(np.array(P), 1).ravel().tolist(), "f": [q[0] for q in A], "o": [q[1] for q in A]})
+            c = {"p": np.round(np.array(P), 1).ravel().tolist(), "f": [q[0] for q in A], "o": [q[1] for q in A]}
+            if grp is not None:
+                c["g"] = [q[2] for q in A]
+            out.append(c)
     return out
 
 
@@ -358,15 +387,22 @@ def main() -> int:
     lines = build_lines(cfg, osm, ext)
     print(f"  {len(lines)} lines: {' '.join(L['ref'] for L in lines)}")
     V = densify(cfg, lines, osm, pr, hm)
-    corridors(lc, V)
+    groups: list[tuple[int, ...]] = [()]   # index 0 = no group
+    corridors(lc, V, [L["mode"] for L in lines], groups)
     out_lines = []
     for li, L in enumerate(lines):
-        ch = [c for v in V if v["li"] == li for c in to_px(cfg, v, pr, hm, clip)]
-        if ch:
+        ch = [c for v in V if v["li"] == li for c in to_px(cfg, v, pr, hm, clip, v["part"] == 0)]
+        on_band = any((v["part"] > 0).any() for v in V if v["li"] == li)   # S lines only on the band: kept (tip / stations), no chains
+        if ch or on_band:
             out_lines.append({"ref": L["ref"], "mode": L["mode"], "colour": L["colour"], "from": L["from"], "to": L["to"], "chains": ch})
-    refs = [L["ref"] for L in out_lines]
+    refs = [L["ref"] for L in lines]   # station order; the trunk band stands for its S lines
+    tc = lc["trunk"]
+    trunk = [c for v in V for c in to_px(cfg, v, pr, hm, clip, v["part"] == 1, v["grp"])] if tc["enabled"] else []
+    if trunk:
+        out_lines.insert(sum(L["mode"] == "S" for L in out_lines), {"ref": tc["ref"], "mode": "S", "colour": tc["colour"], "trunk": True,
+                                                                    "from": "", "to": "", "chains": trunk})
     st = stations(lc, lines, refs, osm, pr, ext, clip)
-    data = {"v": 1, "key": key, "district": args.district, "size": size, "origin_px": origin,
+    data = {"v": 2, "key": key, "groups": [[lines[i]["ref"] for i in g] for g in groups], "district": args.district, "size": size, "origin_px": origin,
             "modes": {k: v["name"] for k, v in lc["modes"].items()}, "lines": out_lines, "stations": st,
             "ui": {**lc["ui"], "colours": cfg["ui"]["colours"], "fonts": cfg["ui"]["fonts"]}}
     out_json.parent.mkdir(parents=True, exist_ok=True)
@@ -375,6 +411,9 @@ def main() -> int:
     nv = sum(len(c["f"]) for L in out_lines for c in L["chains"])
     print(f"  {len(out_lines)} lines, {sum(len(L['chains']) for L in out_lines)} chains, {nv} vertices, {len(st)} stations -> {out_json} ({len(txt) / 1024:.0f} KB)")
     for L in out_lines:
+        if not L["chains"]:
+            print(f"   {L['ref']:4s} {L['colour']}  only on the band  {L['from']} - {L['to']}")
+            continue
         f = np.concatenate([c["f"] for c in L["chains"]])
         o = np.concatenate([c["o"] for c in L["chains"]])
         print(f"   {L['ref']:4s} {L['colour']}  seen {np.mean(f == 0) * 100:3.0f} %  behind {np.mean(f == 1) * 100:3.0f} %  tunnel {np.mean(f == 2) * 100:3.0f} %"

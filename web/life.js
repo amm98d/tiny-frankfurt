@@ -325,11 +325,15 @@ window.TinyLife = (() => {
     function Mask(info, prefix) {
       const MC = info ? info.chunk : 1024, chunks = new Map();
       if (info) for (const [cx, cy] of info.chunks) chunks.set(cx + "_" + cy, null);
+      function img(key) {
+        let c = chunks.get(key);
+        if (!c) { c = new Image(); c.decoding = "async"; c.src = `${opts.base}/${prefix}_${key}.png${opts.q || ""}`; chunks.set(key, c); }
+        return c;
+      }
       function chunk(cx, cy) {
         const key = cx + "_" + cy;
         if (!chunks.has(key)) return undefined;  // empty chunk
-        let c = chunks.get(key);
-        if (!c) { c = new Image(); c.src = `${opts.base}/${prefix}_${key}.png${opts.q || ""}`; chunks.set(key, c); }
+        const c = img(key);
         return c.complete && c.naturalWidth ? c : null;
       }
       // #6 mobile perf: scaling every 1024 px chunk down to life px each frame was the biggest cost at the default view.
@@ -406,7 +410,35 @@ window.TinyLife = (() => {
         } else { oc.save(); oc.beginPath(); oc.rect(bx, by, bw, bh); oc.clip(); paint(oc, steady); if (extra) extra(oc); oc.restore(); }
         oc.globalCompositeOperation = "source-over";
       }
-      return { chunk, cut, MC, any: chunks.size > 0, get state() { return cKey + (ccKey === cKey ? "|c" : "|d"); } };
+      // #18 g: before life shows, the chunks of the view are fetched + decoded (img.decode, off the main thread) and their
+      // scaled copies for this zoom (level L + the zoom's own size) made with createImageBitmap (also off the main thread).
+      // Before, the first frames decoded + scaled every 1024 px chunk on the main thread (~120 ms desktop, ~800 ms A34).
+      // Browsers without resize options: the copies are made later as before (one chunk per idle slice here, see prep).
+      async function prefill(yieldFn) {
+        const L = Math.max(1 / 64, Math.min(1, 2 ** Math.ceil(Math.log2(Math.max(k, 1e-3))))), kk = k;
+        const keys = [];
+        for (let cy = Math.max(0, Math.floor(oy / MC)); cy * MC < ey; cy++) for (let cx = Math.max(0, Math.floor(ox / MC)); cx * MC < ex; cx++) {
+          const key = cx + "_" + cy;
+          if (chunks.has(key)) keys.push(key);
+        }
+        // from a Blob (same URL, HTTP cache): decode + resize run off the main thread (from an <img> Chrome does it inline)
+        const bmp = (blob, im, f) => createImageBitmap(blob, { resizeWidth: Math.max(1, Math.round(im.naturalWidth * f)),
+          resizeHeight: Math.max(1, Math.round(im.naturalHeight * f)), resizeQuality: "pixelated" });
+        const later = [];
+        await Promise.all(keys.map(async key => {
+          const im = img(key);
+          if (!im.complete) await new Promise(r => { im.addEventListener("load", r, { once: true }); im.addEventListener("error", r, { once: true }); });
+          if (!im.naturalWidth) return;
+          try {
+            const blob = await (await fetch(im.src)).blob();
+            const [lv, sm] = await Promise.all([L < 1 && !levels.has(key + "|" + L) ? bmp(blob, im, L) : null, bmp(blob, im, kk)]);
+            if (lv) levels.set(key + "|" + L, lv);
+            if (k === kk) { if (sk !== k) { sk = k; scaled = new Map(); } scaled.set(key, sm); }
+          } catch (e) { later.push([key, im]); }   // no createImageBitmap resize: made below, one chunk per slice
+        }));
+        for (const [key, im] of later) { if (k === kk) small(key, im); await yieldFn(); }
+      }
+      return { chunk, cut, prefill, MC, any: chunks.size > 0, get state() { return cKey + (ccKey === cKey ? "|c" : "|d"); } };
     }
     const occl = Mask(data.mask, "mask"), decks = Mask(data.decks, "deck");
 
@@ -416,7 +448,7 @@ window.TinyLife = (() => {
     // soft map edge (halo) is now cut into the canvas itself (destination-out ramps), so the layer needs no CSS mask.
     const wrap = document.createElement("div");
     wrap.id = "lifew";
-    wrap.style.cssText = "position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:2";
+    wrap.style.cssText = "position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:2;opacity:0";
     const mk = () => {
       const c = document.createElement("canvas");
       c.style.cssText = "position:absolute;left:0;top:0;transform-origin:0 0;image-rendering:pixelated;image-rendering:crisp-edges";
@@ -947,19 +979,67 @@ window.TinyLife = (() => {
       }
     }
 
+    // #18 g: life fades in / out (ui.perf.life_fade_ms) instead of popping. Opacity is set back to "" (no extra layer)
+    // once the fade is over.
+    const fadeMs = opts.fadeMs ?? 300;
+    let fadeT = 0;
     function set(v) {
       on = v;
-      cancelAnimationFrame(raf);
+      cancelAnimationFrame(raf); clearTimeout(fadeT);
       last = 0;
-      if (on) raf = requestAnimationFrame(frame);
-      else clearAll();
+      warm(Infinity);
+      if (on) {
+        raf = requestAnimationFrame(frame);
+        requestAnimationFrame(() => requestAnimationFrame(() => {   // after the first frame is drawn
+          if (!on) return;
+          wrap.style.transition = fadeMs ? `opacity ${fadeMs}ms ease-out` : ""; wrap.style.opacity = "1";
+          fadeT = setTimeout(() => { if (on) wrap.style.transition = ""; }, fadeMs + 50);
+        }));
+      } else {
+        wrap.style.transition = fadeMs ? `opacity ${fadeMs}ms ease-in` : ""; wrap.style.opacity = "0";
+        fadeT = setTimeout(() => { if (!on) clearAll(); }, fadeMs);
+      }
     }
-    // fixed warm-up so the first view is already "in motion" and the same every load
-    for (let i = 0; i < 300; i++) step(0.1);
+    // fixed warm-up so the first view is already "in motion" and the same every load (#18 g: done in slices by prep())
+    // 30 s of simulated time in 40 steps (was 300 x 0.1 s: ~2 s of CPU on an A34-like phone; queues still form)
+    let warmed = 0;
+    function warm(budget) {
+      const t0 = performance.now();
+      while (warmed < 40 && performance.now() - t0 < budget) { step(0.75); warmed++; }
+      return warmed >= 40;
+    }
+    // #18 g: all setup before the first frame, in idle slices of ui.perf.life_slice_ms (the map stays smooth meanwhile):
+    // warm-up steps; then (once the view holds: intro glide over, at most stillMs) the zoom-dependent part: mask chunks of
+    // the view fetched + decoded + scaled off the main thread, and the sprites of this zoom step pre-rendered into the atlas
+    async function prep(slice = 6, stillMs = 3000) {
+      // yield between slices: a normal task (rendering + input run in between; "background" priority starved on a busy
+      // phone: the warm-up took ~6 s at CPU 6x while tiles loaded)
+      const idle = () => new Promise(r => setTimeout(r, 0));
+      const mark = n => { try { performance.mark("life_" + n); } catch (e) { /* old browsers */ } };
+      mark("prep");
+      while (!warm(slice)) await idle();
+      mark("warm");
+      const vp = viewer.viewport, t0 = performance.now();
+      const still = () => Math.abs(vp.getZoom(true) / vp.getZoom(false) - 1) < 1e-3 && vp.getCenter(true).distanceTo(vp.getCenter(false)) < 1e-4;
+      while (!still() && performance.now() - t0 < stillMs) await idle();
+      mark("still");
+      if (layout() < 2) return;   // nothing in view (or zooming): the first frames do it as before
+      await Promise.all([occl.prefill(idle), decks.prefill(idle)]);
+      mark("masks");
+      setGain(sC);
+      const jobs = [];
+      for (const kind of ["car", "tram", "boat"]) for (let v = 0; v < MODELS[kind].length; v++) for (let d = 0; d < ND; d++) jobs.push([kind, v, d]);
+      let t = performance.now();
+      for (const [kind, v, d] of jobs) {
+        if (frac(kind, sC) > 0) sprite(kind, v, d, GN[kind][0], GN[kind][1]);
+        if (performance.now() - t > slice) { await idle(); t = performance.now(); }
+      }
+      mark("sprites");
+    }
     // headless perf check (?life=stats): time n full draws of the current view
     let SKIP = new Set();
     function bench(n = 60, skip = []) {
-      SKIP = new Set(skip);
+      SKIP = new Set(skip); warm(Infinity);
       const t0 = performance.now();
       for (let i = 0; i < n; i++) { step(1 / 60); draw(); }
       SKIP = new Set();
@@ -1005,6 +1085,7 @@ window.TinyLife = (() => {
     }
     // QA (#6 v2): n steps drawn with dirty tiles, then the same state drawn whole: number of street px that differ (want 0)
     function selfcheck(n = 30, dt = 0.25) {
+      warm(Infinity);
       for (let i = 0; i < n; i++) { step(dt); draw(); }
       const tilesUsed = stats.tiles, a = ctx.getImageData(0, 0, cv.width, cv.height).data;
       full = true; draw();
@@ -1017,7 +1098,7 @@ window.TinyLife = (() => {
       }
       return { bad, where, tiles: tilesUsed, of: tiles.length };
     }
-    return { set, get on() { return on; }, counts, stats, bench, probe, sheet, selfcheck };
+    return { set, prep, get on() { return on; }, counts, stats, bench, probe, sheet, selfcheck };
   }
 
   return { init };

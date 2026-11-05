@@ -26,6 +26,12 @@
   #tools .ic { display: inline-block; margin-right: 5px; vertical-align: middle; position: relative; top: -1px; }
   #tools .ic svg { display: block; shape-rendering: crispEdges; }
   #life, #labelsBtn, #dice { display: none; }
+  /* #18 g: pixel dots on the life button while life loads */
+  #tools .ld { display: inline-flex; gap: 2px; margin-left: 6px; vertical-align: middle; }
+  #tools .ld i { width: 3px; height: 3px; background: currentColor; animation: tfld 0.9s steps(1) infinite; }
+  #tools .ld i:nth-child(2) { animation-delay: 0.3s; } #tools .ld i:nth-child(3) { animation-delay: 0.6s; }
+  @keyframes tfld { 0% { opacity: 1; } 33% { opacity: 0.25; } }
+  @media (prefers-reduced-motion: reduce) { #tools .ld i { animation: none; opacity: 0.6; } }
   /* #6 zoom buttons bottom right, just above the credits (+/- hidden on touch-only phones, like Google Maps); #home = back to the start view */
   #zoom { display: flex; flex-direction: column; gap: var(--tf-gap, 6px); }
   #zoom button { width: 32px; height: 32px; padding: 0 0 2px; font-size: 22px; line-height: 1; }
@@ -688,43 +694,49 @@ addEventListener("DOMContentLoaded", async () => {
     btn.style.display = "block";
   }
 
-  // #9 street life overlay (web/life.js, data from pipeline/09_life.py). ?life=0 starts it off; choice is remembered.
-  // Life data (~170 KB + masks) loads only after the sharp view is drawn (loader v2: TF.sharp).
+  // #9 street life overlay (web/life.js, data from pipeline/09_life.py). ?life=0|1 overrides; a click is remembered.
+  // #18 g: the button shows at once (pixel dots while life loads); data (~170 KB + masks) loads after the sharp view
+  // (loader v2: TF.sharp), setup runs in idle slices (life.prep), then life fades in. #18 f: phones start with life off
+  // (ui.perf.life_phone_default) and load nothing until it is turned on.
   const lifeBtn = document.getElementById("life");
-  try {
+  let lifeWant = (params.get("life") ?? localStorage.getItem("tf_life") ?? (TF.phone && !PF.life_phone_default ? "0" : "1")) !== "0";
+  let life = null, lifeLoad = null;
+  const lifeShow = () => {
+    toggle(lifeBtn, lifeWant, lifeWant ? "life: on" : "life: off", "life");
+    if (lifeWant && !(life && life.on)) lifeBtn.insertAdjacentHTML("beforeend", '<span class="ld" aria-label="loading"><i></i><i></i><i></i></span>');
+  };
+  const lifeGo = () => (lifeLoad = lifeLoad || (async () => {
     await TF.sharp;   // loader v2: after the sharp view (or ui.loader.extras_after_ms), never competes with map tiles
     const base = `tiles/${cfg.district}_life`, q = ver(base);
     const res = await fetch(`${base}/life.json${q}`);
     if (!res.ok) throw new Error(res.status);
     const data = await res.json();
-    const life = TinyLife.init(data, viewer, { base, q, debug: params.get("life") === "debug", stats: params.get("life") === "stats",
+    const L = TinyLife.init(data, viewer, { base, q, debug: params.get("life") === "debug", stats: params.get("life") === "stats",
       halo: cfg.halo_px || 0, fps: TF.phone ? PF.life_fps_phone || 0 : 0,
       hideZoom: TF.phone && !!PF.life_hide_zooming_phone,
       redrawPx: PF.life_redraw_px || 0, fpsMin: PF.life_fps_min || 15, atlas: PF.life_atlas_px || 1024, atlasPages: PF.life_atlas_pages || 4,
-      margin: TF.phone ? PF.life_margin_phone_px || 0 : 0, slowLog: params.has("slowlog") });
+      margin: TF.phone ? PF.life_margin_phone_px || 0 : 0, slowLog: params.has("slowlog"), fadeMs: PF.life_fade_ms ?? 300 });
     // ?life=stats: ms/frame on screen + a bench of 60 full frames written to <body data-life-bench> (headless --dump-dom)
     if (params.get("life") === "stats") setTimeout(() => {
-      lifeBtn.textContent = document.body.dataset.lifeBench = `${life.bench(60).toFixed(2)} ms/frame, scale ${life.stats.scale.toFixed(3)}, G ${life.stats.gain.toFixed(2)}, drawn ${life.stats.drawn}, counts ${JSON.stringify(life.counts)}`;
+      lifeBtn.textContent = document.body.dataset.lifeBench = `${L.bench(60).toFixed(2)} ms/frame, scale ${L.stats.scale.toFixed(3)}, G ${L.stats.gain.toFixed(2)}, drawn ${L.stats.drawn}, counts ${JSON.stringify(L.counts)}`;
       const pr = (params.get("probe") || "").split(",").map(Number);
-      if (pr.length >= 2) document.body.dataset.lifeProbe = JSON.stringify(life.probe(pr[0], pr[1], pr[2] || 40));
+      if (pr.length >= 2) document.body.dataset.lifeProbe = JSON.stringify(L.probe(pr[0], pr[1], pr[2] || 40));
     }, +(params.get("bench_ms") || 5000));
-    const want = params.get("life") ?? localStorage.getItem("tf_life") ?? "1";
-    const apply = v => { life.set(v); toggle(lifeBtn, v, v ? "life: on" : "life: off", "life"); localStorage.setItem("tf_life", v ? "1" : "0"); };
-    lifeBtn.onclick = () => apply(!life.on);
-    lifeBtn.style.display = "block";
-    // map first, then life: start once the first map view is fully loaded (or after life.view.start_wait_ms)
-    let started = false;
-    const go = () => { if (!started) { started = true; apply(want !== "0"); } };
-    const ti = viewer.world.getItemAt(0);
-    if (ti && ti.getFullyLoaded()) go();
-    else viewer.world.addOnceHandler("add-item", e => e.item.addOnceHandler("fully-loaded-change", go));
-    if (ti) ti.addOnceHandler("fully-loaded-change", go);
-    setTimeout(go, data.view.start_wait_ms ?? 3000);
-    window.tinyLife = life;  // debugging / headless checks
-  } catch (e) {
-    console.warn("no street life:", e);
-  }
+    await L.prep(PF.life_slice_ms || 6, PF.life_still_wait_ms ?? 3000);
+    life = window.tinyLife = L;  // debugging / headless checks
+  })());
+  const lifeSync = () => lifeGo().then(() => { if (life.on !== lifeWant) life.set(lifeWant); lifeShow(); })
+    .catch(e => { console.warn("no street life:", e); lifeBtn.style.display = "none"; });
+  lifeBtn.onclick = () => {
+    lifeWant = !lifeWant; localStorage.setItem("tf_life", lifeWant ? "1" : "0");
+    if (life) life.set(lifeWant); else if (lifeWant) lifeSync();
+    lifeShow();
+  };
+  lifeBtn.style.display = "block";
+  lifeShow();
+  if (lifeWant) lifeSync();
 });
 </script>
+<script>/* dev only: round 2 UI mockups (?mock=A|B|C, web/dev/ is never deployed) */ if (/[?&]mock=[ABC](&|$)/.test(location.search)) document.head.append(Object.assign(document.createElement("script"), { src: "dev/mock.js" }));</script>
 </body>
 </html>

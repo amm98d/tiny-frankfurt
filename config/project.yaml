@@ -1395,6 +1395,7 @@ deploy:
   cache_html: "no-cache"        # pages + config.json: browser asks every time (304 if unchanged)
   cache_dev_other: "no-cache"   # 07_serve: anything without ?v= (tiles, ...) revalidates
   skip_files: ["vips-properties.xml"]                  # dzsave metadata, viewer never loads it
+  skip_dirs: ["dev"]                                   # web/dev/ = dev-only tools (UI mockups ?mock=), never shipped
   node_dir: "%LOCALAPPDATA%/Programs/nodejs"           # portable Node (no admin); else node on PATH
   wrangler_dir: "%LOCALAPPDATA%/Programs/wrangler"     # `npm install --prefix <this> wrangler@4`; else wrangler/npx on PATH
 
@@ -1701,6 +1702,10 @@ ui:
     life_atlas_pages: 4         # up to this many atlas pages (other zoom steps) before it is cleared and refilled
     life_margin_phone_px: 160   # phones: life canvas reaches this far (CSS px) past each screen edge, so a pan only moves it
                                 # (no redraw) until the view leaves it; then it re-anchors (one full redraw)
+    life_phone_default: false   # #18 f: phones start with street life off (nothing loads until turned on); desktop always on
+    life_fade_ms: 300           # #18 g: life fades in / out instead of popping
+    life_slice_ms: 6            # #18 g: life setup runs in idle slices of at most this long (map stays smooth while it loads)
+    life_still_wait_ms: 3000    # #18 g: zoom-dependent setup (masks, sprites) waits until the view holds (intro glide), at most this long
   toggles:                      # #6 life / labels toggle icons (bottom right). Sheet: out/qa/toggle_icons.png
     icon_style: dot             # tram_bubble (tram like the loader + a map-label bubble), car_pin, walker_tag, dot (old square); try ?icons=<name>
     px: 1.25                    # CSS px per icon pixel, rounded to whole device px (crisp)
@@ -1887,6 +1892,7 @@ lines:
     U: {name: "U-Bahn", colour: "#0068b4"}
     T: {name: "Tram", colour: "#d6001c"}
   colour_fallback: {}           # ref -> "#rrggbb" when OSM has no colour (Frankfurt trams have none: all get the T colour)
+  trunk: {enabled: true, ref: "S", colour: "#00a650", min_m: 60}   # #18e S-Bahn lines sharing a corridor = one band (this colour + badge text); flickers shorter than min_m smoothed
   skip_refs: [EEx]              # Ebbelwei-Express (sightseeing tram)
   densify_m: 10                 # vertex spacing before corridor + occlusion checks
   simplify_px: 0.5              # map px tolerance of the final polylines
@@ -1905,16 +1911,20 @@ lines:
     default_on: false
     px: 1                       # CSS px per art px, rounded to whole device px (crisp)
     width: 3                    # line width (art px), seen parts; + 1 px ink outline each side
-    width_tunnel: 2             # tunnel parts: thinner, dashed (dashes outlined too)
+    width_tunnel: 3             # tunnel parts (#18e: same as seen, no dashes)
+    width_mode: {T: 2}          # #18e per mode (S / U / T) width, seen + tunnel; else width
+    width_trunk: 4              # #18e the S-Bahn band
     gap: 1                      # art px between lines side by side (seen parts; the outline shows through)
-    gap_tunnel: 0               # ... tunnel parts (dashed stripes touch)
-    dash: [6, 3]                # tunnel dash on / off (art px)
-    thin: {below_scale: 0.12, px: 0.75, width: 2, width_tunnel: 1, gap: 0, gap_tunnel: 0, station_size: 3}   # zoomed out below this (CSS px per map px; phone default ~0.06, desktop ~0.22)
-    hidden: checker             # behind buildings: checker = every 2nd px (pixel "see-through"); solid = like seen
+    gap_tunnel: 1               # ... tunnel parts
+    dash: null                  # tunnel dash [on, off] art px; null = solid (#18e)
+    thin: {below_scale: 0.12, px: 0.75, width: 2, width_tunnel: 2, width_mode: {T: 1}, width_trunk: 3, gap: 0, gap_tunnel: 0, station_size: 3}   # zoomed out below this (CSS px per map px; phone default ~0.06, desktop ~0.22)
+    hidden: solid               # behind buildings: checker = every 2nd px (pixel "see-through"); solid = like seen (#18e)
     outline: "#20232b"
     station: {size: 5, size_zoomed: 7, zoomed_scale: 0.6, fill: "#ffffff", ink: "#20232b"}   # dot (art px); bigger when zoomed in
     badge: {font: "Pixelify Sans", size_px: 14, size_px_phone: 12, pad: [3, 1], max_default: 1, max_zoomed: 2, gap_px: 220, step_px: 40}   # DOM chips; max per line at default / zoomed view
     margin_px: 160              # canvas reaches this far past the screen (CSS px): pans only move it
     settle_ms: 120              # redraw this long after the view stops changing
-    tap_px: 10                  # tap tolerance (CSS px) for the line / station card
+    tap_px: 10                  # tap tolerance (CSS px) for the line tip / station card
+    hover_px: 6                 # #18e mouse hover tolerance (CSS px)
+    tip: {dim_alpha: 0.28, offset_px: 14, sep: " · ", to: " – ", grid_px: 96, share_px: 60}   # #18e line tooltip: other lines dimmed to this alpha; tip this far from the pointer; hit grid cell (map px); bundled lines whose centre is this close (map px) to the hit = same track, listed together
     card: {close: "Close"}
