@@ -9,6 +9,8 @@
 // lines); per-mode widths (thin trams); dashes / checker only if the config asks. Hover (mouse) / tap on a line = small
 // tip with the line (ref · from – to) or all lines on that track; those are highlighted, the others dimmed. Station tap =
 // card. Hit test: grid of segments in map px (built once), only cells near the pointer are checked.
+// Buses (mode B): one quiet colour (chip colour in the tip: l.chip), thin, softer outline, drawn under rail, no badges,
+// shown only from ui.min_scale_mode.B (zoomed in); buses sharing a street = one bus band (trunk, like the S band).
 // Perf: zero cost while idle / off. The layer covers the screen + ui.margin_px; a pan only moves it (one CSS transform), a
 // zoom scales the old picture; it is drawn again only when the view holds still (and the zoom changed / the view left it)
 // or the highlighted set changes.
@@ -41,10 +43,14 @@ window.TinyLines = (() => {
             if (m > 1e-6) { const d = Math.max(0.5, (mx * b[0] + my * b[1]) / m); a[0] = mx / m / d; a[1] = my / m / d; } else { a[0] = b[0]; a[1] = b[1]; } }
           nx[i] = a[0]; ny[i] = a[1];
         }
-        return { n, xs, ys, nx, ny, f: Uint8Array.from(c.f), o: Int8Array.from(c.o), g: c.g ? Uint8Array.from(c.g) : null, box: [x0, y0, x1, y1] };
+        return { n, xs, ys, nx, ny, f: Uint8Array.from(c.f), o: Int8Array.from(c.o), g: c.g ? Uint16Array.from(c.g) : null, box: [x0, y0, x1, y1] };
       });
-      return { ...l, li, col, chains, dark: lum(col) < 0.6, ws: 1, wt: 1, c32: 0, o32: 0 };
+      const chipC = l.chip || l.colour;
+      return { ...l, li, col, chains, chipC, dark: lum(hex(chipC)) < 0.6, ws: 1, wt: 1, c32: 0, o32: 0 };
     });
+    const MINS = U.min_scale_mode || {}, OA = U.outline_alpha_mode || {}, FIRST = new Set(U.draw_first || []), NOBADGE = new Set(U.badge_skip_modes || []);
+    const shown = (l, s) => !(s < (MINS[l.mode] ?? 0));   // mode visible at this zoom (CSS px per map px)
+    const drawn = lines.filter(l => FIRST.has(l.mode)).concat(lines.filter(l => !FIRST.has(l.mode)));   // draw order
     const groups = data.groups || [[]];
     const byRef = new Map(lines.filter(l => !l.trunk).map(l => [l.ref, l]));
     const trunks = lines.filter(l => l.trunk);
@@ -65,7 +71,7 @@ window.TinyLines = (() => {
       for (const ref of s.l) {
         const own = byRef.get(ref); if (!own) continue;
         let best = null, bd = 80 * 80;   // map px
-        for (const l of own.mode === "S" ? [own, ...trunks] : [own]) l.chains.forEach((c, ci) => { for (let i = 0; i < c.n - 1; i++) {
+        for (const l of [own, ...trunks.filter(t => t.mode === own.mode)]) l.chains.forEach((c, ci) => { for (let i = 0; i < c.n - 1; i++) {
           const ax = c.xs[i], ay = c.ys[i], dx = c.xs[i + 1] - ax, dy = c.ys[i + 1] - ay, L2 = dx * dx + dy * dy || 1;
           const t = Math.max(0, Math.min(1, ((s.x - ax) * dx + (s.y - ay) * dy) / L2)), ex = ax + t * dx - s.x, ey = ay + t * dy - s.y, d = ex * ex + ey * ey;
           if (d < bd) { bd = d; best = [l, ci, i, t]; } } });
@@ -112,7 +118,7 @@ window.TinyLines = (() => {
       #linetip .ch { margin: 1px 3px 1px 0; padding: 1px 3px; font-size: calc(var(--lfs, 14px) - 2px); }
     `;
     document.head.appendChild(css);
-    const chipCss = l => `background:${l.colour};color:${l.dark ? "#fff" : C.ink}`;
+    const chipCss = l => `background:${l.chipC};color:${l.dark ? "#fff" : C.ink}`;
     const badges = lines.map(l => {   // one pooled badge element per possible badge (max_zoomed per line)
       const els = [];
       for (let j = 0; j < BG.max_zoomed; j++) {
@@ -167,11 +173,11 @@ window.TinyLines = (() => {
       const w0 = Z.width, wt = Z.width_tunnel, sp0 = w0 + (Z.gap ?? 1), spT = wt + (Z.gap_tunnel ?? 0);
       const dash = Array.isArray(U.dash), dOn = dash ? U.dash[0] : 0, dP = dash ? U.dash[0] + U.dash[1] : 1, checker = U.hidden === "checker";
       const WM = Z.width_mode || {};
-      for (const l of lines) {   // per line: widths (band / mode / default), colour + outline words (dimmed when others are highlighted)
-        l.ws = l.trunk ? Z.width_trunk ?? w0 : WM[l.mode] ?? w0;
-        l.wt = l.trunk ? Z.width_trunk ?? wt : WM[l.mode] ?? wt;
+      for (const l of lines) {   // per line: widths (S band / mode / default), colour + outline words (dimmed when others are highlighted)
+        l.ws = l.trunk && !(l.mode in WM) ? Z.width_trunk ?? w0 : WM[l.mode] ?? w0;
+        l.wt = l.trunk && !(l.mode in WM) ? Z.width_trunk ?? wt : WM[l.mode] ?? wt;
         const a = hl && !hl.has(l) ? DIM : 255;
-        l.c32 = px32(l.col, a); l.o32 = px32(INK, a);
+        l.c32 = px32(l.col, a); l.o32 = px32(INK, Math.round(a * (OA[l.mode] ?? 1)));
       }
       // square brush at (x, y), w px; pat 0 solid, 1 checker
       const stamp = (x, y, w, col, pat) => {
@@ -209,7 +215,8 @@ window.TinyLines = (() => {
         return [ax, ay];
       };
       // dimmed lines first, highlighted on top
-      const order = hl ? lines.filter(l => !hl.has(l)).concat(lines.filter(l => hl.has(l))) : lines;
+      const vis = drawn.filter(l => shown(l, v.s));
+      const order = hl ? vis.filter(l => !hl.has(l)).concat(vis.filter(l => hl.has(l))) : vis;
       // passes: tunnels (outline, colour), behind buildings (checker only), seen (outline, colour); hidden: solid = seen
       const PASS = [[2, true], [2, false], [1, false], [0, true], [0, false]];
       let segs = 0;
@@ -298,6 +305,7 @@ window.TinyLines = (() => {
       const maxN = zoomed ? BG.max_zoomed : BG.max_default, gapA = (BG.step_px || 40) * dpr / S;   // candidates every step_px
       const cands = badges.map(b => {   // screen CSS px points along the line, every step_px (badges of one line stay gap_px apart)
         const out = [];
+        if (NOBADGE.has(b.l.mode) || !shown(b.l, v.s)) return out;
         for (const c of b.l.chains) {
           if (c.box[2] < gx0 || c.box[0] > mx1 || c.box[3] < gy0 || c.box[1] > my1) continue;
           const [ax, ay] = art(b.l, c);
@@ -353,7 +361,9 @@ window.TinyLines = (() => {
       for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) {
         const e = grid.get((b + 2) * GW + a + 2); if (!e) continue;
         for (let j = 0; j < e.length; j += 3) {
-          const l = lines[e[j]], c = l.chains[e[j + 1]], i = e[j + 2];
+          const l = lines[e[j]];
+          if (!shown(l, R.s)) continue;
+          const c = l.chains[e[j + 1]], i = e[j + 2];
           const o0 = c.o[i] / 2 * (c.f[i] === 2 ? R.spT : R.sp0) * u, o1 = c.o[i + 1] / 2 * (c.f[i + 1] === 2 ? R.spT : R.sp0) * u;
           const px = (c.xs[i] - v.mx) * v.s + c.nx[i] * o0, py = (c.ys[i] - v.my) * v.s + c.ny[i] * o0;
           const dx = (c.xs[i + 1] - v.mx) * v.s + c.nx[i + 1] * o1 - px, dy = (c.ys[i + 1] - v.my) * v.s + c.ny[i + 1] * o1 - py;

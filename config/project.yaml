@@ -1895,7 +1895,34 @@ lines:
     S: {name: "S-Bahn", colour: "#00a650"}
     U: {name: "U-Bahn", colour: "#0068b4"}
     T: {name: "Tram", colour: "#d6001c"}
-  colour_fallback: {}           # ref -> "#rrggbb" when OSM has no colour (Frankfurt trams have none: all get the T colour)
+    B: {name: "Bus", colour: "#9b5fc0"}   # buses: one colour on the map (chip colour in the tip: bus.chip_prefix)
+  # ref -> "#rrggbb" when OSM has no colour. Frankfurt trams have none in OSM: official traffiQ line colours from
+  # de.wikipedia "Vorlage:BHF-Parameter/Linientyp:Straßenbahn Frankfurt am Main" (Farbe / Rahmenfarbe; = the Commons
+  # icons "Frankfurt am Main Tram NN.svg"), checked 2026-11-06. Official palette is warm (yellow / orange / red) and
+  # shares colours (11 = 15 = 21, 14 = 17). 19 + 20 are white with a coloured frame (white fill used; ink outline).
+  colour_fallback: {"11": "#fbbc09", "12": "#c73a17", "14": "#f1471d", "15": "#fbbc09", "16": "#f47216", "17": "#f1471d",
+                    "18": "#f89c0e", "19": "#ffffff", "20": "#ffffff", "21": "#fbbc09"}
+  bus:                          # bus routes (OSM route=bus): own cached Overpass query (prefix "buses")
+    enabled: true
+    query: >-
+      [out:json][timeout:180];
+      relation["type"="route"]["route"~"^(bus|trolleybus)$"]({bbox})->.r;
+      .r out geom({bbox});
+      rel(br.r)["type"="route_master"];
+      out body;
+      way(r.r)({bbox});
+      out tags;
+      node(r.r)({bbox});
+      out tags;
+    networks: ["Rhein-Main-Verkehrsverbund"]   # only these OSM network tags (drops Flixbus, private shuttles)
+    night: false                # night buses (ref N* / n* / S*N, by_night=yes|only): left out unless true
+    special: false              # school / private / on-demand routes: left out unless true
+    night_ref: "^([Nn][0-9]|S[0-9]+N$)"
+    special_tags: {bus: [school, private, on_demand], service: [school, private]}
+    chip_prefix: {M: "#5b0a3d", X: "#b65994"}   # tip chip colour by ref prefix (Metrobus, Expressbus: de.wikipedia "Vorlage:ÖPNV Frankfurt Linie"); else modes.B.colour
+    trunk: {enabled: true, ref: "Bus", min_m: 60}   # buses sharing a street = one thin line (tip lists them all), like the S band
+    beside_rail: true           # bus next to rail lines on the same street: drawn just outside the rail bundle
+    stations: false             # no bus stops (too many)
   trunk: {enabled: true, ref: "S", colour: "#00a650", min_m: 60}   # #18e S-Bahn lines sharing a corridor = one band (this colour + badge text); flickers shorter than min_m smoothed
   skip_refs: [EEx]              # Ebbelwei-Express (sightseeing tram)
   densify_m: 10                 # vertex spacing before corridor + occlusion checks
@@ -1916,12 +1943,16 @@ lines:
     px: 1                       # CSS px per art px, rounded to whole device px (crisp)
     width: 3                    # line width (art px), seen parts; + 1 px ink outline each side
     width_tunnel: 3             # tunnel parts (#18e: same as seen, no dashes)
-    width_mode: {T: 2}          # #18e per mode (S / U / T) width, seen + tunnel; else width
+    width_mode: {T: 2, B: 1}    # #18e per mode (S / U / T / B) width, seen + tunnel; else width
+    outline_alpha_mode: {B: 1.0}    # ink outline alpha per mode (< 1 = softer edge; buses 0.5-0.8 nearly vanish on grey streets, out/qa/lines_v3/bus_variants_*.png)
+    min_scale_mode: {B: 0.3}    # mode shown only from this zoom (CSS px per map px; desktop default ~0.22, phone ~0.06): buses only zoomed in
+    draw_first: [B]             # these modes drawn under the others
+    badge_skip_modes: [B]       # no line badges for these (tip only)
     width_trunk: 4              # #18e the S-Bahn band
     gap: 1                      # art px between lines side by side (seen parts; the outline shows through)
     gap_tunnel: 1               # ... tunnel parts
     dash: null                  # tunnel dash [on, off] art px; null = solid (#18e)
-    thin: {below_scale: 0.12, px: 0.75, width: 2, width_tunnel: 2, width_mode: {T: 1}, width_trunk: 3, gap: 0, gap_tunnel: 0, station_size: 3}   # zoomed out below this (CSS px per map px; phone default ~0.06, desktop ~0.22)
+    thin: {below_scale: 0.12, px: 0.75, width: 2, width_tunnel: 2, width_mode: {T: 1, B: 1}, width_trunk: 3, gap: 0, gap_tunnel: 0, station_size: 3}   # zoomed out below this (CSS px per map px; phone default ~0.06, desktop ~0.22)
     hidden: solid               # behind buildings: checker = every 2nd px (pixel "see-through"); solid = like seen (#18e)
     outline: "#20232b"
     station: {size: 5, size_zoomed: 7, zoomed_scale: 0.6, fill: "#ffffff", ink: "#20232b"}   # dot (art px); bigger when zoomed in

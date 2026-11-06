@@ -1,4 +1,4 @@
-"""Transit lines (#14): U-Bahn, S-Bahn and tram lines for the viewer -> out/tiles/<district>_ui/lines.json.
+"""Transit lines (#14): U-Bahn, S-Bahn, tram and bus lines for the viewer -> out/tiles/<district>_ui/lines.json.
 
 Data: OSM route relations (config lines.query; one cached Overpass query, prefix "lines", area = ground seen by the map
 + lines.margin_m; busy servers are retried). Per line (ref): one direction's ways (+ the other direction only where it
@@ -6,7 +6,9 @@ runs elsewhere), merged into chains, densified, projected to MOSAIC px (09_life 
 Per vertex: flag 0 = seen, 1 = behind a building (depth map, like 09_life's occlusion mask), 2 = tunnel; slot = side-by-
 side offset (half line spacings) where lines share a corridor; the viewer offsets in screen px, so bundles stay readable
 at every zoom. #18e: where S-Bahn lines share a corridor they become one band (extra line "trunk", ref lines.trunk.ref,
-per vertex g = index into "groups" = the S lines on that piece); the member lines drop those parts. Bridges sit on their deck height (depth fit). Stations = stop positions merged by name. Drawn by
+per vertex g = index into "groups" = the S lines on that piece); the member lines drop those parts. Buses (lines.bus, own
+query, prefix "buses"): same, as a bus band (lines.bus.trunk); rail lines ignore buses, a bus next to rail is put just
+outside the rail bundle; night / special routes left out (config flags). Bridges sit on their deck height (depth fit). Stations = stop positions merged by name. Drawn by
 web/lines.js.
 """
 from __future__ import annotations
@@ -34,7 +36,7 @@ life = importlib.import_module("09_life")
 poi = importlib.import_module("10_poi")
 fetch = importlib.import_module("01_fetch_data")
 
-MODE_ORDER = "SUT"   # S-Bahn, U-Bahn, tram: order inside a shared corridor
+MODE_ORDER = "SUTB"   # S-Bahn, U-Bahn, tram, bus: order inside a shared corridor
 NAMED = {"red": "#d6001c", "green": "#00a650", "blue": "#0068b4", "yellow": "#ffcc00", "orange": "#f39200",
          "purple": "#7f3f98", "brown": "#8b5a2b", "pink": "#e5007d", "black": "#20232b", "grey": "#8c8c8c", "gray": "#8c8c8c"}
 
@@ -52,6 +54,8 @@ def colour(v: str | None) -> str | None:
 
 
 def mode_of(tags: dict[str, str]) -> str:
+    if tags.get("route") in ("bus", "trolleybus"):
+        return "B"
     if re.match(r"S\d", tags.get("ref", "")):
         return "S"
     return "T" if tags.get("route") == "tram" else "U"
@@ -61,22 +65,33 @@ def natural(ref: str) -> tuple[Any, ...]:
     return tuple(int(p) if p.isdigit() else p for p in re.split(r"(\d+)", ref))
 
 
-def fetch_lines(cfg: dict[str, Any], area: tuple[float, float, float, float]) -> Path:
+def fetch_lines(cfg: dict[str, Any], area: tuple[float, float, float, float], query: str, prefix: str = "lines") -> Path:
     """Cached Overpass answer (01_fetch_data.fetch_osm: mirrors in order), retried in rounds (servers often busy)."""
     from osm_ground import find_osm
     lc = cfg["lines"]
-    fcfg = {**cfg, "osm": {**cfg["osm"], "lines_query": lc["query"]}}
+    fcfg = {**cfg, "osm": {**cfg["osm"], "lines_query": query}}
     for i in range(lc["retries"]):
         try:
             with requests.Session() as s:
-                fetch.fetch_osm(s, fcfg, area, False, "lines_query", "lines")
+                fetch.fetch_osm(s, fcfg, area, False, "lines_query", prefix)
             break
         except (requests.RequestException, ValueError, KeyError) as e:
             print(f"  overpass round {i + 1}: {e}")
             if i == lc["retries"] - 1:
                 raise
             time.sleep(lc["retry_wait_s"])
-    return find_osm(path(cfg, "raw") / "osm", area, "lines")
+    return find_osm(path(cfg, "raw") / "osm", area, prefix)
+
+
+def bus_kept(bc: dict[str, Any], t: dict[str, str]) -> bool:
+    """Bus route in the shown set: network in bus.networks; night / special routes only if their flag is on."""
+    if bc["networks"] and t.get("network") not in bc["networks"]:
+        return False
+    if not bc["night"] and (re.match(bc["night_ref"], t.get("ref", "")) or t.get("by_night") in ("yes", "only")):
+        return False
+    if not bc["special"] and any(t.get(k) in v for k, v in bc["special_tags"].items()):
+        return False
+    return True
 
 
 def parse(src: Path, crs: str) -> dict[str, Any]:
@@ -177,12 +192,12 @@ def tangent(g: LineString, d: np.ndarray) -> np.ndarray:
 
 def build_lines(cfg: dict[str, Any], osm: dict[str, Any], ext: Any) -> list[dict[str, Any]]:
     """Routes grouped by (mode, ref), sorted S, U, tram, then by number."""
-    lc = cfg["lines"]
+    lc, bc = cfg["lines"], cfg["lines"]["bus"]
     groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
     for r in osm["routes"]:
-        ref = r["tags"].get("ref", "")
-        if ref and ref not in lc["skip_refs"]:
-            groups.setdefault((mode_of(r["tags"]), ref), []).append(r)
+        ref, m = r["tags"].get("ref", ""), mode_of(r["tags"])
+        if ref and ref not in lc["skip_refs"] and (m != "B" or bus_kept(bc, r["tags"])):
+            groups.setdefault((m, ref), []).append(r)
     lines = []
     for mode, ref in sorted(groups, key=lambda k: (MODE_ORDER.index(k[0]), natural(k[1]))):
         rs = groups[(mode, ref)]
@@ -193,8 +208,12 @@ def build_lines(cfg: dict[str, Any], osm: dict[str, Any], ext: Any) -> list[dict
         t0 = max(rs, key=lambda r: len(r["ways"]))["tags"]
         cands = [t0.get("colour"), *(osm["masters"].get(r["id"], {}).get("colour") for r in rs), lc["colour_fallback"].get(ref)]
         col = next((c for c in map(colour, cands) if c), lc["modes"][mode]["colour"])
+        chip = col
+        if mode == "B":   # buses: one quiet map colour; the tip chip by ref prefix (Metrobus / Expressbus)
+            col = lc["modes"]["B"]["colour"]
+            chip = next((v for k, v in bc["chip_prefix"].items() if ref.startswith(k)), col)
         a, b = termini(t0)
-        lines.append({"mode": mode, "ref": ref, "colour": col, "from": a, "to": b, "pieces": pieces, "chains": chains,
+        lines.append({"mode": mode, "ref": ref, "colour": col, "chip": chip, "from": a, "to": b, "pieces": pieces, "chains": chains,
                       "stops": {n for r in rs for n in r["stops"]}})
     return lines
 
@@ -236,8 +255,13 @@ def corridors(lc: dict[str, Any], V: list[dict[str, Any]], modes: list[str], gro
     get the sign flipped (the viewer offsets to the left of each line's own direction).
     #18e S trunk: v['part'] per vertex 0 = own, 1 = drawn as the trunk band (this line is the group's first S line),
     2 = left out (another S line draws the band); v['grp'] = index into groups (S lines sharing, by line index).
-    In the slot order all S lines of a bundle count as one (the band)."""
-    S_ = {i for i, m in enumerate(modes) if m == "S"} if lc["trunk"]["enabled"] else set()
+    In the slot order all S lines of a bundle count as one (the band). Buses: the same as a bus band (lines.bus.trunk);
+    rail lines ignore buses; a bus beside rail lines gets the slot just outside their bundle (lines.bus.beside_rail)."""
+    bc = lc["bus"]
+    TM = {"S": lc["trunk"]["enabled"], "B": bc["trunk"]["enabled"]}
+    TR = {i: m for i, m in enumerate(modes) if TM.get(m)}   # line -> its trunk mode
+    bus = {i for i, m in enumerate(modes) if m == "B"}
+    gi_ = {g: k for k, g in enumerate(groups)}
     ctree = shapely.STRtree([v["line"] for v in V])
     for v in V:
         li, xy = v["li"], v["xy"]
@@ -258,15 +282,26 @@ def corridors(lc: dict[str, Any], V: list[dict[str, Any]], modes: list[str], gro
         slot = np.zeros(len(xy))
         part, grp = np.zeros(len(xy), int), np.zeros(len(xy), int)
         for i, cd in enumerate(cand):
-            sm = sorted(o for o in cd if o in S_)
-            if li in S_ and sm:
+            if li in bus:   # bus: rail lines only shift it outside their bundle
+                rail = {o: d for o, d in cd.items() if o not in bus}
+                cd = {o: d for o, d in cd.items() if o in bus}
+                if rail and bc["beside_rail"]:
+                    reps = {o for o in rail if o not in TR} | {min(o for o in rail if TR.get(o) == m) for m in {TR[o] for o in rail if o in TR}}
+                    slot[i] = (len(reps) + 1) / 2
+            else:
+                cd = {o: d for o, d in cd.items() if o not in bus}
+            tm = TR.get(li)
+            sm = sorted(o for o in cd if tm and TR.get(o) == tm)
+            if sm:
                 g = tuple(sorted([li, *sm]))
                 part[i] = 1 if g[0] == li else 2
-                if g not in groups:
+                if g not in gi_:
+                    gi_[g] = len(groups)
                     groups.append(g)
-                grp[i] = groups.index(g)
-            if cd:
-                mem = {o: d for o, d in cd.items() if o not in S_ or not sm or o == min(sm + ([li] if li in S_ else []))}
+                grp[i] = gi_[g]
+            if cd and li not in bus:
+                rep = {m: min([o for o in cd if TR.get(o) == m] + ([li] if TR.get(li) == m else [])) for m in {TR[o] for o in cd if o in TR}}
+                mem = {o: d for o, d in cd.items() if o not in TR or o == rep[TR[o]]}
                 S = sorted([li, *(o for o in mem if o != li)])   # line index order = (mode, ref) order; S lines = one band
                 slot[i] = (1.0 if S[0] == li else mem[S[0]]) * (S.index(li) - (len(S) - 1) / 2)
         v["slot"] = median(slot, lc["smooth_n"])
@@ -330,7 +365,7 @@ def stations(lc: dict[str, Any], lines: list[dict[str, Any]], refs: list[str], o
     """Stop positions of the shown lines, merged by name (within lines.station_merge_m) -> {n, x, y, l: [refs]}."""
     by_name: dict[str, list[tuple[np.ndarray, str]]] = {}
     for L in lines:
-        if L["ref"] not in refs:
+        if L["ref"] not in refs or (L["mode"] == "B" and not lc["bus"]["stations"]):
             continue
         for nid in L["stops"]:
             nd = osm["nodes"].get(nid, {})
@@ -371,17 +406,26 @@ def main() -> int:
     corners = pr.world(np.array([[0, 0], [W, 0], [W, H], [0, H]], float))
     m = lc["margin_m"]
     area = (corners[:, 0].min() - m, corners[:, 1].min() - m, corners[:, 0].max() + m, corners[:, 1].max() + m)
-    src = fetch_lines(cfg, area)
-    key = hashlib.sha1(json.dumps([lc, cfg["life"]["mask"], cfg["life"]["deck"], cfg["ui"]["colours"], cfg["ui"]["fonts"], origin, size, src.name],
+    src = fetch_lines(cfg, area, lc["query"])
+    bsrc = fetch_lines(cfg, area, lc["bus"]["query"], "buses") if lc["bus"]["enabled"] else None
+    srcs = [src] + ([bsrc] if bsrc else [])
+    key = hashlib.sha1(json.dumps([lc, cfg["life"]["mask"], cfg["life"]["deck"], cfg["ui"]["colours"], cfg["ui"]["fonts"], origin, size, [p.name for p in srcs]],
                                   sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:12]
     depth = [p for s in squares for p in (ROOT / "out" / "google" / f"{s}_depth.exr", path(cfg, "render") / f"{s}.exr") if p.exists()]
-    newest = max(p.stat().st_mtime for p in [src, *depth, Path(__file__)])
+    newest = max(p.stat().st_mtime for p in [*srcs, *depth, Path(__file__)])
     if out_json.exists() and not args.force and out_json.stat().st_mtime > newest and json.loads(out_json.read_text("utf-8")).get("key") == key:
         print(f"skip {out_json} (up to date)")
         return 0
     hm, used = life.height_map(cfg, squares, origin, size)
-    print(f"{args.district}: mosaic {W}x{H} px, heights from {len(used)} depth files, OSM {src.name}")
+    print(f"{args.district}: mosaic {W}x{H} px, heights from {len(used)} depth files, OSM {', '.join(p.name for p in srcs)}")
     osm = parse(src, cfg["crs"])
+    if bsrc:
+        ob = parse(bsrc, cfg["crs"])
+        osm["routes"] += ob["routes"]
+        for k in ("masters", "wtags"):
+            osm[k].update(ob[k])
+        for nid, t in ob["nodes"].items():
+            osm["nodes"].setdefault(nid, {}).update(t)
     ext = box(*area)
     clip = box(-lc["pad_px"], -lc["pad_px"], W + lc["pad_px"], H + lc["pad_px"])
     lines = build_lines(cfg, osm, ext)
@@ -394,13 +438,16 @@ def main() -> int:
         ch = [c for v in V if v["li"] == li for c in to_px(cfg, v, pr, hm, clip, v["part"] == 0)]
         on_band = any((v["part"] > 0).any() for v in V if v["li"] == li)   # S lines only on the band: kept (tip / stations), no chains
         if ch or on_band:
-            out_lines.append({"ref": L["ref"], "mode": L["mode"], "colour": L["colour"], "from": L["from"], "to": L["to"], "chains": ch})
+            o = {"ref": L["ref"], "mode": L["mode"], "colour": L["colour"], "from": L["from"], "to": L["to"], "chains": ch}
+            if L["chip"] != L["colour"]:
+                o["chip"] = L["chip"]
+            out_lines.append(o)
     refs = [L["ref"] for L in lines]   # station order; the trunk band stands for its S lines
-    tc = lc["trunk"]
-    trunk = [c for v in V for c in to_px(cfg, v, pr, hm, clip, v["part"] == 1, v["grp"])] if tc["enabled"] else []
-    if trunk:
-        out_lines.insert(sum(L["mode"] == "S" for L in out_lines), {"ref": tc["ref"], "mode": "S", "colour": tc["colour"], "trunk": True,
-                                                                    "from": "", "to": "", "chains": trunk})
+    for m, tc, col in (("S", lc["trunk"], lc["trunk"].get("colour")), ("B", lc["bus"]["trunk"], lc["modes"]["B"]["colour"])):
+        trunk = [c for v in V if lines[v["li"]]["mode"] == m for c in to_px(cfg, v, pr, hm, clip, v["part"] == 1, v["grp"])] if tc["enabled"] else []
+        if trunk:   # after the mode's own lines
+            at = max((k + 1 for k, L in enumerate(out_lines) if MODE_ORDER.index(L["mode"]) <= MODE_ORDER.index(m)), default=0)
+            out_lines.insert(at, {"ref": tc["ref"], "mode": m, "colour": col, "trunk": True, "from": "", "to": "", "chains": trunk})
     st = stations(lc, lines, refs, osm, pr, ext, clip)
     data = {"v": 2, "key": key, "groups": [[lines[i]["ref"] for i in g] for g in groups], "district": args.district, "size": size, "origin_px": origin,
             "modes": {k: v["name"] for k, v in lc["modes"].items()}, "lines": out_lines, "stations": st,
