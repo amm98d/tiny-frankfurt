@@ -1515,6 +1515,9 @@ ui:
     phone_px: 600               # viewport narrower than this = phone sizes
     size_px: {landmark: 14, district: 16, landmark_phone: 11, district_phone: 8}
     card: {wiki: "Wikipedia", zoom: "Zoom in", close: "Close", wiki_base: "https://en.wikipedia.org/wiki/", zoom_to: 1.5}
+    # #18 fix: selected landmark (card open). red = red chip, paper text | caret = ink chip + small red pixel arrow bobbing
+    # above it | raised = ink chip lifted with a deep shadow | pulse = red chip + a pixel ring stepping out. ?hl=<name> = live compare
+    highlight: red               # pick: clear, static, not the hover look (ink), matches the red "on" dots
   progress:
     # #6 owner: must read as "work in progress, grows over time", never as "still loading"
     line: "work in progress"
@@ -1686,10 +1689,12 @@ ui:
     bg_lo_wait_ms: 1500         # first frame: the preview waits for the low-res background picture at most this long (both appear together)
   layout:                       # #18 round 2 (owner pick: desktop A, phone A with +/-). index.html sets these as CSS vars
     phone_px: 600               # viewport narrower than this = phone layout (same as ui.labels.phone_px)
-    # one control column bottom right: layer toggles (life, labels, lines), dice, joined + / - / recenter block;
+    # one control column bottom right: layer toggles (life, lines, labels), dice, joined + / - / recenter block;
     # about box bottom left, progress chip top right, credits bottom right (desktop) / full-width strip (phone)
-    desktop: {edge_px: 10, gap_px: 6, group_gap_px: 16, above_credits_px: 10, btn_h_px: 26, btn_pad_px: 9, btn_font_px: 13, sq_px: 32, sq_font_px: 22}
-    phone:   {edge_px: 12, gap_px: 6, group_gap_px: 12, above_credits_px: 12, btn_h_px: 34, btn_pad_px: 10, btn_font_px: 14, sq_px: 40, sq_font_px: 24}
+    # #18 fix: a bit smaller (was desktop 26/9/13/32/22, phone 34/10/14/40/24); hit_px = min touch target (an invisible
+    # hit area grows a smaller button to this height; 0 = none)
+    desktop: {edge_px: 10, gap_px: 6, group_gap_px: 14, above_credits_px: 10, btn_h_px: 24, btn_pad_px: 8, btn_font_px: 12, sq_px: 28, sq_font_px: 20, icon_px: 16, hit_px: 0}
+    phone:   {edge_px: 12, gap_px: 6, group_gap_px: 12, above_credits_px: 12, btn_h_px: 32, btn_pad_px: 9, btn_font_px: 13, sq_px: 36, sq_font_px: 22, icon_px: 18, hit_px: 36}
     title_max_px: 220           # about box max width
     # landmark card. Desktop: popover beside the selected label (pixel arrow, follows pan/zoom, flips at the screen edges)
     card: {w_px: 300, gap_px: 18, tip_dy_px: 30, arrow_px: 2, edge_px: 10}   # tip_dy = card top this far above the label middle
@@ -1943,9 +1948,11 @@ lines:
     px: 1                       # CSS px per art px, rounded to whole device px (crisp)
     width: 3                    # line width (art px), seen parts; + 1 px ink outline each side
     width_tunnel: 3             # tunnel parts (#18e: same as seen, no dashes)
-    width_mode: {T: 2, B: 1}    # #18e per mode (S / U / T / B) width, seen + tunnel; else width
+    width_mode: {T: 2, B: 2}    # #18e per mode (S / U / T / B) width, seen + tunnel; else width (#18 fix: buses 1 -> 2, 1 px was invisible)
     outline_alpha_mode: {B: 1.0}    # ink outline alpha per mode (< 1 = softer edge; buses 0.5-0.8 nearly vanish on grey streets, out/qa/lines_v3/bus_variants_*.png)
-    min_scale_mode: {B: 0.3}    # mode shown only from this zoom (CSS px per map px; desktop default ~0.22, phone ~0.06): buses only zoomed in
+    min_scale_mode: {}          # mode shown only from this zoom (CSS px per map px; desktop default ~0.22, phone ~0.06)
+    min_zoom_mode: {B: 1.9}     # #18 fix: mode shown only from this x the default (start) zoom, same on every screen: buses after 1 zoom click (x2).
+                                # (before: min_scale_mode B 0.3 = 1 click on desktop but 4 on phones; and the centre has few buses)
     draw_first: [B]             # these modes drawn under the others
     badge_skip_modes: [B]       # no line badges for these (tip only)
     width_trunk: 4              # #18e the S-Bahn band

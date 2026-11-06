@@ -18,24 +18,29 @@
      Bottom offsets come from measured rects (place() in the main script: credits wrap / safe areas differ per device). */
   #ctrl { position: fixed; right: var(--tf-edge, 10px); bottom: var(--tf-ctrl-b, 30px); z-index: 5; display: flex; flex-direction: column;
           align-items: flex-end; gap: var(--tf-group-gap, 16px); }
+  #ctrl:not(.ready) { visibility: hidden; }   /* #18 fix: the whole column appears at once (main script fills it, then .ready) */
   #tools { display: flex; flex-direction: column; align-items: stretch; gap: var(--tf-gap, 6px); }
-  .tb { box-sizing: border-box; display: flex; align-items: center; gap: 6px; height: var(--tf-btn-h, 26px); margin: 0; padding: 0 var(--tf-btn-px, 9px) 1px;
+  .tb { position: relative; box-sizing: border-box; display: flex; align-items: center; gap: 6px; height: var(--tf-btn-h, 26px); margin: 0; padding: 0 var(--tf-btn-px, 9px) 1px;
         border: 2px solid #20232b; border-radius: 0; background: #f6f0df; color: #20232b; box-shadow: 2px 2px 0 rgba(20,22,28,.55);
         font: var(--tf-btn-fs, 13px)/1 "Pixelify Sans", ui-monospace, monospace; white-space: nowrap; cursor: pointer;
         -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
   .tb[hidden], #tools:not(:has(.tb:not([hidden]))) { display: none; }
   .tb:active { transform: translate(2px, 2px); box-shadow: none; }
-  .tb svg { display: block; shape-rendering: crispEdges; }
+  .tb svg { display: block; shape-rendering: crispEdges; width: var(--tf-icon, 18px); height: var(--tf-icon, 18px); }
+  /* #18 fix: phones: invisible hit area grows each button to ui.layout.phone.hit_px (comfortable touch target) */
+  html.ph .tb::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: max(100%, var(--tf-hit, 0px)); transform: translateY(-50%); }
   /* layer toggles: dot filled red = on; off = muted text + muted dot (same on phone and desktop) */
   #tools .dot { flex: none; width: 6px; height: 6px; border: 2px solid #20232b; background: #f6f0df; }
   #tools .on .dot { background: #d8452f; }
   #tools .tb:not(.on) { color: #6b6a66; } #tools .tb:not(.on) .dot { border-color: #6b6a66; }
-  /* #18 g: pixel dots on the life button while life loads */
-  #tools .ld { display: inline-flex; gap: 2px; margin-left: 1px; }
-  #tools .ld i { width: 3px; height: 3px; background: currentColor; animation: tfld 0.9s steps(1) infinite; }
+  /* #18 g + fix: a layer whose data is still loading: 3 blinking pixel dots in the indicator's place (same width: no jump) */
+  #tools .ld { flex: none; display: inline-flex; justify-content: space-between; align-items: center; width: 10px; height: 10px; }
+  #tools .ld i { width: 2px; height: 2px; background: currentColor; animation: tfld 0.9s steps(1) infinite; }
   #tools .ld i:nth-child(2) { animation-delay: 0.3s; } #tools .ld i:nth-child(3) { animation-delay: 0.6s; }
   @keyframes tfld { 0% { opacity: 1; } 33% { opacity: 0.25; } }
   @media (prefers-reduced-motion: reduce) { #tools .ld i { animation: none; opacity: 0.6; } }
+  /* #18 fix: dice before the landmarks are in: shown, quiet, does nothing yet */
+  .tb.wait { cursor: progress; } .tb.wait svg { opacity: .35; } .tb.wait:active { transform: none; box-shadow: 2px 2px 0 rgba(20,22,28,.55); }
   .tb.sq { width: var(--tf-sq, 32px); height: var(--tf-sq, 32px); padding: 0 0 2px; justify-content: center; font-size: var(--tf-sq-fs, 22px); }
   /* zoom block: + / - / recenter joined in one frame (#home = back to the start view) */
   #zoom { display: flex; flex-direction: column; border: 2px solid #20232b; background: #f6f0df; box-shadow: 2px 2px 0 rgba(20,22,28,.55); }
@@ -51,7 +56,6 @@
      sheet above the credits strip (credits stay visible). */
   #card { left: 0; top: 0; width: var(--tf-pop-w, 300px); }
   #card .arrow { position: absolute; pointer-events: none; shape-rendering: crispEdges; }
-  #labels .lm.sel .chip { outline: 2px solid #d8452f; outline-offset: 2px; }
   #linecard { left: var(--tf-edge, 10px); bottom: var(--tf-card-b, 80px); width: var(--tf-card-w, min(320px, calc(100vw - 20px))); }
   html.ph #card, html.ph #linecard { left: 0; right: 0; top: auto; bottom: var(--tf-sheet-b, 0px); width: auto; z-index: 8; border-width: 2px 0 0;
     box-shadow: 0 -3px 0 rgba(20,22,28,.3); padding: 24px 16px 16px; }
@@ -168,7 +172,7 @@ window.TF = (() => {
       const d = document.documentElement, L = T.L();
       d.classList.toggle("ph", T.isPhone());
       for (const [k, v] of [["--tf-edge", L.edge_px], ["--tf-gap", L.gap_px], ["--tf-group-gap", L.group_gap_px], ["--tf-btn-h", L.btn_h_px],
-                            ["--tf-btn-px", L.btn_pad_px], ["--tf-btn-fs", L.btn_font_px], ["--tf-sq", L.sq_px], ["--tf-sq-fs", L.sq_font_px],
+                            ["--tf-btn-px", L.btn_pad_px], ["--tf-btn-fs", L.btn_font_px], ["--tf-sq", L.sq_px], ["--tf-sq-fs", L.sq_font_px], ["--tf-icon", L.icon_px], ["--tf-hit", L.hit_px],
                             ["--tf-title-max", UL.title_max_px], ["--tf-pop-w", (UL.card || {}).w_px]])
         if (v != null) d.style.setProperty(k, v + "px");
     };
@@ -282,11 +286,11 @@ window.TF = (() => {
 <div id="map"></div>
 <link rel="preload" href="vendor/fonts/pixelify-sans.woff2" as="font" type="font/woff2" crossorigin>
 <div id="ctrl"><div id="tools">
-<button class="tb" id="life" title="animated street life on/off" hidden></button>
-<button class="tb" id="labelsBtn" title="map labels on/off" hidden></button>
-<button class="tb" id="linesBtn" title="U-Bahn, S-Bahn and tram lines on/off" hidden></button>
+<button class="tb" id="life" title="animated street life on/off"></button>
+<button class="tb" id="linesBtn" title="U-Bahn, S-Bahn, tram and bus lines on/off"></button>
+<button class="tb" id="labelsBtn" title="map labels on/off"></button>
 </div>
-<button class="tb sq" id="dice" title="<!--tf:dice_title-->random spot<!--/tf--> (r)" aria-label="<!--tf:dice_title-->random spot<!--/tf-->" hidden><svg width="18" height="18" viewBox="0 0 9 9" aria-hidden="true"><path d="M1 0h7v1h-7zM1 8h7v1h-7zM0 1h1v7h-1zM8 1h1v7h-1zM2 2h1v1h-1zM6 2h1v1h-1zM4 4h1v1h-1zM2 6h1v1h-1zM6 6h1v1h-1z" fill="currentColor"/></svg></button>
+<button class="tb sq wait" id="dice" title="<!--tf:dice_title-->random spot<!--/tf--> (r)" aria-label="<!--tf:dice_title-->random spot<!--/tf-->" aria-disabled="true"><svg width="18" height="18" viewBox="0 0 9 9" aria-hidden="true"><path d="M1 0h7v1h-7zM1 8h7v1h-7zM0 1h1v7h-1zM8 1h1v7h-1zM2 2h1v1h-1zM6 2h1v1h-1zM4 4h1v1h-1zM2 6h1v1h-1zM6 6h1v1h-1z" fill="currentColor"/></svg></button>
 <div id="zoom"><button class="tb sq" id="zin" title="zoom in (+)" aria-label="zoom in">+</button><button class="tb sq" id="zout" title="zoom out (-)" aria-label="zoom out">&minus;</button><button class="tb sq" id="home" title="<!--tf:recenter_title-->back to start<!--/tf--> (0)" aria-label="<!--tf:recenter_title-->back to start<!--/tf-->"><svg width="18" height="18" viewBox="0 0 9 9" aria-hidden="true"><path id="homeIco" d="M0 0h3v1h-3zM0 1h1v2h-1zM6 0h3v1h-3zM8 1h1v2h-1zM0 8h3v1h-3zM0 6h1v2h-1zM6 8h3v1h-3zM8 6h1v2h-1z" fill="currentColor"/></svg></button></div></div>
 <div id="credits"></div>
 <div id="title" class="box"><div class="hd"><a class="nm" href="about.html"><!--tf:title-->tiny frankfurt<!--/tf--></a><a class="q" href="about.html" title="<!--tf:chip_label-->about<!--/tf-->" aria-label="<!--tf:chip_label-->about<!--/tf-->"><!--tf:chip_about-->?<!--/tf--></a></div><span class="tag"><!--tf:tagline-->Frankfurt as a tiny pixel-art city, square by square.<!--/tf--></span><span class="by"><!--tf:made_by--><!--/tf--><span class="lg"><b> · </b><!--tf:legal_links--><a href="impressum.html">impressum</a> · <a href="datenschutz.html">datenschutz</a><!--/tf--></span></span></div>
@@ -600,31 +604,39 @@ addEventListener("DOMContentLoaded", async () => {
   }).catch(e => console.warn("no progress:", e));
   // #18 layer toggles (life, labels, lines): dot (red = on, muted = off) + name (ui.toggles.names); same on phone and desktop
   const TN = (cfg.ui_toggles || {}).names || {};
-  const toggle = (btn, on, kind) => {
-    btn.innerHTML = '<i class="dot"></i>'; btn.append(TN[kind] || kind);
+  // #18 fix: every button is there from the start (no column jump); a layer whose data is not in yet shows 3 pixel dots in
+  // place of its indicator while it is wanted on (loading); a click meanwhile only flips what is wanted.
+  const toggle = (btn, on, kind, loading) => {
+    btn.innerHTML = loading && on ? '<span class="ld" aria-label="loading"><i></i><i></i><i></i></span>' : '<i class="dot"></i>';
+    btn.append(TN[kind] || kind);
     btn.classList.toggle("on", on); btn.setAttribute("aria-pressed", on ? "true" : "false");
+    btn.setAttribute("aria-busy", loading && on ? "true" : "false");
   };
+  // pending layer button: want = wanted state (saved under key); ready(apply) = data in (apply(v) sets layer + button)
+  const layerBtn = (id, kind, key, want) => {
+    const btn = $id(id); let apply = null;
+    const show = () => toggle(btn, want, kind, !apply);
+    btn.onclick = () => { want = !want; localStorage.setItem(key, want ? "1" : "0"); if (apply) apply(want); else show(); };
+    show();
+    return { ready: a => { apply = v => { want = v; a(v); toggle(btn, v, kind, false); }; apply(want); },
+             fail: () => { btn.hidden = true; } };
+  };
+  const labelsB = layerBtn("labelsBtn", "labels", "tf_labels", (params.get("labels") ?? localStorage.getItem("tf_labels") ?? "1") !== "0");
   TF.ready.then(() => getJSON(`${uiBase}/poi.json${uiQ}`)).then(d => {
-    const labels = window.tinyLabels = TinyLabels.init(d, viewer, { layout: UL, isPhone: TF.isPhone });
+    const labels = window.tinyLabels = TinyLabels.init(d, viewer, { layout: UL, isPhone: TF.isPhone, hl: params.get("hl") });
     watchCard($id("card"));
-    const btn = $id("labelsBtn");
-    const apply = v => { labels.set(v); toggle(btn, v, "labels"); localStorage.setItem("tf_labels", v ? "1" : "0"); };
-    btn.onclick = () => apply(!labels.on);
-    btn.hidden = false;
-    apply((params.get("labels") ?? localStorage.getItem("tf_labels") ?? "1") !== "0");
+    labelsB.ready(v => labels.set(v));
     initDice(labels);
-  }).catch(e => console.warn("no labels:", e));
+  }).catch(e => { console.warn("no labels:", e); labelsB.fail(); $id("dice").hidden = true; });
   // #14 transit lines (web/lines.js, data from pipeline/14_lines.py): OFF by default (lines.ui.default_on); ?lines=1|0;
   // the choice is remembered. Data (~45 KB) loads after the sharp view (TF.sharp), never competes with map tiles.
+  // default (nothing saved, no ?lines=): lines.ui.default_on (config.json lines_default_on)
+  const linesB = layerBtn("linesBtn", "lines", "tf_lines", (params.get("lines") ?? localStorage.getItem("tf_lines") ?? (cfg.lines_default_on ? "1" : "0")) !== "0");
   TF.sharp.then(() => getJSON(`${uiBase}/lines.json${uiQ}`)).then(d => {
     const lines = window.tinyLines = TinyLines.init(d, viewer, { halo: cfg.halo_px || 0, phonePx: UL.phone_px });
     watchCard($id("linecard"));
-    const btn = $id("linesBtn");
-    const apply = v => { lines.set(v); toggle(btn, v, "lines"); localStorage.setItem("tf_lines", v ? "1" : "0"); };
-    btn.onclick = () => apply(!lines.on);
-    btn.hidden = false;
-    apply((params.get("lines") ?? localStorage.getItem("tf_lines") ?? (d.ui.default_on ? "1" : "0")) !== "0");
-  }).catch(e => console.warn("no lines:", e));
+    linesB.ready(v => lines.set(v));
+  }).catch(e => { console.warn("no lines:", e); linesB.fail(); });
 
   // #11 dice (config ui.dice): button above recenter + "r" key. Picks a landmark from a shuffle bag (curated first, then
   // OSM extras with a text; no repeat until all were shown; per page load), glides there (one eased move, zooming out on
@@ -693,7 +705,7 @@ addEventListener("DOMContentLoaded", async () => {
       after = arrive;   // an interrupted glide (drag, wheel, key) still opens the card
     };
     btn.onclick = () => window.tinyDice();
-    btn.hidden = false;
+    btn.classList.remove("wait"); btn.removeAttribute("aria-disabled");
   }
 
   // #9 street life overlay (web/life.js, data from pipeline/09_life.py). ?life=0|1 overrides; a click is remembered.
@@ -705,10 +717,7 @@ addEventListener("DOMContentLoaded", async () => {
   const lifeBtn = document.getElementById("life");
   let lifeWant = (params.get("life") ?? localStorage.getItem("tf_life") ?? (TF.phone && !PF.life_phone_default ? "0" : "1")) !== "0";
   let life = null, lifeLoad = null;
-  const lifeShow = () => {
-    toggle(lifeBtn, lifeWant, "life");
-    if (lifeWant && !(life && life.on)) lifeBtn.insertAdjacentHTML("beforeend", '<span class="ld" aria-label="loading"><i></i><i></i><i></i></span>');
-  };
+  const lifeShow = () => toggle(lifeBtn, lifeWant, "life", !(life && life.on));
   const lifeGo = () => (lifeLoad = lifeLoad || (async () => {
     const base = `tiles/${cfg.district}_life`, q = ver(base);
     const res = await fetch(`${base}/life.json${q}`, { priority: "low" });
@@ -736,9 +745,9 @@ addEventListener("DOMContentLoaded", async () => {
     if (life) life.set(lifeWant); else if (lifeWant) lifeSync();
     lifeShow();
   };
-  lifeBtn.hidden = false;
   lifeShow();
   if (lifeWant) lifeSync();
+  $id("ctrl").classList.add("ready");   // #18 fix: all buttons filled -> the column shows at once
 });
 </script>
 </body>

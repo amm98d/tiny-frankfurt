@@ -10,7 +10,7 @@
 // tip with the line (ref · from – to) or all lines on that track; those are highlighted, the others dimmed. Station tap =
 // card. Hit test: grid of segments in map px (built once), only cells near the pointer are checked.
 // Buses (mode B): one quiet colour (chip colour in the tip: l.chip), thin, softer outline, drawn under rail, no badges,
-// shown only from ui.min_scale_mode.B (zoomed in); buses sharing a street = one bus band (trunk, like the S band).
+// shown only from ui.min_zoom_mode.B x the default zoom (zoomed in); buses sharing a street = one bus band (trunk, like the S band).
 // Perf: zero cost while idle / off. The layer covers the screen + ui.margin_px; a pan only moves it (one CSS transform), a
 // zoom scales the old picture; it is drawn again only when the view holds still (and the zoom changed / the view left it)
 // or the highlighted set changes.
@@ -48,8 +48,9 @@ window.TinyLines = (() => {
       const chipC = l.chip || l.colour;
       return { ...l, li, col, chains, chipC, dark: lum(hex(chipC)) < 0.6, ws: 1, wt: 1, c32: 0, o32: 0 };
     });
-    const MINS = U.min_scale_mode || {}, OA = U.outline_alpha_mode || {}, FIRST = new Set(U.draw_first || []), NOBADGE = new Set(U.badge_skip_modes || []);
-    const shown = (l, s) => !(s < (MINS[l.mode] ?? 0));   // mode visible at this zoom (CSS px per map px)
+    const MINS = U.min_scale_mode || {}, MINZ = U.min_zoom_mode || {}, OA = U.outline_alpha_mode || {}, FIRST = new Set(U.draw_first || []), NOBADGE = new Set(U.badge_skip_modes || []);
+    // mode visible at this zoom: s = CSS px per map px, hs = s of the default (home) view (min_zoom_mode: x hs, same on every screen)
+    const shown = (l, s, hs) => !(s < (MINS[l.mode] ?? 0)) && !(s < (MINZ[l.mode] ?? 0) * hs);
     const drawn = lines.filter(l => FIRST.has(l.mode)).concat(lines.filter(l => !FIRST.has(l.mode)));   // draw order
     const groups = data.groups || [[]];
     const byRef = new Map(lines.filter(l => !l.trunk).map(l => [l.ref, l]));
@@ -148,7 +149,8 @@ window.TinyLines = (() => {
       if (!ti) return null;
       const b = viewer.viewport.getBoundsNoRotate(true), r = ti.getBounds(true), vc = viewer.viewport.getContainerSize();
       const s = (r.width / W) * vc.x / b.width;   // CSS px per map px
-      return { s, mx: (b.x - r.x) * W / r.width, my: (b.y - r.y) * W / r.width, cw: vc.x, ch: vc.y };
+      const vp = viewer.viewport, hs = s * vp.getHomeZoom() / vp.getZoom(true);   // home view's s
+      return { s, hs, mx: (b.x - r.x) * W / r.width, my: (b.y - r.y) * W / r.width, cw: vc.x, ch: vc.y };
     }
 
     // ---- raster ----
@@ -215,7 +217,7 @@ window.TinyLines = (() => {
         return [ax, ay];
       };
       // dimmed lines first, highlighted on top
-      const vis = drawn.filter(l => shown(l, v.s));
+      const vis = drawn.filter(l => shown(l, v.s, v.hs));
       const order = hl ? vis.filter(l => !hl.has(l)).concat(vis.filter(l => hl.has(l))) : vis;
       // passes: tunnels (outline, colour), behind buildings (checker only), seen (outline, colour); hidden: solid = seen
       const PASS = [[2, true], [2, false], [1, false], [0, true], [0, false]];
@@ -286,7 +288,7 @@ window.TinyLines = (() => {
       // canvas place: its top left = screen (-mg, -mg) at raster time; CSS size = canvas x S device px
       cv.style.left = cv.style.top = -mg + "px";
       cv.style.width = gw * S / dpr + "px"; cv.style.height = gh * S / dpr + "px";
-      R = { s: v.s, mx: v.mx, my: v.my, cw: v.cw, ch: v.ch, gx0, gy0, k, gw, gh, S, dpr, sp0, spT, mg, badged: true };
+      R = { s: v.s, hs: v.hs, mx: v.mx, my: v.my, cw: v.cw, ch: v.ch, gx0, gy0, k, gw, gh, S, dpr, sp0, spT, mg, badged: true };
       follow();
       st.ms = performance.now() - t0; st.n++; st.segs = segs; st.px = gw * gh;
     }
@@ -305,7 +307,7 @@ window.TinyLines = (() => {
       const maxN = zoomed ? BG.max_zoomed : BG.max_default, gapA = (BG.step_px || 40) * dpr / S;   // candidates every step_px
       const cands = badges.map(b => {   // screen CSS px points along the line, every step_px (badges of one line stay gap_px apart)
         const out = [];
-        if (NOBADGE.has(b.l.mode) || !shown(b.l, v.s)) return out;
+        if (NOBADGE.has(b.l.mode) || !shown(b.l, v.s, v.hs)) return out;
         for (const c of b.l.chains) {
           if (c.box[2] < gx0 || c.box[0] > mx1 || c.box[3] < gy0 || c.box[1] > my1) continue;
           const [ax, ay] = art(b.l, c);
@@ -362,7 +364,7 @@ window.TinyLines = (() => {
         const e = grid.get((b + 2) * GW + a + 2); if (!e) continue;
         for (let j = 0; j < e.length; j += 3) {
           const l = lines[e[j]];
-          if (!shown(l, R.s)) continue;
+          if (!shown(l, R.s, R.hs)) continue;
           const c = l.chains[e[j + 1]], i = e[j + 2];
           const o0 = c.o[i] / 2 * (c.f[i] === 2 ? R.spT : R.sp0) * u, o1 = c.o[i + 1] / 2 * (c.f[i + 1] === 2 ? R.spT : R.sp0) * u;
           const px = (c.xs[i] - v.mx) * v.s + c.nx[i] * o0, py = (c.ys[i] - v.my) * v.s + c.ny[i] * o0;
