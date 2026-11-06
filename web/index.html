@@ -697,8 +697,10 @@ addEventListener("DOMContentLoaded", async () => {
   }
 
   // #9 street life overlay (web/life.js, data from pipeline/09_life.py). ?life=0|1 overrides; a click is remembered.
-  // #18 g: the button shows at once (pixel dots while life loads); data (~170 KB + masks) loads after the sharp view
-  // (loader v2: TF.sharp), setup runs in idle slices (life.prep), then life fades in. #18 f: phones start with life off
+  // #18 g: the button shows at once (pixel dots while life loads); setup runs in idle slices (life.prep), then life fades
+  // in. #18 h: life starts at page load, in parallel with the map tiles (low fetch priority; before: after the sharp view,
+  // ~2 s later): data + warm-up at once, masks + sprites once the first map view exists (for it and the glide's end);
+  // it shows at the handoff (or as soon as it is ready). #18 f: phones start with life off
   // (ui.perf.life_phone_default) and load nothing until it is turned on.
   const lifeBtn = document.getElementById("life");
   let lifeWant = (params.get("life") ?? localStorage.getItem("tf_life") ?? (TF.phone && !PF.life_phone_default ? "0" : "1")) !== "0";
@@ -708,9 +710,8 @@ addEventListener("DOMContentLoaded", async () => {
     if (lifeWant && !(life && life.on)) lifeBtn.insertAdjacentHTML("beforeend", '<span class="ld" aria-label="loading"><i></i><i></i><i></i></span>');
   };
   const lifeGo = () => (lifeLoad = lifeLoad || (async () => {
-    await TF.sharp;   // loader v2: after the sharp view (or ui.loader.extras_after_ms), never competes with map tiles
     const base = `tiles/${cfg.district}_life`, q = ver(base);
-    const res = await fetch(`${base}/life.json${q}`);
+    const res = await fetch(`${base}/life.json${q}`, { priority: "low" });
     if (!res.ok) throw new Error(res.status);
     const data = await res.json();
     const L = TinyLife.init(data, viewer, { base, q, debug: params.get("life") === "debug", stats: params.get("life") === "stats",
@@ -724,7 +725,8 @@ addEventListener("DOMContentLoaded", async () => {
       const pr = (params.get("probe") || "").split(",").map(Number);
       if (pr.length >= 2) document.body.dataset.lifeProbe = JSON.stringify(L.probe(pr[0], pr[1], pr[2] || 40));
     }, +(params.get("bench_ms") || 5000));
-    await L.prep(PF.life_slice_ms || 6, PF.life_still_wait_ms ?? 3000);
+    await L.prep(PF.life_slice_ms || 6, PF.life_still_wait_ms ?? 3000, glide ? vp.getHomeZoom() : 0);
+    await TF.ready;   // under the loader there is nothing to see: first frame + fade-in at the handoff
     life = window.tinyLife = L;  // debugging / headless checks
   })());
   const lifeSync = () => lifeGo().then(() => { if (life.on !== lifeWant) life.set(lifeWant); lifeShow(); })

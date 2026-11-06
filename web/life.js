@@ -325,10 +325,28 @@ window.TinyLife = (() => {
     function Mask(info, prefix) {
       const MC = info ? info.chunk : 1024, chunks = new Map();
       if (info) for (const [cx, cy] of info.chunks) chunks.set(cx + "_" + cy, null);
+      // #18 h: a chunk is fetched once (low priority: map tiles first) and shown from that Blob (object URL); prefill
+      // makes its scaled copies from the same Blob (before: an <img> load + a second fetch of the same file)
       function img(key) {
         let c = chunks.get(key);
-        if (!c) { c = new Image(); c.decoding = "async"; c.src = `${opts.base}/${prefix}_${key}.png${opts.q || ""}`; chunks.set(key, c); }
+        if (!c) {
+          const url = `${opts.base}/${prefix}_${key}.png${opts.q || ""}`;
+          c = new Image(); c.decoding = "async"; chunks.set(key, c);
+          c.ready = fetch(url, { priority: "low" }).then(r => { if (!r.ok) throw r.status; return r.blob(); })
+            .then(b => { c.blob = b; return url; }, () => url)   // no Blob (fetch failed): plain <img> load as before
+            .then(u => new Promise(r => { c.onload = c.onerror = r; c.src = c.blob ? URL.createObjectURL(c.blob) : u; }));
+        }
         return c;
+      }
+      // the chunks of the current canvas rect (ox..ex, oy..ey): start their downloads
+      function load() { for (const key of keysIn()) img(key); }
+      function keysIn() {
+        const keys = [];
+        for (let cy = Math.max(0, Math.floor(oy / MC)); cy * MC < ey; cy++) for (let cx = Math.max(0, Math.floor(ox / MC)); cx * MC < ex; cx++) {
+          const key = cx + "_" + cy;
+          if (chunks.has(key)) keys.push(key);
+        }
+        return keys;
       }
       function chunk(cx, cy) {
         const key = cx + "_" + cy;
@@ -361,8 +379,11 @@ window.TinyLife = (() => {
         if (!c) c = level(img, L, key, img);
         return [c, L];
       }
+      // #18 h: copies made ahead for another zoom (the intro glide's end) wait here until the view reaches that zoom
+      const ahead = new Map(), near = (a, b) => Math.abs(a / b - 1) < 1e-6;   // (float noise: zoom vs 1 / bounds width)
+      const reK = () => { sk = k; scaled = new Map(); for (const [f, m] of ahead) if (near(f, k)) scaled = m; ahead.clear(); };
       function small(key, img) {
-        if (sk !== k) { sk = k; scaled = new Map(); }
+        if (sk !== k) reK();
         let c = scaled.get(key);
         if (!c) {
           const [src] = base(key, img);
@@ -414,31 +435,35 @@ window.TinyLife = (() => {
       // scaled copies for this zoom (level L + the zoom's own size) made with createImageBitmap (also off the main thread).
       // Before, the first frames decoded + scaled every 1024 px chunk on the main thread (~120 ms desktop, ~800 ms A34).
       // Browsers without resize options: the copies are made later as before (one chunk per idle slice here, see prep).
-      async function prefill(yieldFn) {
-        const L = Math.max(1 / 64, Math.min(1, 2 ** Math.ceil(Math.log2(Math.max(k, 1e-3))))), kk = k;
-        const keys = [];
-        for (let cy = Math.max(0, Math.floor(oy / MC)); cy * MC < ey; cy++) for (let cx = Math.max(0, Math.floor(ox / MC)); cx * MC < ex; cx++) {
-          const key = cx + "_" + cy;
-          if (chunks.has(key)) keys.push(key);
-        }
-        // from a Blob (same URL, HTTP cache): decode + resize run off the main thread (from an <img> Chrome does it inline)
+      // #18 h: kNext = the zoom the view is about to reach (intro glide end): its level + scaled copies are made too, so
+      // the glide and its end need no main-thread scaling either
+      async function prefill(yieldFn, kNext = 0) {
+        const lvOf = f => Math.max(1 / 64, Math.min(1, 2 ** Math.ceil(Math.log2(Math.max(f, 1e-3)))));
+        const kk = k, ks = kNext && kNext !== kk ? [kk, kNext] : [kk];
+        if (ks.length > 1) ahead.set(kNext, new Map());
+        // from the Blob: decode + resize run off the main thread (from an <img> Chrome does it inline)
         const bmp = (blob, im, f) => createImageBitmap(blob, { resizeWidth: Math.max(1, Math.round(im.naturalWidth * f)),
           resizeHeight: Math.max(1, Math.round(im.naturalHeight * f)), resizeQuality: "pixelated" });
         const later = [];
-        await Promise.all(keys.map(async key => {
+        await Promise.all(keysIn().map(async key => {
           const im = img(key);
-          if (!im.complete) await new Promise(r => { im.addEventListener("load", r, { once: true }); im.addEventListener("error", r, { once: true }); });
+          await im.ready;
           if (!im.naturalWidth) return;
           try {
-            const blob = await (await fetch(im.src)).blob();
-            const [lv, sm] = await Promise.all([L < 1 && !levels.has(key + "|" + L) ? bmp(blob, im, L) : null, bmp(blob, im, kk)]);
-            if (lv) levels.set(key + "|" + L, lv);
-            if (k === kk) { if (sk !== k) { sk = k; scaled = new Map(); } scaled.set(key, sm); }
+            const blob = im.blob || await (await fetch(im.src)).blob();
+            await Promise.all(ks.flatMap(f => {
+              const L = lvOf(f);
+              return [L < 1 && !levels.has(key + "|" + L) ? bmp(blob, im, L).then(lv => { if (!levels.has(key + "|" + L)) levels.set(key + "|" + L, lv); }) : null,
+                bmp(blob, im, f).then(sm => {
+                  if (near(k, f)) { if (sk !== k) reK(); scaled.set(key, sm); }
+                  else if (ahead.has(f)) ahead.get(f).set(key, sm);
+                })];
+            }));
           } catch (e) { later.push([key, im]); }   // no createImageBitmap resize: made below, one chunk per slice
         }));
         for (const [key, im] of later) { if (k === kk) small(key, im); await yieldFn(); }
       }
-      return { chunk, cut, prefill, MC, any: chunks.size > 0, get state() { return cKey + (ccKey === cKey ? "|c" : "|d"); } };
+      return { chunk, cut, prefill, load, MC, any: chunks.size > 0, get state() { return cKey + (ccKey === cKey ? "|c" : "|d"); } };
     }
     const occl = Mask(data.mask, "mask"), decks = Mask(data.decks, "deck");
 
@@ -1011,29 +1036,46 @@ window.TinyLife = (() => {
     // #18 g: all setup before the first frame, in idle slices of ui.perf.life_slice_ms (the map stays smooth meanwhile):
     // warm-up steps; then (once the view holds: intro glide over, at most stillMs) the zoom-dependent part: mask chunks of
     // the view fetched + decoded + scaled off the main thread, and the sprites of this zoom step pre-rendered into the atlas
-    async function prep(slice = 6, stillMs = 3000) {
+    // #18 h: prep starts at page load, in parallel with the map tiles (before: after the sharp view, ~2 s later). Mask
+    // downloads start as soon as the map has its first view; the zoom-dependent part is made for the first view AND for
+    // nextZoom (the intro glide's end = home zoom), so life can show at the handoff and glide in without main-thread work.
+    function scaleAt(z) {   // viewport zoom -> [k, screen px per map px], the same numbers layout() gets at that zoom
+      const ti = viewer.world.getItemAt(0), r = ti.getBounds(true), dpr = window.devicePixelRatio || 1;
+      const sCss = (r.width / W) * viewer.viewport.getContainerSize().x * z, sDev = sCss * dpr;
+      const S = sCss < (V.grid_css_below ?? 0) ? Math.max(1, Math.round(dpr)) : Math.max(1, Math.round(sDev));
+      return [sDev / S, sCss];
+    }
+    async function prep(slice = 6, stillMs = 3000, nextZoom = 0) {
       // yield between slices: a normal task (rendering + input run in between; "background" priority starved on a busy
       // phone: the warm-up took ~6 s at CPU 6x while tiles loaded)
       const idle = () => new Promise(r => setTimeout(r, 0));
       const mark = n => { try { performance.mark("life_" + n); } catch (e) { /* old browsers */ } };
       mark("prep");
+      const view = (async () => {
+        while (!viewer.world.getItemAt(0)) await new Promise(r => setTimeout(r, 50));
+        if (layout() >= 2) { occl.load(); decks.load(); }
+      })();
       while (!warm(slice)) await idle();
       mark("warm");
+      await view;
       const vp = viewer.viewport, t0 = performance.now();
       const still = () => Math.abs(vp.getZoom(true) / vp.getZoom(false) - 1) < 1e-3 && vp.getCenter(true).distanceTo(vp.getCenter(false)) < 1e-4;
       while (!still() && performance.now() - t0 < stillMs) await idle();
       mark("still");
       if (layout() < 2) return;   // nothing in view (or zooming): the first frames do it as before
-      await Promise.all([occl.prefill(idle), decks.prefill(idle)]);
+      const nx = nextZoom ? scaleAt(nextZoom) : null, kNext = nx && Math.abs(nx[0] / k - 1) > 1e-9 ? nx[0] : 0;
+      await Promise.all([occl.prefill(idle, kNext), decks.prefill(idle, kNext)]);
       mark("masks");
-      setGain(sC);
-      const jobs = [];
-      for (const kind of ["car", "tram", "boat"]) for (let v = 0; v < MODELS[kind].length; v++) for (let d = 0; d < ND; d++) jobs.push([kind, v, d]);
+      const k0 = k, views = kNext ? [[k0, sC], nx] : [[k0, sC]], jobs = [];
+      for (const [kk, s] of views) for (const kind of ["car", "tram", "boat"]) if (frac(kind, s) > 0)
+        for (let v = 0; v < MODELS[kind].length; v++) for (let d = 0; d < ND; d++) jobs.push([kk, s, kind, v, d]);
       let t = performance.now();
-      for (const [kind, v, d] of jobs) {
-        if (frac(kind, sC) > 0) sprite(kind, v, d, GN[kind][0], GN[kind][1]);
-        if (performance.now() - t > slice) { await idle(); t = performance.now(); }
+      for (const [kk, s, kind, v, d] of jobs) {
+        k = kk; setGain(s);
+        sprite(kind, v, d, GN[kind][0], GN[kind][1]);
+        if (performance.now() - t > slice) { k = k0; setGain(sC); await idle(); t = performance.now(); }
       }
+      k = k0; setGain(sC);
       mark("sprites");
     }
     // headless perf check (?life=stats): time n full draws of the current view
