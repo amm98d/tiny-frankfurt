@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import sys
 from pathlib import Path
 from typing import Any
@@ -23,7 +24,7 @@ from typing import Any
 import numpy as np
 from PIL import Image, ImageDraw
 
-from common import base_args, load_config, path, render_frame, resolve_squares
+from common import base_args, load_config, m_per_px, path, render_frame, resolve_squares, view_axes
 from shader_style import ROOF, WALL, building_id_image, light_levels, load_passes, neighbour, oklab, oklab_to_rgb8, world_pos
 
 Image.MAX_IMAGE_PIXELS = None
@@ -320,6 +321,113 @@ def water_overlay(wm: np.ndarray, v: dict[str, Any], lc: dict[str, Any], seed: i
     return Image.fromarray(im, "RGBA"), [int(x0 * sc), int(y0 * sc), int(x1 * sc), int(y1 * sc)], dash
 
 
+# --- golden sun (?golden=sun): warm sun-facing walls, cool shade, longer shadows -----------------------------------
+def shadow_masks(A: dict[str, np.ndarray], zlo: np.ndarray, su: dict[str, Any], cfg: dict[str, Any]) -> tuple[np.ndarray, np.ndarray]:
+    """Ground shadow of the buildings in screen px at the render sun (baked in the map) and at the golden sun.
+    Each roof px (height h above its building's lowest px) casts the segment ground-below -> shadow tip; segments are
+    splatted on a 1/scale grid. Returns (old, new) bool masks at full res."""
+    right, up, _ = (np.array(a) for a in view_axes(cfg))
+    m = m_per_px(cfg)
+    sc = su["shadow_scale"]
+
+    def tip(az: float, el: float) -> np.ndarray:   # screen px per m of height: ground-below -> shadow point
+        a = math.radians(az)
+        d = -np.array([math.sin(a), math.cos(a), 0.0]) / math.tan(math.radians(el))
+        return np.array([d @ right / m, -(d @ up) / m])
+    r = cfg["render"]
+    w_old, w_new = tip(r["sun_azimuth_deg"], r["sun_elevation_deg"]), tip(su["azimuth_deg"], su["elevation_deg"])
+    down = up[2] / m   # screen px down per m from a px to the ground below it
+    H, W = A["g"].shape
+    ys, xs = np.nonzero(A["mat"] == ROOF)
+    k = (ys % sc == 0) & (xs % sc == 0)
+    ys, xs = ys[k], xs[k]
+    h = np.minimum(A["z"][ys, xs] - zlo[A["g"][ys, xs]], su["shadow_max_m"]).astype(np.float32)
+    k = h > su["shadow_min_m"]
+    ys, xs, h = ys[k], xs[k], h[k]
+    gy, gx = ys + h * down, xs.astype(np.float32)
+    hs, ws = (H + sc - 1) // sc, (W + sc - 1) // sc
+    out = []
+    for w in (w_old, w_new):
+        mk = np.zeros((hs, ws), bool)
+        n = np.ceil(h * np.hypot(*w) / sc).astype(np.int32) + 1   # samples per segment (<= 1 cell apart)
+        for c0 in range(0, len(h), 200_000):
+            sl = slice(c0, c0 + 200_000)
+            rep = np.repeat(np.arange(len(h[sl])), n[sl])
+            t = (np.arange(len(rep)) - np.repeat(np.cumsum(n[sl]) - n[sl], n[sl])) / np.maximum(np.repeat(n[sl] - 1, n[sl]), 1)
+            hh = h[sl][rep] * t
+            px = ((gx[sl][rep] + hh * w[0]) / sc).astype(np.int32)
+            py = ((gy[sl][rep] + hh * w[1]) / sc).astype(np.int32)
+            ok = (px >= 0) & (px < ws) & (py >= 0) & (py < hs)
+            mk[py[ok], px[ok]] = True
+        mk = morph(morph(mk, 1, True), 1, False)   # close pin holes between samples
+        out.append(np.repeat(np.repeat(mk, sc, 0), sc, 1)[:H, :W])
+    return out[0], out[1]
+
+
+def sun_layers(A: dict[str, np.ndarray], mos: np.ndarray, v: dict[str, Any], lc: dict[str, Any], cfg: dict[str, Any],
+               seed: int) -> tuple[np.ndarray, np.ndarray, list[list[int]]]:
+    """Golden sun as two flat-colour RGBA images (full map): warm (soft-light, lit walls facing the low sun + a little
+    on sun-facing roofs) and cool (multiply: shade walls, deeper baked shadows, longer new shadows on the ground).
+    Alpha is quantised (small PNGs). Also glint points on sunlit glass."""
+    su = v["sun"]
+    g, mat = A["g"], A["mat"]
+    bld = g >= 0
+    wall, roof = bld & (mat == WALL), bld & (mat == ROOF)
+    n = A["n"].astype(np.float32)
+    s = np.clip(A["s"].astype(np.float32), 0, 1)
+    az, el = math.radians(su["azimuth_deg"]), math.radians(su["elevation_deg"])
+    sd = np.array([math.sin(az) * math.cos(el), math.cos(az) * math.cos(el), math.sin(el)], np.float32)
+    hn = np.hypot(n[..., 0], n[..., 1])
+    face = np.clip((n[..., 0] * math.sin(az) + n[..., 1] * math.cos(az)) / np.maximum(hn, 1e-3), 0, 1) ** su["face_pow"]
+    warm = np.zeros(g.shape, np.float32)
+    warm[wall] = su["wall_a"] * face[wall] * s[wall]
+    pitch = roof & (n[..., 2] < su["roof_nz_max"])   # flat roofs stay neutral (a warm cast over the whole map)
+    warm[pitch] = su["roof_a"] * np.clip(n[pitch] @ sd, 0, 1) * s[pitch]
+    lab = oklab(mos)
+    warm *= np.clip((lab[..., 0] - su["dark_l"][0]) / (su["dark_l"][1] - su["dark_l"][0]), 0, 1)   # dark glass: no brown
+    cool = np.zeros(g.shape, np.float32)
+    cool[wall] = su["shade_a"] * (1 - face[wall] * s[wall])
+    zlo = np.full(int(g.max()) + 1, 1e9, np.float32)
+    np.minimum.at(zlo, g[bld], A["z"][bld])
+    old, new = shadow_masks(A, zlo, su, cfg)
+    ground = ~morph(bld, su["ground_gap_px"], True)
+    cool[ground & old] = su["shadow_old_a"]
+    cool[ground & new & ~old] = su["shadow_new_a"]
+    lv = su["levels"]
+    out = []
+    for a, h in ((warm, su["warm_hex"]), (cool, su["cool_hex"])):
+        q = np.round(np.clip(a, 0, 1) * lv) / lv
+        im = np.zeros((*g.shape, 4), np.uint8)
+        im[..., :3] = hx(h).astype(np.uint8)
+        im[..., 3] = np.round(q * 255).astype(np.uint8)
+        im[q == 0] = 0
+        out.append(im)
+    # glints: dark glass px on strongly lit walls, at most one per cell, a hash picks per_mpx of the map
+    gl = su["glints"]
+    cand = wall & (face * s > gl["lit_min"]) & (lab[..., 0] < gl["l_max"]) & (lab[..., 2] < gl["b_max"])
+    ys, xs = np.nonzero(cand)
+    cell = (ys // gl["cell_px"]).astype(np.int64) * 100003 + xs // gl["cell_px"]
+    _, first = np.unique(cell, return_index=True)
+    rng = np.random.default_rng(seed + 7)
+    pick = rng.choice(first, min(len(first), int(g.size / 1e6 * gl["per_mpx"])), replace=False)
+    pts = [[int(xs[i]), int(ys[i]), 1] for i in pick]
+    print(f"  sun: warm {np.mean(out[0][..., 3] > 0):.1%} px, cool {np.mean(out[1][..., 3] > 0):.1%} px, "
+          f"new shadow {np.mean(ground & new & ~old):.1%}, {len(pts)} glints of {len(first)} cells")
+    return out[0], out[1], pts
+
+
+def soft_light(b: np.ndarray, s: np.ndarray) -> np.ndarray:
+    d = np.where(b <= 0.25, ((16 * b - 12) * b + 4) * b, np.sqrt(b))
+    return np.where(s <= 0.5, b - (1 - 2 * s) * b * (1 - b), b + (2 * s - 1) * (d - b))
+
+
+def composite(base: np.ndarray, im: np.ndarray, blend: str) -> np.ndarray:
+    """numpy copy of the canvas blend (QA bakes): base RGB uint8, im RGBA uint8."""
+    b, c, a = base / 255.0, im[..., :3] / 255.0, im[..., 3:] / 255.0
+    r = b * c if blend == "multiply" else soft_light(b, c) if blend == "soft-light" else c
+    return np.clip((b * (1 - a) + r * a) * 255 + 0.5, 0, 255).astype(np.uint8)
+
+
 def main() -> int:
     ap = base_args(__doc__.splitlines()[0])
     ap.add_argument("--qa", action="store_true", help="also write tower crops to out/qa/towers_golden/")
@@ -352,6 +460,7 @@ def main() -> int:
     print(f"  {len(towers)} towers: {', '.join(t['name'] for t in towers if not t['name'].startswith('part'))}")
     mos = np.asarray(Image.open(path(cfg, "mosaic") / f"{args.district}_{lc['style']}.tif").convert("RGB"))
     tw = Tw(A, tid, towers, mos, lc)
+    suns = {name: sun_layers(A, mos, v, lc, cfg, seed) for name, v in lc["golden"].items() if v.get("sun")}
     del A
     box = [int(tw.xs.min()), int(tw.ys.min()), int(tw.xs.max()) + 1, int(tw.ys.max()) + 1]
     data: dict[str, Any] = {"v": 1, "key": key, "district": args.district, "style": lc["style"], "size": size, "layers": {},
@@ -364,9 +473,15 @@ def main() -> int:
     wm = water_mask(life_dir, size)
     rng = np.random.default_rng(seed)
     for name, v in lc["golden"].items():
-        f = f"golden_{name}.png"
-        to_image(tw, golden_overlay(tw, v, lc, seed), box).save(out_dir / f, optimize=True)
-        data["layers"][f"golden_{name}"] = {"file": f, "box": box, "scale": 1}
+        if name in suns:   # sun: full-map flat-colour layers with their own canvas blend (cool first, then warm)
+            for part, im, blend in (("cool", suns[name][1], v["sun"]["cool_blend"]), ("warm", suns[name][0], v["sun"]["warm_blend"])):
+                f = f"sun_{part}_{name}.png"
+                Image.fromarray(im, "RGBA").save(out_dir / f, optimize=True)
+                data["layers"][f"sun_{part}_{name}"] = {"file": f, "box": [0, 0, size[0], size[1]], "scale": 1, "blend": blend}
+        else:
+            f = f"golden_{name}.png"
+            to_image(tw, golden_overlay(tw, v, lc, seed), box).save(out_dir / f, optimize=True)
+            data["layers"][f"golden_{name}"] = {"file": f, "box": box, "scale": 1}
         wim, wbox, dash = water_overlay(wm, v, lc, seed)
         fw = f"water_{name}.png"
         wim.save(out_dir / fw, optimize=True)
@@ -380,8 +495,10 @@ def main() -> int:
         if v["glass_twinkles"]:
             rim = np.nonzero(tw.rim(3))[0]
             pts += [[int(tw.xs[i]), int(tw.ys[i]), 1] for i in rng.choice(rim, min(v["glass_twinkles"], len(rim)), replace=False)]
+        if name in suns:
+            pts += suns[name][2]
         data["twinkles"][name] = [c for p in pts for c in p]
-        data["golden_cfg"][name] = {"label": v["label"], "grade": v["grade"], "haze": v["haze"]}
+        data["golden_cfg"][name] = {"label": v["label"], "grade": v.get("grade"), "haze": v.get("haze")}
     data["lights"] = [[t["top"][0], t["top"][1] + 1] for t in towers if t["z"] > lc["lights"]["min_m"]]
     data["towers"] = [{k: t[k] for k in ("name", "z", "top")} for t in towers if not t["name"].startswith("part")]
     out_json.write_text(json.dumps(data, separators=(",", ":"), ensure_ascii=False), "utf-8")
@@ -395,6 +512,14 @@ def main() -> int:
         for name in lc["towers"]:
             Image.alpha_composite(base, Image.open(out_dir / f"towers_{name}.png")).save(qa / f"bake_towers_{name}.png")
         for name in lc["golden"]:
+            if name in suns:   # sun: whole map (half size) + the tower box at full res
+                rgb = mos
+                for part in ("cool", "warm"):
+                    L = data["layers"][f"sun_{part}_{name}"]
+                    rgb = composite(rgb, np.asarray(Image.open(out_dir / L["file"])), L["blend"])
+                Image.fromarray(rgb[y0:y1, x0:x1]).save(qa / f"bake_golden_{name}.png")
+                Image.fromarray(rgb).reduce(2).save(qa / f"bake_golden_{name}_map.png")
+                continue
             Image.alpha_composite(base, Image.open(out_dir / f"golden_{name}.png")).save(qa / f"bake_golden_{name}.png")
     return 0
 

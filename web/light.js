@@ -1,4 +1,4 @@
-// #26 MOCKUP: tower highlights (?towers=a|b|c) + golden-hour light (?golden=gentle|strong), combinable.
+// #26 MOCKUP: tower highlights (?towers=a|b|c) + golden-hour light (?golden=gentle|strong|sun), combinable.
 // Data: tiles/<district>_light/ (pipeline/15_light.py): RGBA overlays in map px (repainted tower px, gold on tower glass,
 // gold on the river) + points (aviation lights on tower tops, river / glass twinkles) + settings (grade, blink, sizes).
 // Static parts are drawn INTO the map canvas after each OpenSeadragon draw (TF.postDraw hook in index.html, before the
@@ -26,7 +26,9 @@ window.TinyLight = (() => {
   async function init(data, viewer, o) {
     const T = o.towers && data.towers_cfg[o.towers] ? o.towers : null;
     const Gd = o.golden && data.golden_cfg[o.golden] ? o.golden : null;
-    const names = [...(T ? [`towers_${T}`] : []), ...(Gd ? [`golden_${Gd}`, `water_${Gd}`] : [])];
+    // ?golden=sun: sun_cool_ (multiply) + sun_warm_ (soft-light) full-map layers instead of golden_ + grade
+    const names = [...(T ? [`towers_${T}`] : []), ...(Gd ? [`sun_cool_${Gd}`, `sun_warm_${Gd}`, `golden_${Gd}`, `water_${Gd}`] : [])]
+      .filter(n => data.layers[n]);
     const layers = await Promise.all(names.map(async n => {
       const L = data.layers[n], im = await load(`${o.base}/${L.file}${o.q}`);
       return { ...L, lv: mips(im) };
@@ -48,9 +50,11 @@ window.TinyLight = (() => {
         const im = L.lv[m], f = s * 2 ** m;   // map px per mip px
         const sx = Math.floor((vx0 - x0) / f), sy = Math.floor((vy0 - y0) / f);
         const sw = Math.min(im.width - sx, Math.ceil((vx1 - x0) / f) - sx + 1), sh = Math.min(im.height - sy, Math.ceil((vy1 - y0) / f) - sy + 1);
+        g.globalCompositeOperation = L.blend || "source-over";
         if (sw > 0 && sh > 0) g.drawImage(im, sx, sy, sw, sh, ox + (x0 + sx * f) * k, oy + (y0 + sy * f) * k, sw * f * k, sh * f * k);
       }
-      if (GC) {   // warm grade over the map rect (screen space: warmer towards the low sun, top left)
+      g.globalCompositeOperation = "source-over";
+      if (GC && GC.grade) {   // warm grade over the map rect (screen space: warmer towards the low sun, top left)
         const rx = Math.max(0, a.x * pd), ry = Math.max(0, a.y * pd), rw = Math.min(cw, b.x * pd) - rx, rh = Math.min(ch, b.y * pd) - ry;
         if (rw > 0 && rh > 0) {
           const gr = GC.grade, gg = g.createLinearGradient(0, 0, cw, ch);

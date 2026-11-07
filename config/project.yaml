@@ -2003,6 +2003,34 @@ light:
     strong: {label: "strong", lit_a: 0.5, rim_a: 0.85, shade_a: 0.22, window_share: 0.05, window_a: 0.9,
              water_a: 0.08, dash_a: 0.85, dash_share: 0.09, twinkle_per_mpx: 320, glass_twinkles: 160,
              grade: {blend: soft-light, a: 0.55, hex: ["#ffa84a", "#ff7a30"]}, haze: {blend: screen, a: 0.10, hex: "#ff9a40"}}
+    sun:                        # ?golden=sun: no grade; warm only on walls facing the low sun, cool shade, longer shadows
+      label: "sun: lit walls"
+      water_a: 0.0              # river keeps its colour, only a few gold dashes + twinkles
+      dash_a: 0.55
+      dash_share: 0.03
+      twinkle_per_mpx: 60
+      glass_twinkles: 0
+      sun:
+        azimuth_deg: 240        # = render sun, so the warm faces match the baked light + shadows
+        elevation_deg: 22       # golden sun height: sets the new shadow length (render sun 40 deg)
+        face_pow: 0.7           # wall warmth = (facing the sun)^face_pow x render sun share
+        warm_hex: "#ff7a1c"
+        warm_blend: soft-light
+        wall_a: 1.0             # alpha of the warm colour on a wall facing the sun straight on
+        roof_a: 0.35            # ... on a pitched roof (x normal . sun direction)
+        roof_nz_max: 0.9        # roof normal z below this = pitched (flat roofs get no warmth)
+        dark_l: [0.4, 0.6]      # warmth fades out on px darker than this (Oklab L): dark glass turns brown
+        cool_hex: "#94a3d6"     # blue-grey, multiplied: darker + cooler
+        cool_blend: multiply
+        shade_a: 0.45           # shade walls
+        shadow_old_a: 0.12      # ground in the baked shadow: a bit deeper
+        shadow_new_a: 0.45      # ground in the longer golden shadow only
+        shadow_max_m: 60        # shadow length cap (as building height, m): towers would cross the whole map
+        shadow_min_m: 3
+        shadow_scale: 2         # shadow raster at 1/this res
+        ground_gap_px: 1        # ground = this far from any building px
+        levels: 8               # alpha steps (small PNGs)
+        glints: {lit_min: 0.6, l_max: 0.55, b_max: -0.01, cell_px: 24, per_mpx: 25}   # dark glass px on lit walls, one per cell
   gold_hex: {lit: "#f4b450", hi: "#ffe39a", shade: "#4b4a8c", water: "#e7953a", dash: "#ffd67a"}
   water_scale: 2                # water overlay at 1/this res (dashes = this many map px tall)
   dash_len_px: [6, 20]          # water dash length (water px)
