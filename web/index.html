@@ -25,7 +25,6 @@
         font: var(--tf-btn-fs, 13px)/1 "Pixelify Sans", ui-monospace, monospace; white-space: nowrap; cursor: pointer;
         -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
   .tb[hidden], #tools:not(:has(.tb:not([hidden]))) { display: none; }
-  #tools .tb:active { transform: translate(2px, 2px); box-shadow: none; }
   .tb svg { display: block; shape-rendering: crispEdges; width: var(--tf-icon, 18px); height: var(--tf-icon, 18px); }
   /* #18 fix: phones: invisible hit area grows each button to ui.layout.phone.hit_px (comfortable touch target) */
   html.ph .tb::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: max(100%, var(--tf-hit, 0px)); transform: translateY(-50%); }
@@ -46,14 +45,15 @@
   #zoom { display: flex; flex-direction: column; border: 2px solid #20232b; background: #f6f0df; box-shadow: 2px 2px 0 rgba(20,22,28,.55); }
   #zoom > .tb { border: 0; box-shadow: none; width: calc(var(--tf-sq, 32px) - 4px); height: calc(var(--tf-sq, 32px) - 2px); }
   #zoom > .tb + .tb { border-top: 2px solid #20232b; height: var(--tf-sq, 32px); }
-  /* #18 action buttons (dice, + / - / recenter; card buttons: labels.js, lines.js): one feedback in the label red (config
-     ui.layout.press -> --tf-hot / --tf-hot-text / --tf-fade). Hover (mouse only): red icon, frame stays ink, dice lifts 1 px
-     (joined zoom block: no lift). Press: .fl (press script, works on touch + shortcut keys) = red fill, paper icon; fades back. */
-  #dice, #zoom > .tb { transition: background-color var(--tf-fade), color var(--tf-fade); }
-  @media (hover: hover) { #dice:not(.wait):hover, #zoom > .tb:hover { color: var(--tf-hot); }
-    #dice:not(.wait):hover { transform: translate(-1px, -1px); box-shadow: 3px 3px 0 rgba(20,22,28,.55); } }
-  #dice.fl:not(.wait), #zoom > .tb.fl { transition: none; background: var(--tf-hot); color: var(--tf-hot-text); }
-  #dice.fl:not(.wait) { transform: translate(2px, 2px); box-shadow: none; }
+  /* #18 buttons (layer toggles, dice, + / - / recenter; card buttons: labels.js, lines.js): one feedback in the label red
+     (config ui.layout.press -> --tf-hot / --tf-hot-text / --tf-fade). Hover (mouse only): red icon / text, frame stays ink,
+     toggles + dice lift 1 px (joined zoom block: no lift; toggle dot unchanged). Press: .fl (press script, works on touch +
+     shortcut keys; toggles also while loading) = red fill, paper icon / text, pushed in; fades back to the real state. */
+  #tools .tb, #dice, #zoom > .tb { transition: background-color var(--tf-fade), color var(--tf-fade); }
+  @media (hover: hover) { #tools .tb:hover, #dice:not(.wait):hover, #zoom > .tb:hover { color: var(--tf-hot); }
+    #tools .tb:hover, #dice:not(.wait):hover { transform: translate(-1px, -1px); box-shadow: 3px 3px 0 rgba(20,22,28,.55); } }
+  #tools .tb.fl, #dice.fl:not(.wait), #zoom > .tb.fl { transition: none; background: var(--tf-hot); color: var(--tf-hot-text); }
+  #tools .tb.fl, #dice.fl:not(.wait) { transform: translate(2px, 2px); box-shadow: none; }
   #credits { position: fixed; right: 4px; bottom: max(2px, env(safe-area-inset-bottom)); z-index: 5; max-width: 90vw;
              padding: 2px 6px; border-radius: 0; background: rgba(32,35,43,.6); color: #eee; font-size: 10px; text-align: right; }
   html.ph #credits { left: 0; right: 0; bottom: 0; max-width: none; padding: 2px var(--tf-edge, 12px) max(3px, env(safe-area-inset-bottom));
@@ -449,8 +449,8 @@ addEventListener("DOMContentLoaded", async () => {
   document.getElementById("home").onclick = () => window.tinyHome();
   // #18 press feedback (config ui.layout.press): action buttons get .fl on press (pointerdown: :active is unreliable on iOS),
   // kept while held and at least flash_ms, then removed (CSS fades back). Keyboard: Enter / Space on a focused button and the
-  // shortcut keys flash the matching button. Not the layer toggles, not map labels.
-  const FX = "#dice, #zoom > .tb, #card a, #card button, #linecard button", flT = new WeakMap(), held = new Map();
+  // shortcut keys flash the matching button. Not map labels.
+  const FX = "#tools .tb, #dice, #zoom > .tb, #card a, #card button, #linecard button", flT = new WeakMap(), held = new Map();
   const flashOn = b => { if (!b || b.classList.contains("wait")) return; clearTimeout(flT.get(b)); b.classList.add("fl"); held.set(b, performance.now()); };
   const flashOff = b => { const t0 = held.get(b); held.delete(b);
     flT.set(b, setTimeout(() => b.classList.remove("fl"), Math.max(0, ((TF.layout.press || {}).flash_ms ?? 150) - (performance.now() - t0)))); };

@@ -1698,8 +1698,8 @@ ui:
     # phone: bottom sheet above the credits strip; a landmark under it (or under the top chip) is panned to pan_to x the sheet top
     sheet: {pan_margin_px: 40, pan_to: 0.6, swipe_px: 40}   # swipe_px = swipe down on the sheet this far = close
     linecard_w_px: 320          # station card (web/lines.js, desktop: above the about box)
-    # #18 action buttons (dice, + / - / recenter, card buttons; not the layer toggles): one feedback in the label red.
-    # hover (mouse only) = red icon / text + 1 px lift; press / tap / shortcut key = red fill, paper icon, held at least
+    # #18 buttons (layer toggles, dice, + / - / recenter, card buttons): one feedback in the label red.
+    # hover (mouse only) = red icon / text + 1 px lift (not in the joined zoom block); press / tap / shortcut key = red fill, paper icon, held at least
     # flash_ms (and while the mouse is held), then fades back in fade_ms
     press: {colour: *label_red, text: *paper, flash_ms: 150, fade_ms: 200}
   perf:                         # #6 mobile perf (A34 lag; numbers in TASKS #6). phone = coarse pointer + screen < 600 px
