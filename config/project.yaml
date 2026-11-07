@@ -2035,3 +2035,80 @@ light:
   water_scale: 2                # water overlay at 1/this res (dashes = this many map px tall)
   dash_len_px: [6, 20]          # water dash length (water px)
   twinkle: {fps: 6, css_px: 2, map_px: 1.2, on_share: 0.35}   # animated sparkles (screen-space): share of time each one is on
+
+# #26: hand-made landmark tower sprites (pipeline/16_towers.py -> out/tiles/<d>_towers/, web/towers.js, ?towers=sprite).
+# Procedural 3D models on the real OSM footprints (found by name in the cached Overpass files), real heights (m above
+# ground), drawn with the map camera + render sun. Colours sampled from AIC3 (tower crops 2026-11-07).
+tower_sprites:
+  style: AIC3                   # mosaic the sprites sit on (crop + old pixels)
+  osm_files: [sketch, buildings]   # data/raw/osm/<prefix>_*.json searched for the footprints
+  step_m: 0.12                  # surface sample spacing (< 1/2 map px = 0.34 m, no holes)
+  face_cut: [0.45, -0.05]        # n . sun above [0] = lit, above [1] = mid, else shade (3 flat levels, as the AIC3 towers)
+  outline: {hex: "#1c1f26", px: 2, crease_deg: 20, crease_depth_m: 3.0}   # silhouette px thick; 1 px creases
+  occlude_tol_m: 4              # sprite px hidden where another building of our render is this much nearer (higher z)
+  occlude_grow_px: 4            # ... grown by this (the AI drew the buildings in front a bit bigger)
+  sliver_px: 1                  # sprite parts thinner than 2x this next to other buildings are dropped (render gaps)
+  own_buffer_m: 3               # render parts whose px sit over the footprint (+ buffer) = the old tower ...
+  own_share: 0.5                # ... for at least this share of their px ...
+  own_min_px: 200               # ... and this many
+  patch_grow_px: 3              # old tower mask grown by this (AI soft edges) before the bare part is refilled
+  qa_margin_px: 60
+  lights: {hex: "#ff3b2f", period_ms: 1500, on_ms: 450, css_px: 3, map_px: 4}   # blinking mast-top lights (screen space)
+  materials:                    # tones per light level [lit, mid, shade]: [base, line(, blob)] hex
+    office:     {tones: [["#f8f4e8", "#a9b4bf"], ["#d3d2cd", "#8e98a3"], ["#8e939b", "#5d626d"]], storey_m: 3.75, band: 0.42, bay_m: 7.5, mullion: 0.06}
+    core:       {tones: [["#f8f4e8", "#d3d6d4"], ["#b5b6b9", "#9a9ea5"], ["#7b7f89", "#5d626d"]], storey_m: 3.75, band: 0.2}
+    garden:     {tones: [["#6fa456", "#2e3135", "#3f7a3a"], ["#4f8a43", "#2e3135", "#2f6b33"], ["#3a6b3a", "#1f2a24", "#24502a"]], storey_m: 15.0, band: 0.07, bay_m: 3.75, mullion: 0.1,
+                 noise: {cell_m: 1.6, share: 0.45}}   # 4-storey sky garden: green + tree blobs, glass mullions, floor slab
+    roof:       {tones: [["#d6d3cc", "#a49996"], ["#c4c1bd", "#a49996"], ["#a49996", "#7e7470"]]}
+    mast:       {tones: [["#f2efe6", "#d8432f"], ["#d0cdc4", "#b33626"], ["#9a978f", "#84281c"]], stripe_m: 6.0}
+    granite:    {tones: [["#c27a63", "#5a3530"], ["#9a5747", "#4a2b27"], ["#6e3c35", "#3a221f"]], storey_m: 3.6, bay_m: 2.6, windows: [[0.15, 0.8], [0.3, 0.7]]}
+    granite_top: {tones: [["#c98a72", "#5a3530"], ["#a0604f", "#4a2b27"], ["#74423a", "#3a221f"]], storey_m: 3.6, bay_m: 1.8, mullion: 0.35}
+    pyramid:    {tones: [["#8a93a0", "#d9dbd6"], ["#5d6573", "#aeb3b5"], ["#3e4450", "#7b8088"]], storey_m: 3.0, band: 0.15}
+    glass_blue: {tones: [["#7e9eb9", "#5b7d9c"], ["#4a6580", "#394859"], ["#2f3946", "#252d38"]], storey_m: 3.75, band: 0.12,
+                 streak: {bay_m: 3.0, share: 0.3, len: [0.25, 0.7], h_m: 200, hex: "#b4cadb"}}
+    stone:      {tones: [["#8e939b", "#5d626d"], ["#6b6e78", "#4f5158"], ["#4f5158", "#34363e"]], storey_m: 3.75, band: 0.4}
+    glass_ecb:  {tones: [["#8fa3ad", "#5f7684"], ["#5d6f7c", "#465664"], ["#3a4652", "#2a333d"]], storey_m: 4.0, band: 0.14, bay_m: 6.0, mullion: 0.06}
+    atrium:     {tones: [["#b9c8cf", "#6e7f8a"], ["#8597a2", "#56646f"], ["#56646f", "#3a4652"]], storey_m: 12.0, band: 0.06, bay_m: 6.0, mullion: 0.12}
+  towers:
+    commerzbank:                # 259 m roof, 300 m antenna; triangle with 3 corner cores, 9 sky gardens (4 floors each)
+      osm: "Commerzbank Tower"
+      kind: commerzbank
+      body_m: 203               # office body roof (LoD2 195-205)
+      storey_m: 3.75
+      core_r_m: 9               # corner core radius
+      cores: [{az: 240, top_m: 226}, {az: 0, top_m: 222}, {az: 120, top_m: 210}]   # by corner azimuth (LoD2: SW corner highest)
+      crown: {az: 240, side_m: 11, top_m: 259, out_m: 0}
+      mast: {top_m: 300, r_m: [1.6, 0.6]}
+      gardens: {first_floor: 7, count: 9, floors: 4, side0_az: 180, turn: 1, margin_m: 0.5}   # side0 = side facing this azimuth
+    messeturm:                  # 257 m: square red granite shaft, round top, pyramid
+      osm: "Messeturm"
+      kind: messeturm
+      side_m: 41
+      notch_m: 2.2
+      shaft_m: 196
+      drum_r: 0.47              # x side
+      drum_m: 220
+      pyr_side: 0.62            # pyramid base half-side, x half-side (fits inside the drum)
+      top_m: 256.5
+    main_tower:                 # 200 m roof, 240 m antenna; glass cylinder + lower square stone tower
+      osm: "Main Tower"
+      kind: main_tower
+      cyl_r_range_m: [12, 24]   # circle fit on the footprint vertices
+      cyl_m: 200
+      square_m: 172
+      mast_base: {r_m: 4.5, h_m: 5}
+      mast: {top_m: 240, r_m: [1.4, 0.5]}
+    ecb:                        # EZB: 185 m north + 165 m south tower (twisted), atrium between, antenna to 201 m
+      osm: "Europäische Zentralbank"
+      kind: ecb
+      tower_w_m: 22
+      tower_len_m: 82
+      atrium_w_m: 16
+      atrium_len_m: 60
+      atrium_m: 150
+      north_m: 185
+      south_m: 165
+      twist_deg: 14
+      top_scale: 0.92
+      mast_along_m: 18
+      mast: {top_m: 201, r_m: [1.2, 0.5]}

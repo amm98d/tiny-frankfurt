@@ -778,6 +778,14 @@ addEventListener("DOMContentLoaded", async () => {
       .then(L => { window.tinyLight = L; }).catch(e => console.warn("no light:", e));
     document.head.append(sc);
   }
+  // #26 MOCKUP: ?towers=sprite = hand-made landmark tower sprites (web/towers.js, data from pipeline/16_towers.py)
+  if (params.get("towers") === "sprite") {
+    const base = `tiles/${cfg.district}_towers`, q = ver(base);
+    const sc = document.createElement("script"); sc.src = "towers.js" + q;
+    sc.onload = () => getJSON(`${base}/towers.json${q}`).then(d => d.style === style ? TinyTowers.init(d, viewer, { base, q }) : null)
+      .then(T => { window.tinyTowers = T; }).catch(e => console.warn("no towers:", e));
+    document.head.append(sc);
+  }
   $id("ctrl").classList.add("ready");   // #18 fix: all buttons filled -> the column shows at once
 });
 </script>

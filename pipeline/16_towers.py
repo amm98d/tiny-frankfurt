@@ -1,0 +1,671 @@
+"""Hand-made landmark tower sprites (#26): out/tiles/<district>_towers/ for web/towers.js (?towers=sprite).
+
+The image model drew the skyscrapers generically. This builds the key towers (config tower_sprites.towers) as small
+procedural 3D models: real OSM footprints (cached Overpass files in data/raw/osm, found by name), real heights,
+lofted polygons sampled as dense points. They are splatted with the map camera into MOSAIC px (same projection as
+05_stitch / 09_life), shaded like AIC3 (3 flat light levels from the render sun, facade patterns, dark 2 px outlines,
+colours sampled from AIC3) and written as one RGBA overlay per tower:
+  <key>.png    ground patch (old tower px the sprite does not cover, filled from the surroundings) + sprite
+               (hidden where a nearer building of our render covers it)
+  towers.json  boxes + mast-top lights + light settings for web/towers.js
+Towers outside the district are only drawn as previews (--qa). Needs the render passes (15_light's cached stitch).
+--qa: out/qa/tower_sprites/<key>_{old,new,sprite}.png.
+"""
+from __future__ import annotations
+
+import hashlib
+import importlib
+import json
+import math
+import sys
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import shapely
+from PIL import Image
+from pyproj import Transformer
+from shapely.geometry import Point, Polygon
+from shapely.geometry.polygon import orient
+
+from common import base_args, load_config, m_per_px, path, view_axes
+
+Image.MAX_IMAGE_PIXELS = None
+light = importlib.import_module("15_light")   # stitch(): render passes -> mosaic px (cached npz)
+ROOF_N = 0.7                                  # normal z above this = roof / cap
+
+
+def hx(h: str) -> np.ndarray:
+    return np.array([int(h[i:i + 2], 16) for i in (1, 3, 5)], np.uint8)
+
+
+def h01(a: np.ndarray, seed: int) -> np.ndarray:
+    return light.h01(a, seed)
+
+
+# --- camera: world (EPSG:25832, z up) <-> mosaic px ----------------------------------------------------------------
+class Cam:
+    def __init__(self, cfg: dict[str, Any], origin: list[int]) -> None:
+        self.r, self.u, self.b = (np.array(a) for a in view_axes(cfg))
+        self.m = m_per_px(cfg)
+        g = cfg["grid"]
+        self.o = np.array([g["origin_x"], g["origin_y"], 0.0])
+        self.org = np.array(origin, float)
+
+    def px(self, P: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """x, y (float mosaic px, pixel = floor) and depth (m, bigger = farther)."""
+        Q = P - self.o
+        return Q @ self.r / self.m - self.org[0], -(Q @ self.u) / self.m - self.org[1], -(Q @ self.b)
+
+    def world(self, x: np.ndarray, y: np.ndarray, z: np.ndarray) -> np.ndarray:
+        """World xy of mosaic px (x, y) at height z."""
+        M = np.array([[self.r[0], self.r[1]], [-self.u[0], -self.u[1]]]) / self.m
+        rhs = np.c_[x + self.org[0], y + self.org[1] + z * self.u[2] / self.m]
+        return rhs @ np.linalg.inv(M).T + self.o[:2]
+
+
+# --- geometry -------------------------------------------------------------------------------------------------------
+class Mesh:
+    """Sample points of one tower: position, normal, facade u (m along the wall), local height v (m, for storey
+    patterns), material name, part id (outlines between parts)."""
+
+    def __init__(self) -> None:
+        self.parts: list[tuple[np.ndarray, ...]] = []
+        self.mats: list[str] = []
+        self.lights: list[np.ndarray] = []
+
+    def add(self, P: np.ndarray, N: np.ndarray, U: np.ndarray, V: np.ndarray, mat: str | np.ndarray) -> None:
+        if not len(P):
+            return
+        names = np.broadcast_to(np.asarray(mat), (len(P),))
+        ids = np.array([self.mid(m) for m in names], np.int16) if names.ndim and len(set(names.tolist())) > 1 \
+            else np.full(len(P), self.mid(str(names[0])), np.int16)
+        self.parts.append((P, N, U, V, ids, np.full(len(P), len(self.parts), np.int16)))
+
+    def mid(self, m: str) -> int:
+        if m not in self.mats:
+            self.mats.append(m)
+        return self.mats.index(m)
+
+    def arrays(self) -> tuple[np.ndarray, ...]:
+        return tuple(np.concatenate([p[i] for p in self.parts]) for i in range(6))
+
+
+def ccw(xy: np.ndarray) -> np.ndarray:
+    xy = np.asarray(xy, float)
+    if np.allclose(xy[0], xy[-1]):
+        xy = xy[:-1]
+    return np.asarray(orient(Polygon(xy), 1).exterior.coords)[:-1]
+
+
+def circle(c: np.ndarray, r: float, n: int) -> np.ndarray:
+    a = np.linspace(0, 2 * np.pi, n, endpoint=False)
+    return np.c_[c[0] + r * np.cos(a), c[1] + r * np.sin(a)]
+
+
+def loft(bot: np.ndarray, top: np.ndarray, z0: float, z1: float, step: float, back: np.ndarray,
+         smooth: bool = False, cap: bool = True) -> tuple[np.ndarray, ...]:
+    """Points on the side faces (bilinear: bottom polygon at z0 -> top polygon at z1, same vertex count, ccw) + top
+    cap. Faces turned away from the camera are dropped. Returns P, N, U (m along the bottom perimeter), V (z - z0)."""
+    k = len(bot)
+    out: list[list[np.ndarray]] = [[], [], [], []]
+    vn = None
+    if smooth:   # vertex normals = mean of the two edge normals (curved walls shade smoothly)
+        e = np.roll(bot, -1, 0) - bot
+        en = np.c_[e[:, 1], -e[:, 0]] / np.maximum(np.linalg.norm(e, axis=1, keepdims=True), 1e-9)
+        vn = en + np.roll(en, 1, 0)
+        vn /= np.maximum(np.linalg.norm(vn, axis=1, keepdims=True), 1e-9)
+    per = 0.0
+    for i in range(k):
+        j = (i + 1) % k
+        a0, a1, b0, b1 = bot[i], bot[j], top[i], top[j]
+        La = float(np.linalg.norm(a1 - a0))
+        L = max(La, float(np.linalg.norm(b1 - b0)))
+        if L < 1e-6:
+            continue
+        H = math.hypot(z1 - z0, float(max(np.linalg.norm(b0 - a0), np.linalg.norm(b1 - a1))))
+        s, t = (g.ravel() for g in np.meshgrid(np.linspace(0, 1, int(math.ceil(L / step)) + 1),
+                                                np.linspace(0, 1, int(math.ceil(H / step)) + 1)))
+        s, t = s[:, None], t[:, None]
+        lo, hi = (1 - s) * a0 + s * a1, (1 - s) * b0 + s * b1
+        xy = (1 - t) * lo + t * hi
+        ds = (1 - t) * (a1 - a0) + t * (b1 - b0)
+        dt = hi - lo
+        dS = np.c_[ds, np.zeros(len(s))]
+        dT = np.c_[dt, np.full(len(s), z1 - z0)]
+        n = np.cross(dS, dT)
+        n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+        if vn is not None:
+            h = (1 - s) * vn[i] + s * vn[j]
+            h /= np.maximum(np.linalg.norm(h, axis=1, keepdims=True), 1e-9)
+            n = np.c_[h * np.linalg.norm(n[:, :2], axis=1, keepdims=True), n[:, 2]]
+        keep = n @ back > -0.02
+        z = z0 + t[:, 0] * (z1 - z0)
+        out[0].append(np.c_[xy, z][keep])
+        out[1].append(n[keep])
+        out[2].append(per + s[keep, 0] * La)
+        out[3].append(z[keep] - z0)
+        per += La
+    if cap and Polygon(top).area > 1:
+        poly = Polygon(top)
+        b = poly.bounds
+        gx, gy = (g.ravel() for g in np.meshgrid(np.arange(b[0], b[2], step), np.arange(b[1], b[3], step)))
+        m = shapely.contains_xy(poly, gx, gy)
+        out[0].append(np.c_[gx[m], gy[m], np.full(m.sum(), z1)])
+        out[1].append(np.repeat([[0.0, 0.0, 1.0]], m.sum(), 0))
+        out[2].append(np.zeros(m.sum()))
+        out[3].append(np.full(m.sum(), z1 - z0))
+    return tuple(np.concatenate(o) for o in out)
+
+
+def folded(bot: np.ndarray, top: np.ndarray, z0: float, z1: float, step: float, back: np.ndarray) -> tuple[np.ndarray, ...]:
+    """Like loft, but each side quad is split into 2 flat triangles along its diagonal (crystal folds, EZB) + top cap."""
+    k = len(bot)
+    ctr = bot.mean(0)
+    out: list[list[np.ndarray]] = [[], [], [], []]
+    per = 0.0
+    for i in range(k):
+        j = (i + 1) % k
+        a0, a1 = np.r_[bot[i], z0], np.r_[bot[j], z0]
+        b0, b1 = np.r_[top[i], z1], np.r_[top[j], z1]
+        e = (bot[j] - bot[i]) / max(float(np.linalg.norm(bot[j] - bot[i])), 1e-9)
+        for p0, p1, p2 in ((a0, a1, b1), (a0, b1, b0)):
+            n = int(math.ceil(max(np.linalg.norm(p1 - p0), np.linalg.norm(p2 - p0), np.linalg.norm(p2 - p1)) / step)) + 1
+            s_, t_ = (g.ravel() for g in np.meshgrid(np.linspace(0, 1, n), np.linspace(0, 1, n)))
+            m = s_ + t_ <= 1 + 1e-9
+            P = p0 + s_[m, None] * (p1 - p0) + t_[m, None] * (p2 - p0)
+            nr = np.cross(p1 - p0, p2 - p0)
+            nr /= np.linalg.norm(nr)
+            if nr[:2] @ ((p0[:2] + p1[:2] + p2[:2]) / 3 - ctr) < 0:
+                nr = -nr
+            if nr @ back <= -0.02:
+                continue
+            out[0].append(P)
+            out[1].append(np.repeat(nr[None], len(P), 0))
+            out[2].append(per + (P[:, :2] - bot[i]) @ e)
+            out[3].append(P[:, 2] - z0)
+        per += float(np.linalg.norm(bot[j] - bot[i]))
+    P, N, U, V = loft(top, top, z1, z1, step, back)   # cap only (no side area)
+    for o, a in zip(out, (P, N, U, V)):
+        o.append(a)
+    return tuple(np.concatenate(o) for o in out)
+
+
+def mast(mesh: Mesh, c: np.ndarray, z0: float, mc: dict[str, Any], step: float, back: np.ndarray) -> None:
+    """Antenna mast (tapered 8-gon, red/white bands via the 'mast' material) + its light point on top."""
+    P, N, U, V = loft(circle(c, mc["r_m"][0], 8), circle(c, mc["r_m"][1], 8), z0, mc["top_m"], step / 2, back, smooth=True)
+    mesh.add(P, N, U, V, "mast")
+    mesh.lights.append(np.array([c[0], c[1], mc["top_m"]]))
+
+
+def corners3(F: np.ndarray, c: np.ndarray) -> np.ndarray:
+    """Three corners of a rounded triangle: farthest vertices from the centroid, >= 80 deg apart (ccw order)."""
+    d = np.linalg.norm(F - c, axis=1)
+    ang = np.degrees(np.arctan2(F[:, 1] - c[1], F[:, 0] - c[0]))
+    picked: list[int] = []
+    for i in np.argsort(-d):
+        if all(abs((ang[i] - ang[j] + 180) % 360 - 180) > 80 for j in picked):
+            picked.append(int(i))
+        if len(picked) == 3:
+            break
+    picked.sort(key=lambda i: ang[i])
+    return F[picked]
+
+
+def az_of(v: np.ndarray) -> float:
+    return math.degrees(math.atan2(v[0], v[1])) % 360   # 0 = north, clockwise
+
+
+def nearest_az(items: list[dict[str, Any]], az: float) -> dict[str, Any]:
+    return min(items, key=lambda it: abs((it["az"] - az + 180) % 360 - 180))
+
+
+def build_commerzbank(F: np.ndarray, tc: dict[str, Any], step: float, back: np.ndarray) -> Mesh:
+    """Rounded triangle: office body + 3 corner cores (taller than the body), crown box + mast on one core, 4-storey
+    sky gardens on the 3 sides, spiralling up (one side per garden)."""
+    mesh = Mesh()
+    c = np.asarray(Polygon(F).centroid.coords[0])
+    cor = corners3(F, c)
+    R = tc["core_r_m"]
+    cc = np.array([k - (k - c) / np.linalg.norm(k - c) * R for k in cor])
+    poly = Polygon(F)
+    # body (points inside a core disc belong to that core)
+    P, N, U, V = loft(F, F, 0.0, tc["body_m"], step, back)
+    dc = np.min(np.linalg.norm(P[:, None, :2] - cc[None], axis=2), axis=1)
+    keep = dc > R * 1.04
+    P, N, U, V = P[keep], N[keep], U[keep], V[keep]
+    dc = dc[keep]
+    # sides: side j between corner j and j+1 (ccw); gardens spiral round them
+    ca = np.arctan2(cor[:, 1] - c[1], cor[:, 0] - c[0])
+    pa = np.arctan2(P[:, 1] - c[1], P[:, 0] - c[0])
+    side = np.zeros(len(P), int)
+    for j in range(3):
+        side[((pa - ca[j]) % (2 * np.pi)) < ((ca[(j + 1) % 3] - ca[j]) % (2 * np.pi))] = j
+    mids = [(cor[j] + cor[(j + 1) % 3]) / 2 - c for j in range(3)]
+    gc = tc["gardens"]
+    s0 = int(np.argmin([abs((az_of(m) - gc["side0_az"] + 180) % 360 - 180) for m in mids]))
+    floor = np.floor(P[:, 2] / tc["storey_m"]).astype(int)
+    mat = np.full(len(P), "office", object)
+    gv = V.copy()
+    wall = N[:, 2] < ROOF_N
+    for g in range(gc["count"]):
+        f0 = gc["first_floor"] + g * gc["floors"]
+        on = wall & (side == (s0 + g * gc["turn"]) % 3) & (floor >= f0) & (floor < f0 + gc["floors"]) & (dc > R + gc["margin_m"])
+        mat[on] = "garden"
+        gv[on] = P[on, 2] - f0 * tc["storey_m"]
+    mat[~wall] = "roof"
+    mesh.add(P, N, U, gv, mat.astype(str))
+    # cores (+ crown and mast on the core nearest crown.az)
+    for k in range(3):
+        top = nearest_az(tc["cores"], az_of(cor[k] - c))["top_m"]
+        cp = poly.intersection(Point(cc[k]).buffer(R * 1.04, 24))
+        cp = max(getattr(cp, "geoms", [cp]), key=lambda g: g.area)
+        P, N, U, V = loft(ccw(cp.exterior.coords), ccw(cp.exterior.coords), 0.0, top, step, back)
+        mesh.add(P, N, U, V, np.where(N[:, 2] > ROOF_N, "roof", "core"))
+    cr = tc["crown"]
+    k = int(np.argmin([abs((az_of(q - c) - cr["az"] + 180) % 360 - 180) for q in cor]))
+    base = nearest_az(tc["cores"], cr["az"])["top_m"]
+    u = (cor[k] - c) / np.linalg.norm(cor[k] - c)
+    w = np.array([-u[1], u[0]])
+    ctr = cc[k] + u * cr.get("out_m", 0.0)
+    h = cr["side_m"] / 2
+    sq = np.array([ctr + u * a * h + w * b * h for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+    P, N, U, V = loft(ccw(sq), ccw(sq), base, cr["top_m"], step, back)
+    mesh.add(P, N, U, V, np.where(N[:, 2] > ROOF_N, "roof", "core"))
+    mast(mesh, ctr, cr["top_m"], tc["mast"], step, back)
+    return mesh
+
+
+def square_frame(F: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, float, float]:
+    """Centre, long axis unit, short axis unit, length, width of the minimum rotated rectangle."""
+    r = np.asarray(Polygon(F).minimum_rotated_rectangle.exterior.coords)[:4]
+    e1, e2 = r[1] - r[0], r[2] - r[1]
+    if np.linalg.norm(e1) < np.linalg.norm(e2):
+        e1, e2 = e2, e1
+    a, b = e1 / np.linalg.norm(e1), e2 / np.linalg.norm(e2)
+    if b[1] < 0:
+        b = -b
+    return r.mean(0), a, b, float(np.linalg.norm(e1)), float(np.linalg.norm(e2))
+
+
+def build_messeturm(F: np.ndarray, tc: dict[str, Any], step: float, back: np.ndarray) -> Mesh:
+    """Square granite shaft with notched corners -> round drum -> pyramid ('pencil')."""
+    mesh = Mesh()
+    c, a, b, L, W = square_frame(F)
+    h, n = tc.get("side_m", (L + W) / 2) / 2, tc["notch_m"]
+    loc: list[tuple[float, float]] = []
+    seq = [((h, -h), (1, 0), (0, 1)), ((h, h), (0, 1), (-1, 0)), ((-h, h), (-1, 0), (0, -1)), ((-h, -h), (0, -1), (1, 0))]
+    for C, din, dout in seq:
+        C, din, dout = np.array(C), np.array(din), np.array(dout)
+        loc += [tuple(C - din * n), tuple(C - din * n + dout * n), tuple(C + dout * n)]
+    shaft = np.array([c + x * a + y * b for x, y in loc])
+    P, N, U, V = loft(ccw(shaft), ccw(shaft), 0.0, tc["shaft_m"], step, back)
+    mesh.add(P, N, U, V, np.where(N[:, 2] > ROOF_N, "roof", "granite"))
+    dr = circle(c, tc["drum_r"] * h * 2, 40)
+    P, N, U, V = loft(dr, dr, tc["shaft_m"], tc["drum_m"], step, back, smooth=True, cap=False)
+    mesh.add(P, N, U, V, "granite_top")
+    ph = tc["pyr_side"] * h
+    sq = np.array([c + x * a * ph + y * b * ph for x, y in ((1, -1), (1, 1), (-1, 1), (-1, -1))])
+    apex = np.repeat(c[None], 4, 0)
+    P, N, U, V = loft(ccw(sq), apex, tc["drum_m"], tc["top_m"], step, back, cap=False)
+    mesh.add(P, N, U, V, "pyramid")
+    # drum roof ring under the pyramid
+    ring = Polygon(dr).difference(Polygon(sq))
+    for g in getattr(ring, "geoms", [ring]):
+        bx = g.bounds
+        gx, gy = (q.ravel() for q in np.meshgrid(np.arange(bx[0], bx[2], step), np.arange(bx[1], bx[3], step)))
+        m = shapely.contains_xy(g, gx, gy)
+        mesh.add(np.c_[gx[m], gy[m], np.full(m.sum(), tc["drum_m"])], np.repeat([[0, 0, 1.0]], m.sum(), 0),
+                 np.zeros(m.sum()), np.zeros(m.sum()), "roof")
+    mesh.lights.append(np.array([c[0], c[1], tc["top_m"]]))
+    return mesh
+
+
+def fit_circle(F: np.ndarray, rmin: float, rmax: float) -> tuple[np.ndarray, float]:
+    """Centre + radius that put the most footprint vertices on one circle (grid search, 0.5 m)."""
+    b = Polygon(F).bounds
+    gx, gy = np.meshgrid(np.arange(b[0], b[2], 0.5), np.arange(b[1], b[3], 0.5))
+    C = np.c_[gx.ravel(), gy.ravel()]
+    d = np.linalg.norm(C[:, None] - F[None], axis=2)
+    best = (-1, None, 0.0)
+    for r in np.arange(rmin, rmax, 0.25):
+        cnt = (np.abs(d - r) < 0.6).sum(1)
+        i = int(np.argmax(cnt))
+        if cnt[i] > best[0]:
+            best = (int(cnt[i]), C[i], float(r))
+    return best[1], best[2]
+
+
+def build_main_tower(F: np.ndarray, tc: dict[str, Any], step: float, back: np.ndarray) -> Mesh:
+    """Round blue-glass cylinder (+ mast) joined to a lower square stone tower."""
+    mesh = Mesh()
+    c, r = fit_circle(F, *tc["cyl_r_range_m"])
+    cy = circle(c, r, 56)
+    P, N, U, V = loft(cy, cy, 0.0, tc["cyl_m"], step, back, smooth=True)
+    mesh.add(P, N, U, V, np.where(N[:, 2] > ROOF_N, "roof", "glass_blue"))
+    sq = Polygon(F).difference(Point(c).buffer(r - 0.3, 48))
+    sq = max(getattr(sq, "geoms", [sq]), key=lambda g: g.area).simplify(0.3)
+    xy = ccw(sq.exterior.coords)
+    P, N, U, V = loft(xy, xy, 0.0, tc["square_m"], step, back)
+    mesh.add(P, N, U, V, np.where(N[:, 2] > ROOF_N, "roof", "stone"))
+    base = tc.get("mast_base")
+    z = tc["cyl_m"]
+    if base:
+        b = circle(c, base["r_m"], 12)
+        P, N, U, V = loft(b, b, z, z + base["h_m"], step, back, smooth=True)
+        mesh.add(P, N, U, V, np.where(N[:, 2] > ROOF_N, "roof", "core"))
+        z += base["h_m"]
+    mast(mesh, c, z, tc["mast"], step, back)
+    return mesh
+
+
+def build_ecb(F: np.ndarray, tc: dict[str, Any], step: float, back: np.ndarray) -> Mesh:
+    """Two twisted glass slabs (top quad turned against the bottom: hypar faces) + glass atrium between them."""
+    mesh = Mesh()
+    c, a, b, _, _ = square_frame(F)
+    w, g, Lt = tc["tower_w_m"], tc["atrium_w_m"], tc["tower_len_m"]
+    for sgn, top, tw in ((1, tc["north_m"], tc["twist_deg"]), (-1, tc["south_m"], -tc["twist_deg"])):
+        ctr = c + b * sgn * (g / 2 + w / 2)
+        q = np.array([[-Lt / 2, -w / 2], [Lt / 2, -w / 2], [Lt / 2, w / 2], [-Lt / 2, w / 2]])
+        t = math.radians(tw)
+        qt = q @ np.array([[math.cos(t), math.sin(t)], [-math.sin(t), math.cos(t)]]) * tc["top_scale"]
+        bot = np.array([ctr + x * a + y * b for x, y in q])
+        tp = np.array([ctr + x * a + y * b for x, y in qt])
+        if not Polygon(bot).exterior.is_ccw:
+            bot, tp = bot[::-1], tp[::-1]
+        P, N, U, V = folded(bot, tp, 0.0, top, step, back)
+        mesh.add(P, N, U, V, np.where(N[:, 2] > ROOF_N, "roof", "glass_ecb"))
+        if sgn == 1:
+            mtop = (ctr + a * tc["mast_along_m"], top)
+    La = tc["atrium_len_m"]
+    at = np.array([c + x * a + y * b for x, y in ((-La / 2, -g / 2 - 1), (La / 2, -g / 2 - 1), (La / 2, g / 2 + 1), (-La / 2, g / 2 + 1))])
+    P, N, U, V = loft(ccw(at), ccw(at), 0.0, tc["atrium_m"], step, back)
+    mesh.add(P, N, U, V, np.where(N[:, 2] > ROOF_N, "roof", "atrium"))
+    mast(mesh, mtop[0], mtop[1], tc["mast"], step, back)
+    return mesh
+
+
+BUILDERS = {"commerzbank": build_commerzbank, "messeturm": build_messeturm, "main_tower": build_main_tower, "ecb": build_ecb}
+
+
+# --- footprints from the cached OSM files ---------------------------------------------------------------------------
+def osm_footprint(cfg: dict[str, Any], name: str, prefixes: list[str]) -> np.ndarray:
+    tr = Transformer.from_crs("EPSG:4326", cfg["crs"], always_xy=True)
+    for pre in prefixes:
+        for f in sorted((path(cfg, "raw") / "osm").glob(f"{pre}_*.json")):
+            for e in json.loads(f.read_text("utf-8"))["elements"]:
+                if e.get("type") == "way" and e.get("tags", {}).get("name") == name and "building" in e["tags"] and e.get("geometry"):
+                    g = [p for p in e["geometry"] if p]
+                    x, y = tr.transform([p["lon"] for p in g], [p["lat"] for p in g])
+                    return ccw(np.c_[x, y])
+    raise SystemExit(f"no OSM footprint named {name!r} in data/raw/osm/{prefixes}_*.json")
+
+
+# --- raster: splat, shade, outline ----------------------------------------------------------------------------------
+def sun_dir(cfg: dict[str, Any]) -> np.ndarray:
+    r = cfg["render"]
+    az, el = math.radians(r["sun_azimuth_deg"]), math.radians(r["sun_elevation_deg"])
+    return np.array([math.sin(az) * math.cos(el), math.cos(az) * math.cos(el), math.sin(el)])
+
+
+def frac(x: np.ndarray) -> np.ndarray:
+    return x - np.floor(x)
+
+
+def raster(mesh: Mesh, cam: Cam, cfg: dict[str, Any], ts: dict[str, Any], seed: int) -> dict[str, Any]:
+    """Nearest point per px -> RGBA sprite (box in mosaic px), depth, world z per px, light points in px."""
+    P, N, U, V, M, part = mesh.arrays()
+    x, y, d = cam.px(P)
+    ix, iy = np.floor(x).astype(np.int64), np.floor(y).astype(np.int64)
+    x0, y0 = int(ix.min()) - 3, int(iy.min()) - 3
+    W, H = int(ix.max()) - x0 + 4, int(iy.max()) - y0 + 4
+    key = (iy - y0) * W + (ix - x0)
+    o = np.lexsort((d, key))
+    first = np.r_[True, key[o][1:] != key[o][:-1]]
+    idx = o[first]
+    k = key[idx]
+    A = {"mask": np.zeros(H * W, bool), "i": np.full(H * W, -1, np.int64)}
+    A["mask"][k] = True
+    A["i"][k] = idx
+    mask = A["mask"].reshape(H, W)
+    pi = A["i"].reshape(H, W)
+    # close 1-px holes (grazing faces): take a filled 4-neighbour
+    for _ in range(2):
+        nb = [np.roll(pi, s, ax) for s, ax in ((1, 0), (-1, 0), (1, 1), (-1, 1))]
+        cnt = sum((n >= 0).astype(int) for n in nb)
+        hole = (pi < 0) & (cnt >= 3)
+        for n in nb:
+            take = hole & (n >= 0) & (pi < 0)
+            pi[take] = n[take]
+    mask = pi >= 0
+    ys, xs = np.nonzero(mask)
+    i = pi[ys, xs]
+    n, u, v, mt, pt, z = N[i], U[i], V[i], M[i], part[i], P[i, 2]
+    s = n @ sun_dir(cfg)
+    cut = ts["face_cut"]
+    band = np.where(s > cut[0], 0, np.where(s > cut[1], 1, 2))
+    rgb = np.zeros((len(i), 3), np.uint8)
+    for mi, name in enumerate(mesh.mats):
+        sel = mt == mi
+        if not sel.any():
+            continue
+        mc = ts["materials"][name]
+        tones = np.array([[hx(c) for c in mc["tones"][b]] for b in range(3)])   # (3 bands, k colours, 3)
+        line = np.zeros(sel.sum(), bool)
+        vv, uu = v[sel], u[sel]
+        if mc.get("storey_m") and mc.get("band"):
+            line |= frac(vv / mc["storey_m"]) < mc["band"]
+        if mc.get("bay_m") and mc.get("mullion"):
+            line |= frac(uu / mc["bay_m"]) < mc["mullion"]
+        if mc.get("windows"):
+            (fz0, fz1), (fu0, fu1) = mc["windows"]
+            fz, fu = frac(vv / mc["storey_m"]), frac(uu / mc["bay_m"])
+            line |= (fz >= fz0) & (fz < fz1) & (fu >= fu0) & (fu < fu1)
+        if mc.get("stripe_m"):
+            line = frac(z[sel] / mc["stripe_m"]) < 0.5
+        col = tones[band[sel], np.minimum(line.astype(int), tones.shape[1] - 1)]
+        if mc.get("noise"):   # gardens: tree blobs (cell hash -> 3rd tone)
+            nz = mc["noise"]
+            cell = np.floor(uu / nz["cell_m"]).astype(np.int64) * 7919 + np.floor(vv / nz["cell_m"]).astype(np.int64)
+            blob = (h01(cell, seed + 11) < nz["share"]) & ~line
+            col[blob] = tones[band[sel][blob], 2]
+        if mc.get("streak"):  # glass: light vertical streaks on some bays (lit + mid faces)
+            st = mc["streak"]
+            bay = np.floor(uu / st["bay_m"]).astype(np.int64) + pt[sel].astype(np.int64) * 104729
+            ln = st["len"][0] + (st["len"][1] - st["len"][0]) * h01(bay, seed + 3)
+            z0 = h01(bay, seed + 4) * (1 - ln) * st["h_m"]
+            on = (h01(bay, seed + 5) < st["share"]) & (vv >= z0) & (vv < z0 + ln * st["h_m"]) & (band[sel] < 2)
+            col[on] = hx(st["hex"])
+        rgb[sel] = col
+    # outlines: silhouette (outline.px thick) + creases (part change, normal turn, depth jump)
+    oc = ts["outline"]
+    sil = np.zeros_like(mask)
+    inner = mask.copy()
+    for _ in range(oc["px"]):
+        inner = light.morph(inner, 1, False)
+    sil = mask & ~inner
+    dmap = np.full((H, W), 1e9, np.float32)
+    dmap[ys, xs] = d[i]
+    nmap = np.zeros((H, W, 3), np.float32)
+    nmap[ys, xs] = n
+    pmap = np.full((H, W), -1, np.int32)
+    pmap[ys, xs] = pt
+    crease = np.zeros_like(mask)
+    cosmax = math.cos(math.radians(oc["crease_deg"]))
+    for dy, dx in ((0, 1), (1, 0)):
+        a = (slice(0, H - dy), slice(0, W - dx))
+        bsl = (slice(dy, H), slice(dx, W))
+        both = mask[a] & mask[bsl]
+        diff = both & ((pmap[a] != pmap[bsl]) | ((nmap[a] * nmap[bsl]).sum(-1) < cosmax)
+                       | (np.abs(dmap[a] - dmap[bsl]) > oc["crease_depth_m"]))
+        far = dmap[a] >= dmap[bsl]   # line goes on the farther px (keeps the nearer face whole)
+        crease[a] |= diff & far
+        crease[bsl] |= diff & ~far
+    line_px = (sil | crease)[ys, xs]
+    rgb[line_px] = hx(oc["hex"])
+    img = np.zeros((H, W, 4), np.uint8)
+    img[ys, xs, :3] = rgb
+    img[ys, xs, 3] = 255
+    zmap = np.full((H, W), -1e9, np.float32)
+    zmap[ys, xs] = z
+    lights = []
+    if mesh.lights:
+        lx, ly, _ = cam.px(np.array(mesh.lights))
+        lights = [[float(a), float(b)] for a, b in zip(lx, ly)]
+    return {"img": img, "box": [x0, y0, x0 + W, y0 + H], "z": zmap, "depth": dmap, "lights": lights}
+
+
+def fill_from_around(rgb: np.ndarray, hole: np.ndarray, iters: int = 400) -> np.ndarray:
+    """Grow known colours into the hole (mean of known 8-neighbours, ring by ring)."""
+    out = rgb.astype(np.float32)
+    known = ~hole
+    for _ in range(iters):
+        if known.all():
+            break
+        acc = np.zeros_like(out)
+        cnt = np.zeros(known.shape, np.float32)
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                if dy == dx == 0:
+                    continue
+                k = np.roll(known, (dy, dx), (0, 1))
+                acc += np.roll(out, (dy, dx), (0, 1)) * k[..., None]
+                cnt += k
+        new = ~known & (cnt > 0)
+        if not new.any():
+            break
+        out[new] = acc[new] / cnt[new, None]
+        known |= new
+    return np.clip(out, 0, 255).astype(np.uint8)
+
+
+def place(sp: dict[str, Any], F: np.ndarray, A: dict[str, np.ndarray], cam: Cam, mos: np.ndarray, ts: dict[str, Any]) -> tuple[Image.Image, list[int], dict[str, int]]:
+    """Sprite on the map: hide px where a nearer building of our render covers it; old tower px (render parts of
+    this footprint) the sprite leaves bare are filled from the surroundings. Returns RGBA + box + stats."""
+    Hm, Wm = A["g"].shape
+    x0, y0, x1, y1 = sp["box"]
+    g = ts["patch_grow_px"] + 2
+    bx0, by0, bx1, by1 = max(0, x0 - g), max(0, y0 - g), min(Wm, x1 + g), min(Hm, y1 + g)
+    gg = A["g"][by0:by1, bx0:bx1]
+    zz = A["z"][by0:by1, bx0:bx1]
+    # own render parts: building ids whose px mostly sit over this footprint (wall/roof px back-projected at their z)
+    ys, xs = np.nonzero(gg >= 0)
+    wxy = cam.world(xs + bx0 + 0.5, ys + by0 + 0.5, zz[ys, xs])
+    inside = shapely.contains_xy(Polygon(F).buffer(ts["own_buffer_m"]), wxy[:, 0], wxy[:, 1])
+    ids = gg[ys, xs]
+    tot = np.bincount(ids, minlength=int(gg.max()) + 1)
+    ins = np.bincount(ids[inside], minlength=len(tot))
+    own_ids = np.flatnonzero((ins > ts["own_min_px"]) & (ins >= ts["own_share"] * np.maximum(tot, 1)))
+    own = np.isin(gg, own_ids)
+    # sprite in this window
+    S = np.zeros((by1 - by0, bx1 - bx0, 4), np.uint8)
+    sz = np.full(S.shape[:2], -1e9, np.float32)
+    ox, oy = x0 - bx0, y0 - by0
+    sy0, sx0 = max(0, -oy), max(0, -ox)
+    sy1, sx1 = min(sp["img"].shape[0], S.shape[0] - oy), min(sp["img"].shape[1], S.shape[1] - ox)
+    S[oy + sy0:oy + sy1, ox + sx0:ox + sx1] = sp["img"][sy0:sy1, sx0:sx1]
+    sz[oy + sy0:oy + sy1, ox + sx0:ox + sx1] = sp["z"][sy0:sy1, sx0:sx1]
+    on = S[..., 3] > 0
+    other = (gg >= 0) & ~own
+    hidden = on & other & (zz > sz + ts["occlude_tol_m"])
+    # the AI drew the buildings in front a little bigger than our render: grow the cut by occlude_grow_px (never
+    # into the old tower) and drop thin sprite slivers next to buildings (gaps between them in the render)
+    hidden = light.morph(hidden, ts["occlude_grow_px"], True) & on
+    vis = on & ~hidden
+    near = light.morph(other, ts["sliver_px"] + 1, True) & ~own
+    opened = light.morph(light.morph(vis, ts["sliver_px"], False), ts["sliver_px"], True)
+    hidden |= vis & ~opened & near
+    # keep only the sprite part connected to its top (drops stray bits peeking between the buildings in front)
+    vis = on & ~hidden
+    ys_, xs_ = np.nonzero(vis)
+    main = np.zeros_like(vis)
+    if len(ys_):
+        main[ys_[0], xs_[0]] = True
+        while True:
+            grown = light.morph(main, 8, True) & vis
+            if grown.sum() == main.sum():
+                break
+            main = grown
+    hidden |= vis & ~main
+    sil = on.copy()   # sprite silhouette before the cut: where it is hidden the AI's own px stay (buildings in front)
+    S[hidden] = 0
+    on &= ~hidden
+    # patch: old tower px (grown a little: the AI drew soft edges) outside the sprite silhouette, not another building
+    old = light.morph(own, ts["patch_grow_px"], True)
+    patch = old & ~sil & ~other
+    src = mos[by0:by1, bx0:bx1]
+    fill = fill_from_around(src, old)
+    out = np.zeros_like(S)
+    out[patch, :3] = fill[patch]
+    out[patch, 3] = 255
+    out[on] = S[on]
+    stats = {"own_px": int(own.sum()), "own_not_covered": int((own & ~on).sum()), "patch_px": int(patch.sum()),
+             "hidden_px": int(hidden.sum()), "sprite_px": int(on.sum())}
+    return Image.fromarray(out, "RGBA"), [bx0, by0, bx1, by1], stats
+
+
+# --- main -----------------------------------------------------------------------------------------------------------
+def main() -> int:
+    ap = base_args(__doc__.splitlines()[0])
+    ap.add_argument("--qa", action="store_true", help="also write crops + standalone sprites to out/qa/tower_sprites/")
+    args = ap.parse_args()
+    if not args.district:
+        print("16_towers needs --district")
+        return 1
+    cfg = load_config()
+    ts = cfg["tower_sprites"]
+    meta_f = path(cfg, "mosaic") / f"{args.district}_{ts['style']}.json"
+    meta = json.loads(meta_f.read_text("utf-8"))
+    origin, size, squares = meta["origin_px"], meta["size_px"], meta["squares"]
+    out_dir = path(cfg, "tiles") / f"{args.district}_towers"
+    out_json = out_dir / "towers.json"
+    key = hashlib.sha1(json.dumps([ts, origin, size, squares, cfg["seed"], cfg["camera"], cfg["render"]["sun_azimuth_deg"],
+                                   hashlib.sha1(Path(__file__).read_bytes()).hexdigest()], sort_keys=True).encode()).hexdigest()[:12]
+    if out_json.exists() and not args.force and not args.qa and json.loads(out_json.read_text("utf-8")).get("key") == key \
+            and out_json.stat().st_mtime > max(meta_f.stat().st_mtime, Path(__file__).stat().st_mtime):
+        print(f"skip {out_json} (up to date)")
+        return 0
+    out_dir.mkdir(parents=True, exist_ok=True)
+    cam = Cam(cfg, origin)
+    back = cam.b
+    A = light.stitch(cfg, squares, origin, size, path(cfg, "mosaic") / f"{args.district}_light_aov.npz")
+    mos = np.asarray(Image.open(path(cfg, "mosaic") / f"{args.district}_{ts['style']}.tif").convert("RGB"))
+    qa = path(cfg, "qa") / "tower_sprites"
+    if args.qa:
+        qa.mkdir(parents=True, exist_ok=True)
+    data: dict[str, Any] = {"v": 1, "key": key, "district": args.district, "style": ts["style"], "size": size,
+                            "layers": [], "lights": [], "light": ts["lights"], "towers": []}
+    for name, tc in ts["towers"].items():
+        F = osm_footprint(cfg, tc["osm"], ts["osm_files"])
+        mesh = BUILDERS[tc["kind"]](F, tc, ts["step_m"], back)
+        sp = raster(mesh, cam, cfg, ts, cfg["seed"])
+        x0, y0, x1, y1 = sp["box"]
+        on_map = x1 > 0 and y1 > 0 and x0 < size[0] and y0 < size[1]
+        print(f"  {name}: {len(mesh.arrays()[0]) / 1e6:.1f} M points, sprite {x1 - x0}x{y1 - y0} px at {x0},{y0}"
+              + ("" if on_map else " (outside the district: preview only)"))
+        if args.qa:
+            Image.fromarray(sp["img"], "RGBA").save(qa / f"{name}_sprite.png")
+        data["towers"].append({"name": tc["osm"], "key": name, "on_map": on_map, "box": sp["box"]})
+        if not on_map:
+            continue
+        im, box, st = place(sp, F, A, cam, mos, ts)
+        print(f"    {st}")
+        im.save(out_dir / f"{name}.png", optimize=True)
+        data["layers"].append({"file": f"{name}.png", "box": box})
+        data["lights"] += [[round(a, 1), round(b, 1)] for a, b in sp["lights"]]
+        if args.qa:
+            m = ts["qa_margin_px"]
+            cb = [max(0, box[0] - m), max(0, box[1] - m), min(size[0], box[2] + m), min(size[1], box[3] + m)]
+            base = Image.fromarray(mos[cb[1]:cb[3], cb[0]:cb[2]]).convert("RGBA")
+            base.convert("RGB").save(qa / f"{name}_old.png")
+            lay = Image.new("RGBA", base.size)
+            lay.paste(im, (box[0] - cb[0], box[1] - cb[1]))
+            Image.alpha_composite(base, lay).convert("RGB").save(qa / f"{name}_new.png")
+    out_json.write_text(json.dumps(data, separators=(",", ":"), ensure_ascii=False), "utf-8")
+    tot = sum(p.stat().st_size for p in out_dir.iterdir())
+    print(f"  wrote {out_dir} ({tot / 1024:.0f} KB), {len(data['layers'])} towers on the map")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
