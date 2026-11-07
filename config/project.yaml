@@ -1971,3 +1971,39 @@ lines:
     hover_px: 6                 # #18e mouse hover tolerance (CSS px)
     tip: {dim_alpha: 0.28, offset_px: 14, sep: " · ", to: " – ", grid_px: 96, share_px: 60}   # #18e line tooltip: other lines dimmed to this alpha; tip this far from the pointer; hit grid cell (map px); bundled lines whose centre is this close (map px) to the hit = same track, listed together
     card: {close: "Close"}
+
+# #26 MOCKUP: tower highlights + golden-hour light. pipeline/15_light.py -> out/tiles/<d>_light/ (RGBA overlays + points),
+# drawn by web/light.js only with ?towers=a|b|c and/or ?golden=gentle|strong (default page unchanged). Oklab deltas (L 0..1).
+light:
+  style: AIC3                   # overlays repaint this style's pixels (other styles: not drawn)
+  tower_min_m: 100              # LoD2 part top above this = tower
+  open_px: 2                    # morphological opening of the tower mask (drops stray px from blended building ids)
+  part_min_px: 300              # smaller tower parts are skipped
+  tower_min_px: 2000            # smaller towers are skipped
+  name_max_px: 170              # part top this close to a landmark label (poi.json) = that tower; or label inside the part's x range ...
+  name_above_px: 260            # ... and at most this far above its top
+  lit_s: 0.45                   # sun share (render light pass, 0 shade .. 1 full sun) above this = sunlit face
+  shade_s: 0.2                  # below this = shade face
+  commerzbank: {name: "Commerzbank Tower", storey_m: 3.75, garden_floors: 4, gardens: [[6, 18, 30], [10, 22, 34], [14, 26, 38]], crown_m: 22,
+                garden_hex: "#6f9e5c", crown_hex: "#f3d27a"}   # sky gardens: start floor per facade (3 facades by azimuth), 4 floors high; lit crown at the top
+  lights: {min_m: 150, hex: "#ff3b2f", period_ms: 1500, on_ms: 350, css_px: 3, map_px: 1.6}   # aviation lights on tower tops (screen-space, blink)
+  towers:                       # variants (?towers=a|b|c)
+    a: {label: "subtle: sunlit edge", lit_l: 0.05, lit_b: 0.01, shade_l: -0.05, shade_b: -0.025, rim_px: 2, rim_l: 0.12, roof_l: 0.04,
+        streaks: null, gardens: 0.0, crown: 0.0, lights: false}
+    b: {label: "medium: glass streaks + Commerzbank", lit_l: 0.09, lit_b: 0.015, shade_l: -0.09, shade_b: -0.04, rim_px: 3, rim_l: 0.18, roof_l: 0.06,
+        streaks: {period_m: 16, width_m: 6, l: 0.13, len: [0.3, 0.8]}, gardens: 0.65, crown: 0.6, lights: true,
+        dark_lift: {below_l: 0.42, lo: 0.24, b: -0.03}}
+    c: {label: "bold: landmark pop", lit_l: 0.14, lit_b: 0.02, shade_l: -0.15, shade_b: -0.06, rim_px: 4, rim_l: 0.3, roof_l: 0.1,
+        streaks: {period_m: 12, width_m: 6, l: 0.2, len: [0.35, 0.9]}, gardens: 1.0, crown: 1.0, lights: true, lights_glow: true,
+        dark_lift: {below_l: 0.5, lo: 0.34, b: -0.06}}   # dark_lift: px darker than below_l -> range lo..below_l, bluer by b (black glass reads as blue glass)
+  golden:                       # variants (?golden=gentle|strong); alpha-blended gold, so it sits on any tower variant
+    gentle: {label: "gentle", lit_a: 0.3, rim_a: 0.6, shade_a: 0.14, window_share: 0.02, window_a: 0.75,
+             water_a: 0.04, dash_a: 0.6, dash_share: 0.05, twinkle_per_mpx: 140, glass_twinkles: 0,
+             grade: {blend: soft-light, a: 0.35, hex: ["#ffb35c", "#ff8a3d"]}, haze: null}
+    strong: {label: "strong", lit_a: 0.5, rim_a: 0.85, shade_a: 0.22, window_share: 0.05, window_a: 0.9,
+             water_a: 0.08, dash_a: 0.85, dash_share: 0.09, twinkle_per_mpx: 320, glass_twinkles: 160,
+             grade: {blend: soft-light, a: 0.55, hex: ["#ffa84a", "#ff7a30"]}, haze: {blend: screen, a: 0.10, hex: "#ff9a40"}}
+  gold_hex: {lit: "#f4b450", hi: "#ffe39a", shade: "#4b4a8c", water: "#e7953a", dash: "#ffd67a"}
+  water_scale: 2                # water overlay at 1/this res (dashes = this many map px tall)
+  dash_len_px: [6, 20]          # water dash length (water px)
+  twinkle: {fps: 6, css_px: 2, map_px: 1.2, on_share: 0.35}   # animated sparkles (screen-space): share of time each one is on

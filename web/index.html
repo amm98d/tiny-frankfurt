@@ -371,6 +371,7 @@ addEventListener("DOMContentLoaded", async () => {
         draw(...args);
         const ti = viewer.world.getItemAt(0); if (!ti || !c.clientWidth) return;
         const pd = c.width / c.clientWidth, a = ti.imageToViewerElementCoordinates(new P(0, 0)), b = ti.imageToViewerElementCoordinates(ti.source.dimensions);
+        if (TF.postDraw) for (const f of TF.postDraw) f(g, ti, pd);   // #26 mockup layers (web/light.js), before the edge cut
         const L = a.x * pd, T0 = a.y * pd, R = b.x * pd, B = b.y * pd, hp = h * pd, cw = c.width, ch = c.height;
         g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = "destination-out";
         if (L + hp > 0 && L < cw) band(L, 0, L + hp, 0, L, 0, hp, ch);
@@ -768,6 +769,15 @@ addEventListener("DOMContentLoaded", async () => {
   };
   lifeShow();
   if (lifeWant) lifeSync();
+  // #26 MOCKUP: ?towers=a|b|c and/or ?golden=gentle|strong (web/light.js, data from pipeline/15_light.py). Without these
+  // params nothing loads (default page unchanged).
+  if (params.get("towers") || params.get("golden")) {
+    const base = `tiles/${cfg.district}_light`, q = ver(base);
+    const sc = document.createElement("script"); sc.src = "light.js" + q;
+    sc.onload = () => getJSON(`${base}/light.json${q}`).then(d => d.style === style ? TinyLight.init(d, viewer, { base, q, towers: params.get("towers"), golden: params.get("golden") }) : null)
+      .then(L => { window.tinyLight = L; }).catch(e => console.warn("no light:", e));
+    document.head.append(sc);
+  }
   $id("ctrl").classList.add("ready");   // #18 fix: all buttons filled -> the column shows at once
 });
 </script>
