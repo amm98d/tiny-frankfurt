@@ -1505,7 +1505,7 @@ ui:
       pixelop:   {name: "Pixel Operator", key: f, family: "Pixel Operator", files: {400: pixel-operator-400.woff2, 700: pixel-operator-700.woff2}, fallback: "ui-monospace, monospace", scale: 1.35, lh: 0.85, ls: 0.03, snap: 8, licence: "CC0"}   # 16 px pixel grid, small x-height: about text -> 24 px, cards -> 16 px
       space:     {name: "Space Mono", key: g, family: "Space Mono", files: {400: space-mono-400.woff2, 700: space-mono-700.woff2}, fallback: "ui-monospace, monospace", scale: 0.86, lh: 1.0, ls: -0.01, snap: 0, licence: "SIL OFL"}
       dmmono:    {name: "DM Mono", key: h, family: "DM Mono", files: {400: dm-mono-400.woff2, 700: dm-mono-500.woff2}, fallback: "ui-monospace, monospace", scale: 0.9, lh: 1.0, ls: 0, snap: 0, licence: "SIL OFL"}   # bold = the Medium (500) file (DM Mono has no 700)
-  colours: {paper: "#f6f0df", ink: "#20232b", muted: "#6b6a66", pin: "#d8452f", district: "#fffaf0"}
+  colours: {paper: &paper "#f6f0df", ink: "#20232b", muted: "#6b6a66", pin: &label_red "#d8452f", district: "#fffaf0"}
   labels:
     button: ["labels: on", "labels: off"]   # [on, off] (a list: YAML reads on/off keys as true/false)
     default_count: 8            # landmark labels at the default (whole-map) view ...
@@ -1515,9 +1515,6 @@ ui:
     phone_px: 600               # viewport narrower than this = phone sizes
     size_px: {landmark: 14, district: 16, landmark_phone: 11, district_phone: 8}
     card: {wiki: "Wikipedia", zoom: "Zoom in", close: "Close", wiki_base: "https://en.wikipedia.org/wiki/", zoom_to: 1.5}
-    # #18 fix: selected landmark (card open). red = red chip, paper text | caret = ink chip + small red pixel arrow bobbing
-    # above it | raised = ink chip lifted with a deep shadow | pulse = red chip + a pixel ring stepping out. ?hl=<name> = live compare
-    highlight: red               # pick: clear, static, not the hover look (ink), matches the red "on" dots
   progress:
     # #6 owner: must read as "work in progress, grows over time", never as "still loading"
     line: "work in progress"
@@ -1701,6 +1698,10 @@ ui:
     # phone: bottom sheet above the credits strip; a landmark under it (or under the top chip) is panned to pan_to x the sheet top
     sheet: {pan_margin_px: 40, pan_to: 0.6, swipe_px: 40}   # swipe_px = swipe down on the sheet this far = close
     linecard_w_px: 320          # station card (web/lines.js, desktop: above the about box)
+    # #18 action buttons (dice, + / - / recenter, card buttons; not the layer toggles): one feedback in the label red.
+    # hover (mouse only) = red icon / text + 1 px lift; press / tap / shortcut key = red fill, paper icon, held at least
+    # flash_ms (and while the mouse is held), then fades back in fade_ms
+    press: {colour: *label_red, text: *paper, flash_ms: 150, fade_ms: 200}
   perf:                         # #6 mobile perf (A34 lag; numbers in TASKS #6). phone = coarse pointer + screen < 600 px
     life_fps_phone: 30          # street life frame cap on phones (0 = none; zoomed out life.view.fps_zoomed_out still applies)
     life_hide_zooming_phone: true   # phones: life hides while the zoom changes (pinch / double tap / glide), back when it holds

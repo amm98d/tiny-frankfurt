@@ -112,7 +112,10 @@ window.TinyLines = (() => {
       #linecard h3 { margin: 0 22px 4px 0; font: 400 19px/1.2 "${data.ui.fonts.label}", ui-monospace, monospace; }
       #linecard p { margin: 0; }
       #linecard .ch, #linetip .ch { display: inline-block; margin: 0 4px 3px 0; padding: 1px 4px 2px; border: 2px solid ${C.ink}; font: 400 13px/1 "${BG.font}", ui-monospace, monospace; vertical-align: 1px; }
-      #linecard .x { position: absolute; top: 4px; right: 6px; border: 0; background: none; color: ${C.ink}; font: 20px/1 "${data.ui.fonts.label}", monospace; cursor: pointer; padding: 2px 4px; }
+      #linecard .x { position: absolute; top: 4px; right: 6px; border: 0; background: none; color: ${C.ink}; font: 20px/1 "${data.ui.fonts.label}", monospace; cursor: pointer; padding: 2px 4px;
+        transition: background-color var(--tf-fade), color var(--tf-fade); }
+      @media (hover: hover) { #linecard .x:hover { color: var(--tf-hot); } }   /* #18 press feedback: see labels.js #card */
+      #linecard .x.fl { transition: none; background: var(--tf-hot); color: var(--tf-hot-text); }
       #linetip { position: fixed; left: 0; top: 0; z-index: 5; pointer-events: none; max-width: min(340px, calc(100vw - 16px)); box-sizing: border-box;
         padding: 2px 6px 3px; background: ${C.paper}; color: ${C.ink}; border: 2px solid ${C.ink}; box-shadow: 2px 2px 0 rgba(20,22,28,.55);
         font: 400 var(--lfs, 14px)/1.3 "${data.ui.fonts.label}", ui-monospace, monospace; }

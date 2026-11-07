@@ -8,8 +8,6 @@ window.TinyLabels = (() => {
     const U = data.ui, C = U.colours, W = data.size[0];
     const root = document.createElement("div");
     root.id = "labels";
-    const HL = ["red", "caret", "raised", "pulse"].includes(opts.hl) ? opts.hl : U.highlight || "red";   // #18 fix: ?hl=<name>
-    root.className = "hl-" + HL;
     document.body.appendChild(root);
     const card = document.createElement("div");
     card.id = "card";
@@ -35,25 +33,18 @@ window.TinyLabels = (() => {
       #card .row { display: flex; gap: 8px; }
       #card a, #card button.act { padding: 3px 8px 4px; border: 2px solid ${C.ink}; background: ${C.paper}; color: ${C.ink}; font: 14px/1.15 "${U.fonts.label}", ui-monospace, monospace;
         text-decoration: none; cursor: pointer; box-shadow: 2px 2px 0 ${C.ink}; }
-      /* #18 fix: card buttons: hover = lifted 1 px with a deeper shadow (mouse only); press = pushed in, ink fill (mouse + touch) */
-      @media (hover: hover) { #card a:hover, #card button.act:hover { transform: translate(-1px,-1px); box-shadow: 3px 3px 0 ${C.ink}; background: #e6dfcc; }
-        #card .x:hover { color: ${C.pin}; } }
-      #card a:active, #card button.act:active, #card a.pr, #card button.act.pr { transform: translate(2px,2px); box-shadow: none; background: ${C.ink}; color: ${C.paper}; }
+      /* #18 card buttons: one feedback in the label red (config ui.layout.press -> --tf-hot / --tf-hot-text / --tf-fade, set by
+         index.html). Hover (mouse only): red text, frame stays ink, 1 px lift. Press: .fl (press script in index.html, works on
+         touch) = pushed in, red fill, paper text; fades back. */
+      #card a, #card button { transition: background-color var(--tf-fade), color var(--tf-fade); }
+      @media (hover: hover) { #card a:hover, #card button.act:hover { transform: translate(-1px,-1px); box-shadow: 3px 3px 0 ${C.ink}; color: var(--tf-hot); }
+        #card .x:hover { color: var(--tf-hot); } }
+      #card a.fl, #card button.act.fl { transition: none; transform: translate(2px,2px); box-shadow: none; background: var(--tf-hot); color: var(--tf-hot-text); }
+      #card .x.fl { transition: none; background: var(--tf-hot); color: var(--tf-hot-text); }
       #card a:focus-visible, #card button:focus-visible { outline: 2px dashed ${C.ink}; outline-offset: 2px; }
-      /* #18 fix: selected landmark highlight (ui.labels.highlight, ?hl=<name>): root class hl-<name> */
-      #labels.hl-red .lm.sel .chip, #labels.hl-pulse .lm.sel .chip { background: ${C.pin}; color: ${C.paper}; }
-      #labels.hl-red .lm.sel .tail path.f, #labels.hl-pulse .lm.sel .tail path.f { fill: ${C.pin}; }
-      #labels.hl-caret .lm.sel::before { content: ""; position: absolute; left: 50%; bottom: 100%; width: 21px; height: 15px; margin: 0 0 3px -10px;
-        background: url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 5' shape-rendering='crispEdges'><path d='M0 0h7v2h-1v1h-1v1h-1v1h-1v-1h-1v-1h-1v-1h-1z' fill='${C.ink}'/><path d='M1 1h5v1h-1v1h-1v1h-1v-1h-1v-1h-1z' fill='${C.pin}'/></svg>`)}") 0 0 / 100% 100%;
-        image-rendering: pixelated; animation: tfbob .9s steps(1) infinite; }
-      @keyframes tfbob { 50% { transform: translateY(-3px); } }
-      #labels.hl-raised .lm.sel .chip, #labels.hl-raised .lm.sel .tail { transform: translateY(-3px); }
-      #labels.hl-raised .lm.sel .chip { box-shadow: 3px 5px 0 rgba(20,22,28,.75); }
-      #labels.hl-pulse .lm.sel .chip { position: relative; }
-      #labels.hl-pulse .lm.sel .chip::after { content: ""; position: absolute; inset: -2px; border: 2px solid ${C.pin}; pointer-events: none;
-        animation: tfpulse 1.4s steps(4, end) infinite; }
-      @keyframes tfpulse { 0% { inset: -2px; opacity: 1; } 100% { inset: -10px; opacity: 0; } }
-      @media (prefers-reduced-motion: reduce) { #labels .lm.sel::before, #labels .lm.sel .chip::after { animation: none; } }
+      /* #18 selected landmark (card open): red chip, paper text (after the ink hover look: wins on hover too) */
+      #labels .lm.sel .chip { background: ${C.pin}; color: ${C.paper}; }
+      #labels .lm.sel .tail path.f { fill: ${C.pin}; }
       #card .x { position: absolute; top: 4px; right: 6px; border: 0; background: none; color: ${C.ink}; font: 20px/1 "${U.fonts.label}", monospace; cursor: pointer; padding: 2px 4px; }
       @media (max-width: ${U.phone_px}px) { #card { font-size: calc(14px * var(--tf-bs, 1)); font-size: round(calc(14px * var(--tf-bs, 1)), var(--tf-snap, .01px)); } }
     `;
@@ -245,9 +236,6 @@ window.TinyLabels = (() => {
     }
     viewer.addHandler("canvas-click", e => { if (e.quick && sel) close(); });
     addEventListener("keydown", e => { if (e.key === "Escape") close(); });
-    // #18 fix: press feedback on the card buttons that also works on touch (:active is unreliable there): .pr while pressed
-    card.addEventListener("pointerdown", e => { const b = e.target.closest("a, button.act"); if (b) b.classList.add("pr"); });
-    for (const t of ["pointerup", "pointercancel"]) addEventListener(t, () => { for (const b of card.querySelectorAll(".pr")) b.classList.remove("pr"); }, true);
     // phone sheet: swipe down on it = close
     let sy = null;
     card.addEventListener("touchstart", e => { sy = e.touches.length === 1 ? e.touches[0].clientY : null; }, { passive: true });
