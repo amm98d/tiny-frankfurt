@@ -82,6 +82,7 @@ Order agreed with owner 2026-11-02 (claim-first plan): launch + tiny-world listi
 - #23 `todo` AI — History layer: year built / history notes per building or landmark (OSM start_date, Hessen Denkmal list, Wikipedia), e.g. Altstadt rebuilt 2018, war damage 1944.
 - #24 `todo` AI — Rest of Frankfurt.
 - #25 `todo` AI — Cleanup at the end: remove old preview/test deploys on Pages (keep tinyfrankfurt.pages.dev, it serves tinyfrankfurt.de), other leftovers.
+- #26 `doing` AI+H — Towers + golden hour: towers (Commerzbank first) more distinct (repainted glass highlights, maybe aviation lights); golden-hour light layer (warm grade, tower glints, river shimmer), auto at real Frankfurt golden hour + toggle. Mockups first, owner picks.
 
 ---
 # Done (2026-11-02, old numbers)
