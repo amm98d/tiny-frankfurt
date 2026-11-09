@@ -1,4 +1,6 @@
-// #26 MOCKUP: tower highlights (?towers=a|b|c) + golden-hour light (?golden=gentle|strong|sun), combinable.
+// #26 MOCKUP: tower highlights (?towers=a|b|c|mix) + golden-hour light (?golden=gentle|strong|sun|sun2), combinable.
+// ?towers=mix = c minus the Commerzbank (its hand-made sprite from web/towers.js sits on top); with a golden variant
+// that has sprite layers (sun2), those are drawn after the sprite (post draw order: light 0, sprites 1, sprite light 2).
 // Data: tiles/<district>_light/ (pipeline/15_light.py): RGBA overlays in map px (repainted tower px, gold on tower glass,
 // gold on the river) + points (aviation lights on tower tops, river / glass twinkles) + settings (grade, blink, sizes).
 // Static parts are drawn INTO the map canvas after each OpenSeadragon draw (TF.postDraw hook in index.html, before the
@@ -29,6 +31,9 @@ window.TinyLight = (() => {
     // ?golden=sun: sun_cool_ (multiply) + sun_warm_ (soft-light) full-map layers instead of golden_ + grade
     const names = [...(T ? [`towers_${T}`] : []), ...(Gd ? [`sun_cool_${Gd}`, `sun_warm_${Gd}`, `golden_${Gd}`, `water_${Gd}`] : [])]
       .filter(n => data.layers[n]);
+    // light on the hand-made sprites (only when this tower variant shows them): cool first, then warm
+    const spr = T && Gd ? (data.towers_cfg[T].sprites || []).flatMap(k => [`spr_cool_${Gd}_${k}`, `spr_warm_${Gd}_${k}`]) : [];
+    names.push(...spr.filter(n => data.layers[n]));
     const layers = await Promise.all(names.map(async n => {
       const L = data.layers[n], im = await load(`${o.base}/${L.file}${o.q}`);
       return { ...L, lv: mips(im) };
@@ -37,11 +42,11 @@ window.TinyLight = (() => {
     const GC = Gd ? data.golden_cfg[Gd] : null;
 
     // --- static: into the map canvas after each OSD draw ---------------------------------------------------------
-    const post = (g, ti, pd) => {
+    const drawLayers = (g, ti, pd, list) => {
       const a = ti.imageToViewerElementCoordinates(new P(0, 0)), b = ti.imageToViewerElementCoordinates(ti.source.dimensions);
       const k = (b.x - a.x) * pd / W, ox = a.x * pd, oy = a.y * pd, cw = g.canvas.width, ch = g.canvas.height;
       g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.imageSmoothingEnabled = false;
-      for (const L of layers) {
+      for (const L of list) {
         const [x0, y0, x1, y1] = L.box, s = L.scale;
         // visible part of the layer box (map px)
         const vx0 = Math.max(x0, -ox / k), vy0 = Math.max(y0, -oy / k), vx1 = Math.min(x1, (cw - ox) / k), vy1 = Math.min(y1, (ch - oy) / k);
@@ -53,7 +58,14 @@ window.TinyLight = (() => {
         g.globalCompositeOperation = L.blend || "source-over";
         if (sw > 0 && sh > 0) g.drawImage(im, sx, sy, sw, sh, ox + (x0 + sx * f) * k, oy + (y0 + sy * f) * k, sw * f * k, sh * f * k);
       }
-      g.globalCompositeOperation = "source-over";
+      g.restore();
+      return { a, b, cw, ch };
+    };
+    const base = layers.filter(L => !L.sprite), onSpr = layers.filter(L => L.sprite);
+    const post = (g, ti, pd) => {
+      const { a, b, cw, ch } = drawLayers(g, ti, pd, base);
+      if (!(GC && GC.grade)) return;
+      g.save(); g.setTransform(1, 0, 0, 1, 0, 0);
       if (GC && GC.grade) {   // warm grade over the map rect (screen space: warmer towards the low sun, top left)
         const rx = Math.max(0, a.x * pd), ry = Math.max(0, a.y * pd), rw = Math.min(cw, b.x * pd) - rx, rh = Math.min(ch, b.y * pd) - ry;
         if (rw > 0 && rh > 0) {
@@ -69,12 +81,16 @@ window.TinyLight = (() => {
       }
       g.restore();
     };
-    (TF.postDraw = TF.postDraw || []).push(post);
+    post.z = 0;
+    const pd2 = (g, ti, pd) => { drawLayers(g, ti, pd, onSpr); };
+    pd2.z = 2;
+    (TF.postDraw = TF.postDraw || []).push(post, ...(onSpr.length ? [pd2] : []));
+    TF.postDraw.sort((p, q) => (p.z || 0) - (q.z || 0));
     viewer.forceRedraw();
 
     // --- animated dots: aviation lights + twinkles ---------------------------------------------------------------
     const LT = data.light, TK = data.twinkle;
-    const lights = T && data.towers_cfg[T].lights ? data.lights : [];
+    const lights = T && data.towers_cfg[T].lights ? data.towers_cfg[T].pts || data.lights : [];
     const glow = T && data.towers_cfg[T].glow;
     const tw = Gd ? data.twinkles[Gd] || [] : [];
     if (!lights.length && !tw.length) return { layers };

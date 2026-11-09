@@ -8,6 +8,9 @@ the live style (light.style, AIC3) as RGBA overlays the viewer draws on top of t
   golden_<v>.png   per golden variant (light.golden.<v>): gold on sunlit tower glass (semi-transparent, so it sits
                    on any tower variant) ...
   water_<v>.png    ... + gold on the river (1/water_scale res; water = life.json polygons minus the life masks)
+  sun_*_sun2.png   ?golden=sun2: one low sun, per-surface warm/cool relight, soft long shadows, smooth river sheen
+                   (water_sun2.png); spr_*_sun2_<key>.png = the same light on the hand-made sprites (16_towers)
+  towers_mix.png   ?towers=mix: variant c minus the towers a sprite replaces (and every px under the sprite)
   light.json       bboxes of these images, aviation-light points (tower tops), twinkle points (water + glass),
                    the runtime settings (grade, sizes, blink) for web/light.js
 Needs 09_life (life.json + masks) and 10_poi (tower names). --qa writes out/qa/towers_golden/bake_<v>.png crops.
@@ -416,6 +419,198 @@ def sun_layers(A: dict[str, np.ndarray], mos: np.ndarray, v: dict[str, Any], lc:
     return out[0], out[1], pts
 
 
+# --- golden sun2 (?golden=sun2): one low sun, per-surface relight, river sheen; no glints ---------------------------
+def box_blur(a: np.ndarray, r: int) -> np.ndarray:
+    """Separable box blur (radius r px, edges clamped), float32."""
+    a = a.astype(np.float32)
+    if r <= 0:
+        return a
+    for ax in (0, 1):
+        p = np.pad(a, [(r + 1, r) if i == ax else (0, 0) for i in range(2)], mode="edge")
+        c = np.cumsum(p, axis=ax, dtype=np.float64)
+        n = a.shape[ax]
+        hi = np.take(c, np.arange(2 * r + 1, 2 * r + 1 + n), axis=ax)
+        lo = np.take(c, np.arange(0, n), axis=ax)
+        a = ((hi - lo) / (2 * r + 1)).astype(np.float32)
+    return a
+
+
+def shadow_soft(A: dict[str, np.ndarray], zlo: np.ndarray, su: dict[str, Any], cfg: dict[str, Any],
+                az_deg: float, el_deg: float) -> tuple[np.ndarray, np.ndarray]:
+    """Ground shadow at one sun (as shadow_masks) + t = 0 at the caster .. 1 after shadow_fade_m of height along
+    the shadow (soft fade to the tip). Returns (mask, t) at full res."""
+    right, up, _ = (np.array(a) for a in view_axes(cfg))
+    m = m_per_px(cfg)
+    sc = su["shadow_scale"]
+    a = math.radians(az_deg)
+    d = -np.array([math.sin(a), math.cos(a), 0.0]) / math.tan(math.radians(el_deg))
+    w = np.array([d @ right / m, -(d @ up) / m])
+    down = up[2] / m
+    H, W = A["g"].shape
+    ys, xs = np.nonzero(A["mat"] == ROOF)
+    k = (ys % sc == 0) & (xs % sc == 0)
+    ys, xs = ys[k], xs[k]
+    h = np.minimum(A["z"][ys, xs] - zlo[A["g"][ys, xs]], su["shadow_max_m"]).astype(np.float32)
+    k = h > su["shadow_min_m"]
+    ys, xs, h = ys[k], xs[k], h[k]
+    gy, gx = ys + h * down, xs.astype(np.float32)
+    hs, ws = (H + sc - 1) // sc, (W + sc - 1) // sc
+    tm = np.full(hs * ws, 2.0, np.float32)
+    n = np.ceil(h * np.hypot(*w) / sc).astype(np.int32) + 1
+    for c0 in range(0, len(h), 200_000):
+        sl = slice(c0, c0 + 200_000)
+        rep = np.repeat(np.arange(len(h[sl])), n[sl])
+        t = (np.arange(len(rep)) - np.repeat(np.cumsum(n[sl]) - n[sl], n[sl])) / np.maximum(np.repeat(n[sl] - 1, n[sl]), 1)
+        hh = h[sl][rep] * t
+        px = ((gx[sl][rep] + hh * w[0]) / sc).astype(np.int32)
+        py = ((gy[sl][rep] + hh * w[1]) / sc).astype(np.int32)
+        ok = (px >= 0) & (px < ws) & (py >= 0) & (py < hs)
+        np.minimum.at(tm, py[ok] * ws + px[ok], np.clip(hh[ok] / su["shadow_fade_m"], 0, 1).astype(np.float32))
+    tm = tm.reshape(hs, ws)
+    mk = tm <= 1
+    closed = morph(morph(mk, 1, True), 1, False)   # close pin holes between samples
+    p = np.pad(np.where(mk, tm, 2.0), 1, constant_values=2.0)
+    nb = np.minimum.reduce([p[1 + dy:hs + 1 + dy, 1 + dx:ws + 1 + dx] for dy in (-1, 0, 1) for dx in (-1, 0, 1)])
+    tm = np.where(mk, tm, np.minimum(nb, 1))
+
+    def full(x: np.ndarray) -> np.ndarray:
+        return np.repeat(np.repeat(x, sc, 0), sc, 1)[:H, :W]
+    return full(closed), full(tm)
+
+
+def flat_layer(a: np.ndarray, hexc: str, levels: int) -> np.ndarray:
+    """Alpha map -> flat-colour RGBA (alpha quantised to `levels` steps: small PNGs)."""
+    q = np.round(np.clip(a, 0, 1) * levels) / levels
+    im = np.zeros((*a.shape, 4), np.uint8)
+    im[..., :3] = hx(hexc).astype(np.uint8)
+    im[..., 3] = np.round(q * 255).astype(np.uint8)
+    im[q == 0] = 0
+    return im
+
+
+def sun2_layers(A: dict[str, np.ndarray], mos: np.ndarray, wm: np.ndarray, v: dict[str, Any], lc: dict[str, Any],
+                cfg: dict[str, Any]) -> dict[str, Any]:
+    """One low sun in the WSW, lit per surface like a game relight, as flat-colour RGBA layers (only alpha varies):
+      warm (soft-light): walls by how square they face the sun x render sun share; roofs by tilt towards the sun
+                         (lambert at the low sun minus a flat roof's: flat roofs stay neutral, no global tint)
+      cool (multiply):   walls facing away / in shade, roofs tilted away, long soft ground shadows (fade to the
+                         tip), river in shadow darker + cooler
+      water (screen, 1/water_scale res): smooth gold sheen band on the river stretch towards the sun (the sun's
+                         screen direction; brightest mid-stream, orange to pale gold), the rest a little warmer.
+    No glints, no twinkles, no noise."""
+    su = v["sun2"]
+    g, mat = A["g"], A["mat"]
+    bld = g >= 0
+    wall, roof = bld & (mat == WALL), bld & (mat == ROOF)
+    n = A["n"].astype(np.float32)
+    s = np.clip(A["s"].astype(np.float32), 0, 1)
+    az, el = math.radians(su["azimuth_deg"]), math.radians(su["elevation_deg"])
+    sd = np.array([math.sin(az) * math.cos(el), math.cos(az) * math.cos(el), math.sin(el)], np.float32)
+    hn = np.maximum(np.hypot(n[..., 0], n[..., 1]), 1e-3)
+    fdot = (n[..., 0] * math.sin(az) + n[..., 1] * math.cos(az)) / hn   # walls: -1 away .. 1 square to the sun
+    lit = np.clip(fdot, 0, 1) ** su["face_pow"] * s
+    lab = oklab(mos)
+    dark = np.clip((lab[..., 0] - su["dark_l"][0]) / (su["dark_l"][1] - su["dark_l"][0]), 0, 1)   # dark glass: no brown
+    warm = np.zeros(g.shape, np.float32)
+    cool = np.zeros(g.shape, np.float32)
+    warm[wall] = su["wall_a"] * lit[wall] * dark[wall]
+    cool[wall] = su["shade_a"] * np.clip(1 - lit[wall], 0, 1) ** su["shade_pow"]
+    rd = n[roof] @ sd - math.sin(el)
+    warm[roof] = su["roof_a"] * np.clip(rd / su["roof_full"], 0, 1) * s[roof] * dark[roof]
+    cool[roof] = su["roof_cool_a"] * np.clip(-rd / su["roof_full"], 0, 1)
+    zlo = np.full(int(g.max()) + 1, 1e9, np.float32)
+    np.minimum.at(zlo, g[bld], A["z"][bld])
+    r = cfg["render"]
+    old, _ = shadow_soft(A, zlo, su, cfg, r["sun_azimuth_deg"], r["sun_elevation_deg"])
+    new, t = shadow_soft(A, zlo, su, cfg, su["azimuth_deg"], su["elevation_deg"])
+    ground = ~morph(bld, su["ground_gap_px"], True)
+    sh = np.where(old, su["shadow_old_a"], 0.0) + np.where(new & ~old, su["shadow_new_a"] * (1 - su["shadow_fade"] * t), 0.0)
+    sh = box_blur(sh, su["shadow_blur_px"])   # soft, painterly edges
+    wa = su["water"]
+    wsh = box_blur((new | old).astype(np.float32), su["shadow_blur_px"]) * wm
+    gnd = ground & ~wm
+    cool[gnd] = np.maximum(cool[gnd], sh[gnd])
+    cool[wm] = wa["shadow_a"] * wsh[wm]
+    out: dict[str, Any] = {"warm": flat_layer(warm, su["warm_hex"], su["levels"]), "cool": flat_layer(cool, su["cool_hex"], su["levels"])}
+    # water sheen at 1/water_scale: u = position along the sun's screen direction over the river (1 = sun side)
+    sc = lc["water_scale"]
+    H, W = wm.shape
+
+    def small(x: np.ndarray) -> np.ndarray:
+        return x[:H - H % sc, :W - W % sc].reshape(H // sc, sc, W // sc, sc).mean(axis=(1, 3))
+    wsm, shs = small(wm.astype(np.float32)), small(wsh)
+    right, up, _ = (np.array(x) for x in view_axes(cfg))
+    sx, sy = float(sd @ right), -float(sd @ up)   # sun direction on screen (x right, y down)
+    nr = math.hypot(sx, sy)
+    yy, xx = np.mgrid[0:wsm.shape[0], 0:wsm.shape[1]].astype(np.float32)
+    u = (xx * sx + yy * sy) / nr
+    on = wsm > 0
+    u = (u - u[on].min()) / max(float(u[on].max() - u[on].min()), 1e-3)
+    band = np.exp(-(((1 - u) - wa["center"]) / wa["width"]) ** 2)   # smooth lobe along the river towards the sun
+    mid = np.clip((box_blur(box_blur(wsm, wa["bank_px"] // sc // 2), wa["bank_px"] // sc // 2) - wa["bank_lo"]) / (1 - wa["bank_lo"]), 0, 1)   # 0 bank .. 1 mid-stream
+    lit_w = 1 - np.clip(shs, 0, 1)
+    sheen = band * (wa["edge_min"] + (1 - wa["edge_min"]) * mid ** wa["mid_pow"]) * lit_w
+    sa = wa["peak_a"] * sheen ** wa["gamma"]
+    a = np.maximum(wa["base_a"] * lit_w, sa) * wsm
+    # colour: warm base tint -> orange edge of the sheen -> pale gold core
+    t1 = np.clip(sa / max(wa["base_a"] * 3, 1e-3), 0, 1)[..., None]
+    t2 = np.clip(sheen / wa["core_at"], 0, 1)[..., None] ** 2
+    rgb = (hx(wa["base_hex"]) * (1 - t1) + hx(wa["edge_hex"]) * t1) * (1 - t2) + hx(wa["core_hex"]) * t2
+    q = np.round(np.clip(a, 0, 1) * wa["levels"]) / wa["levels"]
+    ys, xs = np.nonzero(q > 0)
+    x0, y0, x1, y1 = xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
+    im = np.zeros((*wsm.shape, 4), np.uint8)
+    im[..., :3] = np.clip(rgb + 0.5, 0, 255).astype(np.uint8)
+    im[..., 3] = np.round(q * 255).astype(np.uint8)
+    im[q == 0] = 0
+    out["water"] = im[y0:y1, x0:x1]
+    out["water_box"] = [int(x0 * sc), int(y0 * sc), int(x1 * sc), int(y1 * sc)]
+    print(f"  sun2: warm {np.mean(out['warm'][..., 3] > 0):.1%} px, cool {np.mean(out['cool'][..., 3] > 0):.1%} px, "
+          f"new shadow {np.mean(ground & new & ~old):.1%}, sheen max {sheen.max():.2f}, no glints")
+    return out
+
+
+def sprite_sun2(cfg: dict[str, Any], tdir: Path, keys: list[str], s2: dict[str, Any], su: dict[str, Any]) -> dict[str, Any]:
+    """sun2 light on the hand-made sprites (?towers=mix): sprite px are flat tones [lit, mid, shade] of
+    tower_sprites.materials (drawn with the render sun = sun2 azimuth) -> warm / cool alpha per tone level.
+    Ground-patch px (refilled old tower) take the full-map layers' alpha. Returns per key: warm, cool RGBA + box."""
+    tj = tdir / "towers.json"
+    if not tj.exists():
+        return {}
+    td = json.loads(tj.read_text("utf-8"))
+    pal, lvl = [], []
+    for m in cfg["tower_sprites"]["materials"].values():
+        for i, tones in enumerate(m["tones"]):
+            for h in tones:
+                pal.append(hx(h))
+                lvl.append(i)
+    pal.append(hx(cfg["tower_sprites"]["outline"]["hex"]))   # outline: level 3 (alpha = 4th entry, usually 0)
+    lvl.append(3)
+    pal_a, lvl_a = np.array(pal, np.float32), np.array(lvl)
+    sp = su["sprite"]
+    out: dict[str, Any] = {}
+    for L in td["layers"]:
+        key = Path(L["file"]).stem
+        if key not in keys:
+            continue
+        im = np.asarray(Image.open(tdir / L["file"]).convert("RGBA"))
+        x0, y0, x1, y1 = L["box"]
+        on = im[..., 3] > 0
+        d = np.linalg.norm(im[..., None, :3].astype(np.float32) - pal_a, axis=-1)
+        level = lvl_a[d.argmin(-1)]
+        surf = on & (d.min(-1) <= sp["match_max"])
+        patch = on & ~surf
+        res: dict[str, Any] = {"box": L["box"], "on": on}
+        for part in ("warm", "cool"):
+            a = np.zeros(on.shape, np.float32)
+            a[surf] = np.array(sp[part], np.float32)[level[surf]]
+            a[patch] = s2[part][y0:y1, x0:x1, 3][patch] / 255.0
+            res[part] = flat_layer(a, su[f"{part}_hex"], su["levels"])
+        print(f"  sun2 sprite {key}: {int(surf.sum())} surface px, {int(patch.sum())} patch px")
+        out[key] = res
+    return out
+
+
 def soft_light(b: np.ndarray, s: np.ndarray) -> np.ndarray:
     d = np.where(b <= 0.25, ((16 * b - 12) * b + 4) * b, np.sqrt(b))
     return np.where(s <= 0.5, b - (1 - 2 * s) * b * (1 - b), b + (2 * s - 1) * (d - b))
@@ -424,7 +619,8 @@ def soft_light(b: np.ndarray, s: np.ndarray) -> np.ndarray:
 def composite(base: np.ndarray, im: np.ndarray, blend: str) -> np.ndarray:
     """numpy copy of the canvas blend (QA bakes): base RGB uint8, im RGBA uint8."""
     b, c, a = base / 255.0, im[..., :3] / 255.0, im[..., 3:] / 255.0
-    r = b * c if blend == "multiply" else soft_light(b, c) if blend == "soft-light" else c
+    r = (b * c if blend == "multiply" else soft_light(b, c) if blend == "soft-light" else 1 - (1 - b) * (1 - c)
+         if blend == "screen" else c)
     return np.clip((b * (1 - a) + r * a) * 255 + 0.5, 0, 255).astype(np.uint8)
 
 
@@ -444,9 +640,10 @@ def main() -> int:
     out_dir = tiles / f"{args.district}_light"
     life_dir = tiles / f"{args.district}_life"
     poi_f = tiles / f"{args.district}_ui" / "poi.json"
-    key = hashlib.sha1(json.dumps([lc, origin, size, squares, cfg["seed"]], sort_keys=True).encode()).hexdigest()[:12]
+    key = hashlib.sha1(json.dumps([lc, origin, size, squares, cfg["seed"], cfg["tower_sprites"]["materials"]], sort_keys=True).encode()).hexdigest()[:12]
     out_json = out_dir / "light.json"
-    srcs = [Path(__file__), meta_f, life_dir / "life.json", poi_f, *(path(cfg, "render") / f"{s}.exr" for s in squares)]
+    srcs = [Path(__file__), meta_f, life_dir / "life.json", poi_f, tiles / f"{args.district}_towers" / "towers.json",
+            *(path(cfg, "render") / f"{s}.exr" for s in squares)]
     newest = max(p.stat().st_mtime for p in srcs if p.exists())
     if (out_json.exists() and not args.force and not args.qa and out_json.stat().st_mtime > newest
             and json.loads(out_json.read_text("utf-8")).get("key") == key):
@@ -461,18 +658,62 @@ def main() -> int:
     mos = np.asarray(Image.open(path(cfg, "mosaic") / f"{args.district}_{lc['style']}.tif").convert("RGB"))
     tw = Tw(A, tid, towers, mos, lc)
     suns = {name: sun_layers(A, mos, v, lc, cfg, seed) for name, v in lc["golden"].items() if v.get("sun")}
+    wm = water_mask(life_dir, size)
+    suns2 = {name: sun2_layers(A, mos, wm, v, lc, cfg) for name, v in lc["golden"].items() if v.get("sun2")}
     del A
+    tdir = tiles / f"{args.district}_towers"   # hand-made sprites (16_towers) for ?towers=mix
+    sprites = json.loads((tdir / "towers.json").read_text("utf-8"))["layers"] if (tdir / "towers.json").exists() else []
     box = [int(tw.xs.min()), int(tw.ys.min()), int(tw.xs.max()) + 1, int(tw.ys.max()) + 1]
     data: dict[str, Any] = {"v": 1, "key": key, "district": args.district, "style": lc["style"], "size": size, "layers": {},
                             "twinkles": {}, "towers_cfg": {}, "golden_cfg": {}, "light": lc["lights"], "twinkle": lc["twinkle"]}
+    lights = [[t["top"][0], t["top"][1] + 1, t["name"]] for t in towers if t["z"] > lc["lights"]["min_m"]]
     for name, v in lc["towers"].items():
         f = f"towers_{name}.png"
-        to_image(tw, tower_overlay(tw, towers, v, lc, seed), box).save(out_dir / f, optimize=True)
+        if v.get("base"):   # mix: another variant's look, minus the towers a sprite replaces (and every px under a sprite)
+            rgba = tower_overlay(tw, towers, {**lc["towers"][v["base"]], **{k: x for k, x in v.items() if k not in ("base", "skip", "sprites")}}, lc, seed)
+            rgba[np.isin(tw.t, [i for i, t in enumerate(towers) if t["name"] in v["skip"]]), 3] = 0
+            img = to_image(tw, rgba, box)
+            a = np.asarray(img).copy()
+            for L in sprites:
+                if Path(L["file"]).stem not in v["sprites"]:
+                    continue
+                sa = np.asarray(Image.open(tdir / L["file"]).convert("RGBA"))[..., 3] > 0
+                sx0, sy0 = L["box"][0] - box[0], L["box"][1] - box[1]
+                ys, xs = np.nonzero(sa)
+                ys, xs = ys + sy0, xs + sx0
+                k = (ys >= 0) & (xs >= 0) & (ys < a.shape[0]) & (xs < a.shape[1])
+                a[ys[k], xs[k]] = 0
+            img = Image.fromarray(a, "RGBA")
+        else:
+            img = to_image(tw, tower_overlay(tw, towers, v, lc, seed), box)
+        img.save(out_dir / f, optimize=True)
         data["layers"][f"towers_{name}"] = {"file": f, "box": box, "scale": 1}
-        data["towers_cfg"][name] = {"label": v["label"], "lights": v["lights"], "glow": bool(v.get("lights_glow"))}
-    wm = water_mask(life_dir, size)
+        data["towers_cfg"][name] = {"label": v["label"], "lights": v["lights"], "glow": bool(v.get("lights_glow")),
+                                    "sprites": v.get("sprites", [])}
+        if v.get("skip"):   # own aviation lights (the sprite brings its own mast light)
+            data["towers_cfg"][name]["pts"] = [l[:2] for l in lights if l[2] not in v["skip"]]
     rng = np.random.default_rng(seed)
     for name, v in lc["golden"].items():
+        if name in suns2:   # sun2: cool (multiply) + warm (soft-light) full map, smooth river sheen; no twinkles
+            S2, su = suns2[name], v["sun2"]
+            for part in ("cool", "warm"):
+                f = f"sun_{part}_{name}.png"
+                Image.fromarray(S2[part], "RGBA").save(out_dir / f, optimize=True)
+                data["layers"][f"sun_{part}_{name}"] = {"file": f, "box": [0, 0, size[0], size[1]], "scale": 1, "blend": su[f"{part}_blend"]}
+            fw = f"water_{name}.png"
+            Image.fromarray(S2["water"], "RGBA").save(out_dir / fw, optimize=True)
+            data["layers"][f"water_{name}"] = {"file": fw, "box": S2["water_box"], "scale": lc["water_scale"], "blend": su["water"]["blend"]}
+            # the same light on the sprites (drawn after them, only with a sprite variant)
+            keys = sorted({k for t in lc["towers"].values() for k in t.get("sprites", [])})
+            for key, R in sprite_sun2(cfg, tdir, keys, S2, su).items():
+                for part in ("cool", "warm"):
+                    f = f"spr_{part}_{name}_{key}.png"
+                    Image.fromarray(R[part], "RGBA").save(out_dir / f, optimize=True)
+                    data["layers"][f"spr_{part}_{name}_{key}"] = {"file": f, "box": R["box"], "scale": 1, "blend": su[f"{part}_blend"],
+                                                                 "sprite": key}
+            data["twinkles"][name] = []
+            data["golden_cfg"][name] = {"label": v["label"], "grade": None, "haze": None}
+            continue
         if name in suns:   # sun: full-map flat-colour layers with their own canvas blend (cool first, then warm)
             for part, im, blend in (("cool", suns[name][1], v["sun"]["cool_blend"]), ("warm", suns[name][0], v["sun"]["warm_blend"])):
                 f = f"sun_{part}_{name}.png"
@@ -499,7 +740,7 @@ def main() -> int:
             pts += suns[name][2]
         data["twinkles"][name] = [c for p in pts for c in p]
         data["golden_cfg"][name] = {"label": v["label"], "grade": v.get("grade"), "haze": v.get("haze")}
-    data["lights"] = [[t["top"][0], t["top"][1] + 1] for t in towers if t["z"] > lc["lights"]["min_m"]]
+    data["lights"] = [l[:2] for l in lights]
     data["towers"] = [{k: t[k] for k in ("name", "z", "top")} for t in towers if not t["name"].startswith("part")]
     out_json.write_text(json.dumps(data, separators=(",", ":"), ensure_ascii=False), "utf-8")
     tot = sum(p.stat().st_size for p in out_dir.iterdir())
@@ -512,11 +753,17 @@ def main() -> int:
         for name in lc["towers"]:
             Image.alpha_composite(base, Image.open(out_dir / f"towers_{name}.png")).save(qa / f"bake_towers_{name}.png")
         for name in lc["golden"]:
-            if name in suns:   # sun: whole map (half size) + the tower box at full res
+            if name in suns or name in suns2:   # sun: whole map (half size) + the tower box at full res
                 rgb = mos
                 for part in ("cool", "warm"):
                     L = data["layers"][f"sun_{part}_{name}"]
                     rgb = composite(rgb, np.asarray(Image.open(out_dir / L["file"])), L["blend"])
+                if name in suns2:   # + the river sheen (upscaled, nearest)
+                    L = data["layers"][f"water_{name}"]
+                    wx0, wy0, wx1, wy1 = L["box"]
+                    wi = np.asarray(Image.open(out_dir / L["file"]).resize((wx1 - wx0, wy1 - wy0), Image.NEAREST))
+                    rgb = rgb.copy()
+                    rgb[wy0:wy1, wx0:wx1] = composite(rgb[wy0:wy1, wx0:wx1], wi, L["blend"])
                 Image.fromarray(rgb[y0:y1, x0:x1]).save(qa / f"bake_golden_{name}.png")
                 Image.fromarray(rgb).reduce(2).save(qa / f"bake_golden_{name}_map.png")
                 continue

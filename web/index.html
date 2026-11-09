@@ -778,11 +778,15 @@ addEventListener("DOMContentLoaded", async () => {
       .then(L => { window.tinyLight = L; }).catch(e => console.warn("no light:", e));
     document.head.append(sc);
   }
-  // #26 MOCKUP: ?towers=sprite = hand-made landmark tower sprites (web/towers.js, data from pipeline/16_towers.py)
-  if (params.get("towers") === "sprite") {
-    const base = `tiles/${cfg.district}_towers`, q = ver(base);
+  // #26 MOCKUP: ?towers=sprite = hand-made landmark tower sprites (web/towers.js, data from pipeline/16_towers.py);
+  // ?towers=mix = only the sprites light.json lists for mix (Commerzbank), over towers c
+  const tv = params.get("towers");
+  if (tv === "sprite" || tv === "mix") {
+    const base = `tiles/${cfg.district}_towers`, q = ver(base), lb = `tiles/${cfg.district}_light`;
+    const only = tv === "mix" ? getJSON(`${lb}/light.json${ver(lb)}`).then(d => (d.towers_cfg.mix || {}).sprites || []) : Promise.resolve(null);
     const sc = document.createElement("script"); sc.src = "towers.js" + q;
-    sc.onload = () => getJSON(`${base}/towers.json${q}`).then(d => d.style === style ? TinyTowers.init(d, viewer, { base, q }) : null)
+    sc.onload = () => Promise.all([getJSON(`${base}/towers.json${q}`), only])
+      .then(([d, o]) => d.style === style ? TinyTowers.init(d, viewer, { base, q, only: o }) : null)
       .then(T => { window.tinyTowers = T; }).catch(e => console.warn("no towers:", e));
     document.head.append(sc);
   }

@@ -20,7 +20,9 @@ window.TinyTowers = (() => {
   }
 
   async function init(data, viewer, o) {
-    const layers = await Promise.all(data.layers.map(async L => ({ ...L, lv: mips(await load(`${o.base}/${L.file}${o.q}`)) })));
+    // o.only = sprite keys to show (?towers=mix: just the Commerzbank); their mast lights = the lights inside their boxes
+    const keep = data.layers.filter(L => !o.only || o.only.includes(L.file.replace(/\.png$/, "")));
+    const layers = await Promise.all(keep.map(async L => ({ ...L, lv: mips(await load(`${o.base}/${L.file}${o.q}`)) })));
     const P = OpenSeadragon.Point, W = data.size[0];
     const post = (g, ti, pd) => {
       const a = ti.imageToViewerElementCoordinates(new P(0, 0)), b = ti.imageToViewerElementCoordinates(ti.source.dimensions);
@@ -35,10 +37,12 @@ window.TinyTowers = (() => {
       }
       g.restore();
     };
+    post.z = 1;   // after light.js layers (0), before light drawn on the sprites (2)
     (TF.postDraw = TF.postDraw || []).push(post);
+    TF.postDraw.sort((p, q) => (p.z || 0) - (q.z || 0));
     viewer.forceRedraw();
 
-    const LT = data.light, lights = data.lights || [];
+    const LT = data.light, lights = (data.lights || []).filter(([x, y]) => layers.some(({ box: [x0, y0, x1, y1] }) => x >= x0 && x < x1 && y >= y0 && y < y1));
     if (!lights.length) return { layers };
     const cv = document.createElement("canvas");
     cv.style.cssText = "position:fixed;left:0;top:0;pointer-events:none;z-index:2;image-rendering:pixelated";
