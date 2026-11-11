@@ -803,8 +803,9 @@ addEventListener("DOMContentLoaded", async () => {
     document.head.append(sc);
   }
   // #26 MOCKUP: ?towers=sprite = hand-made landmark tower sprites (web/towers.js, data from pipeline/16_towers.py);
-  // ?towers=mix|mix2 = only the sprites light.json lists for that variant (Commerzbank; mix2 = its glossy look), over towers c
-  const mixV = tv === "mix" || tv === "mix2";
+  // ?towers=mix|mix2|mix3 = only the sprites light.json lists for that variant (Commerzbank; mix2 = its glossy look;
+  // mix3 = mix2 + IG Metall tower), over towers c
+  const mixV = tv === "mix" || tv === "mix2" || tv === "mix3";
   if (tv === "sprite" || mixV) {
     const base = `tiles/${cfg.district}_towers`, q = ver(base), lb = `tiles/${cfg.district}_light`;
     const only = mixV ? getJSON(`${lb}/light.json${ver(lb)}`).then(d => (d.towers_cfg[tv] || {}).sprites || []) : Promise.resolve(null);

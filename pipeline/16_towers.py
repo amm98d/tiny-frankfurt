@@ -385,16 +385,71 @@ def build_ecb(F: np.ndarray, tc: dict[str, Any], step: float, back: np.ndarray) 
     return mesh
 
 
-BUILDERS = {"commerzbank": build_commerzbank, "messeturm": build_messeturm, "main_tower": build_main_tower, "ecb": build_ecb}
+def edge_spans(F: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Per edge of a ccw polygon: perimeter start (= loft's U), length, outward normal azimuth."""
+    e = np.roll(F, -1, 0) - F
+    L = np.linalg.norm(e, axis=1)
+    return np.r_[0.0, np.cumsum(L)[:-1]], L, np.array([az_of(np.array([v[1], -v[0]])) for v in e])
+
+
+def ang(a: float | np.ndarray, b: float) -> np.ndarray:
+    return np.abs((np.asarray(a) - b + 180) % 360 - 180)
+
+
+def build_igmetall(F: np.ndarray, tc: dict[str, Any], step: float, back: np.ndarray) -> Mesh:
+    """Terracotta slab with a punched window grid; its narrow end facing glass.az is full-height glass (panel grid);
+    red/white logo (pixel pattern) near the top of the face facing logo.face_az; low base building (second OSM way,
+    minus the slab) next to it."""
+    mesh = Mesh()
+    P, N, U, V = loft(F, F, 0.0, tc["top_m"], step, back)
+    wall = N[:, 2] < ROOF_N
+    naz = np.degrees(np.arctan2(N[:, 0], N[:, 1])) % 360
+    roof = tc.get("roof_mat", "roof")
+    mat = np.where(wall, "terracotta", roof).astype(object)
+    U = U.copy()
+    start, L, az = edge_spans(F)
+    gc = tc["glass"]
+    i = max((k for k in range(len(F)) if ang(az[k], gc["az"]) <= gc["tol_deg"]), key=lambda k: L[k])
+    on = wall & (U >= start[i] - 1e-6) & (U <= start[i] + L[i] + 1e-6) & (ang(naz, az[i]) < 1)
+    mat[on] = "glass_ig"
+    U[on] -= start[i]   # panel grid starts at the corner
+    # logo: cells of pattern ('0' red, '1' white) on the face's points, centred at `at` along the long axis
+    lc = tc["logo"]
+    c, a, _, La, _ = square_frame(F)
+    if a @ np.array([-back[1], back[0]]) < 0:   # long axis points screen-right (pattern reads left -> right)
+        a = -a
+    rows, cols, cm = len(lc["pattern"]), len(lc["pattern"][0]), lc["cell_m"]
+    lu = (P[:, :2] - c) @ a - ((lc["at"] - 0.5) * La - cols * cm / 2)
+    lv = lc["top_m"] - P[:, 2]
+    on = wall & (ang(naz, lc["face_az"]) <= lc["tol_deg"]) & (lu >= 0) & (lu < cols * cm) & (lv >= 0) & (lv < rows * cm)
+    pat = np.array([[ch == "1" for ch in r] for r in lc["pattern"]])
+    white = pat[(lv[on] / cm).astype(int), (lu[on] / cm).astype(int)]
+    mat[np.flatnonzero(on)] = np.where(white, "logo_white", "logo")
+    mesh.add(P, N, U, V, mat.astype(str))
+    if tc.get("base_xy") is not None:
+        rest = Polygon(tc["base_xy"]).difference(Polygon(F).buffer(0.05))
+        for g in getattr(rest, "geoms", [rest]):
+            if g.area < 5:
+                continue
+            xy = ccw(g.simplify(0.2).exterior.coords)
+            P, N, U, V = loft(xy, xy, 0.0, tc["base"]["top_m"], step, back)
+            mesh.add(P, N, U, V, np.where(N[:, 2] > ROOF_N, roof, "terracotta_base"))
+    return mesh
+
+
+BUILDERS = {"commerzbank": build_commerzbank, "messeturm": build_messeturm, "main_tower": build_main_tower, "ecb": build_ecb,
+            "igmetall": build_igmetall}
 
 
 # --- footprints from the cached OSM files ---------------------------------------------------------------------------
-def osm_footprint(cfg: dict[str, Any], name: str, prefixes: list[str]) -> np.ndarray:
+def osm_footprint(cfg: dict[str, Any], name: str | int, prefixes: list[str]) -> np.ndarray:
+    """Footprint of the OSM building way with this name tag (str) or way id (int)."""
     tr = Transformer.from_crs("EPSG:4326", cfg["crs"], always_xy=True)
     for pre in prefixes:
         for f in sorted((path(cfg, "raw") / "osm").glob(f"{pre}_*.json")):
             for e in json.loads(f.read_text("utf-8"))["elements"]:
-                if e.get("type") == "way" and e.get("tags", {}).get("name") == name and "building" in e["tags"] and e.get("geometry"):
+                hit = e.get("id") == name if isinstance(name, int) else e.get("tags", {}).get("name") == name
+                if e.get("type") == "way" and hit and "building" in e.get("tags", {}) and e.get("geometry"):
                     g = [p for p in e["geometry"] if p]
                     x, y = tr.transform([p["lon"] for p in g], [p["lat"] for p in g])
                     return ccw(np.c_[x, y])
@@ -651,7 +706,9 @@ def main() -> int:
                             "layers": [], "lights": [], "light": ts["lights"], "towers": []}
     built: dict[str, tuple[np.ndarray, Mesh]] = {}
     for name, tc in ts["towers"].items():
-        F = osm_footprint(cfg, tc["osm"], ts["osm_files"])
+        F = osm_footprint(cfg, tc.get("osm_id", tc.get("osm")), ts["osm_files"])
+        if tc.get("base"):   # second OSM way (low base building) for the builder
+            tc = {**tc, "base_xy": osm_footprint(cfg, tc["base"]["osm_id"], ts["osm_files"])}
         mesh = BUILDERS[tc["kind"]](F, tc, ts["step_m"], back)
         built[name] = (F, mesh)
         sp = raster(mesh, cam, cfg, ts, cfg["seed"])
@@ -661,7 +718,7 @@ def main() -> int:
               + ("" if on_map else " (outside the district: preview only)"))
         if args.qa:
             Image.fromarray(sp["img"], "RGBA").save(qa / f"{name}_sprite.png")
-        data["towers"].append({"name": tc["osm"], "key": name, "on_map": on_map, "box": sp["box"]})
+        data["towers"].append({"name": tc.get("osm", tc.get("label")), "key": name, "on_map": on_map, "box": sp["box"]})
         if not on_map:
             continue
         im, box, st = place(sp, F, A, cam, mos, ts)
