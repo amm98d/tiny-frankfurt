@@ -65,7 +65,7 @@ Order agreed with owner 2026-11-02 (claim-first plan): launch + tiny-world listi
   - Training plan `out/lora/plan_v1.md`: ai-toolkit on Modal H100, ~$8–12 per run; Modal limit must go from $1 to ~$25/month first.
 - #16 `todo` AI — Train style LoRA on Modal; redraw the test area with it.
 - #17 `todo` H — Owner compares LoRA vs AIC3.
-- #18 `doing` AI+H — Website design review rounds for launch (viewer UI, intro, labels, mobile); owner reviews.
+- #18 `done` AI+H — Website design review rounds for launch (viewer UI, intro, labels, mobile); owner reviews.
   - Round 2 (owner feedback 2026-11-05, agreed plan; dev only via local server + trycloudflare tunnel, no Pages deploys):
     - a) Controls in 3 groups: zoom (+, −, ⌖) bottom right; life / labels / lines = separate toggle buttons; dice on its own. 3 mockups first, owner picks.
     - b) Credits box back bottom left; all current content stays visible, only tighter.
@@ -89,6 +89,7 @@ Order agreed with owner 2026-11-02 (claim-first plan): launch + tiny-world listi
   - `?towers=mix` + `?golden=sun2` (2026-11-09): mix = c on all towers except the Commerzbank (its px + every px under the sprite cleared, its c light dropped) + only the Commerzbank sprite (`light.towers.mix`). sun2 = no glints/twinkles: per-surface relight (walls by facing, roofs by tilt, flat roofs neutral), long soft shadows fading to the tip, smooth gold sheen band on the river towards the sun (screen blend), river in shadow cooler; same light on the sprite (`spr_*`). Config `light.golden.sun2`. Sheet `out/qa/mix_sun2/sheet.png`. Gotcha: sun2 full-map PNGs ~2 MB each.
   - `?sunset=1` living sunset (2026-11-11, implies towers=mix): `web/sunset.js`, config `light.sunset`. Real time: NOAA sunset formula (Frankfurt), timeline in minutes vs sunset (fade in -60, full sun2 -20, longest shadows at sunset, blue dusk grade, normal at +35), checked every 30 s. 3 shadow states (early 28 / peak 18 = sun2 / late 10 deg, `ss_shadow_*.png`, half res) + `ss_cool.png` from 15_light, cross-faded; warm/sheen/sprite light reused from sun2; lazy (~4.7 MB, only near sunset or on tap). Toggle "sunset" plays -64..+12 min in 60 s, holds at dusk, tap again = 1.5 s back. Mast lights (towers.js + c in light.js) only via `TF.towerLights()`: from +6 min after sunset until 30 min before sunrise. Test clock `?now=HH:MM` or `?now=s-30`.
   - Owner 2026-11-11: sunset good, but parked: becomes part of a whole-day time mode (#19: sunrise, day sun, sunset, moonlit night). Not in the next release.
+  - Released 2026-11-11: round 2 UI (#18) + towers mix2 (Commerzbank gloss sprite, c on other towers, no mast lights) live on tinyfrankfurt.de. Checkpoint tag `checkpoint-towers-mix` = mix.
   - Perf (software headless Edge, busy main thread): 60 s anim desktop 9.3 s, phone DPR3 16.4 s (~173 map redraws: only on `redraw_step` changes); real time / hold = same as towers=mix alone (0.4 / 0.85 s per 5 s). Sheet `out/qa/sunset_live/sheet.png`.
   - `?towers=mix2` (2026-11-11): mix + Commerzbank gloss touch: cool blue glass faces, light vertical streaks, white glass edge rim, brighter white cores, darker outline (config `tower_sprites.variants.mix2`, layer `commerzbank_mix2.png`, `light.towers.mix2`). `mix` unchanged (tag `checkpoint-towers-mix`). Sheet `out/qa/commerz_touch/sheet.png`.
 
