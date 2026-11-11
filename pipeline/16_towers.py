@@ -397,7 +397,8 @@ def ang(a: float | np.ndarray, b: float) -> np.ndarray:
 
 
 def build_igmetall(F: np.ndarray, tc: dict[str, Any], step: float, back: np.ndarray) -> Mesh:
-    """Terracotta slab with a punched window grid; its narrow end facing glass.az is full-height glass (panel grid);
+    """Terracotta slab with a punched window grid; a full-height glass slice (glass.share of the narrow end facing
+    glass.az, at its end away from the long face facing glass.away_az, panel grid);
     red/white logo (pixel pattern) near the top of the face facing logo.face_az; low base building (second OSM way,
     minus the slab) next to it."""
     mesh = Mesh()
@@ -411,6 +412,12 @@ def build_igmetall(F: np.ndarray, tc: dict[str, Any], step: float, back: np.ndar
     gc = tc["glass"]
     i = max((k for k in range(len(F)) if ang(az[k], gc["az"]) <= gc["tol_deg"]), key=lambda k: L[k])
     on = wall & (U >= start[i] - 1e-6) & (U <= start[i] + L[i] + 1e-6) & (ang(naz, az[i]) < 1)
+    # only a vertical slice is glass: share of the end face, at the end AWAY from the corner with the long face
+    # facing glass.away_az (that corner's side stays terracotta with windows)
+    k = len(F)
+    near_start = ang(az[(i - 1) % k], gc["away_az"]) < ang(az[(i + 1) % k], gc["away_az"])   # that face ends at F[i]
+    t = (U - start[i]) / L[i]
+    on &= (t >= 1 - gc["share"]) if near_start else (t <= gc["share"])
     mat[on] = "glass_ig"
     U[on] -= start[i]   # panel grid starts at the corner
     # logo: cells of pattern ('0' red, '1' white) on the face's points, centred at `at` along the long axis

@@ -2239,7 +2239,8 @@ tower_sprites:
       kind: igmetall
       roof_mat: roof_ig
       top_m: 80
-      glass: {az: 143, tol_deg: 45}   # narrow end facing this azimuth (SE = the east side in the view) = full-height glass
+      glass: {az: 143, tol_deg: 45, share: 0.5, away_az: 233}   # narrow end facing az (SE = east side in the view): full-height glass
+                                # only on `share` of it, at the end away from the corner with the long face facing away_az (sunlit SW)
       logo: {face_az: 233, tol_deg: 30, at: 0.8, top_m: 78.4, cell_m: 0.9,   # on the long SW face, `at` along it (0 NW .. 1 SE), top edge at top_m
              pattern: ["0000000", "0101110", "0101000", "0101010", "0101110", "0000000"]}   # '0' red, '1' white ("IG")
       base: {osm_id: 173983431, top_m: 20}   # 5-storey base behind the slab (LoD2 ~20 m), minus the slab footprint
