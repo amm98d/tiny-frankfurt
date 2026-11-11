@@ -420,8 +420,9 @@ viewer:
     AIC3: "AI-C3: AIC2 + Z4b water"
     AIC3old: "AI-C3 before #3 details"   # frozen copy of the pre-#3 AIC3 tiles (no port, compare only)
     AIC3roads: "AI-C3 + post-AI road stamps"   # 17_roads.py (compare only: ?style=AIC3roads on the AIC3 port)
-  compare: {AIC3: [AIC3roads]}   # extra styles a port also serves via ?style=X (only if their tiles exist)
-  style_base: {AIC3roads: AIC3}  # overlays (light, towers) made for the base style also show on these
+    AIC3roads2: "AI-C3 + bold Z4b roads (v2)"   # 17_roads.py --v2 (compare only: ?style=AIC3roads2 on the AIC3 port)
+  compare: {AIC3: [AIC3roads, AIC3roads2]}   # extra styles a port also serves via ?style=X (only if their tiles exist)
+  style_base: {AIC3roads: AIC3, AIC3roads2: AIC3}  # overlays (light, towers) made for the base style also show on these
   max_zoom_pixel_ratio: 4        # max zoom = 4 screen px per map px (pixelated, no smoothing)
   min_pixel_ratio: 0.5           # OSD minPixelRatio: a level is drawn once its px are >= this many device px (OSD default);
                                  # the loader's first-view tile prefetch uses the same rule
@@ -2249,6 +2250,19 @@ roads_stamp:
     medium: {lines: 1.0, tone: 1.0, texture: 0.4, chroma: 0.8, side_chroma: 0.5, contrast: 0.02}
     strong: {lines: 1.0, tone: 1.0, texture: 0.7, chroma: 1.0, side_chroma: 0.7, contrast: 0.045}
   use: strong                   # strength for the full mosaic (medium is near-invisible at the default zoom)
+  v2:                           # --v2 (owner: v1 far too timid): bold Z4b roads, own style; mockup -> out/qa/roads_stamp/sheet_v2.png
+    out_style: AIC3roads2       # out/tiles/<d>_AIC3roads2 (viewer ?style=AIC3roads2)
+    surface: [road, road_minor, cobble, cycleway, parking, kerb, marking, rail, island, platform]   # always stamped
+    sides: [footpath, paving]   # sidewalks: stamped within side_px of a surface px (not courtyards / park paths far off)
+    side_px: 8
+    guard_px: 1                 # shrink from non-ground px (buildings, bridges, trees, cars)
+    green: {a_max: -0.03, c_min: 0.04}   # tree green in AIC3 or Z4b: never stamped
+    ai_texture: 0.15            # share of the AI's L detail (vs its local road mean, box texture_r) kept on top of Z4b
+    texture_r: 3
+    seam: [0.45, 0.8]           # alpha of the 1st / 2nd px inside the stamp edge (rest 1.0) -> no pasted look
+    smear: {px: 10, a_min: 0.04, a_lo: 0.02, grow_px: 2, z_a_max: 0.025, z_clear_px: 3, hue: [-40, 75], fill: {r: 2, steps: 8}}   # AI pink/red within px of the stamp:
+                                # Oklab a > a_min (+ grow_px halo with a > a_lo), hue deg in range, Z4b a < z_a_max (non-ground px: none within z_clear_px)
+                                # -> ground: Z4b px; non-ground (AI lane over our trees / walls): filled from the AI px around (box r, steps)
   mockup:                       # --mockup: out/qa/roads_stamp/sheet.png (source | base | strengths), nearest x scale
     px: 300
     scale: 2
