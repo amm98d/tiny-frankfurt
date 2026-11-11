@@ -28,6 +28,7 @@ from __future__ import annotations
 import io
 import json
 import math
+import os
 import shutil
 import sys
 import time
@@ -396,6 +397,9 @@ def main() -> int:
         return run(cfg, args)
     import modal
 
+    st = cfg["districts"][args.district].get("modal_serve_timeout_s")  # #17: tighter hard stop (GPU bill) for small runs
+    if st:
+        os.environ["TF_MODAL_SERVE_TIMEOUT_S"] = str(st)
     from modal_redraw import app, serve
     t0 = time.time()
     with modal.enable_output(), app.run(), modal.Dict.ephemeral() as state:

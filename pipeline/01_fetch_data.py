@@ -163,16 +163,16 @@ def fetch_dop20(session: requests.Session, cfg: dict[str, Any], area: Bbox, forc
 
     item = next(i for i in list_folder(session, fc, fc["dop20_folder"]) if i["fileExtension"].upper() == "ZIP")
     with remote_zip(session, fc, item) as zf:
-        members = {Path(m).name: m for m in zf.namelist()}
+        members = {Path(m).name.lower(): m for m in zf.namelist()}  # some tiles are named DOP20_... in the ZIP
         for n in todo:
             for ext in (".jgw", ".jpg"):  # jpg last: its presence marks the tile done
                 key = n + ext
-                if key not in members:
+                if key.lower() not in members:
                     print(f"  WARN {key} not in DOP20 ZIP (outside Frankfurt?)")
                     break
                 print(f"  extract {key}")
                 tmp = out / f"{key}.part"
-                tmp.write_bytes(zf.read(members[key]))
+                tmp.write_bytes(zf.read(members[key.lower()]))
                 tmp.replace(out / key)
 
 

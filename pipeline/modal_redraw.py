@@ -11,6 +11,7 @@ Skips finished outputs unless --force.
 from __future__ import annotations
 
 import json
+import os
 import time
 from pathlib import Path
 from typing import Any
@@ -129,7 +130,8 @@ def redraw(graph: dict[str, Any], jobs: list[tuple[str, bytes]]) -> dict[str, An
 
 
 @app.function(image=serve_image, gpu=M["gpu"], cpu=M["cpu"], memory=M["memory_mb"], volumes={MODELS: vol},
-              timeout=M["serve_timeout_s"], scaledown_window=M["scaledown_s"])
+              timeout=int(os.environ.get("TF_MODAL_SERVE_TIMEOUT_S") or M["serve_timeout_s"]),  # 05b: district modal_serve_timeout_s
+              scaledown_window=M["scaledown_s"])
 def serve(state: modal.Dict) -> None:
     """#3: headless ComfyUI behind a Modal tunnel, so 05b_ai_redraw.py --modal drives it like the local one
     (same checkerboard / inpaint / checks code). Publishes state["url"]; exits when state["stop"] is set."""

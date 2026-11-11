@@ -426,7 +426,8 @@ viewer:
     AIC3roads5: "AI-C3 + roads v5 (bike lanes on road edges)"   # 17_roads.py --v5 (compare only: ?style=AIC3roads5)
     LORA1: "LoRA v1: raw redraw with the style LoRA"   # #16 05b --lora (compare only: ?style=LORA1)
     LORA1roads5: "LoRA v1 + AIC3 steps + roads v5"   # #16 05c/17_roads --lora (compare only: ?style=LORA1roads5)
-  compare: {AIC3: [AIC3roads, AIC3roads2, AIC3roads3, AIC3roads4, AIC3roads5, LORA1, LORA1roads5]}   # extra styles a port also serves via ?style=X (only if their tiles exist)
+  compare: {AIC3: [AIC3roads, AIC3roads2, AIC3roads3, AIC3roads4, AIC3roads5, LORA1, LORA1roads5],
+            AIC3roads5: [LORA1roads5, Z4b]}   # extra styles a port also serves via ?style=X (only if their tiles exist); #17 lora_test: --styles AIC3roads5
   style_base: {AIC3roads: AIC3, AIC3roads2: AIC3, AIC3roads3: AIC3, AIC3roads4: AIC3, AIC3roads5: AIC3, LORA1: AIC3, LORA1roads5: AIC3}  # overlays (light, towers) made for the base style also show on these
   max_zoom_pixel_ratio: 4        # max zoom = 4 screen px per map px (pixelated, no smoothing)
   min_pixel_ratio: 0.5           # OSD minPixelRatio: a level is drawn once its px are >= this many device px (OSD default);
@@ -462,6 +463,12 @@ districts:
     squares: [x20_y15, x21_y15, x22_y15, x20_y16, x21_y16, x22_y16, x20_y17]
     landmark: [477269, 5550976]
     ai_base: pilot        # 05b: reuse the pilot's AI windows as fixed context, only draw the new area
+  lora_test:              # #17: fair LoRA v1 test on squares it never saw (north of test: Boerse, Eschenheimer Turm,
+                          # Friedberger Tor, Bethmannpark, Anlagenring, Nordend blocks). Row 17's window bottom (~880 px)
+                          # overlaps the test mosaic = training data; compare spots sit above that line.
+    squares: [x21_y17, x22_y17, x21_y18, x22_y18]
+    landmark: [477172, 5551722]                # Eschenheimer Turm
+    modal_serve_timeout_s: 900   # 05b --modal hard stop for this district (L40S ~$2.46/h incl. cpu+mem -> <= $0.62 per run)
 
 # T1 + docs/DATA_SOURCES.md: Hessen open data download.
 fetch:
@@ -1957,6 +1964,23 @@ lora_train:
     screen: [1440, 900]         # default-zoom rows (one per style): whole mosaic fitted to this screen = the home view
     spots: {west_towers: [910, 390], paulskirche_roemer: [3550, 950], mainkai_bike: [4115, 1114],
             alte_bruecke: [4884, 1170], sachsenhausen: [2600, 1430], east_bank: [6240, 780]}   # centres, test mosaic px
+  compare_newarea:               # #17 qa_lora_compare.py --set newarea: fair test on squares the LoRA never saw
+    district: lora_test
+    out: compare_newarea          # out/lora/<out>.png + <out>_look.png
+    styles: [Z4b, AIC3roads5, LORA1roads5]   # AIC3roads5 here = same AIC -> AIC2 -> AIC3 chain without the LoRA
+    labels: {AIC3roads5: "no LoRA (AIC3roads5)", LORA1roads5: "LoRA v1 (LORA1roads5)"}
+    reference: {district: test, style: AIC3roads5}   # current map look; its mosaic = training data (marked red)
+    crop_px: 360
+    zoom: 2
+    screen: [1440, 900]
+    spots: {anlage_towers: [1940, 1760], anlagen_park: [2620, 1400], red_roof_block: [2870, 1130],
+            friedberger_tram: [3600, 880], nordend_blocks: [1130, 880], villa_trees: [400, 300]}   # centres, lora_test px
+    look:                         # <out>_look.png: current map crops (reference) above the two new-area versions
+      styles: [AIC3roads5, LORA1roads5]
+      crop_px: 300
+      zoom: 2
+      ref_spots: {towers_park: [1500, 1150], park: [5400, 420], city_blocks: [3330, 670], residential: [4330, 2170]}   # test px
+      spots: {anlage_towers: [1940, 1760], anlagen_park: [2620, 1400], red_roof_block: [2870, 1130], nordend_blocks: [1130, 880]}
 
 # #14 transit lines overlay (pipeline/14_lines.py -> out/tiles/<d>_ui/lines.json, drawn by web/lines.js, OFF by default).
 # OSM route relations (one cached Overpass query, prefix "lines", same area as the map + margin_m). Colour = OSM colour
