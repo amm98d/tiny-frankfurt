@@ -202,11 +202,11 @@ style:
                 - {r_m: 0.45, z_m: [0.0, 4.2], hex: ["#e6dccb", "#cfc5b4", "#a99f90"]}
                 - {r_m: 0.65, z_m: [4.2, 4.5], hex: ["#e6dccb", "#cfc5b4", "#a99f90"]}
                 - {r_m: 0.3, z_m: [4.5, 6.3], sides: 8, hex: ["#c9a95e", "#a88a4c", "#7d6739"]}   # Justitia (gilded bronze)
-          landmarks:            # colour fixes per OSM building (osm_id = way id | addr {street, housenumber} | name): parts (wall | roof, z range m) -> lit / mid / shade; post_ai: also recoloured on AIC3 (05c stamp_recolour)
+          landmarks:            # colour fixes per OSM building (osm_id = way id or list of ids | addr {street, housenumber} | name): parts (wall | roof, z range m) -> lit / mid / shade; post_ai: also recoloured on AIC3 (05c stamp_recolour)
             - {name: "Paulskirche", parts: [{mat: roof, hex: ["#8fb5a0", "#76998a", "#5b7a70"]}]}   # copper-green dome
             - {name: "Alte Nikolaikirche", parts: [{mat: wall, hex: ["#ad7a6c", "#91645a", "#6f4c47"]},
                 {mat: roof, z_m: [24, 999], hex: ["#7fa596", "#668a7f", "#4f6c65"]}, {mat: roof, z_m: [-999, 24], hex: ["#6a7080", "#565c69", "#444955"]}]}
-            - {osm_id: 48869141, label: "IG Metall Main Forum", post_ai: true, parts: [{mat: wall, hex: ["#8a5a4d", "#6c463d", "#4f3431"]}]}   # Wilhelm-Leuschner-Str. 79, 80 m, no name tag: muted dark red-brown stone (Z grade + google32 made it bright red)
+            - {osm_id: [48869141, 173983431], label: "IG Metall Main Forum", post_ai: true, parts: [{mat: wall, hex: ["#955a4c", "#75463b", "#54322e"]}]}   # Wilhelm-Leuschner-Str. 79 (80 m tower) + its 5-storey base (way 173983431), no name tags: muted brick red-brown stone (Z grade + google32 made it bright red; owner: #8a5a4d too brown)
           signs:                # pixel sign on a pole at osm_layers points; pattern top -> bottom, bottom row on the ground point
             subway: {layer: subway, colours: {B: "#2f5d9a", W: "#eceae2", P: "#4a4f57"},
               pattern: ["BBBBB", "BWBWB", "BWBWB", "BWWWB", "BBBBB", "  P  ", "  P  ", "  P  "]}   # blue U (U-Bahn entrance)

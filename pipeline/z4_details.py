@@ -511,9 +511,10 @@ def monument(c: Ctx, mo: dict[str, Any]) -> None:
 
 
 def landmark_hit(lm: dict[str, Any], tags: dict[str, str], osm_id: int | None) -> bool:
-    """A landmark entry matches an OSM building by `osm_id` (way id), `addr` (addr:* tags) or `name`."""
+    """A landmark entry matches an OSM building by `osm_id` (way id or list), `addr` (addr:* tags) or `name`."""
     if "osm_id" in lm:
-        return osm_id == lm["osm_id"]
+        ids = lm["osm_id"] if isinstance(lm["osm_id"], list) else [lm["osm_id"]]
+        return osm_id in ids
     if "addr" in lm:
         return all(tags.get(f"addr:{k}") == v for k, v in lm["addr"].items())
     return tags.get("name") == lm["name"]
