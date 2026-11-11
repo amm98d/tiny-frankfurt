@@ -1997,6 +1997,7 @@ light:
         streaks: {period_m: 12, width_m: 6, l: 0.2, len: [0.35, 0.9]}, gardens: 1.0, crown: 1.0, lights: true, lights_glow: true,
         dark_lift: {below_l: 0.5, lo: 0.34, b: -0.06}}   # dark_lift: px darker than below_l -> range lo..below_l, bluer by b (black glass reads as blue glass)
     mix: {label: "c + Commerzbank sprite", base: c, skip: ["Commerzbank Tower"], sprites: [commerzbank], lights: true, lights_glow: true}   # c minus the towers in skip (and px under the sprites); web loads only these sprites
+    mix2: {label: "mix + glossy Commerzbank", base: c, skip: ["Commerzbank Tower"], sprites: [commerzbank_mix2], lights: true, lights_glow: true}   # as mix, sprite = tower_sprites.variants.mix2
   golden:                       # variants (?golden=gentle|strong); alpha-blended gold, so it sits on any tower variant
     gentle: {label: "gentle", lit_a: 0.3, rim_a: 0.6, shade_a: 0.14, window_share: 0.02, window_a: 0.75,
              water_a: 0.04, dash_a: 0.6, dash_share: 0.05, twinkle_per_mpx: 140, glass_twinkles: 0,
@@ -2146,6 +2147,15 @@ tower_sprites:
     stone:      {tones: [["#8e939b", "#5d626d"], ["#6b6e78", "#4f5158"], ["#4f5158", "#34363e"]], storey_m: 3.75, band: 0.4}
     glass_ecb:  {tones: [["#8fa3ad", "#5f7684"], ["#5d6f7c", "#465664"], ["#3a4652", "#2a333d"]], storey_m: 4.0, band: 0.14, bay_m: 6.0, mullion: 0.06}
     atrium:     {tones: [["#b9c8cf", "#6e7f8a"], ["#8597a2", "#56646f"], ["#56646f", "#3a4652"]], storey_m: 12.0, band: 0.06, bay_m: 6.0, mullion: 0.12}
+  variants:                     # extra looks of a sprite (same model): layer <key>_<variant>.png in towers.json (?towers=mix2)
+    mix2:                       # Commerzbank gloss touch: as glossy as the towers c around it, same white cores + gardens + mast
+      towers: [commerzbank]
+      outline: {hex: "#11141b"}  # merged over outline: a bit crisper
+      materials:                # merged over materials (per material, keys replaced)
+        office: {tones: [["#e2eef6", "#7f9fb8"], ["#a9c3da", "#5f80a2"], ["#7c95ab", "#56708a"]],   # cool glass instead of grey-white
+                 streak: {bay_m: 7.5, width: 0.5, share: 0.45, len: [0.3, 0.8], h_m: 200, hex: "#f2f8fc", bands: [0, 1], keep_lines: true}}   # light vertical glass streaks (half a bay wide, storey lines stay)
+        core: {tones: [["#fffdf6", "#dfe2e1"], ["#c3c4c7", "#a3a7ae"], ["#7b7f89", "#5d626d"]]}   # brighter whites
+      rim: {px: 2, hex: "#ffffff", mats: [office], bands: [0, 1]}   # glass edge highlight just inside the outline (as rim_px of towers c)
   towers:
     commerzbank:                # 259 m roof, 300 m antenna; triangle with 3 corner cores, 9 sky gardens (4 floors each)
       osm: "Commerzbank Tower"

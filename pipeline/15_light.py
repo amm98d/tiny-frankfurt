@@ -633,6 +633,17 @@ def sprite_sun2(cfg: dict[str, Any], tdir: Path, keys: list[str], s2: dict[str, 
                 lvl.append(i)
     pal.append(hx(cfg["tower_sprites"]["outline"]["hex"]))   # outline: level 3 (alpha = 4th entry, usually 0)
     lvl.append(3)
+    for vc in cfg["tower_sprites"].get("variants", {}).values():   # sprite variants (mix2): their tones, streak + rim (lit), outline
+        for m in vc.get("materials", {}).values():
+            for i, tones in enumerate(m.get("tones", [])):
+                pal += [hx(h) for h in tones]
+                lvl += [i] * len(tones)
+            if m.get("streak"):
+                pal.append(hx(m["streak"]["hex"])); lvl.append(0)
+        if vc.get("rim"):
+            pal.append(hx(vc["rim"]["hex"])); lvl.append(0)
+        if vc.get("outline"):
+            pal.append(hx(vc["outline"]["hex"])); lvl.append(3)
     pal_a, lvl_a = np.array(pal, np.float32), np.array(lvl)
     sp = su["sprite"]
     out: dict[str, Any] = {}
@@ -687,7 +698,8 @@ def main() -> int:
     out_dir = tiles / f"{args.district}_light"
     life_dir = tiles / f"{args.district}_life"
     poi_f = tiles / f"{args.district}_ui" / "poi.json"
-    key = hashlib.sha1(json.dumps([lc, origin, size, squares, cfg["seed"], cfg["tower_sprites"]["materials"]], sort_keys=True).encode()).hexdigest()[:12]
+    key = hashlib.sha1(json.dumps([lc, origin, size, squares, cfg["seed"], cfg["tower_sprites"]["materials"],
+                                 cfg["tower_sprites"].get("variants")], sort_keys=True).encode()).hexdigest()[:12]
     out_json = out_dir / "light.json"
     srcs = [Path(__file__), meta_f, life_dir / "life.json", poi_f, tiles / f"{args.district}_towers" / "towers.json",
             *(path(cfg, "render") / f"{s}.exr" for s in squares)]

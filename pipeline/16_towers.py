@@ -474,7 +474,10 @@ def raster(mesh: Mesh, cam: Cam, cfg: dict[str, Any], ts: dict[str, Any], seed: 
             bay = np.floor(uu / st["bay_m"]).astype(np.int64) + pt[sel].astype(np.int64) * 104729
             ln = st["len"][0] + (st["len"][1] - st["len"][0]) * h01(bay, seed + 3)
             z0 = h01(bay, seed + 4) * (1 - ln) * st["h_m"]
-            on = (h01(bay, seed + 5) < st["share"]) & (vv >= z0) & (vv < z0 + ln * st["h_m"]) & (band[sel] < 2)
+            on = (h01(bay, seed + 5) < st["share"]) & (vv >= z0) & (vv < z0 + ln * st["h_m"]) & np.isin(band[sel], st.get("bands", [0, 1]))
+            on &= frac(uu / st["bay_m"]) < st.get("width", 1.0)   # streak = this share of the bay
+            if st.get("keep_lines"):
+                on &= ~line
             col[on] = hx(st["hex"])
         rgb[sel] = col
     # outlines: silhouette (outline.px thick) + creases (part change, normal turn, depth jump)
@@ -502,6 +505,11 @@ def raster(mesh: Mesh, cam: Cam, cfg: dict[str, Any], ts: dict[str, Any], seed: 
         crease[a] |= diff & far
         crease[bsl] |= diff & ~far
     line_px = (sil | crease)[ys, xs]
+    if ts.get("rim"):   # variants: sunlit edge highlight just inside the outline / creases
+        rc = ts["rim"]
+        near = light.morph(sil | crease, rc["px"], True)[ys, xs] & ~line_px
+        rmat = np.isin(mt, [mesh.mats.index(m) for m in rc["mats"] if m in mesh.mats])
+        rgb[near & rmat & np.isin(band, rc["bands"])] = hx(rc["hex"])
     rgb[line_px] = hx(oc["hex"])
     img = np.zeros((H, W, 4), np.uint8)
     img[ys, xs, :3] = rgb
@@ -604,6 +612,12 @@ def place(sp: dict[str, Any], F: np.ndarray, A: dict[str, np.ndarray], cam: Cam,
     return Image.fromarray(out, "RGBA"), [bx0, by0, bx1, by1], stats
 
 
+def variant_ts(ts: dict[str, Any], vc: dict[str, Any]) -> dict[str, Any]:
+    """tower_sprites with a variant's outline / materials merged over (per material, keys replaced) + its rim."""
+    mats = {k: {**m, **vc.get("materials", {}).get(k, {})} for k, m in ts["materials"].items()}
+    return {**ts, "outline": {**ts["outline"], **vc.get("outline", {})}, "materials": mats, "rim": vc.get("rim")}
+
+
 # --- main -----------------------------------------------------------------------------------------------------------
 def main() -> int:
     ap = base_args(__doc__.splitlines()[0])
@@ -635,9 +649,11 @@ def main() -> int:
         qa.mkdir(parents=True, exist_ok=True)
     data: dict[str, Any] = {"v": 1, "key": key, "district": args.district, "style": ts["style"], "size": size,
                             "layers": [], "lights": [], "light": ts["lights"], "towers": []}
+    built: dict[str, tuple[np.ndarray, Mesh]] = {}
     for name, tc in ts["towers"].items():
         F = osm_footprint(cfg, tc["osm"], ts["osm_files"])
         mesh = BUILDERS[tc["kind"]](F, tc, ts["step_m"], back)
+        built[name] = (F, mesh)
         sp = raster(mesh, cam, cfg, ts, cfg["seed"])
         x0, y0, x1, y1 = sp["box"]
         on_map = x1 > 0 and y1 > 0 and x0 < size[0] and y0 < size[1]
@@ -661,6 +677,25 @@ def main() -> int:
             lay = Image.new("RGBA", base.size)
             lay.paste(im, (box[0] - cb[0], box[1] - cb[1]))
             Image.alpha_composite(base, lay).convert("RGB").save(qa / f"{name}_new.png")
+    for vname, vc in ts.get("variants", {}).items():   # same model, other look: <key>_<variant>.png (no own lights)
+        tsv = variant_ts(ts, vc)
+        for name in vc["towers"]:
+            F, mesh = built[name]
+            sp = raster(mesh, cam, cfg, tsv, cfg["seed"])
+            if not next(t["on_map"] for t in data["towers"] if t["key"] == name):
+                continue
+            im, box, st = place(sp, F, A, cam, mos, tsv)
+            print(f"  {name}_{vname}: {st}")
+            im.save(out_dir / f"{name}_{vname}.png", optimize=True)
+            data["layers"].append({"file": f"{name}_{vname}.png", "box": box, "variant": vname})
+            if args.qa:
+                Image.fromarray(sp["img"], "RGBA").save(qa / f"{name}_{vname}_sprite.png")
+                m = ts["qa_margin_px"]
+                cb = [max(0, box[0] - m), max(0, box[1] - m), min(size[0], box[2] + m), min(size[1], box[3] + m)]
+                base = Image.fromarray(mos[cb[1]:cb[3], cb[0]:cb[2]]).convert("RGBA")
+                lay = Image.new("RGBA", base.size)
+                lay.paste(im, (box[0] - cb[0], box[1] - cb[1]))
+                Image.alpha_composite(base, lay).convert("RGB").save(qa / f"{name}_{vname}_new.png")
     out_json.write_text(json.dumps(data, separators=(",", ":"), ensure_ascii=False), "utf-8")
     tot = sum(p.stat().st_size for p in out_dir.iterdir())
     print(f"  wrote {out_dir} ({tot / 1024:.0f} KB), {len(data['layers'])} towers on the map")

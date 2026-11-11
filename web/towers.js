@@ -21,7 +21,8 @@ window.TinyTowers = (() => {
 
   async function init(data, viewer, o) {
     // o.only = sprite keys to show (?towers=mix: just the Commerzbank); their mast lights = the lights inside their boxes
-    const keep = data.layers.filter(L => !o.only || o.only.includes(L.file.replace(/\.png$/, "")));
+    // (?towers=sprite: all base sprites, no variant looks like commerzbank_mix2)
+    const keep = data.layers.filter(L => o.only ? o.only.includes(L.file.replace(/\.png$/, "")) : !L.variant);
     const layers = await Promise.all(keep.map(async L => ({ ...L, lv: mips(await load(`${o.base}/${L.file}${o.q}`)) })));
     const P = OpenSeadragon.Point, W = data.size[0];
     const post = (g, ti, pd) => {
