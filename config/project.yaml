@@ -202,18 +202,19 @@ style:
                 - {r_m: 0.45, z_m: [0.0, 4.2], hex: ["#e6dccb", "#cfc5b4", "#a99f90"]}
                 - {r_m: 0.65, z_m: [4.2, 4.5], hex: ["#e6dccb", "#cfc5b4", "#a99f90"]}
                 - {r_m: 0.3, z_m: [4.5, 6.3], sides: 8, hex: ["#c9a95e", "#a88a4c", "#7d6739"]}   # Justitia (gilded bronze)
-          landmarks:            # colour fixes per OSM building name: parts (wall | roof, z range m) -> lit / mid / shade
+          landmarks:            # colour fixes per OSM building (osm_id = way id | addr {street, housenumber} | name): parts (wall | roof, z range m) -> lit / mid / shade; post_ai: also recoloured on AIC3 (05c stamp_recolour)
             - {name: "Paulskirche", parts: [{mat: roof, hex: ["#8fb5a0", "#76998a", "#5b7a70"]}]}   # copper-green dome
             - {name: "Alte Nikolaikirche", parts: [{mat: wall, hex: ["#ad7a6c", "#91645a", "#6f4c47"]},
                 {mat: roof, z_m: [24, 999], hex: ["#7fa596", "#668a7f", "#4f6c65"]}, {mat: roof, z_m: [-999, 24], hex: ["#6a7080", "#565c69", "#444955"]}]}
+            - {osm_id: 48869141, label: "IG Metall Main Forum", post_ai: true, parts: [{mat: wall, hex: ["#8a5a4d", "#6c463d", "#4f3431"]}]}   # Wilhelm-Leuschner-Str. 79, 80 m, no name tag: muted dark red-brown stone (Z grade + google32 made it bright red)
           signs:                # pixel sign on a pole at osm_layers points; pattern top -> bottom, bottom row on the ground point
             subway: {layer: subway, colours: {B: "#2f5d9a", W: "#eceae2", P: "#4a4f57"},
               pattern: ["BBBBB", "BWBWB", "BWBWB", "BWWWB", "BBBBB", "  P  ", "  P  ", "  P  "]}   # blue U (U-Bahn entrance)
             stops: {layer: stops, colours: {Y: "#e2c24a", G: "#3f7a4c", P: "#4a4f57"},
               pattern: ["GYG", "GGG", "GYG", " P ", " P ", " P ", " P "]}   # green H on yellow (Haltestelle)
-          order: [ballast, road_red, bike, kerb, rail, marking, pier, fountain_rim, bridges, towers, street, roofobj, landmarks, piers, monuments, truss, cables, locks, lamps, sprites, subway, stops]
+          order: [ballast, road_red, bike, kerb, rail, marking, pier, fountain_rim, bridges, towers, street, roofobj, landmarks, landmarks_post, piers, monuments, truss, cables, locks, lamps, sprites, subway, stops]
           pre: [ballast, road_red, bike, kerb, rail, marking, pier, fountain_rim, bridges, towers, street, roofobj, landmarks, piers, monuments, truss, cables]
-          stamp: [marking, rail, bike, piers, street, lamps, sprites, subway, stops, locks, truss, cables, monuments]   # after the AI: it drops thin lines, the river pass paints over piers, parasols turn to blobs
+          stamp: [landmarks_post, marking, rail, bike, piers, street, lamps, sprites, subway, stops, locks, truss, cables, monuments]   # after the AI: it drops thin lines, the river pass paints over piers, parasols turn to blobs
     Z2:                         # T59: Z's real Google look on OUR clean structure (pipeline/google_clean.py, called from stylize)
       <<: *style_b
       label: "Z2: Google look, clean edges"
@@ -418,10 +419,10 @@ viewer:
     AIC2: "AI-C2: AI-C, a bit more vivid"
     AIC3: "AI-C3: AIC2 + Z4b water"
     AIC3old: "AI-C3 before #3 details"   # frozen copy of the pre-#3 AIC3 tiles (no port, compare only)
-  max_zoom_pixel_ratio: 4        # max zoom = 4 screen px per map px (pixelated, no smoothing)
     AIC3roads: "AI-C3 + post-AI road stamps"   # 17_roads.py (compare only: ?style=AIC3roads on the AIC3 port)
   compare: {AIC3: [AIC3roads]}   # extra styles a port also serves via ?style=X (only if their tiles exist)
   style_base: {AIC3roads: AIC3}  # overlays (light, towers) made for the base style also show on these
+  max_zoom_pixel_ratio: 4        # max zoom = 4 screen px per map px (pixelated, no smoothing)
   min_pixel_ratio: 0.5           # OSD minPixelRatio: a level is drawn once its px are >= this many device px (OSD default);
                                  # the loader's first-view tile prefetch uses the same rule
   # #6 gestures (web/index.html, OpenSeadragon 6.1.1 + own wheel/pinch/keys): Google-Maps-like.
@@ -1284,6 +1285,7 @@ ai_recolour:
               extra_r: 12,
               preview_base: [AIC2], preview_spots: {bridge: [2780, 930], park_river: [900, 1300], east: [3900, 850]}}
   stamp_green: {a_max: -0.03, c_min: 0.04}   # #3: ground stamps (alpha 128) skip px this green (Oklab a, chroma) = trees
+  stamp_recolour: {alpha: 64, k_l: 1.0, detail: [-0.25, 0.06], k_ab: 0.3, ab_max: 0.02}   # stamp px with this alpha (landmarks post_ai) = recolour: stamp colour, Oklab L + k_l x (AIC3 L - median L of that stamp colour) clamped to detail, a/b + k_ab x detail (+-ab_max)
   preview_px: 300
   preview_scale: 2              # nearest upscale
   preview_spots: {oldtown: [1650, 400], river: [2650, 950], south: [3200, 1700], park_river: [900, 1300]}

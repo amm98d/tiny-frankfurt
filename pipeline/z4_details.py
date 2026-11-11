@@ -6,9 +6,10 @@ Audit lesson (#1): Qwen only redraws what it sees, and everything thin dies in Z
       landing piers, fountain rims), red cycle-lane strips (OSM cycleway[:side]=lane) + Google red on roads -> road
       grey, B's 3D street objects (cars, shelters, ad columns, parasols, boats) + rooftop objects, bridge stone
       (B's LoD2 piers, no windows), small 3D models (bridge piers, Eiserner Steg truss, Justitia column),
-      landmark colours (Paulskirche copper dome, Nikolaikirche sandstone + copper spire).
+      landmark colours (Paulskirche copper dome, Nikolaikirche sandstone + copper spire, IG Metall tower stone).
   stamp (after AIC3, 05c `stamp`): tiny things the AI would mush: lamps, benches / bins / bollards (B sprites),
-      U-Bahn signs, stop signs, love locks, and (config) the truss + Justitia again.
+      U-Bahn signs, stop signs, love locks, and (config) the truss + Justitia again; landmarks with post_ai as a
+      recolour (alpha ai_recolour.stamp_recolour.alpha: colour from here, AIC3 lightness detail kept).
 B's colours are snapped to Z's drawn palette (+ a few extra hexes) -> Z4b's muted Frankfurt colours.
 Every item only depends on world coords + our render passes -> identical pixels in every square (seam-safe).
 Stamps: out/styled/<stamp_style>/<id>.png RGBA, alpha 255 = upright object, 128 = ground mark (05c skips it where
@@ -509,15 +510,27 @@ def monument(c: Ctx, mo: dict[str, Any]) -> None:
     c.items.append(("monuments", ys, xs, outline_solid(ys, xs, col, c.shape, c.d["outline_darken"]), UP))
 
 
+def landmark_hit(lm: dict[str, Any], tags: dict[str, str], osm_id: int | None) -> bool:
+    """A landmark entry matches an OSM building by `osm_id` (way id), `addr` (addr:* tags) or `name`."""
+    if "osm_id" in lm:
+        return osm_id == lm["osm_id"]
+    if "addr" in lm:
+        return all(tags.get(f"addr:{k}") == v for k, v in lm["addr"].items())
+    return tags.get("name") == lm["name"]
+
+
 def landmarks(c: Ctx) -> None:
-    """Colour fixes per OSM building (name): parts wall / roof, optional z range, lit/mid/shade hexes."""
+    """Colour fixes per OSM building (osm_id / addr / name): parts wall / roof, optional z range, lit/mid/shade hexes.
+    post_ai: the same pixels also go into the stamp layer as a recolour (05c: colour from here, AI lightness kept)."""
     W = c.wpos()
+    recol = c.cfg["ai_recolour"]["stamp_recolour"]["alpha"]
     for lm in c.d["landmarks"]:
+        label = lm.get("label", lm.get("name", lm.get("osm_id")))
         polys = [Polygon(w.xy).buffer(lm.get("grow_m", 1.0)) for w in c.bld.ways
-                 if w.closed and w.tags.get("name") == lm["name"]]
-        polys += [g.buffer(lm.get("grow_m", 1.0)) for t, g in c.bld.areas if t.get("name") == lm["name"]]
+                 if w.closed and landmark_hit(lm, w.tags, w.id)]
+        polys += [g.buffer(lm.get("grow_m", 1.0)) for t, g in c.bld.areas if landmark_hit(lm, t, None)]
         if not polys:
-            print(f"  landmark {lm['name']}: not in OSM buildings")
+            print(f"  landmark {label}: not in OSM buildings")
             continue
         g = shapely.union_all(polys)
         for part in lm["parts"]:
@@ -529,7 +542,10 @@ def landmarks(c: Ctx) -> None:
             ins = shapely.contains_xy(g, W[ys, xs, 0], W[ys, xs, 1])
             mm = np.zeros(c.shape, bool)
             mm[ys[ins], xs[ins]] = True
-            c.add("landmarks", mm, c.tone(hexes(part["hex"]), mm), UP)
+            rgb = c.tone(hexes(part["hex"]), mm)
+            c.add("landmarks", mm, rgb, UP)
+            if lm.get("post_ai"):
+                c.add("landmarks_post", mm, rgb, recol)
 
 
 def signs(c: Ctx, lay: dict[str, Any]) -> None:

@@ -18,7 +18,8 @@ Method (config ai_recolour), all in Oklab:
   bank anti-aliasing stays clean; AI's white rims next to Z4b water (bridges) are painted as water too.
 - variants with `stamp` (#3): tiny crisp details from z4_details (lamps, benches, U-Bahn / stop signs, love locks,
   truss ...) put on top: out/mosaic/<district>_<stamp>.png RGBA; alpha 255 always, 128 (ground marks) not where the
-  result shows tree green (ai_recolour.stamp_green).
+  result shows tree green (ai_recolour.stamp_green). Alpha ai_recolour.stamp_recolour.alpha (landmarks with post_ai, e.g.
+  the IG Metall tower) = recolour: stamp colour + AI lightness detail, so a landmark gets its real colour without a new AI run.
 """
 from __future__ import annotations
 
@@ -129,13 +130,27 @@ def src_water(out: np.ndarray, ai: np.ndarray, wa: np.ndarray, src: np.ndarray, 
     return o * (1 - h) + (zrgb + ripple) * h
 
 
-def stamp(out: np.ndarray, st: np.ndarray, g: dict[str, float]) -> np.ndarray:
-    """RGBA stamp mosaic on top of a uint8 RGB image (see module doc)."""
+def stamp(out: np.ndarray, st: np.ndarray, g: dict[str, float], rc: dict[str, Any]) -> np.ndarray:
+    """RGBA stamp mosaic on top of a uint8 RGB image (see module doc). Alpha rc.alpha = recolour (landmarks post_ai):
+    the stamp colour, plus the image's lightness detail around each stamp colour's median (clamped), first."""
     a = st[..., 3]
+    out = out.copy()
+    r = a == rc["alpha"]
+    if r.any():
+        lo, sr = oklab(out[r]), oklab(st[..., :3][r])
+        _, inv = np.unique(st[..., :3][r], axis=0, return_inverse=True)
+        inv = inv.ravel()
+        res = sr.copy()
+        for k in range(int(inv.max()) + 1):
+            j = inv == k
+            dl = rc["k_l"] * (lo[j, 0] - np.median(lo[j, 0]))
+            res[j, 0] += np.clip(dl, rc["detail"][0], rc["detail"][1])
+            dab = rc["k_ab"] * (lo[j, 1:] - np.median(lo[j, 1:], axis=0))
+            res[j, 1:] += np.clip(dab, -rc["ab_max"], rc["ab_max"])
+        out[r] = to_rgb(res)
     lab = oklab(out)
     green = (lab[..., 1] < g["a_max"]) & (np.hypot(lab[..., 1], lab[..., 2]) > g["c_min"])
-    m = (a == 255) | ((a > 0) & (a < 255) & ~green)
-    out = out.copy()
+    m = (a == 255) | ((a > 0) & (a < 255) & (a != rc["alpha"]) & ~green)
     out[m] = st[..., :3][m]
     return out
 
@@ -229,7 +244,7 @@ def main() -> int:
             if not sp.exists():
                 print(f"missing {sp}: run z4_details.py --district {d}")
                 return 1
-            out = stamp(out, np.asarray(Image.open(sp).convert("RGBA")), r["stamp_green"])
+            out = stamp(out, np.asarray(Image.open(sp).convert("RGBA")), r["stamp_green"], r["stamp_recolour"])
         ims.append((k, out))
         if k not in todo:
             continue

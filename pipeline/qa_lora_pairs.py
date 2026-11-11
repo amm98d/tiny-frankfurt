@@ -8,7 +8,9 @@ No training, no Modal, no network. Reads only what 05b / 05c left on disk:
 Per pair: metrics (OSM water share as in 05b, flat share, AI detail vs input, input edge recall in the target), a score 0-100
 and flags (thresholds lora.flags); manual tags/notes from lora.notes ("tags; weak: why" = flag by eye).
 Writes out/lora/pairs_<set>/{input,target}_NNN.png + caption_NNN.txt + pairs.json, out/lora/review_<set>_K.png
-(numbered rows input | target) and out/lora/review_<set>.html. Skips existing pair PNGs unless --force.
+(numbered rows input | target) and out/lora/review_<set>.html. Skips existing pair PNGs unless --force or older than
+the source / target mosaic. Landmark recolours done after the AI (stamp alpha ai_recolour.stamp_recolour.alpha) are taken
+from the source mosaic into the 05b input, so input and target agree.
 """
 from __future__ import annotations
 
@@ -200,15 +202,32 @@ def main() -> int:
             cache[name] = np.asarray(Image.open(mos / f"{name}.tif").convert("RGB"))
         return cache[name]
 
+    def post_ai(d: str, x0: int, y0: int, n: int) -> np.ndarray | None:
+        """Mask of the stamp mosaic's recolour px (ai_recolour.stamp_recolour.alpha) in this crop, None if none."""
+        stamp = cfg["style"]["variants"][am["source_style"]].get("z4", {}).get("details", {}).get("stamp_style")
+        f = mos / f"{d}_{stamp}.png"
+        if not stamp or not f.exists():
+            return None
+        key = f"{d}_{stamp}"
+        if key not in cache:
+            cache[key] = np.asarray(Image.open(f).convert("RGBA"))[..., 3] == cfg["ai_recolour"]["stamp_recolour"]["alpha"]
+        m = crop(cache[key][..., None], x0, y0, n)[..., 0]
+        return m if m.any() else None
+
     prompts = cfg["ai_redraw"]
     pairs = []
     for i, c in enumerate(candidates(cfg, args.district), 1):
         d = c["district"]
         tgt = crop(mosaic(f"{d}_{lc['target_style']}"), c["x0"], c["y0"], n)
+        src_tif, tgt_tif = mos / f"{d}_{am['source_style']}.tif", mos / f"{d}_{lc['target_style']}.tif"
         if c["input_from"].endswith(".png"):
             inp = np.asarray(Image.open(c["input_from"]).convert("RGB"))
+            post = post_ai(d, c["x0"] - sx, c["y0"] - sy, n)   # landmark recolours done after the AI (05c): source px there
+            if post is not None:
+                inp = np.where(post[..., None], crop(mosaic(f"{d}_{am['source_style']}"), c["x0"] - sx, c["y0"] - sy, n), inp)
         else:
             inp = crop(mosaic(f"{d}_{am['source_style']}"), c["x0"] - sx, c["y0"] - sy, n)
+        newest = max(src_tif.stat().st_mtime, tgt_tif.stat().st_mtime)
         m = metrics(inp, tgt, c["water"], lc["metrics"])
         s, flags = score(m, lc["flags"])
         note = lc["notes"].get(c["source"], "")
@@ -226,10 +245,10 @@ def main() -> int:
              "score": s, "flags": flags, "metrics": m}
         for key, a in (("input", inp), ("target", tgt)):
             fp = od / p[key]
-            if args.force or not fp.exists():
+            if args.force or not fp.exists() or fp.stat().st_mtime < newest:
                 Image.fromarray(a).save(fp)
             tp = od / "thumbs" / f"{p[key][:-4]}.jpg"
-            if args.force or not tp.exists():
+            if args.force or not tp.exists() or tp.stat().st_mtime < newest:
                 Image.fromarray(a).resize((lc["sheet"]["thumb_px"],) * 2, Image.LANCZOS).save(tp, quality=85)
         (od / p["caption_file"]).write_text(p["caption"] + "\n", "utf-8")
         pairs.append(p)
