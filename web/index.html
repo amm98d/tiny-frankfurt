@@ -772,7 +772,9 @@ addEventListener("DOMContentLoaded", async () => {
   if (lifeWant) lifeSync();
   // #26 ?sunset=1 (implies ?towers=mix): living sun2 (web/sunset.js): real time + "sunset" toggle (plays 60 s, holds at
   // dusk; tap again = back). Mast lights wait for it (TF.towerLights: dusk / night only). ?now=HH:MM | s-30 = test clock.
-  const sunsetOn = params.get("sunset") === "1", tv = params.get("towers") || (sunsetOn ? "mix" : null);
+  // towers=mix is the default look (owner 2026-11-11); ?towers=none = old towers. Mast lights only with sunset (dusk/night).
+  const sunsetOn = params.get("sunset") === "1", tvp = params.get("towers"), tv = tvp === "none" ? null : (tvp || "mix");
+  if (!sunsetOn) TF.towerLights = () => false;
   if (sunsetOn) {
     TF.towerLights = () => false;   // no blink in daylight while sunset.js loads
     const btn = $id("sunsetBtn"); let want = false, ss = null, busy = false;
