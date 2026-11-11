@@ -174,7 +174,9 @@ def main() -> int:
     d = args.district
     b_tif, s_tif = mos / f"{d}_{rs['base_style']}.tif", mos / f"{d}_{rs['source_style']}.tif"
     o_tif = mos / f"{d}_{rs['out_style']}.tif"
-    if not args.mockup and o_tif.exists() and not args.force and o_tif.stat().st_mtime > max(
+    o_meta = mos / f"{d}_{rs['out_style']}.json"
+    same = o_meta.exists() and json.loads(o_meta.read_text("utf-8")).get("settings") == rs["strengths"][rs["use"]]
+    if not args.mockup and same and o_tif.exists() and not args.force and o_tif.stat().st_mtime > max(
             b_tif.stat().st_mtime, s_tif.stat().st_mtime):
         print("skip (up to date)")
         return 0
@@ -199,7 +201,8 @@ def main() -> int:
     tmp.replace(o_tif)
     meta = json.loads((mos / f"{d}_{rs['base_style']}.json").read_text("utf-8"))
     (mos / f"{d}_{rs['out_style']}.json").write_text(json.dumps(
-        {**meta, "style": rs["out_style"], "source": [rs["base_style"], rs["source_style"]], "strength": rs["use"]},
+        {**meta, "style": rs["out_style"], "source": [rs["base_style"], rs["source_style"]], "strength": rs["use"],
+         "settings": rs["strengths"][rs["use"]]},
         indent=1), "utf-8")
     print(f"{o_tif.name}: {w}x{h} ({rs['use']})")
     return 0
