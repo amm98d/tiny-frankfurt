@@ -5,5 +5,6 @@ Roll back: Cloudflare dashboard → Pages → tinyfrankfurt → Deployments → 
 
 | # | Date | Deploy ID | Commit | What |
 |---|---|---|---|---|
+| 3 | 2026-11-11 17:08 | 2674b924 | f6b3aba | Roads v5 (cleaner roads, continuous OSM bike lanes, red smears removed, greener island trees); IG Metall tower drawn like the real one (terracotta, window grid, glass side, logo) |
 | 2 | 2026-11-11 08:17 | 9cfb06f8 | c45262d | Round 2 UI (#18): new controls (life/lines/labels toggles, dice, +/−/recenter), click-anchored cards + phone sheet, red hover + tap flash; tram + bus lines with tooltips; faster life loading; new towers (glossy Commerzbank sprite, towers C look) |
 | 1 | 2026-11-03 02:19 | b7c12b3e | 23dfc24 | Launch on tinyfrankfurt.de (#8) |
