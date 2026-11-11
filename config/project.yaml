@@ -421,9 +421,10 @@ viewer:
     AIC3old: "AI-C3 before #3 details"   # frozen copy of the pre-#3 AIC3 tiles (no port, compare only)
     AIC3roads: "AI-C3 + post-AI road stamps"   # 17_roads.py (compare only: ?style=AIC3roads on the AIC3 port)
     AIC3roads2: "AI-C3 + bold Z4b roads (v2)"   # 17_roads.py --v2 (compare only: ?style=AIC3roads2 on the AIC3 port)
-    AIC3roads3: "AI-C3 + roads v3 (bike strips, flat river, crisp trees)"   # 17_roads.py --v3 (compare only: ?style=AIC3roads3)
-  compare: {AIC3: [AIC3roads, AIC3roads2, AIC3roads3]}   # extra styles a port also serves via ?style=X (only if their tiles exist)
-  style_base: {AIC3roads: AIC3, AIC3roads2: AIC3, AIC3roads3: AIC3}  # overlays (light, towers) made for the base style also show on these
+    AIC3roads3: "AI-C3 + roads v3 (bike strips, crisp trees)"   # 17_roads.py --v3 (compare only: ?style=AIC3roads3)
+    AIC3roads4: "AI-C3 + roads v4 (OSM bike lanes)"   # 17_roads.py --v4 (compare only: ?style=AIC3roads4)
+  compare: {AIC3: [AIC3roads, AIC3roads2, AIC3roads3, AIC3roads4]}   # extra styles a port also serves via ?style=X (only if their tiles exist)
+  style_base: {AIC3roads: AIC3, AIC3roads2: AIC3, AIC3roads3: AIC3, AIC3roads4: AIC3}  # overlays (light, towers) made for the base style also show on these
   max_zoom_pixel_ratio: 4        # max zoom = 4 screen px per map px (pixelated, no smoothing)
   min_pixel_ratio: 0.5           # OSD minPixelRatio: a level is drawn once its px are >= this many device px (OSD default);
                                  # the loader's first-view tile prefetch uses the same rule
@@ -2322,6 +2323,36 @@ roads_stamp:
       px: 340
       scale: 2
       spots: {alte_bruecke: [4860, 1000], island: [4500, 1120], bank_pair26: [1474, 2254], junction: [550, 2250], bike_lane: [4400, 50]}
+  v4:                           # --v4 (owner: bike lanes change a city's look; v3 strips patchy): v3 + OUR bike lanes from OSM, post-AI
+    out_style: AIC3roads4       # out/tiles/<d>_AIC3roads4 (viewer ?style=AIC3roads4)
+    keep_z4b_strips: false      # false: v3 keeps / paints no Z4b red strip (all lane / deck red removed), only the OSM lanes below
+    mask_file: bikemask         # cached lane mask out/mosaic/<d>_<this>.png (bit 1 = lane, bit 2 = shade)
+    osm:                        # which ways get a strip (bridge ways: also on bridge-deck px, v3.deck)
+      lane_values: [lane, opposite_lane]      # cycleway / :both / :left / :right -> painted lane at the carriageway edge
+      track_values: [track, opposite_track]   # -> strip just outside the carriageway
+      path_highways: [cycleway]               # whole path along its centreline
+      designated_highways: [path, footway]    # ... these too when bicycle=designated
+      lane_m: 1.6               # default widths (OSM width tags win, capped at max_width_m)
+      track_m: 1.8
+      path_m: 2.0
+      crossing_m: 1.4           # path pieces across a road (cycleway / footway = crossing, or a crossing tag): drawn this wide
+      max_width_m: 2.5
+      split_directions: true    # width:lanes:forward / :backward both tagged: way line = direction divider (right = forward)
+      exaggerate: 1.4           # drawn width x this (lanes keep their outer edge at the kerb; Z4b's good strips were ~2.5-3 m)
+      kerb_gap_m: 0.3           # lane outer edge this far inside the carriageway edge
+      track_gap_m: 0.4          # track inner edge this far outside it
+      skip: {tunnel: ["yes", "building_passage", "culvert"], indoor: ["yes"], covered: ["yes"]}   # + layer < 0
+    shade_t: 0.33               # render light share below this = shade colour
+    colour:                     # [lit, shade]; Z4b's good Alte Bruecke strip = #f15555 with a ~#b85e5d edge (review pair 33)
+      fill: ["#f15555", "#c4474a"]
+      edge: ["#b84f50", "#8f3f42"]
+    edge_px: 1                  # darker edge: lane px within this of other visible ground / deck (not of occluders)
+    green: {a_max: -0.03, c_min: 0.04}   # v3 px this green (AI tree over the lane) stay
+    mockup:                     # --mockup --v4: out/qa/roads_stamp/sheet_v4.png (Z4b | v3 | v4)
+      px: 260
+      scale: 3
+      spots: {alte_bruecke: [4884, 1170], east: [6240, 780], west_ring: [910, 390], sachsenhausen: [2600, 1430]}
+      default_zoom: {scale: 0.22, enlarge: 2, crop: [880, 140, 380, 240]}   # whole-map scale, crop (x, y, w, h in the small image)
   mockup:                       # --mockup: out/qa/roads_stamp/sheet.png (source | base | strengths), nearest x scale
     px: 300
     scale: 2

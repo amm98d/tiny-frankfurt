@@ -27,6 +27,15 @@ Writes out/mosaic/<d>_<v2.out_style>.tif; --mockup --v2: out/qa/roads_stamp/shee
     grey lifted to tree green (chroma floor, hue clamped); blended by a soft weight. (A detail-vs-Z4b test was tried:
     it flags the AI's crisp flat-shaded crowns, not the smudges.)
 Writes out/mosaic/<d>_<v3.out_style>.tif; --mockup --v3: out/qa/roads_stamp/sheet_v3_crops.png (Z4b | AIC3 | v2 | v3).
+
+--v4 (config roads_stamp.v4, owner: bike lanes matter most; v3 strips were patchy): v3 (Z4b strips off unless
+  keep_z4b_strips), then OUR bike lanes straight from OSM, post-AI, as continuous crisp red strips: painted lanes
+  (cycleway[:side]=lane) at the carriageway edge, tracks just outside it, highway=cycleway + bicycle=designated paths
+  along their centreline (bridges included). A mosaic px gets lane red where its visible render surface (world xy from
+  the depth pass) lies inside a lane polygon: ground px for every lane, bridge-deck px only for lanes of bridge ways ->
+  buildings, trees, bridges in front and cars (street objects) hide it for free. Lit / shade colour from the light
+  pass, a darker edge where the lane meets other visible ground. Cached mask out/mosaic/<d>_<v4.mask_file>.png.
+  Writes out/mosaic/<d>_<v4.out_style>.tif; --mockup --v4: out/qa/roads_stamp/sheet_v4.png (Z4b | v3 | v4).
 """
 from __future__ import annotations
 
@@ -41,8 +50,8 @@ from shapely.geometry import LineString, Polygon
 from PIL import Image, ImageDraw
 
 from common import base_args, load_config, path, resolve_squares
-from osm_ground import find_osm, load_osm
-from shader_style import GROUND, TREE, hex_rgb, load_passes, osm_ground_ids, world_pos
+from osm_ground import find_osm, load_osm, parse_m, road_width
+from shader_style import GROUND, TREE, hex_rgb, light_levels, load_passes, osm_ground_ids, world_pos
 
 Image.MAX_IMAGE_PIXELS = None
 NONE = 255
@@ -332,8 +341,9 @@ def lap(L: np.ndarray) -> np.ndarray:
 
 
 def compose_v3(v2: np.ndarray, src: np.ndarray, cls: np.ndarray, tree: np.ndarray, deck: np.ndarray,
-               cfg: dict[str, Any]) -> tuple[np.ndarray, dict[str, np.ndarray]]:
-    """v3 on top of the v2 image (see module doc). Returns (image, debug masks)."""
+               cfg: dict[str, Any], z_strips: bool = True) -> tuple[np.ndarray, dict[str, np.ndarray]]:
+    """v3 on top of the v2 image (see module doc). Returns (image, debug masks). z_strips False (v4): no Z4b strip
+    is kept or painted, every red on lanes / decks goes (the OSM lanes are drawn afterwards)."""
     v = cfg["roads_stamp"]["v3"]
     names = list(cfg["osm_ground"]["classes"])
     ids = lambda ks: [names.index(k) for k in ks if k in names]  # noqa: E731
@@ -354,6 +364,8 @@ def compose_v3(v2: np.ndarray, src: np.ndarray, cls: np.ndarray, tree: np.ndarra
     dred = vred & (hue_red(LV, rc["a_lo"], [rc["hue"][0], rc["deck_hue_max"]]) | (LV[..., 1] > rc["deck_a_hi"]))
     dk = grow(deck, rc["deck_grow_px"]) & (cls == NONE)   # bridge decks (render + OSM bridges), AI 0-3 px shift
     zkeep |= zred & dk   # on decks every Z4b red is a lane strip
+    if not z_strips:
+        zkeep = np.zeros_like(zkeep)
     kill = ~zkeep & ((vred & lane) | (dred & dk))
     lane |= dk
     f = rc["fill"]
@@ -438,6 +450,7 @@ def main() -> int:
     ap.add_argument("--mockup", action="store_true", help="only the owner sheet (all strengths on the config spots)")
     ap.add_argument("--v2", action="store_true", help="bold v2 (config roads_stamp.v2) -> its own out_style")
     ap.add_argument("--v3", action="store_true", help="v3 on the v2 mosaic (config roads_stamp.v3) -> its own out_style")
+    ap.add_argument("--v4", action="store_true", help="v3 + OSM bike lanes (config roads_stamp.v4) -> its own out_style")
     args = ap.parse_args()
     if not args.district:
         print("needs --district (works on a stitched mosaic)")
@@ -447,6 +460,8 @@ def main() -> int:
     rs = cfg["roads_stamp"]
     mos = path(cfg, "mosaic")
     d = args.district
+    if args.v4:
+        return run_v4(cfg, d, args)
     if args.v3:
         return run_v3(cfg, d, args)
     out_style = rs["v2"]["out_style"] if args.v2 else rs["out_style"]
@@ -531,6 +546,197 @@ def run_v3(cfg: dict[str, Any], d: str, args: Any) -> int:
     o_meta.write_text(json.dumps({**meta, "style": v["out_style"], "source": [rs["v2"]["out_style"], rs["source_style"]],
                                   "strength": "v3", "settings": settings}, indent=1), "utf-8")
     print(f"{o_tif.name}: {out.shape[1]}x{out.shape[0]} (v3)")
+    return 0
+
+
+# --- v4: OSM bike lanes -----------------------------------------------------------------------------------------------
+def bike_polys(cfg: dict[str, Any], osm: Any) -> tuple[list[Any], list[Any]]:
+    """(ground, bridge) bike-lane polygons in world xy from one OSM file (rules: roads_stamp.v4.osm)."""
+    o = cfg["roads_stamp"]["v4"]["osm"]
+    og = cfg["osm_ground"]
+    types = og["roads"]["types"]
+    bridge_vals = cfg["roads_stamp"]["v3"]["deck"]["bridge_values"]
+    ground: list[Any] = []
+    bridge: list[Any] = []
+    for w in osm.ways:
+        t = w.tags
+        if len(w.xy) < 2 or t.get("area") == "yes" or any(t.get(k) in v for k, v in o["skip"].items()):
+            continue
+        try:
+            if float(t.get("layer", "0").split(";")[0]) < 0:
+                continue
+        except ValueError:
+            pass
+        hw = t.get("highway")
+        line = LineString(w.xy)
+        out = bridge if t.get("bridge") in bridge_vals else ground
+        if hw in o["path_highways"] or (hw in o["designated_highways"] and t.get("bicycle") == "designated"):
+            wd = min(parse_m(t.get("width")) or o["path_m"], o["max_width_m"]) * o["exaggerate"]
+            if t.get("cycleway") == "crossing" or t.get("footway") == "crossing" or "crossing" in t:
+                wd = o["crossing_m"]   # across a road: thinner (red bars over junctions read heavy)
+            out.append(line.buffer(wd / 2, cap_style="flat", quad_segs=2))
+            continue
+        if hw not in types:
+            continue
+        rw = road_width(t, types[hw], og)
+        wsum = lambda k: sum(x for x in (parse_m(y) for y in t.get(k, "").split("|")) if x)  # noqa: E731
+        rw = max(rw, wsum("width:lanes") + wsum("width:lanes:forward") + wsum("width:lanes:backward"))   # incl. bike lanes
+        fw, bw = wsum("width:lanes:forward"), wsum("width:lanes:backward")
+        half = {"left": bw, "right": fw} if o["split_directions"] and fw and bw else {"left": rw / 2, "right": rw / 2}
+        for side, sgn in (("left", 1.0), ("right", -1.0)):   # shapely offset: + = left of the way direction
+            v = t.get(f"cycleway:{side}") or t.get("cycleway:both") or t.get("cycleway")
+            wt = parse_m(t.get(f"cycleway:{side}:width") or t.get("cycleway:both:width") or t.get("cycleway:width"))
+            if v in o["lane_values"]:
+                lw = min(wt or o["lane_m"], o["max_width_m"])
+                off = half[side] - o["kerb_gap_m"] - lw / 2
+            elif v in o["track_values"]:
+                lw = min(wt or o["track_m"], o["max_width_m"])
+                off = half[side] + o["track_gap_m"] + lw / 2
+            else:
+                continue
+            lw *= o["exaggerate"]   # a bit wider than real (reads at the default zoom), same outer edge
+            off += (lw / o["exaggerate"] - lw) / 2 * (1 if v in o["lane_values"] else -1)
+            c = line.offset_curve(sgn * max(off, 0.0))
+            for part in getattr(c, "geoms", [c]):
+                if not part.is_empty and part.length > 0:
+                    out.append(part.buffer(lw / 2, cap_style="flat", quad_segs=2))
+    return ground, bridge
+
+
+def bike_mask(cfg: dict[str, Any], d: str, force: bool) -> np.ndarray:
+    """uint8 mosaic: bit 1 = bike-lane px (visible ground; bridge lanes also on deck px), bit 2 = shade (cached PNG
+    out/mosaic/<d>_<v4.mask_file>.png + .json key)."""
+    rs = cfg["roads_stamp"]
+    v4, dk = rs["v4"], rs["v3"]["deck"]
+    mos = path(cfg, "mosaic")
+    f = mos / f"{d}_{v4['mask_file']}.png"
+    kf = f.with_suffix(".json")
+    meta = json.loads((mos / f"{d}_{rs['source_style']}.json").read_text("utf-8"))
+    sq = meta["squares"]
+    key = json.dumps([v4["osm"], dk, v4["shade_t"]], sort_keys=True)
+    newest = max((path(cfg, "render") / f"{s}.exr").stat().st_mtime for s in sq)
+    if f.exists() and kf.exists() and kf.read_text("utf-8") == key and f.stat().st_mtime > newest and not force:
+        return np.asarray(Image.open(f))
+    (ox, oy), (w, h) = meta["origin_px"], meta["size_px"]
+    out = np.zeros((h, w), np.uint8)
+    g = cfg["grid"]
+    amb, sun = light_levels(cfg["render"])
+    so_min = cfg["street"]["so_min"]
+    for s in sq:
+        frame = json.loads((path(cfg, "render") / f"{s}.json").read_text("utf-8"))["frame"]
+        p = load_passes(path(cfg, "render") / f"{s}.exr")
+        osm = load_osm(find_osm(path(cfg, "raw") / "osm", frame["ground_extent"]), cfg["crs"])
+        gp, bp = bike_polys(cfg, osm)
+        car = p["so"] > so_min if "so" in p else np.zeros(p["depth"].shape, bool)
+        ground = (p["mat"] == GROUND) & ~car
+        deckc = (p["mat"] != GROUND) & (p["mat"] != TREE) & (p["normal"][..., 2] >= dk["nz"]) & ~car
+        m = np.zeros(p["depth"].shape, np.uint8)
+        for polys, cand in ((gp, ground), (bp, ground | deckc)):
+            if not polys or not cand.any():
+                continue
+            U = shapely.union_all([q.buffer(0) for q in polys])
+            ys, xs = np.nonzero(cand)
+            W = world_pos(p["depth"], ys, xs, frame, cfg) + (g["origin_x"], g["origin_y"], 0.0)
+            bx = U.bounds
+            pre = (W[:, 0] >= bx[0]) & (W[:, 0] <= bx[2]) & (W[:, 1] >= bx[1]) & (W[:, 1] <= bx[3])
+            ys, xs, W = ys[pre], xs[pre], W[pre]
+            shapely.prepare(U)
+            ins = shapely.contains_xy(U, W[:, 0], W[:, 1])
+            m[ys[ins], xs[ins]] = 1
+        m[(m > 0) & ((p["light"] - amb) / sun < v4["shade_t"])] |= 2
+        x0, y0, sw, sh = frame["px_window"]
+        X0, Y0 = x0 - ox, y0 - oy
+        xa, ya, xb, yb = max(0, X0), max(0, Y0), min(w, X0 + sw), min(h, Y0 + sh)
+        src = m[ya - Y0:yb - Y0, xa - X0:xb - X0]
+        dst = out[ya:yb, xa:xb]
+        dst[src > 0] = src[src > 0]   # union (squares overlap; same world -> same px)
+        print(f"  bike lanes {s}: {len(gp)} ground + {len(bp)} bridge polygons, {int((m > 0).sum())} px")
+    Image.fromarray(out).save(f)
+    kf.write_text(key, "utf-8")
+    return out
+
+
+def compose_v4(v3: np.ndarray, bm: np.ndarray, cls: np.ndarray, deck: np.ndarray, cfg: dict[str, Any]
+               ) -> tuple[np.ndarray, dict[str, np.ndarray]]:
+    """OSM bike lanes on the v3 image: fill colour inside, edge colour on lane px next to other visible ground / deck
+    (not next to occluders), lit / shade from the mask; px the AI drew as tree green stay."""
+    v4 = cfg["roads_stamp"]["v4"]
+    lane = (bm & 1) > 0
+    gr = v4["green"]
+    lab = oklab(v3)
+    lane &= ~((lab[..., 1] < gr["a_max"]) & (np.hypot(lab[..., 1], lab[..., 2]) > gr["c_min"]))
+    vis = (cls != NONE) | deck
+    edge = lane & grow(vis & ~((bm & 1) > 0), v4["edge_px"])
+    shade = (bm & 2) > 0
+    out = v3.copy()
+    col = v4["colour"]
+    for m, key in ((lane & ~edge, "fill"), (edge, "edge")):
+        lit, sh = (np.array(hex_rgb(x), np.uint8) for x in col[key])
+        out[m & ~shade] = lit
+        out[m & shade] = sh
+    return out, {"lane": lane, "edge": edge}
+
+
+def mockup_v4(cfg: dict[str, Any], src: np.ndarray, v3: np.ndarray, v4: np.ndarray) -> None:
+    mk = cfg["roads_stamp"]["v4"]["mockup"]
+    n, k = mk["px"], mk["scale"]
+    cell = n * k
+    cols = [("Z4b", src), ("v3", v3), ("v4", v4)]
+    dz = mk["default_zoom"]
+    x0, y0, dw, dh = dz["crop"]
+    dcell = (dw * dz["enlarge"], dh * dz["enlarge"])
+    cw = max(cell, dcell[0]) + 6
+    spots = mk["spots"]
+    sheet = Image.new("RGB", (len(cols) * cw, len(spots) * (cell + 24) + dcell[1] + 24), (30, 30, 30))
+    dr = ImageDraw.Draw(sheet)
+    for i, (name, (x, y)) in enumerate(spots.items()):
+        for j, (lbl, im) in enumerate(cols):
+            px, py = j * cw, i * (cell + 24)
+            dr.text((px + 4, py + 6), f"{name} (centre {x + n // 2},{y + n // 2}): {lbl}", fill=(240, 240, 240))
+            sheet.paste(Image.fromarray(im[y:y + n, x:x + n]).resize((cell, cell), Image.NEAREST), (px, py + 22))
+    py = len(spots) * (cell + 24)
+    for j, (lbl, im) in enumerate(cols):
+        sm = Image.fromarray(im).resize((round(im.shape[1] * dz["scale"]), round(im.shape[0] * dz["scale"])), Image.LANCZOS)
+        dr.text((j * cw + 4, py + 6), f"default zoom ({dz['scale']} px/map px, x{dz['enlarge']}): {lbl}", fill=(240, 240, 240))
+        sheet.paste(sm.crop((x0, y0, x0 + dw, y0 + dh)).resize(dcell, Image.NEAREST), (j * cw, py + 22))
+    out = path(cfg, "qa") / "roads_stamp" / "sheet_v4.png"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    sheet.save(out)
+    print(out)
+
+
+def run_v4(cfg: dict[str, Any], d: str, args: Any) -> int:
+    rs = cfg["roads_stamp"]
+    v, v4 = rs["v3"], rs["v4"]
+    mos = path(cfg, "mosaic")
+    v2_tif, s_tif = mos / f"{d}_{rs['v2']['out_style']}.tif", mos / f"{d}_{rs['source_style']}.tif"
+    o_tif, o_meta = mos / f"{d}_{v4['out_style']}.tif", mos / f"{d}_{v4['out_style']}.json"
+    if not v2_tif.exists():
+        print(f"missing {v2_tif}: run 17_roads.py --v2 first")
+        return 1
+    settings = {"v3": {k: x for k, x in v.items() if k != "mockup"}, "v4": {k: x for k, x in v4.items() if k != "mockup"}}
+    same = o_meta.exists() and json.loads(o_meta.read_text("utf-8")).get("settings") == settings
+    if not args.mockup and same and o_tif.exists() and not args.force and o_tif.stat().st_mtime > max(
+            v2_tif.stat().st_mtime, s_tif.stat().st_mtime):
+        print("skip (up to date)")
+        return 0
+    v2 = np.asarray(Image.open(v2_tif).convert("RGB"))
+    src = np.asarray(Image.open(s_tif).convert("RGB"))
+    cls = class_mosaic(cfg, d, args.force)
+    tree, deck = render_masks(cfg, d, args.force)
+    base, _ = compose_v3(v2, src, cls, tree, deck, cfg, z_strips=v4["keep_z4b_strips"])
+    bm = bike_mask(cfg, d, args.force)
+    out, dbg = compose_v4(base, bm, cls, deck, cfg)
+    print(f"bike lane px {int(dbg['lane'].sum())} (edge {int(dbg['edge'].sum())})")
+    if args.mockup:
+        v3 = np.asarray(Image.open(mos / f"{d}_{v['out_style']}.tif").convert("RGB"))
+        mockup_v4(cfg, src, v3, out)
+        return 0
+    save_tif(cfg, out, o_tif)
+    meta = json.loads((mos / f"{d}_{rs['base_style']}.json").read_text("utf-8"))
+    o_meta.write_text(json.dumps({**meta, "style": v4["out_style"], "source": [rs["v2"]["out_style"], rs["source_style"]],
+                                  "strength": "v4", "settings": settings}, indent=1), "utf-8")
+    print(f"{o_tif.name}: {out.shape[1]}x{out.shape[0]} (v4)")
     return 0
 
 
