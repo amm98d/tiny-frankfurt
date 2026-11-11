@@ -175,7 +175,8 @@ def viewer_page_config(cfg: dict[str, Any], district: str, style: str,
             "ui_dice": {**u.get("dice", {}), "px_per_m": math.cos(math.radians(cfg["camera"]["pitch_deg"])) / m_per_px(cfg)},
             "dzi_info": {s: dzi_info(path(cfg, "tiles") / f"{district}_{s}" / f"{district}_{s}.dzi") for s in styles},
             "halo_px": u["progress"]["halo_px"], "bg_info": bg_info(path(cfg, "tiles") / f"{district}_ui" / "bg.json"),
-            "v": data_dir_versions(cfg, district), **extra}
+            "v": data_dir_versions(cfg, district),
+            "style_base": {s: b for s, b in v.get("style_base", {}).items() if s in styles}, **extra}
 
 
 def bg_info(f: Path) -> dict[str, Any] | None:

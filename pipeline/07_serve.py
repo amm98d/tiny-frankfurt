@@ -26,8 +26,10 @@ class Handler(SimpleHTTPRequestHandler):
     extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".dzi": "application/xml", ".webp": "image/webp",
                       ".js": "text/javascript"}
 
-    def __init__(self, *a: Any, web: Path, tiles: Path, style: str, district: str, cache: tuple[str, str], **kw: Any) -> None:
+    def __init__(self, *a: Any, web: Path, tiles: Path, style: str, district: str, cache: tuple[str, str],
+                 allowed: list[str] | None = None, **kw: Any) -> None:
         self.web, self.tiles, self.style, self.district, self.cache = web, tiles, style, district, cache
+        self.allowed = allowed
         self.cc_sent = False
         super().__init__(*a, directory=str(web), **kw)
 
@@ -61,7 +63,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.cc_sent = False
         p = urllib.parse.urlsplit(self.path).path
         if p == "/config.json":   # live too: data versions (?v=) follow the files on disk
-            body = json.dumps(viewer_page_config(load_config(), self.district, self.style)).encode("utf-8")
+            body = json.dumps(viewer_page_config(load_config(), self.district, self.style, self.allowed)).encode("utf-8")
             self.send_bytes(body, "application/json")
             return
         page = "index.html" if p == "/" else p.lstrip("/")
@@ -94,8 +96,10 @@ def main() -> int:
         return 1
     servers = []
     for s in styles:
-        viewer_page_config(cfg, args.district, s)   # fail early if broken
-        h = partial(Handler, web=path(cfg, "web"), tiles=tiles, style=s, district=args.district,
+        # compare styles (config viewer.compare, tiles present) may be picked with ?style=X on this port
+        extra = [c for c in v.get("compare", {}).get(s, []) if (tiles / f"{args.district}_{c}" / f"{args.district}_{c}.dzi").exists()]
+        viewer_page_config(cfg, args.district, s, [s, *extra])   # fail early if broken
+        h = partial(Handler, web=path(cfg, "web"), tiles=tiles, style=s, district=args.district, allowed=[s, *extra],
                     cache=(cfg["deploy"]["cache_versioned"], cfg["deploy"]["cache_dev_other"]))
         port = args.port if args.port and s == styles[0] else v["ports"][s]
         srv = ThreadingHTTPServer((v["host"], port), h)

@@ -419,6 +419,9 @@ viewer:
     AIC3: "AI-C3: AIC2 + Z4b water"
     AIC3old: "AI-C3 before #3 details"   # frozen copy of the pre-#3 AIC3 tiles (no port, compare only)
   max_zoom_pixel_ratio: 4        # max zoom = 4 screen px per map px (pixelated, no smoothing)
+    AIC3roads: "AI-C3 + post-AI road stamps"   # 17_roads.py (compare only: ?style=AIC3roads on the AIC3 port)
+  compare: {AIC3: [AIC3roads]}   # extra styles a port also serves via ?style=X (only if their tiles exist)
+  style_base: {AIC3roads: AIC3}  # overlays (light, towers) made for the base style also show on these
   min_pixel_ratio: 0.5           # OSD minPixelRatio: a level is drawn once its px are >= this many device px (OSD default);
                                  # the loader's first-view tile prefetch uses the same rule
   # #6 gestures (web/index.html, OpenSeadragon 6.1.1 + own wheel/pinch/keys): Google-Maps-like.
@@ -2199,3 +2202,32 @@ tower_sprites:
       top_scale: 0.92
       mast_along_m: 18
       mast: {top_m: 201, r_m: [1.2, 0.5]}
+
+# roads: post-AI road + bike-lane stamps (pipeline/17_roads.py). The AI redraw smooths roads; this brings Z4b's crisp
+# road structure back onto AIC3 (lines + road tone), only on visible ground of our render (buildings, trees, bridges,
+# street objects in front stay). Writes out/mosaic/<d>_<out_style>.tif -> 06_tile.py --style <out_style> (compare only).
+roads_stamp:
+  base_style: AIC3              # post-AI mosaic the layer goes on
+  source_style: Z4b             # crisp road pixels (z4_details: kerbs, markings, rails, red cycle strips)
+  out_style: AIC3roads          # separate style dir: out/tiles/<d>_AIC3roads (viewer ?style=AIC3roads)
+  cls_file: roadcls             # cached visible-ground class mosaic out/mosaic/<d>_<this>.png (255 = not ground)
+  surface: [road, road_minor, cobble, cycleway, parking, kerb, marking, rail]   # OSM ground classes that are "road"
+  lines: [kerb, marking, rail]  # thin classes taken as crisp Z4b px
+  bike_hex: ["#a8665c"]         # Z4b px of this colour (z4_details bike strips) = lines too
+  sides: [footpath, paving, plaza]   # sidewalk-type px within side_px of the road: tone only (road vs sidewalk contrast)
+  side_px: 6
+  edge: true                    # road px next to non-road ground (kerb side) = lines too
+  guard_px: 1                   # road mask shrunk this far from non-ground px (buildings, bridges, cars: AI 0-3 px shift)
+  green: {a_max: -0.03, c_min: 0.04}   # px this green (Oklab a, chroma) in base or source = tree: never stamped
+  tone_r: 4                     # box radius (px, road px only) of the local road colour
+  strengths:                    # lines = share of the Z4b line px; tone = base L -> Z4b local L (box tone_r, own mask);
+    # texture = Z4b's L detail instead of the AI's; chroma / side_chroma = a/b -> Z4b (road / sidewalk);
+    # contrast = extra Oklab L: road darker, sidewalk lighter by this
+    subtle: {lines: 1.0, tone: 0.5, texture: 0.2, chroma: 0.5, side_chroma: 0.3, contrast: 0.0}
+    medium: {lines: 1.0, tone: 1.0, texture: 0.4, chroma: 0.8, side_chroma: 0.5, contrast: 0.02}
+    strong: {lines: 1.0, tone: 1.0, texture: 0.7, chroma: 1.0, side_chroma: 0.7, contrast: 0.045}
+  use: strong                   # strength for the full mosaic (medium is near-invisible at the default zoom)
+  mockup:                       # --mockup: out/qa/roads_stamp/sheet.png (source | base | strengths), nearest x scale
+    px: 300
+    scale: 2
+    spots: {sachsenhausen: [5150, 2200], junction: [550, 2250], river_bank: [2200, 1590], bike_lane: [4400, 50]}

@@ -320,6 +320,7 @@ addEventListener("DOMContentLoaded", async () => {
   const cfg = await TF.cfg;
   const params = new URLSearchParams(location.search);
   const style = cfg.styles.includes(params.get("style")) ? params.get("style") : cfg.style;
+  const ovStyle = (cfg.style_base || {})[style] || style;   // compare styles (?style=AIC3roads) keep their base style's overlays
   const dzi = s => (cfg.dzi || {})[s] || `tiles/${cfg.district}_${s}/${cfg.district}_${s}.dzi`;
   const G = cfg.gestures, P = OpenSeadragon.Point;
   const PF = cfg.ui_perf || {};
@@ -791,7 +792,7 @@ addEventListener("DOMContentLoaded", async () => {
   if (tv || params.get("golden")) {
     const base = `tiles/${cfg.district}_light`, q = ver(base);
     const sc = document.createElement("script"); sc.src = "light.js" + q;
-    sc.onload = () => getJSON(`${base}/light.json${q}`).then(d => d.style === style ? TinyLight.init(d, viewer, { base, q, towers: tv, golden: params.get("golden") })
+    sc.onload = () => getJSON(`${base}/light.json${q}`).then(d => d.style === ovStyle ? TinyLight.init(d, viewer, { base, q, towers: tv, golden: params.get("golden") })
       .then(L => {
         window.tinyLight = L;
         if (!sunsetOn || !d.sunset) return;
@@ -809,7 +810,7 @@ addEventListener("DOMContentLoaded", async () => {
     const only = mixV ? getJSON(`${lb}/light.json${ver(lb)}`).then(d => (d.towers_cfg[tv] || {}).sprites || []) : Promise.resolve(null);
     const sc = document.createElement("script"); sc.src = "towers.js" + q;
     sc.onload = () => Promise.all([getJSON(`${base}/towers.json${q}`), only])
-      .then(([d, o]) => d.style === style ? TinyTowers.init(d, viewer, { base, q, only: o }) : null)
+      .then(([d, o]) => d.style === ovStyle ? TinyTowers.init(d, viewer, { base, q, only: o }) : null)
       .then(T => { window.tinyTowers = T; }).catch(e => console.warn("no towers:", e));
     document.head.append(sc);
   }
