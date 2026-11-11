@@ -21,7 +21,7 @@ Writes out/mosaic/<d>_<v2.out_style>.tif; --mockup --v2: out/qa/roads_stamp/shee
   red: Z4b thin red strips (opening strip_r) stay, exact Z4b px; every other red near lane ground or a strip goes (v2
     missed bridge decks: not ground, and Z4b red was right next to the smear). Red near a Z4b red blob off the ground
     (roofs, Portikus) stays.
-  water: v2 px that look like water (Oklab near the Z4b water colour) on Z4b water, or connected to it within halo_px
+  water (switch water.enabled, off since 2026-11-11): v2 px that look like water (Oklab near the Z4b water colour) on Z4b water, or connected to it within halo_px
     -> one flat Z4b water colour (AIC3's +-ripple bands were the halo).
   trees: render tree px where the AI is grey / teal (low local chroma: the smudges) -> Z4b px + a little AI detail,
     grey lifted to tree green (chroma floor, hue clamped); blended by a soft weight. (A detail-vs-Z4b test was tried:
@@ -311,6 +311,8 @@ def hue_red(lab: np.ndarray, a_min: float, hue: list[float]) -> np.ndarray:
 def v3_water(lab: np.ndarray, src: np.ndarray, cfg: dict[str, Any]) -> np.ndarray:
     """Px to paint flat Z4b water: water-like on Z4b water + water-like connected to it within halo_px."""
     c = cfg["roads_stamp"]["v3"]["water"]
+    if not c.get("enabled", True):   # off: AIC3's rippled water stays as it is
+        return np.zeros(lab.shape[:2], bool)
     wrgb = np.array(cfg["ai_map"]["water_final"]["src_rgb"], np.uint8)
     zw = (src == wrgb).all(-1)
     k = 2 * c["dense_r"] + 1

@@ -2298,6 +2298,7 @@ roads_stamp:
       deck_a_hi: 0.09           # ... or Oklab a above this
       fill: {r: 2, steps: 10}   # removed px <- mean of the non-red px around (box r, grown inwards)
     water:                      # 2. river halo: AI water bands / rims -> one flat Z4b water colour (ai_map.water_final.src_rgb)
+      enabled: false            # owner 2026-11-11: off -> AIC3's own rippled water stays (flat looked static)
       l_tol: 0.075              # water-like = |Oklab L - water L| <= l_tol ...
       ab_tol: 0.024             # ... and a/b within this of the water's a/b (banks, trees, piers are far off)
       halo_px: 8                # water-like px outside Z4b water, connected to it within this many px -> water too
