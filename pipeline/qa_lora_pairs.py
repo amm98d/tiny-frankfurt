@@ -10,7 +10,8 @@ and flags (thresholds lora.flags); manual tags/notes from lora.notes ("tags; wea
 Writes out/lora/pairs_<set>/{input,target}_NNN.png + caption_NNN.txt + pairs.json, out/lora/review_<set>_K.png
 (numbered rows input | target) and out/lora/review_<set>.html. Skips existing pair PNGs unless --force or older than
 the source / target mosaic. Landmark recolours done after the AI (stamp alpha ai_recolour.stamp_recolour.alpha) are taken
-from the source mosaic into the 05b input, so input and target agree.
+from the source mosaic into the 05b input, so input and target agree. Owner decisions lora.drop / lora.pending ->
+pairs.json "decision"; targets in lora.repair are recoloured (lora_repair.py), original kept as target_NNN_orig.png.
 """
 from __future__ import annotations
 
@@ -188,6 +189,7 @@ def main() -> int:
     args = ap.parse_args()
     cfg = load_config()
     sys.path.insert(0, str(Path(__file__).parent))
+    from lora_repair import decision, repair
     am, lc = cfg["ai_map"], cfg["lora"]
     n = am["window_px"]
     sx, sy = am["pre_shift_px"]
@@ -242,7 +244,14 @@ def main() -> int:
              "pre_shift_px": [sx, sy], "input": f"input_{i:03d}.png", "target": f"target_{i:03d}.png",
              "caption_file": f"caption_{i:03d}.txt", "caption": f"{lc['trigger']}. {pr}",
              "tags": [t.strip() for t in tags.split(",") if t.strip()], "notes": txt.strip(),
-             "score": s, "flags": flags, "metrics": m}
+             "score": s, "flags": flags, "metrics": m, "decision": decision(i, lc)}
+        rp = lc.get("repair", {}).get("pairs", {}).get(i)
+        if rp:  # AI turned a glass tower black: recolour from input, original kept as target_NNN_orig.png
+            p["target_orig"] = f"target_{i:03d}_orig.png"
+            op = od / p["target_orig"]
+            if args.force or not op.exists() or op.stat().st_mtime < newest:
+                Image.fromarray(tgt).save(op)
+            tgt = repair(inp, tgt, rp, lc["repair"])[0]
         for key, a in (("input", inp), ("target", tgt)):
             fp = od / p[key]
             if args.force or not fp.exists() or fp.stat().st_mtime < newest:
