@@ -1843,8 +1843,8 @@ lora:
   metrics: {edge_grad: 40, edge_dilate_px: 2, block_px: 64, block_edge_min: 0.08, flat_block_px: 16, flat_std: 4}
   flags: {water_max: 0.35, flat_max: 0.35, recall_min: 0.6, detail_min: 0.7}   # flag (not drop) when over / under
   sheet: {per_sheet: 6, cell_px: 600, thumb_px: 512}
-  drop: [33, 34, 40]            # owner 2026-11-11: not used for training (pairs.json decision "drop")
-  pending: [11]                 # owner undecided; kept for now
+  drop: [34, 40]                # owner 2026-11-12: not used for training (pairs.json decision "drop"); 33 + 11 kept after re-pick
+  pending: []                   # all decided 2026-11-12
   # owner keeps 13, 19, 37 (flagged weak, fine by eye)
   repair:                       # pipeline/lora_repair.py: AI turned a blue glass tower near-black -> recolour from input
     pairs:                      # pair n: bbox [x0, y0, x1, y1] around the tower (pair px), close_up = crop for the sheet
