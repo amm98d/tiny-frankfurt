@@ -66,7 +66,10 @@ Order agreed with owner 2026-11-02 (claim-first plan): launch + tiny-world listi
   - Re-pick 2026-11-12 (final): 11 + 33 kept, 34 + 40 dropped -> 39 pairs train (20, 29 repaired). Targets stay pre-fix AIC3 on purpose: roads/bike lanes/trees/tower sprites run after the LoRA.
   - Repair: `pipeline/lora_repair.py` (config `lora.repair`, bbox per pair) recolours the near-black glass tower in targets 20, 29 from the input (OKLab colour + mid lightness, AI lines/shading kept); originals kept as `target_NNN_orig.png`; also called by `qa_lora_pairs.py`. pairs.json `decision` = keep/drop/pending/repaired. Sheet: `out/lora/repair_v1.png`.
   - Training plan `out/lora/plan_v1.md`: ai-toolkit on Modal H100, ~$8–12 per run; Modal limit must go from $1 to ~$25/month first.
-- #16 `todo` AI — Train style LoRA on Modal; redraw the test area with it.
+- #16 `done` AI — Train style LoRA on Modal; redraw the test area with it.
+  - Note: `pipeline/18_lora_train.py --district test` (+ Modal side `lora_modal.py`, config `lora_train`): ai-toolkit, Qwen-Image-Edit-2509 bf16 on H100, 39 pairs (34, 40 dropped; 20, 29 repaired), rank 16, lr 1e-4, 1000 steps, 1024 px, adamw8bit, TE qfloat8 + cached. 2.77 s/step, 49 min. LoRA `out/lora/v1/tf_style_v1.safetensors` (gitignored), also in volume `tf-qwen-weights/loras`. Base model + checkpoints deleted from volume `tf-lora` (`--cleanup`).
+  - Redraw: `05b --modal --lora` (all 24 test windows, LoRA on top of Lightning, 6 min) -> `test_LORA1`; `05c --lora`, `17_roads --v2/--v5 --lora` -> `test_LORA1roads5`. Tiles `test_LORA1`, `test_LORA1roads5`; viewer `?style=LORA1` / `?style=LORA1roads5` on 8012. Sheet `qa_lora_compare.py` -> `out/lora/compare_v1.png`.
+  - Spend: estimate $4.8 (worst $5.5, hard timeouts); actual ~$4.20 (training + download $3.96, redraw $0.24). Gotcha: the test area IS training data (pairs come from it), so this flatters the LoRA.
 - #17 `todo` H — Owner compares LoRA vs AIC3.
 - #18 `done` AI+H — Website design review rounds for launch (viewer UI, intro, labels, mobile); owner reviews.
   - Round 2 (owner feedback 2026-11-05, agreed plan; dev only via local server + trycloudflare tunnel, no Pages deploys):

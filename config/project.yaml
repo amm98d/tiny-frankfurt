@@ -424,8 +424,10 @@ viewer:
     AIC3roads3: "AI-C3 + roads v3 (bike strips, crisp trees)"   # 17_roads.py --v3 (compare only: ?style=AIC3roads3)
     AIC3roads4: "AI-C3 + roads v4 (OSM bike lanes)"   # 17_roads.py --v4 (compare only: ?style=AIC3roads4)
     AIC3roads5: "AI-C3 + roads v5 (bike lanes on road edges)"   # 17_roads.py --v5 (compare only: ?style=AIC3roads5)
-  compare: {AIC3: [AIC3roads, AIC3roads2, AIC3roads3, AIC3roads4, AIC3roads5]}   # extra styles a port also serves via ?style=X (only if their tiles exist)
-  style_base: {AIC3roads: AIC3, AIC3roads2: AIC3, AIC3roads3: AIC3, AIC3roads4: AIC3, AIC3roads5: AIC3}  # overlays (light, towers) made for the base style also show on these
+    LORA1: "LoRA v1: raw redraw with the style LoRA"   # #16 05b --lora (compare only: ?style=LORA1)
+    LORA1roads5: "LoRA v1 + AIC3 steps + roads v5"   # #16 05c/17_roads --lora (compare only: ?style=LORA1roads5)
+  compare: {AIC3: [AIC3roads, AIC3roads2, AIC3roads3, AIC3roads4, AIC3roads5, LORA1, LORA1roads5]}   # extra styles a port also serves via ?style=X (only if their tiles exist)
+  style_base: {AIC3roads: AIC3, AIC3roads2: AIC3, AIC3roads3: AIC3, AIC3roads4: AIC3, AIC3roads5: AIC3, LORA1: AIC3, LORA1roads5: AIC3}  # overlays (light, towers) made for the base style also show on these
   max_zoom_pixel_ratio: 4        # max zoom = 4 screen px per map px (pixelated, no smoothing)
   min_pixel_ratio: 0.5           # OSD minPixelRatio: a level is drawn once its px are >= this many device px (OSD default);
                                  # the loader's first-view tile prefetch uses the same rule
@@ -1235,6 +1237,7 @@ ai_redraw:
 ai_map:
   source_style: Z4b             # mosaic redrawn
   class_style: B                # same pixel space; its flat OSM colours give water masks
+  out_style: AI                 # out/mosaic/<d>_<this>.tif (05b --lora: lora_train.redraw.styles.AI)
   workdir: "E:/tiny-frankfurt-work/ai"   # tiles, conditioning, logs (big for a whole city; C: is full)
   encode_workflow: "comfy/qwen_edit_encode.json"
   sample_workflow: "comfy/qwen_edit_inpaint.json"
@@ -1905,6 +1908,55 @@ lora:
     "test:mid_x3754_y1178": "Sachsenhausen, river, church, trees"
     "test:mid_x4464_y1178": "Sachsenhausen houses, church"
     "test:mid_x5174_y1178": "Sachsenhausen houses"
+
+# #16 style LoRA (pipeline/18_lora_train.py, Modal side pipeline/lora_modal.py): ostris ai-toolkit on a Modal GPU,
+# Qwen-Image-Edit-2509 (bf16, diffusers) edit LoRA: control = 05b input (Z4b, pre-shifted), target = AIC3 window.
+# Pairs out/lora/pairs_<lora.set>/ with pairs.json decision in `decisions` -> data/lora/<out_dir>/{target,control}.
+# Base model lives on the Modal volume only while training (--cleanup deletes it: volume storage costs money).
+lora_train:
+  name: tf_style_v1             # LoRA file stem -> out/lora/<out_dir>/<name>.safetensors (gitignored)
+  out_dir: v1
+  decisions: [keep, repaired]   # repaired = target_NNN.png (fixed tower), not *_orig.png
+  app: "tf-lora"
+  volume: "tf-lora"             # base model + dataset + checkpoints
+  base_repo: "Qwen/Qwen-Image-Edit-2509"
+  aitk_ref: "4a7f28532ed6fe81d9f8c00718878bb3b8739015"   # ai-toolkit commit (2026-11-10)
+  python: "3.12"
+  torch: {torch: "2.13.0", torchvision: "0.28.0", torchaudio: "2.11.0", index: "https://download.pytorch.org/whl/cu130"}
+  gpu: "H100"                   # $/step: H100 ~3x A100 speed for 1.6x price; bf16 transformer (41 GB) fits 80 GB unquantized
+  cpu: 4
+  memory_mb: 32768
+  download_timeout_s: 2400      # CPU container, HF -> volume
+  train_timeout_s: 4500         # HARD stop (Modal kills the container): caps the GPU bill
+  train_budget_s: 4000          # soft stop: trainer killed after this, the last checkpoint is used
+  commit_every_s: 240           # volume commit while training (checkpoints survive a hard stop)
+  rates_usd_h: {H100: 3.95, A100-80GB: 2.50, L40S: 1.95, cpu_core: 0.0473, mem_gib: 0.008}   # `modal billing rates`, 2026-11-11
+  est: {overhead_s: 420, s_per_step: 3.5}   # cost estimate before the run (start + load + caches; step time at 1024 px)
+  max_usd: 6.0                  # refuse to start when the estimate (worst case = hard timeout) is above this
+  rank: 16
+  alpha: 16
+  lr: 1.0e-4
+  steps: 1000                   # 39 pairs -> ~26 epochs
+  save_every: 125
+  keep_saves: 8
+  resolution: [1024]            # = 05b window size
+  batch_size: 1
+  caption_dropout: 0.05
+  optimizer: adamw8bit
+  timestep_type: weighted
+  quantize_te: qfloat8          # text encoder only (cached embeddings, then unloaded)
+  redraw:                       # 05b / 05c / 17_roads --lora: same chain, LoRA added, own style names (AIC3 untouched)
+    strength: 1.0               # LoRA strength (on top of Lightning 4-step)
+    measure_seams: false        # no extra "alone" windows (GPU time)
+    styles: {AI: LORA1, AIC3: LORA1C3, AIC3roads: LORA1roads, AIC3roads2: LORA1roads2, AIC3roads3: LORA1roads3,
+             AIC3roads4: LORA1roads4, AIC3roads5: LORA1roads5}
+  compare:                      # pipeline/qa_lora_compare.py -> out/lora/compare_<out_dir>.png
+    styles: [Z4b, AIC3roads5, LORA1roads5]
+    crop_px: 360                # crop around each spot centre, nearest-upscaled x zoom
+    zoom: 2
+    screen: [1440, 900]         # default-zoom rows (one per style): whole mosaic fitted to this screen = the home view
+    spots: {west_towers: [910, 390], paulskirche_roemer: [3550, 950], mainkai_bike: [4115, 1114],
+            alte_bruecke: [4884, 1170], sachsenhausen: [2600, 1430], east_bank: [6240, 780]}   # centres, test mosaic px
 
 # #14 transit lines overlay (pipeline/14_lines.py -> out/tiles/<d>_ui/lines.json, drawn by web/lines.js, OFF by default).
 # OSM route relations (one cached Overpass query, prefix "lines", same area as the map + margin_m). Colour = OSM colour

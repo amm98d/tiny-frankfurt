@@ -227,3 +227,8 @@ def dzi_info(f: Path) -> dict[str, Any] | None:
     t = f.read_text(encoding="utf-8")
     g = lambda k: re.search(rf'{k}="([^"]+)"', t)[1]  # noqa: E731
     return {"w": int(g("Width")), "h": int(g("Height")), "tile": int(g("TileSize")), "overlap": int(g("Overlap")), "fmt": g("Format")}
+
+
+def lora_styles(cfg: dict[str, Any]) -> dict[str, str]:
+    """#16 --lora: AI chain style names -> LoRA chain names (config lora_train.redraw.styles, e.g. AIC3 -> LORA1C3)."""
+    return cfg["lora_train"]["redraw"]["styles"]

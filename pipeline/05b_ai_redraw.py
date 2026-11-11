@@ -17,6 +17,9 @@ Work files (big for a city) in ai_map.workdir/<district>/. Skips finished window
 District key `ai_base` (#1): the base district's finished windows (its work dir) are replayed onto the canvas as
 fixed context at its place in this mosaic; only windows that reach outside it are drawn (checkerboard as usual),
 so the base map's AI pixels stay as they are and the new area joins them without a seam.
+--lora (#16): same run with the trained style LoRA (lora_train.name, from the Modal weights volume / local loras) on top
+of Lightning, trigger words before the prompt, no ai_base (all windows drawn), own work dir <district>_<style> and
+output out/mosaic/<district>_<lora_train.redraw.styles.AI>.tif (AI stays untouched).
 --modal (#3): same run on a Modal cloud GPU (pipeline/modal_redraw.py serve: ComfyUI behind a Modal tunnel, fp8
 weights from ai_redraw.modal.weights, conditioning .pt files stay in the container). Needs MODAL_TOKEN_* env vars.
 """
@@ -38,7 +41,7 @@ import pyvips
 import requests
 from PIL import Image
 
-from common import ROOT, base_args, load_config, path, resolve_squares
+from common import ROOT, base_args, load_config, lora_styles, path, resolve_squares
 from qa_t5c_redraw import dilate, edges, shift_px, upload
 from tools import comfy_alive, comfy_dir, comfy_url, start_comfy, stop_comfy
 
@@ -262,7 +265,7 @@ def encode_graph(cfg: dict[str, Any], img: str, out_pt: Path, prompt: str) -> di
         g["clip"] = {"class_type": "CLIPLoader", "inputs": {"clip_name": modal_names(cfg)["text_encoders"], "type": "qwen_image"}}
     g["vae"]["inputs"]["vae_name"] = a["vae"]
     g["img"]["inputs"]["image"] = img
-    g["pos"]["inputs"]["prompt"] = a[prompt]
+    g["pos"]["inputs"]["prompt"] = (f"{cfg['lora']['trigger']}. " if cfg.get("_lora") else "") + a[prompt]
     g["save"]["inputs"]["path"] = str(out_pt)
     return g
 
@@ -278,6 +281,11 @@ def sample_graph(cfg: dict[str, Any], cond: Path, canvas: str, mask: str, seed: 
         g["unet"] = {"class_type": "UNETLoader", "inputs": {"unet_name": w["diffusion_models"], "weight_dtype": "default"}}
         g["lora"]["inputs"]["lora_name"] = w["loras"]
     g["shift"]["inputs"]["shift"] = a["shift"]
+    if cfg.get("_lora"):  # #16 style LoRA on top of Lightning
+        lt = cfg["lora_train"]
+        g["lora2"] = {"class_type": "LoraLoaderModelOnly", "inputs": {
+            "model": ["lora", 0], "lora_name": f"{lt['name']}.safetensors", "strength_model": lt["redraw"]["strength"]}}
+        g["shift"]["inputs"]["model"] = ["lora2", 0]
     g["pos"]["inputs"]["path"] = str(cond)
     g["img"]["inputs"]["image"] = canvas
     g["mask"]["inputs"]["image"] = mask
@@ -374,11 +382,16 @@ def main() -> int:
     ap = base_args(__doc__.splitlines()[0])
     ap.add_argument("--limit", type=int, default=0, help="only the first N windows (test)")
     ap.add_argument("--modal", action="store_true", help="run ComfyUI on a Modal cloud GPU (tunnel)")
+    ap.add_argument("--lora", action="store_true", help="#16: with the style LoRA -> lora_train.redraw.styles.AI")
     args = ap.parse_args()
     if not args.district:
         print("05b_ai_redraw needs --district (works on a stitched mosaic)")
         return 1
     cfg = load_config()
+    if args.lora:
+        cfg["_lora"] = True
+        cfg["ai_map"]["out_style"] = lora_styles(cfg)["AI"]
+        cfg["ai_map"]["measure_seams"] = cfg["lora_train"]["redraw"]["measure_seams"]
     if not args.modal:
         return run(cfg, args)
     import modal
@@ -425,7 +438,7 @@ def run(cfg: dict[str, Any], args: Any) -> int:
     # #1 ai_base: base district's finished AI pixels = fixed context; windows fully inside it are not drawn
     canvas = src.copy()
     known = np.zeros((h, w), bool)
-    base = cfg["districts"][args.district].get("ai_base")
+    base = None if cfg.get("_lora") else cfg["districts"][args.district].get("ai_base")
     if base:
         bc, bk, bo = base_canvas(cfg, base)
         so = json.loads((mos / f"{args.district}_{m['source_style']}.json").read_text("utf-8"))["origin_px"]
@@ -439,7 +452,8 @@ def run(cfg: dict[str, Any], args: Any) -> int:
             wi["base"] = bool((box(k, blend) >= 0.999).all())
         print(f"ai_base {base}: at ({bx}, {by}), {sum(wi['base'] for wi in wins)} of {len(wins)} windows taken from it")
     draw = [wi for wi in wins if not wi.get("base")]
-    work = Path(m["workdir"]) / args.district
+    ost = m["out_style"]
+    work = Path(m["workdir"]) / (args.district if ost == "AI" else f"{args.district}_{ost}")
     for sub in ("in", "cond", "raw", "tiles", "indep", "logs"):
         (work / sub).mkdir(parents=True, exist_ok=True)
     if args.force:
@@ -598,7 +612,7 @@ def run(cfg: dict[str, Any], args: Any) -> int:
         Image.fromarray(naive_blend(wins, alone, h, w, m["min_overlap_px"] // 2)).save(work / "naive.png")
 
     canvas = osm_water(canvas, cls, src, cfg)
-    tif = mos / f"{args.district}_AI.tif"
+    tif = mos / f"{args.district}_{ost}.tif"
     t = cfg["stitch"]["tiff"]
     img = pyvips.Image.new_from_memory(canvas.tobytes(), w, h, 3, "uchar").copy(interpretation="srgb")
     tmp = tif.with_suffix(".tmp.tif")
@@ -606,8 +620,8 @@ def run(cfg: dict[str, Any], args: Any) -> int:
                  tile_height=t["tile_px"], bigtiff=True)
     tmp.replace(tif)
     src_meta = json.loads((mos / f"{args.district}_{m['source_style']}.json").read_text("utf-8"))
-    (mos / f"{args.district}_AI.json").write_text(json.dumps(
-        {"style": "AI", "source": m["source_style"], "squares": src_meta["squares"],
+    (mos / f"{args.district}_{ost}.json").write_text(json.dumps(
+        {"style": ost, "source": m["source_style"], "squares": src_meta["squares"],
          "origin_px": src_meta["origin_px"], "size_px": [w, h], "windows": len(wins), "seams": meta["seams"]},
         indent=1), "utf-8")
     print(f"{tif.name}: {w}x{h}, seams before {meta['seams']['before_mean']} -> after {meta['seams']['after_mean']}")

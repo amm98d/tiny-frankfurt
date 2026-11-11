@@ -20,6 +20,8 @@ Method (config ai_recolour), all in Oklab:
   truss ...) put on top: out/mosaic/<district>_<stamp>.png RGBA; alpha 255 always, 128 (ground marks) not where the
   result shows tree green (ai_recolour.stamp_green). Alpha ai_recolour.stamp_recolour.alpha (landmarks with post_ai, e.g.
   the IG Metall tower) = recolour: stamp colour + AI lightness detail, so a landmark gets its real colour without a new AI run.
+--lora (#16): input <district>_<styles.AI>.tif (05b --lora), only the variants named in lora_train.redraw.styles, written
+under their LoRA names (AIC3 -> LORA1C3); previews get a _<styles.AI> suffix.
 """
 from __future__ import annotations
 
@@ -31,7 +33,7 @@ import numpy as np
 import pyvips
 from PIL import Image, ImageDraw
 
-from common import base_args, load_config, path
+from common import base_args, load_config, lora_styles, path
 
 Image.MAX_IMAGE_PIXELS = None
 
@@ -203,15 +205,21 @@ def preview(cfg: dict[str, Any], d: str, ims: list[tuple[str, np.ndarray]], spot
 
 def main() -> int:
     ap = base_args(__doc__.splitlines()[0])
+    ap.add_argument("--lora", action="store_true", help="#16: recolour the LoRA redraw (lora_train.redraw.styles)")
     args = ap.parse_args()
     if not args.district:
         print("needs --district (works on a stitched mosaic)")
         return 1
     cfg = load_config()
     r = cfg["ai_recolour"]
+    ai_name, suffix = "AI", ""
+    if args.lora:
+        ls = lora_styles(cfg)
+        ai_name, suffix = ls["AI"], f"_{ls['AI']}"
+        r["variants"] = {ls[k]: v for k, v in r["variants"].items() if k in ls}
     mos = path(cfg, "mosaic")
     d = args.district
-    src_tif, ai_tif = mos / f"{d}_{r['source_style']}.tif", mos / f"{d}_AI.tif"
+    src_tif, ai_tif = mos / f"{d}_{r['source_style']}.tif", mos / f"{d}_{ai_name}.tif"
     cls_tif = mos / f"{d}_{cfg['ai_map']['class_style']}.tif"  # OSM water mask for src_water variants
     need_cls = any(v.get("src_water") for v in r["variants"].values())
     for p in (src_tif, ai_tif, *([cls_tif] if need_cls else [])):
@@ -230,8 +238,8 @@ def main() -> int:
     base, la, big = recolour(src, ai, cfg)
     wa = water_alpha(ai, cfg["ai_map"]["water_rgb"], r["water"])[..., None]
     cls = np.asarray(Image.open(cls_tif).convert("RGB")) if need_cls else None
-    meta = json.loads((mos / f"{d}_AI.json").read_text("utf-8"))
-    ims = [(r["source_style"], src), ("AI", ai)]
+    meta = json.loads((mos / f"{d}_{ai_name}.json").read_text("utf-8"))
+    ims = [(r["source_style"], src), (ai_name, ai)]
     t = cfg["stitch"]["tiff"]
     for k, v in r["variants"].items():
         out = to_rgb(variant(base, la, big, v)).astype(np.float32)
@@ -255,15 +263,15 @@ def main() -> int:
                                                   tile_width=t["tile_px"], tile_height=t["tile_px"], bigtiff=True)
         tmp.replace(tif)
         (mos / f"{d}_{k}.json").write_text(json.dumps(
-            {"style": k, "source": ["AI", r["source_style"]], "squares": meta["squares"],
+            {"style": k, "source": [ai_name, r["source_style"]], "squares": meta["squares"],
              "origin_px": meta["origin_px"], "size_px": [w, h], "big_region_share": round(float(big.mean()), 3)},
             indent=1), "utf-8")
         print(f"{tif.name}: {w}x{h}")
-    preview(cfg, d, ims, r["preview_spots"], "aic_preview")
+    preview(cfg, d, ims, r["preview_spots"], "aic_preview" + suffix)
     sw = [k for k, v in r["variants"].items() if v.get("src_water")]
     if sw:  # water check: source | the variant before it | src_water variants, river spots only
         keep = {r["source_style"], *r["src_water"]["preview_base"], *sw}
-        preview(cfg, d, [im for im in ims if im[0] in keep], r["src_water"]["preview_spots"], "aic3_preview")
+        preview(cfg, d, [im for im in ims if im[0] in keep], r["src_water"]["preview_spots"], "aic3_preview" + suffix)
     return 0
 
 

@@ -45,6 +45,9 @@ Writes out/mosaic/<d>_<v3.out_style>.tif; --mockup --v3: out/qa/roads_stamp/shee
   The lane sits a fixed gap inside that edge (tracks outside). Lane pieces near a bridge also paint deck px (no gap at
   the bridge ends). Paths, occlusion and colours as v4. Cache out/mosaic/<d>_<v5.mask_file>.png.
   Writes out/mosaic/<d>_<v5.out_style>.tif; --mockup --v5 also writes out/qa/roads_stamp/sheet_v5.png (Z4b | v4 | v5).
+
+--lora (#16): same steps on the LoRA chain: base_style and every out_style renamed by lora_train.redraw.styles
+(AIC3 -> LORA1C3, AIC3roads2 -> LORA1roads2, AIC3roads5 -> LORA1roads5). Cached class / render / lane masks are shared.
 """
 from __future__ import annotations
 
@@ -58,7 +61,7 @@ import shapely
 from shapely.geometry import LineString, Polygon
 from PIL import Image, ImageDraw
 
-from common import base_args, load_config, path, resolve_squares
+from common import base_args, load_config, lora_styles, path, resolve_squares
 from osm_ground import find_osm, load_osm, parse_m, road_width
 from shader_style import GROUND, TREE, hex_rgb, light_levels, load_passes, osm_ground_ids, world_pos
 
@@ -461,6 +464,7 @@ def main() -> int:
     ap.add_argument("--v3", action="store_true", help="v3 on the v2 mosaic (config roads_stamp.v3) -> its own out_style")
     ap.add_argument("--v4", action="store_true", help="v3 + OSM bike lanes (config roads_stamp.v4) -> its own out_style")
     ap.add_argument("--v5", action="store_true", help="v4, lanes snapped to the rendered road edges (roads_stamp.v5)")
+    ap.add_argument("--lora", action="store_true", help="#16: on the LoRA chain (lora_train.redraw.styles)")
     args = ap.parse_args()
     if not args.district:
         print("needs --district (works on a stitched mosaic)")
@@ -468,6 +472,11 @@ def main() -> int:
     cfg = load_config()
     resolve_squares(cfg, args)
     rs = cfg["roads_stamp"]
+    if args.lora:
+        ls = lora_styles(cfg)
+        rs["base_style"], rs["out_style"] = ls[rs["base_style"]], ls[rs["out_style"]]
+        for k in ("v2", "v3", "v4", "v5"):
+            rs[k]["out_style"] = ls[rs[k]["out_style"]]
     mos = path(cfg, "mosaic")
     d = args.district
     if args.v5:
