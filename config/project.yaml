@@ -1385,7 +1385,7 @@ life:
 deploy:
   site: "out/site"              # built static folder (Cloudflare Pages uploads this)
   site_url: "https://tinyfrankfurt.de"   # #6 public address: absolute og:image / canonical URLs (no trailing slash)
-  styles: [AIC3]                # public styles, first = default; others stay local only
+  styles: [AIC3roads5]          # public styles, first = default; others stay local only (AIC3roads5 = AIC3 + roads v5, owner 2026-11-12)
   tiles_host: "pages"           # pages = tiles inside site/ | r2 = style pyramids in the R2 bucket (big areas)
   pages_project: "tinyfrankfurt"   # <project>.pages.dev; custom domain tinyfrankfurt.de set in the dashboard
   pages_branch: "main"          # production branch
