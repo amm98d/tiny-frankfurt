@@ -7,6 +7,7 @@
 // soft-edge cut): overlays (nearest, small mips when zoomed out), then the warm grade (one blended gradient fill over the
 // map rect). No extra full-screen layer, no work on idle frames. Animated parts (blinking red lights, twinkles) are dots
 // on one small fixed canvas, redrawn only when the view moves or a dot changes state (a few times per second).
+// drawMap / mips / load are shared with web/sunset.js (?sunset=1). Red lights: only when TF.towerLights() (if set) says so.
 "use strict";
 window.TinyLight = (() => {
   const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
@@ -23,6 +24,31 @@ window.TinyLight = (() => {
       out.push(c); src = c;
     }
     return out;
+  }
+
+  // draw RGBA map-px layers into the map canvas (TF.postDraw): visible part only, nearest, coarsest mip still >= 1 device px
+  // per px; L.blend = canvas blend, L.alpha = global alpha (sunset.js fades; 0 = skipped). W = map width (map px).
+  function drawMap(g, ti, pd, list, W) {
+    const P = OpenSeadragon.Point;
+    const a = ti.imageToViewerElementCoordinates(new P(0, 0)), b = ti.imageToViewerElementCoordinates(ti.source.dimensions);
+    const k = (b.x - a.x) * pd / W, ox = a.x * pd, oy = a.y * pd, cw = g.canvas.width, ch = g.canvas.height;
+    g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.imageSmoothingEnabled = false;
+    for (const L of list) {
+      if (L.alpha !== undefined && L.alpha < 0.004) continue;
+      const [x0, y0, x1, y1] = L.box, s = L.scale;
+      // visible part of the layer box (map px)
+      const vx0 = Math.max(x0, -ox / k), vy0 = Math.max(y0, -oy / k), vx1 = Math.min(x1, (cw - ox) / k), vy1 = Math.min(y1, (ch - oy) / k);
+      if (vx1 <= vx0 || vy1 <= vy0) continue;
+      let m = 0; while (m < L.lv.length - 1 && k * s * 2 ** (m + 1) <= 1.01) m++;   // coarsest mip still >= 1 device px per px
+      const im = L.lv[m], f = s * 2 ** m;   // map px per mip px
+      const sx = Math.floor((vx0 - x0) / f), sy = Math.floor((vy0 - y0) / f);
+      const sw = Math.min(im.width - sx, Math.ceil((vx1 - x0) / f) - sx + 1), sh = Math.min(im.height - sy, Math.ceil((vy1 - y0) / f) - sy + 1);
+      g.globalCompositeOperation = L.blend || "source-over";
+      g.globalAlpha = L.alpha ?? 1;
+      if (sw > 0 && sh > 0) g.drawImage(im, sx, sy, sw, sh, ox + (x0 + sx * f) * k, oy + (y0 + sy * f) * k, sw * f * k, sh * f * k);
+    }
+    g.restore();
+    return { a, b, cw, ch };
   }
 
   async function init(data, viewer, o) {
@@ -42,25 +68,7 @@ window.TinyLight = (() => {
     const GC = Gd ? data.golden_cfg[Gd] : null;
 
     // --- static: into the map canvas after each OSD draw ---------------------------------------------------------
-    const drawLayers = (g, ti, pd, list) => {
-      const a = ti.imageToViewerElementCoordinates(new P(0, 0)), b = ti.imageToViewerElementCoordinates(ti.source.dimensions);
-      const k = (b.x - a.x) * pd / W, ox = a.x * pd, oy = a.y * pd, cw = g.canvas.width, ch = g.canvas.height;
-      g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.imageSmoothingEnabled = false;
-      for (const L of list) {
-        const [x0, y0, x1, y1] = L.box, s = L.scale;
-        // visible part of the layer box (map px)
-        const vx0 = Math.max(x0, -ox / k), vy0 = Math.max(y0, -oy / k), vx1 = Math.min(x1, (cw - ox) / k), vy1 = Math.min(y1, (ch - oy) / k);
-        if (vx1 <= vx0 || vy1 <= vy0) continue;
-        let m = 0; while (m < L.lv.length - 1 && k * s * 2 ** (m + 1) <= 1.01) m++;   // coarsest mip still >= 1 device px per px
-        const im = L.lv[m], f = s * 2 ** m;   // map px per mip px
-        const sx = Math.floor((vx0 - x0) / f), sy = Math.floor((vy0 - y0) / f);
-        const sw = Math.min(im.width - sx, Math.ceil((vx1 - x0) / f) - sx + 1), sh = Math.min(im.height - sy, Math.ceil((vy1 - y0) / f) - sy + 1);
-        g.globalCompositeOperation = L.blend || "source-over";
-        if (sw > 0 && sh > 0) g.drawImage(im, sx, sy, sw, sh, ox + (x0 + sx * f) * k, oy + (y0 + sy * f) * k, sw * f * k, sh * f * k);
-      }
-      g.restore();
-      return { a, b, cw, ch };
-    };
+    const drawLayers = (g, ti, pd, list) => drawMap(g, ti, pd, list, W);
     const base = layers.filter(L => !L.sprite), onSpr = layers.filter(L => L.sprite);
     const post = (g, ti, pd) => {
       const { a, b, cw, ch } = drawLayers(g, ti, pd, base);
@@ -106,7 +114,7 @@ window.TinyLight = (() => {
       const dpr = window.devicePixelRatio || 1, el = viewer.element, w = el.clientWidth, h = el.clientHeight;
       const a = ti.imageToViewerElementCoordinates(new P(0, 0)), b = ti.imageToViewerElementCoordinates(ti.source.dimensions);
       const k = (b.x - a.x) / W;   // CSS px per map px
-      const blinkOn = (now % LT.period_ms) < LT.on_ms;
+      const blinkOn = (now % LT.period_ms) < LT.on_ms && (!TF.towerLights || TF.towerLights());   // ?sunset=1: dusk / night only
       const tick = Math.floor(now / (1000 / TK.fps));
       const key = `${a.x.toFixed(1)}|${a.y.toFixed(1)}|${k.toFixed(5)}|${w}|${h}|${blinkOn}|${tw.length ? tick : 0}`;
       if (key === last) return; last = key;
@@ -143,5 +151,5 @@ window.TinyLight = (() => {
     draw(performance.now());
     return { layers, canvas: cv };
   }
-  return { init };
+  return { init, drawMap, mips, load };
 })();

@@ -54,7 +54,7 @@ window.TinyTowers = (() => {
       const dpr = window.devicePixelRatio || 1, el = viewer.element, w = el.clientWidth, h = el.clientHeight;
       const a = ti.imageToViewerElementCoordinates(new P(0, 0)), b = ti.imageToViewerElementCoordinates(ti.source.dimensions);
       const k = (b.x - a.x) / W;   // CSS px per map px
-      const on = (now % LT.period_ms) < LT.on_ms;
+      const on = (now % LT.period_ms) < LT.on_ms && (!TF.towerLights || TF.towerLights());   // ?sunset=1: dusk / night only
       const key = `${a.x.toFixed(1)}|${a.y.toFixed(1)}|${k.toFixed(5)}|${w}|${h}|${on}`;
       if (key === last) return; last = key;
       if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {

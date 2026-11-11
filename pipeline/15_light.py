@@ -10,6 +10,7 @@ the live style (light.style, AIC3) as RGBA overlays the viewer draws on top of t
   water_<v>.png    ... + gold on the river (1/water_scale res; water = life.json polygons minus the life masks)
   sun_*_sun2.png   ?golden=sun2: one low sun, per-surface warm/cool relight, soft long shadows, smooth river sheen
                    (water_sun2.png); spr_*_sun2_<key>.png = the same light on the hand-made sprites (16_towers)
+  ss_*.png         ?sunset=1 (living sun2): walls/roofs cool + one shadow layer per sun state (light.sunset)
   towers_mix.png   ?towers=mix: variant c minus the towers a sprite replaces (and every px under the sprite)
   light.json       bboxes of these images, aviation-light points (tower tops), twinkle points (water + glass),
                    the runtime settings (grade, sizes, blink) for web/light.js
@@ -488,17 +489,9 @@ def flat_layer(a: np.ndarray, hexc: str, levels: int) -> np.ndarray:
     return im
 
 
-def sun2_layers(A: dict[str, np.ndarray], mos: np.ndarray, wm: np.ndarray, v: dict[str, Any], lc: dict[str, Any],
-                cfg: dict[str, Any]) -> dict[str, Any]:
-    """One low sun in the WSW, lit per surface like a game relight, as flat-colour RGBA layers (only alpha varies):
-      warm (soft-light): walls by how square they face the sun x render sun share; roofs by tilt towards the sun
-                         (lambert at the low sun minus a flat roof's: flat roofs stay neutral, no global tint)
-      cool (multiply):   walls facing away / in shade, roofs tilted away, long soft ground shadows (fade to the
-                         tip), river in shadow darker + cooler
-      water (screen, 1/water_scale res): smooth gold sheen band on the river stretch towards the sun (the sun's
-                         screen direction; brightest mid-stream, orange to pale gold), the rest a little warmer.
-    No glints, no twinkles, no noise."""
-    su = v["sun2"]
+def surface_light(A: dict[str, np.ndarray], mos: np.ndarray, su: dict[str, Any]) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """sun2 per-surface light (no ground): warm + cool alpha on walls (by facing the sun) and roofs (by tilt).
+    Returns (warm, cool, render sun share, sun direction)."""
     g, mat = A["g"], A["mat"]
     bld = g >= 0
     wall, roof = bld & (mat == WALL), bld & (mat == ROOF)
@@ -518,6 +511,23 @@ def sun2_layers(A: dict[str, np.ndarray], mos: np.ndarray, wm: np.ndarray, v: di
     rd = n[roof] @ sd - math.sin(el)
     warm[roof] = su["roof_a"] * np.clip(rd / su["roof_full"], 0, 1) * s[roof] * dark[roof]
     cool[roof] = su["roof_cool_a"] * np.clip(-rd / su["roof_full"], 0, 1)
+    return warm, cool, s, sd
+
+
+def sun2_layers(A: dict[str, np.ndarray], mos: np.ndarray, wm: np.ndarray, v: dict[str, Any], lc: dict[str, Any],
+                cfg: dict[str, Any]) -> dict[str, Any]:
+    """One low sun in the WSW, lit per surface like a game relight, as flat-colour RGBA layers (only alpha varies):
+      warm (soft-light): walls by how square they face the sun x render sun share; roofs by tilt towards the sun
+                         (lambert at the low sun minus a flat roof's: flat roofs stay neutral, no global tint)
+      cool (multiply):   walls facing away / in shade, roofs tilted away, long soft ground shadows (fade to the
+                         tip), river in shadow darker + cooler
+      water (screen, 1/water_scale res): smooth gold sheen band on the river stretch towards the sun (the sun's
+                         screen direction; brightest mid-stream, orange to pale gold), the rest a little warmer.
+    No glints, no twinkles, no noise."""
+    su = v["sun2"]
+    g = A["g"]
+    bld = g >= 0
+    warm, cool, _, sd = surface_light(A, mos, su)
     zlo = np.full(int(g.max()) + 1, 1e9, np.float32)
     np.minimum.at(zlo, g[bld], A["z"][bld])
     r = cfg["render"]
@@ -567,6 +577,43 @@ def sun2_layers(A: dict[str, np.ndarray], mos: np.ndarray, wm: np.ndarray, v: di
     out["water_box"] = [int(x0 * sc), int(y0 * sc), int(x1 * sc), int(y1 * sc)]
     print(f"  sun2: warm {np.mean(out['warm'][..., 3] > 0):.1%} px, cool {np.mean(out['cool'][..., 3] > 0):.1%} px, "
           f"new shadow {np.mean(ground & new & ~old):.1%}, sheen max {sheen.max():.2f}, no glints")
+    return out
+
+
+def sunset_layers(A: dict[str, np.ndarray], mos: np.ndarray, wm: np.ndarray, lc: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any]:
+    """?sunset=1 (living sun2): the sun2 cool layer split in two so the shadows can move:
+      cool:        walls + roofs only (same at every sun height)
+      shadow_<s>:  ground + river shadows per sun state (light.sunset.states: same azimuth, lower sun = longer
+                   shadows), cropped to their box. The viewer cross-fades the states by sun progress.
+    Warm, river sheen and sprite light are the base variant's (sun2) layers. Returns {name: (rgba, box)}."""
+    S = lc["sunset"]
+    su = lc["golden"][S["base"]]["sun2"]
+    g = A["g"]
+    bld = g >= 0
+    _, cool, _, _ = surface_light(A, mos, su)
+    out: dict[str, Any] = {"cool": flat_layer(cool, su["cool_hex"], su["levels"])}
+    zlo = np.full(int(g.max()) + 1, 1e9, np.float32)
+    np.minimum.at(zlo, g[bld], A["z"][bld])
+    r = cfg["render"]
+    old, _ = shadow_soft(A, zlo, su, cfg, r["sun_azimuth_deg"], r["sun_elevation_deg"])
+    ground = ~morph(bld, su["ground_gap_px"], True)
+    gnd = ground & ~wm
+    for name, st in S["states"].items():
+        s2 = {**su, **st}
+        new, t = shadow_soft(A, zlo, s2, cfg, s2["azimuth_deg"], s2["elevation_deg"])
+        sh = np.where(old, su["shadow_old_a"], 0.0) + np.where(new & ~old, su["shadow_new_a"] * (1 - su["shadow_fade"] * t), 0.0)
+        sh = box_blur(sh, su["shadow_blur_px"])
+        a = np.zeros(g.shape, np.float32)
+        a[gnd] = sh[gnd]
+        a[wm] = su["water"]["shadow_a"] * (box_blur((new | old).astype(np.float32), su["shadow_blur_px"]) * wm)[wm]
+        k = S["shadow_store_scale"]   # smooth shadows: stored at 1/k res (block mean), drawn nearest
+        H, W = a.shape
+        a = np.pad(a, ((0, -H % k), (0, -W % k))).reshape((H + -H % k) // k, k, (W + -W % k) // k, k).mean(axis=(1, 3))
+        im = flat_layer(a, su["cool_hex"], su["levels"])
+        ys, xs = np.nonzero(im[..., 3])
+        bx = [int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1]
+        out[f"shadow_{name}"] = (im[bx[1]:bx[3], bx[0]:bx[2]], [c * k for c in bx])
+        print(f"  sunset {name}: el {s2['elevation_deg']} deg, shadow {np.mean(new & ~old & ground):.1%} px")
     return out
 
 
@@ -660,6 +707,7 @@ def main() -> int:
     suns = {name: sun_layers(A, mos, v, lc, cfg, seed) for name, v in lc["golden"].items() if v.get("sun")}
     wm = water_mask(life_dir, size)
     suns2 = {name: sun2_layers(A, mos, wm, v, lc, cfg) for name, v in lc["golden"].items() if v.get("sun2")}
+    sunset = sunset_layers(A, mos, wm, lc, cfg) if lc.get("sunset") else None
     del A
     tdir = tiles / f"{args.district}_towers"   # hand-made sprites (16_towers) for ?towers=mix
     sprites = json.loads((tdir / "towers.json").read_text("utf-8"))["layers"] if (tdir / "towers.json").exists() else []
@@ -740,6 +788,19 @@ def main() -> int:
             pts += suns[name][2]
         data["twinkles"][name] = [c for p in pts for c in p]
         data["golden_cfg"][name] = {"label": v["label"], "grade": v.get("grade"), "haze": v.get("haze")}
+    if sunset:   # ?sunset=1: own cool (walls + roofs) + shadow states; warm / sheen / sprite light from the base variant
+        S = lc["sunset"]
+        Image.fromarray(sunset["cool"], "RGBA").save(out_dir / "ss_cool.png", optimize=True)
+        data["layers"]["ss_cool"] = {"file": "ss_cool.png", "box": [0, 0, size[0], size[1]], "scale": 1, "blend": "multiply"}
+        for name in S["states"]:
+            im, sbox = sunset[f"shadow_{name}"]
+            Image.fromarray(im, "RGBA").save(out_dir / f"ss_shadow_{name}.png", optimize=True)
+            data["layers"][f"ss_shadow_{name}"] = {"file": f"ss_shadow_{name}.png", "box": sbox, "scale": S["shadow_store_scale"], "blend": "multiply"}
+        b = S["base"]
+        data["sunset"] = {k: x for k, x in S.items() if k not in ("states", "base", "shadow_store_scale")} | {
+            "cool": "ss_cool", "shadows": [f"ss_shadow_{n}" for n in S["states"]], "warm": f"sun_warm_{b}", "water": f"water_{b}",
+            "spr_cool": [k for k in data["layers"] if k.startswith(f"spr_cool_{b}_")],
+            "spr_warm": [k for k in data["layers"] if k.startswith(f"spr_warm_{b}_")]}
     data["lights"] = [l[:2] for l in lights]
     data["towers"] = [{k: t[k] for k in ("name", "z", "top")} for t in towers if not t["name"].startswith("part")]
     out_json.write_text(json.dumps(data, separators=(",", ":"), ensure_ascii=False), "utf-8")

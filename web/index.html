@@ -298,6 +298,7 @@ window.TF = (() => {
 <button class="tb" id="life" title="animated street life on/off"></button>
 <button class="tb" id="linesBtn" title="U-Bahn, S-Bahn, tram and bus lines on/off"></button>
 <button class="tb" id="labelsBtn" title="map labels on/off"></button>
+<button class="tb" id="sunsetBtn" title="play the sunset" hidden></button>
 </div>
 <button class="tb sq wait" id="dice" title="<!--tf:dice_title-->random spot<!--/tf--> (r)" aria-label="<!--tf:dice_title-->random spot<!--/tf-->" aria-disabled="true"><svg width="18" height="18" viewBox="0 0 9 9" aria-hidden="true"><path d="M1 0h7v1h-7zM1 8h7v1h-7zM0 1h1v7h-1zM8 1h1v7h-1zM2 2h1v1h-1zM6 2h1v1h-1zM4 4h1v1h-1zM2 6h1v1h-1zM6 6h1v1h-1z" fill="currentColor"/></svg></button>
 <div id="zoom"><button class="tb sq" id="zin" title="zoom in (+)" aria-label="zoom in">+</button><button class="tb sq" id="zout" title="zoom out (-)" aria-label="zoom out">&minus;</button><button class="tb sq" id="home" title="<!--tf:recenter_title-->back to start<!--/tf--> (0)" aria-label="<!--tf:recenter_title-->back to start<!--/tf-->"><svg width="18" height="18" viewBox="0 0 9 9" aria-hidden="true"><path id="homeIco" d="M0 0h3v1h-3zM0 1h1v2h-1zM6 0h3v1h-3zM8 1h1v2h-1zM0 8h3v1h-3zM0 6h1v2h-1zM6 8h3v1h-3zM8 6h1v2h-1z" fill="currentColor"/></svg></button></div></div>
@@ -769,18 +770,37 @@ addEventListener("DOMContentLoaded", async () => {
   };
   lifeShow();
   if (lifeWant) lifeSync();
+  // #26 ?sunset=1 (implies ?towers=mix): living sun2 (web/sunset.js): real time + "sunset" toggle (plays 60 s, holds at
+  // dusk; tap again = back). Mast lights wait for it (TF.towerLights: dusk / night only). ?now=HH:MM | s-30 = test clock.
+  const sunsetOn = params.get("sunset") === "1", tv = params.get("towers") || (sunsetOn ? "mix" : null);
+  if (sunsetOn) {
+    TF.towerLights = () => false;   // no blink in daylight while sunset.js loads
+    const btn = $id("sunsetBtn"); let want = false, ss = null, busy = false;
+    const show = () => toggle(btn, want, "sunset", busy);
+    btn.hidden = false; show();
+    btn.onclick = () => {
+      want = !want; busy = want && !(ss && ss.ready); show();
+      if (ss) ss.set(want).then(() => { busy = false; show(); });
+    };
+    TF.sunset = s => { ss = window.tinySunset = s; if (want) ss.set(true).then(() => { busy = false; show(); }); };
+  }
   // #26 MOCKUP: ?towers=a|b|c and/or ?golden=gentle|strong (web/light.js, data from pipeline/15_light.py). Without these
   // params nothing loads (default page unchanged).
-  if (params.get("towers") || params.get("golden")) {
+  if (tv || params.get("golden")) {
     const base = `tiles/${cfg.district}_light`, q = ver(base);
     const sc = document.createElement("script"); sc.src = "light.js" + q;
-    sc.onload = () => getJSON(`${base}/light.json${q}`).then(d => d.style === style ? TinyLight.init(d, viewer, { base, q, towers: params.get("towers"), golden: params.get("golden") }) : null)
-      .then(L => { window.tinyLight = L; }).catch(e => console.warn("no light:", e));
+    sc.onload = () => getJSON(`${base}/light.json${q}`).then(d => d.style === style ? TinyLight.init(d, viewer, { base, q, towers: tv, golden: params.get("golden") })
+      .then(L => {
+        window.tinyLight = L;
+        if (!sunsetOn || !d.sunset) return;
+        const s2 = document.createElement("script"); s2.src = "sunset.js" + q;
+        s2.onload = () => TF.sunset(TinySunset.init(d, viewer, { base, q, now: params.get("now") }));
+        document.head.append(s2);
+      }) : null).catch(e => console.warn("no light:", e));
     document.head.append(sc);
   }
   // #26 MOCKUP: ?towers=sprite = hand-made landmark tower sprites (web/towers.js, data from pipeline/16_towers.py);
   // ?towers=mix = only the sprites light.json lists for mix (Commerzbank), over towers c
-  const tv = params.get("towers");
   if (tv === "sprite" || tv === "mix") {
     const base = `tiles/${cfg.district}_towers`, q = ver(base), lb = `tiles/${cfg.district}_light`;
     const only = tv === "mix" ? getJSON(`${lb}/light.json${ver(lb)}`).then(d => (d.towers_cfg.mix || {}).sprites || []) : Promise.resolve(null);

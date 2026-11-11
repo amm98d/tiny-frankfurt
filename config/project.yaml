@@ -1719,7 +1719,7 @@ ui:
     life_slice_ms: 6            # #18 g: life setup runs in idle slices of at most this long (map stays smooth while it loads)
     life_still_wait_ms: 3000    # #18 g: zoom-dependent setup (masks, sprites) waits until the view holds (intro glide), at most this long
   toggles:                      # #18 layer buttons (bottom right): dot (red = on, muted = off) + name, same on phone and desktop
-    names: {life: "life", labels: "labels", lines: "lines"}
+    names: {life: "life", labels: "labels", lines: "lines", sunset: "sunset"}
   recenter:                     # #6 owner: button in the zoom stack (also on phones) + "0" key: back to the exact start view
     title: "back to start"      # tooltip + aria-label
     duration_ms: 700            # one eased move (zoom + centre together)
@@ -2081,6 +2081,37 @@ light:
   water_scale: 2                # water overlay at 1/this res (dashes = this many map px tall)
   dash_len_px: [6, 20]          # water dash length (water px)
   twinkle: {fps: 6, css_px: 2, map_px: 1.2, on_share: 0.35}   # animated sparkles (screen-space): share of time each one is on
+  sunset:                       # #26 ?sunset=1 (implies towers=mix): sun2 as a living thing, real time + 60 s toggle (web/sunset.js)
+    base: sun2                  # warm walls, river sheen + sprite light come from this golden variant
+    states:                     # shadow states (same azimuth as sun2), cross-faded by sun progress (timeline "sun": 0 = first .. 2 = last)
+      early: {elevation_deg: 28}
+      peak: {elevation_deg: 18}   # = sun2 exactly
+      late: {elevation_deg: 10}
+    shadow_store_scale: 2       # shadow states stored at 1/this res (soft anyway; ~4x smaller download)
+    lat: 50.11                  # Frankfurt (solar formula in the browser, no API)
+    lon: 8.68
+    zenith_deg: 90.833          # sunset = sun centre this far from the zenith (refraction + disc)
+    tz: Europe/Berlin           # ?now=HH:MM is Frankfurt local time
+    timeline:                   # minutes vs sunset -> warm (warm walls + river sheen), sun (shadow state 0..2), shade (cool walls + shadows), dusk (blue dusk grade); linear in between
+      - {t: -60, warm: 0, sun: 0, shade: 0, dusk: 0}       # day before this: nothing drawn, nothing loaded
+      - {t: -20, warm: 1, sun: 1, shade: 1, dusk: 0}       # full sun2
+      - {t: -3, warm: 0.85, sun: 2, shade: 1, dusk: 0.1}   # longest shadows just before the sun goes
+      - {t: 8, warm: 0, sun: 2, shade: 0.2, dusk: 1}       # dusk: warm gone, flat blue light
+      - {t: 22, warm: 0, sun: 2, shade: 0, dusk: 1}
+      - {t: 35, warm: 0, sun: 2, shade: 0, dusk: 0}        # civil dusk: back to normal (no night mode yet, #19)
+    preload_min: 10             # real time: load the layers this long before the timeline starts
+    realtime_every_s: 30        # real time: re-check the clock (redraw only when the look changed)
+    redraw_step: 0.025          # the map is redrawn only when warm / sun / shade / dusk moved by this much (~10 redraws per 0..1 fade)
+    dusk: {hex: "#6f80c0", blend: multiply, a: 0.55}      # dusk grade over the whole map at dusk = 1 (cooler, bluer, darker)
+    lights:                     # tower mast lights (towers.js + towers c in light.js) blink only at dusk / night
+      on_after_min: 6           # minutes after sunset
+      off_before_sunrise_min: 30
+    anim:                       # sunset toggle: plays the timeline from_min..to_min in `seconds`, then holds at dusk (tap again = back)
+      seconds: 60
+      from_min: -64
+      to_min: 12
+      fps: 15                   # clock rate while it plays (redraws: only on a redraw_step change, so fewer)
+      back_s: 1.5               # tap again: fade back to the real-time look
 
 # #26: hand-made landmark tower sprites (pipeline/16_towers.py -> out/tiles/<d>_towers/, web/towers.js, ?towers=sprite).
 # Procedural 3D models on the real OSM footprints (found by name in the cached Overpass files), real heights (m above
