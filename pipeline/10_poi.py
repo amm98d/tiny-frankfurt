@@ -34,7 +34,8 @@ fetch = importlib.import_module("01_fetch_data")
 def mosaic_crop(cfg: dict[str, Any], district: str) -> tuple[list[int], list[int]] | None:
     """origin_px + size_px shared by all <district>_* mosaics (05_stitch)."""
     metas = sorted(path(cfg, "mosaic").glob(f"{district}_*.json"))
-    crops = {(tuple(j["origin_px"]), tuple(j["size_px"])) for j in (json.loads(p.read_text("utf-8")) for p in metas)}
+    js = (json.loads(p.read_text("utf-8")) for p in metas)   # skip non-mosaic JSONs (e.g. 17_roads bike masks: lists)
+    crops = {(tuple(j["origin_px"]), tuple(j["size_px"])) for j in js if isinstance(j, dict) and "origin_px" in j}
     if len(crops) != 1:
         return None
     (o, s), = crops
