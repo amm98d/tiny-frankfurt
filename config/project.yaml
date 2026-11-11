@@ -421,8 +421,9 @@ viewer:
     AIC3old: "AI-C3 before #3 details"   # frozen copy of the pre-#3 AIC3 tiles (no port, compare only)
     AIC3roads: "AI-C3 + post-AI road stamps"   # 17_roads.py (compare only: ?style=AIC3roads on the AIC3 port)
     AIC3roads2: "AI-C3 + bold Z4b roads (v2)"   # 17_roads.py --v2 (compare only: ?style=AIC3roads2 on the AIC3 port)
-  compare: {AIC3: [AIC3roads, AIC3roads2]}   # extra styles a port also serves via ?style=X (only if their tiles exist)
-  style_base: {AIC3roads: AIC3, AIC3roads2: AIC3}  # overlays (light, towers) made for the base style also show on these
+    AIC3roads3: "AI-C3 + roads v3 (bike strips, flat river, crisp trees)"   # 17_roads.py --v3 (compare only: ?style=AIC3roads3)
+  compare: {AIC3: [AIC3roads, AIC3roads2, AIC3roads3]}   # extra styles a port also serves via ?style=X (only if their tiles exist)
+  style_base: {AIC3roads: AIC3, AIC3roads2: AIC3, AIC3roads3: AIC3}  # overlays (light, towers) made for the base style also show on these
   max_zoom_pixel_ratio: 4        # max zoom = 4 screen px per map px (pixelated, no smoothing)
   min_pixel_ratio: 0.5           # OSD minPixelRatio: a level is drawn once its px are >= this many device px (OSD default);
                                  # the loader's first-view tile prefetch uses the same rule
@@ -2024,6 +2025,7 @@ light:
         dark_lift: {below_l: 0.5, lo: 0.34, b: -0.06}}   # dark_lift: px darker than below_l -> range lo..below_l, bluer by b (black glass reads as blue glass)
     mix: {label: "c + Commerzbank sprite", base: c, skip: ["Commerzbank Tower"], sprites: [commerzbank], lights: true, lights_glow: true}   # c minus the towers in skip (and px under the sprites); web loads only these sprites
     mix2: {label: "mix + glossy Commerzbank", base: c, skip: ["Commerzbank Tower"], sprites: [commerzbank_mix2], lights: true, lights_glow: true}   # as mix, sprite = tower_sprites.variants.mix2
+    mix3: {label: "mix2 + IG Metall sprite", base: c, skip: ["Commerzbank Tower"], sprites: [commerzbank_mix2, igmetall], lights: true, lights_glow: true}   # as mix2 + tower_sprites.towers.igmetall (80 m: no c tower, nothing to skip)
   golden:                       # variants (?golden=gentle|strong); alpha-blended gold, so it sits on any tower variant
     gentle: {label: "gentle", lit_a: 0.3, rim_a: 0.6, shade_a: 0.14, window_share: 0.02, window_a: 0.75,
              water_a: 0.04, dash_a: 0.6, dash_share: 0.05, twinkle_per_mpx: 140, glass_twinkles: 0,
@@ -2173,6 +2175,12 @@ tower_sprites:
     stone:      {tones: [["#8e939b", "#5d626d"], ["#6b6e78", "#4f5158"], ["#4f5158", "#34363e"]], storey_m: 3.75, band: 0.4}
     glass_ecb:  {tones: [["#8fa3ad", "#5f7684"], ["#5d6f7c", "#465664"], ["#3a4652", "#2a333d"]], storey_m: 4.0, band: 0.14, bay_m: 6.0, mullion: 0.06}
     atrium:     {tones: [["#b9c8cf", "#6e7f8a"], ["#8597a2", "#56646f"], ["#56646f", "#3a4652"]], storey_m: 12.0, band: 0.06, bay_m: 6.0, mullion: 0.12}
+    terracotta: {tones: [["#b8735f", "#47363a"], ["#a96a57", "#413236"], ["#9a5e4e", "#3a2d31"]], storey_m: 4.0, bay_m: 1.6, windows: [[0.3, 0.72], [0.3, 0.8]]}   # IG Metall: owner photo lit / shade; windows = dark punched grid
+    terracotta_base: {tones: [["#b8735f", "#47363a"], ["#a96a57", "#413236"], ["#9a5e4e", "#3a2d31"]], storey_m: 4.0, bay_m: 2.0, windows: [[0.3, 0.72], [0.25, 0.8]]}
+    glass_ig:   {tones: [["#aabdcc", "#6b8091"], ["#8ea3b5", "#5a6e80"], ["#7c91a6", "#4e6174"]], storey_m: 2.0, band: 0.2, bay_m: 2.2, mullion: 0.25}   # blue-grey glass panels
+    logo:       {tones: [["#d8312a"], ["#c42a24"], ["#ad241f"]]}   # IG Metall red
+    logo_white: {tones: [["#f6f3ec"], ["#e6e2da"], ["#d2cdc4"]]}
+    roof_ig:    {tones: [["#a3a4ab", "#7f8089"], ["#93949c", "#76777f"], ["#7e7f88", "#62636b"]]}   # IG Metall roofs: grey-blue as the AI drew them
   variants:                     # extra looks of a sprite (same model): layer <key>_<variant>.png in towers.json (?towers=mix2)
     mix2:                       # Commerzbank gloss touch: as glossy as the towers c around it, same white cores + gardens + mast
       towers: [commerzbank]
@@ -2225,6 +2233,16 @@ tower_sprites:
       top_scale: 0.92
       mast_along_m: 18
       mast: {top_m: 201, r_m: [1.2, 0.5]}
+    igmetall:                   # IG Metall "Main Forum", Wilhelm-Leuschner-Str. 79: 80 m, 20 floors; no name tag -> OSM way id
+      osm_id: 48869141
+      label: "IG Metall Main Forum"
+      kind: igmetall
+      roof_mat: roof_ig
+      top_m: 80
+      glass: {az: 143, tol_deg: 45}   # narrow end facing this azimuth (SE = the east side in the view) = full-height glass
+      logo: {face_az: 233, tol_deg: 30, at: 0.8, top_m: 78.4, cell_m: 0.9,   # on the long SW face, `at` along it (0 NW .. 1 SE), top edge at top_m
+             pattern: ["0000000", "0101110", "0101000", "0101010", "0101110", "0000000"]}   # '0' red, '1' white ("IG")
+      base: {osm_id: 173983431, top_m: 20}   # 5-storey base behind the slab (LoD2 ~20 m), minus the slab footprint
 
 # roads: post-AI road + bike-lane stamps (pipeline/17_roads.py). The AI redraw smooths roads; this brings Z4b's crisp
 # road structure back onto AIC3 (lines + road tone), only on visible ground of our render (buildings, trees, bridges,
@@ -2263,6 +2281,45 @@ roads_stamp:
     smear: {px: 10, a_min: 0.04, a_lo: 0.02, grow_px: 2, z_a_max: 0.025, z_clear_px: 3, hue: [-40, 75], fill: {r: 2, steps: 8}}   # AI pink/red within px of the stamp:
                                 # Oklab a > a_min (+ grow_px halo with a > a_lo), hue deg in range, Z4b a < z_a_max (non-ground px: none within z_clear_px)
                                 # -> ground: Z4b px; non-ground (AI lane over our trees / walls): filled from the AI px around (box r, steps)
+  v3:                           # --v3 (owner review pair 33, Alte Bruecke): on top of the v2 mosaic; mockup -> out/qa/roads_stamp/sheet_v3.png
+    out_style: AIC3roads3       # out/tiles/<d>_AIC3roads3 (viewer ?style=AIC3roads3)
+    red:                        # 1. red: only Z4b's crisp bike strips stay red (exact Z4b px), every other red on roads / bridge decks goes
+      z_a_min: 0.04             # Z4b px with Oklab a > this (hue in `hue`) = Z4b red
+      hue: [-30, 50]            # Oklab hue deg range that counts as red / pink (not orange / beige walls)
+      strip_r: 2                # Z4b red that an opening of this radius removes (<= 2r px wide) = thin strip; rest = red blob (roofs, Portikus)
+      keep_classes: [cycleway]  # Z4b red on these ground classes also stays (OSM red cycle paths)
+      lane_classes: [road, road_minor, cobble, cycleway, parking, kerb, marking, rail, island, platform]   # ground: no red but the strips ...
+      side_classes: [footpath, paving, plaza]   # ... also on these within side_px of a lane px (sidewalks, not courtyards: AI walls stand there)
+      side_px: 8
+      deck_grow_px: 3           # bridge decks (not ground classes: v2 missed them) count as lane too, grown this far (AI shift), off-ground px only
+      a_lo: 0.025               # v2 px with Oklab a > this (hue in range) and L > l_min = red to check
+      l_min: 0.35
+      deck_hue_max: 28          # on decks only hue <= this (AI smear ~24 deg; bridge stone ~31-36 deg) ...
+      deck_a_hi: 0.09           # ... or Oklab a above this
+      fill: {r: 2, steps: 10}   # removed px <- mean of the non-red px around (box r, grown inwards)
+    water:                      # 2. river halo: AI water bands / rims -> one flat Z4b water colour (ai_map.water_final.src_rgb)
+      l_tol: 0.075              # water-like = |Oklab L - water L| <= l_tol ...
+      ab_tol: 0.024             # ... and a/b within this of the water's a/b (banks, trees, piers are far off)
+      halo_px: 8                # water-like px outside Z4b water, connected to it within this many px -> water too
+      dense_r: 7                # Z4b water = its colour with >= dense share in a (2r+1)^2 box (the palette colour is also dark shade)
+      dense: 0.6
+    mask_file: rendermask       # cached render masks out/mosaic/<d>_<this>.png (bit 1 = tree, bit 2 = bridge deck)
+    deck: {nz: 0.7, line_m: 6.0, bridge_values: ["yes", "viaduct", "movable"]}   # deck = non-ground render px facing up (normal z >= nz) inside an OSM man_made=bridge outline or a bridge highway buffered line_m
+    trees:                      # 3. smudgy AI trees (render tree px, low local chroma = grey / teal smudge) -> Z4b tree px + a little AI detail
+      ai_hue: [95, 230]         # only render tree px where the AI px is green / teal-grey (Oklab hue deg 0-360) ...
+      ai_c_min: 0.012           # ... with at least this chroma (grey roofs / streets the AI drew over our trees stay)
+      r: 3                      # box radius of the local stats (tree px only)
+      chroma: [0.05, 0.09]      # AI mean Oklab chroma: weight 1 at <= [0], 0 at >= [1]
+      weight_r: 3               # weight box blur (no hard seams)
+      z_share: 0.0              # fix source: 0 = AI px recoloured (keeps its crisp crown shapes), 1 = Z4b px (noisier)
+      ai_detail: 0.3            # with z_share > 0: share of the AI's L detail (vs its local tree mean) kept on top of Z4b
+      l_lift: 0.06              # Oklab L added on fixed px (smudges are dark)
+      c_floor: 0.09             # result px with chroma below this -> this chroma, hue clamped into green_hue (grey smudge -> tree green)
+      green_hue: [115, 145]     # Oklab hue deg (0-360)
+    mockup:                     # --mockup --v3: out/qa/roads_stamp/sheet_v3.png (Z4b | AIC3 | v2 | v3)
+      px: 340
+      scale: 2
+      spots: {alte_bruecke: [4860, 1000], island: [4500, 1120], bank_pair26: [1474, 2254], junction: [550, 2250], bike_lane: [4400, 50]}
   mockup:                       # --mockup: out/qa/roads_stamp/sheet.png (source | base | strengths), nearest x scale
     px: 300
     scale: 2
