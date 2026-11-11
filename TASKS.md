@@ -62,6 +62,7 @@ Order agreed with owner 2026-11-02 (claim-first plan): launch + tiny-world listi
   - `pipeline/14_lines.py --district test` -> `out/tiles/test_ui/lines.json` (27 lines, 31 stations, 45 KB); viewer `web/lines.js`, "lines" toggle (off by default), config `lines:`. Pixel strokes, lines sharing a track sit side by side, tunnels dashed, parts behind buildings checkered, tap = card. Trams have no OSM colour (all red). Run 14_lines before 08_deploy. QA: `out/qa/lines/`.
 - #15 `todo` H — Owner approves LoRA example pairs. (Parked 2026-11-03, unparked 2026-11-07: after #18, before #20.)
   - Note: 41 candidate pairs (Z4b 05b input | AIC3 target, 1024²) in `out/lora/pairs_v1/` via `pipeline/qa_lora_pairs.py --district test` (config `lora`). Owner: check `out/lora/review_v1_1..7.png` / `review_v1.html`, say "drop …"; 8 flagged weak (11, 13, 19, 20, 29, 33, 34, 37).
+  - Owner review 2026-11-11: keep 13, 40 (church); drop 19, 20, 29 (tower turned black), 33, 34. Open: 11, 37. Roads look better in the input -> post-AI road stamps (helper running).
   - Training plan `out/lora/plan_v1.md`: ai-toolkit on Modal H100, ~$8–12 per run; Modal limit must go from $1 to ~$25/month first.
 - #16 `todo` AI — Train style LoRA on Modal; redraw the test area with it.
 - #17 `todo` H — Owner compares LoRA vs AIC3.
