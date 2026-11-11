@@ -423,8 +423,9 @@ viewer:
     AIC3roads2: "AI-C3 + bold Z4b roads (v2)"   # 17_roads.py --v2 (compare only: ?style=AIC3roads2 on the AIC3 port)
     AIC3roads3: "AI-C3 + roads v3 (bike strips, crisp trees)"   # 17_roads.py --v3 (compare only: ?style=AIC3roads3)
     AIC3roads4: "AI-C3 + roads v4 (OSM bike lanes)"   # 17_roads.py --v4 (compare only: ?style=AIC3roads4)
-  compare: {AIC3: [AIC3roads, AIC3roads2, AIC3roads3, AIC3roads4]}   # extra styles a port also serves via ?style=X (only if their tiles exist)
-  style_base: {AIC3roads: AIC3, AIC3roads2: AIC3, AIC3roads3: AIC3, AIC3roads4: AIC3}  # overlays (light, towers) made for the base style also show on these
+    AIC3roads5: "AI-C3 + roads v5 (bike lanes on road edges)"   # 17_roads.py --v5 (compare only: ?style=AIC3roads5)
+  compare: {AIC3: [AIC3roads, AIC3roads2, AIC3roads3, AIC3roads4, AIC3roads5]}   # extra styles a port also serves via ?style=X (only if their tiles exist)
+  style_base: {AIC3roads: AIC3, AIC3roads2: AIC3, AIC3roads3: AIC3, AIC3roads4: AIC3, AIC3roads5: AIC3}  # overlays (light, towers) made for the base style also show on these
   max_zoom_pixel_ratio: 4        # max zoom = 4 screen px per map px (pixelated, no smoothing)
   min_pixel_ratio: 0.5           # OSD minPixelRatio: a level is drawn once its px are >= this many device px (OSD default);
                                  # the loader's first-view tile prefetch uses the same rule
@@ -2353,6 +2354,36 @@ roads_stamp:
       scale: 3
       spots: {alte_bruecke: [4884, 1170], east: [6240, 780], west_ring: [910, 390], sachsenhausen: [2600, 1430]}
       default_zoom: {scale: 0.22, enlarge: 2, crop: [880, 140, 380, 240]}   # whole-map scale, crop (x, y, w, h in the small image)
+  v5:                           # --v5 (owner: v4 lanes off the road edges at the Alte Bruecke, kinks at way joins): v4 + lanes snapped to the render
+    out_style: AIC3roads5       # out/tiles/<d>_AIC3roads5 (viewer ?style=AIC3roads5)
+    mask_file: bikemask5        # cached lane mask out/mosaic/<d>_<this>.png (bit 1 = lane, bit 2 = shade)
+    step_m: 0.5                 # lane station spacing along a chain (quad length)
+    join: {max_turn_deg: 40, dir_m: 4.0}   # lane ways sharing an end node join into one chain if they turn <= this (direction from the first dir_m)
+    end_extend_m: 1.0           # chain ends run on this far (closes stubs at junctions)
+    edge:                       # carriageway / deck edge fit per side from the render (world xy of visible px)
+      surface: [road, road_minor, cobble, kerb, marking, rail]   # ground classes = carriageway (+ bridge-deck px); other visible px = outside
+      neutral: [cycleway]       # ground classes ignored (red cycle paths next to the road)
+      deck_sidewalks: {highways: [footway, path], footway: [sidewalk], width_m: 2.0}   # OSM bridge sidewalks: deck px on them = outside (width tag wins)
+      bin_m: 2.0                # one edge fit per this much chain length
+      window_m: 4.0             # search the edge within OSM half width (mean of both sides) +- this ...
+      min_inner_m: 0.5          # ... but not closer to the line than this
+      min_px: 4                 # each side of the split needs this many px
+      max_err: 0.25             # share of px on the wrong side above this -> no fit (junctions, occluded): interpolated
+      open_pad_m: 0.2           # far side (surface ends, nothing visible beyond): edge = last surface px + this ...
+      open_margin_m: 0.5        # ... if that is this far inside the window end
+      median_bins: 5            # median over this many bins (one-off outliers)
+      max_shift_m: 3.5          # fitted edge stays within OSM half width +- this
+      smooth_m: 8.0             # moving mean of edge / width / gap over this length (no kinks at way joins)
+    lane_gap_m: 0.3             # lane outer edge this far inside the fitted edge (ground)
+    deck_gap_m: 0.5             # ... on bridge decks (parapet line stays visible)
+    track_gap_m: 0.4            # track inner edge this far outside the fitted edge (ground; on decks tracks sit inside like lanes)
+    deck_constant: true         # one fitted edge (median) per bridge run: straight, symmetric lanes, no bumps from patchy OSM sidewalks
+    bridge_reach_m: 8.0         # lane pieces within this of a bridge way also paint deck px (bridge-end transition)
+    mockup:                     # --mockup --v5: out/qa/roads_stamp/sheet_v5.png (Z4b | v4 | v5), spots = centres
+      px: 180
+      scale: 3
+      spots: {bridge_north: [4905, 975], bridge_middle: [4990, 1160], bridge_south: [5090, 1320], east: [6370, 910], sachsenhausen: [2730, 1560], west_ring: [1040, 520]}
+      default_zoom: {scale: 0.22, enlarge: 2, crop: [880, 140, 380, 240]}
   mockup:                       # --mockup: out/qa/roads_stamp/sheet.png (source | base | strengths), nearest x scale
     px: 300
     scale: 2
