@@ -144,6 +144,11 @@ if (typeof OffscreenCanvasRenderingContext2D === "undefined") window.OffscreenCa
 window.TF = (() => {
   const T = { osd: false, tiles: 0, got: 0, imgs: [], source: null, level: null, pvLevel: null, pv: null, marks: {}, done: false };
   const q = new URLSearchParams(location.search);
+  // speed lab (/lab/, T28): ?off=all | ?off=life,lines,labels,light,bg,edge,sunset = those overlays off (not saved);
+  // ?hud=1 = frame-time HUD (web/hud.js). Default: nothing off, no HUD.
+  const OFFS = ["life", "lines", "labels", "light", "bg", "edge", "sunset"], off = (q.get("off") || "").split(",");
+  T.off = new Set(off.includes("all") ? OFFS : off.filter(k => OFFS.includes(k)));
+  if (q.get("hud") === "1") { const s = document.createElement("script"); s.src = "hud.js"; document.head.append(s); }
   // #6 mobile perf: phone = touch-first small screen (config ui.perf)
   T.phone = matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) < 600;
   T.mark = k => { if (T.marks[k] == null) T.marks[k] = Math.round(performance.now()); };
@@ -227,13 +232,14 @@ window.TF = (() => {
     const PR = UL.press || {}, ds = document.documentElement.style;   // #18 press feedback colours + fade (CSS vars)
     ds.setProperty("--tf-hot", PR.colour || "#d8452f"); ds.setProperty("--tf-hot-text", PR.text || "#f6f0df"); ds.setProperty("--tf-fade", (PR.fade_ms ?? 200) + "ms");
     // background style (?bg=) colour from the start (before: plain paper until the deferred background.js ran)
-    const B = cfg.ui_background, bgName = T.bgName = B && B.styles[q.get("bg")] ? q.get("bg") : B && B.style, S = B && B.styles[bgName];
+    const B = cfg.ui_background, bgName = T.bgName = B && B.styles[q.get("bg")] ? q.get("bg") : B && B.style, S = !T.off.has("bg") && B && B.styles[bgName];
     if (S) {
       const hex = S.bg.startsWith("#"), st = document.createElement("style");
       st.textContent = `html{background:${hex ? S.bg : "#ece6d4"}}body{background:${S.dots ? `${S.bg} radial-gradient(${S.dots} 1px, transparent 1.2px) 0 0 / 8px 8px` : S.bg};background-attachment:fixed}` +
                        `#loader{--tf-bg:${hex ? S.bg : "transparent"}}`;
       document.head.append(st);
     }
+    if (T.off.has("edge")) cfg.halo_px = 0;   // ?off=edge: no soft map edge (CSS mask + canvas cut)
     const h = cfg.halo_px || 0, ramp = d => `linear-gradient(to ${d}, transparent, #000 ${h}px, #000 calc(100% - ${h}px), transparent)`;
     if (h) mask = `${ramp("right")}, ${ramp("bottom")}`;
     whenBody(() => T.maskEl(document.getElementById("map")));
@@ -364,6 +370,7 @@ addEventListener("DOMContentLoaded", async () => {
   const dzi = s => (cfg.dzi || {})[s] || `tiles/${cfg.district}_${s}/${cfg.district}_${s}.dzi`;
   const G = cfg.gestures, P = OpenSeadragon.Point;
   const PF = cfg.ui_perf || {};
+  const OFF = TF.off;   // ?off= (speed lab): overlays left out
   { const cr = document.getElementById("credits"); cr.textContent = cfg.credits;
     if (cfg.credits_link) { const a = document.createElement("a"); a.href = "about.html#credits"; a.textContent = cfg.credits_link;
       a.style.color = "inherit"; cr.append(" · ", a); } }
@@ -671,7 +678,7 @@ addEventListener("DOMContentLoaded", async () => {
   TF.ready.then(() => getJSON(`${uiBase}/progress.json${uiQ}`)).then(d => {
     window.tinyProgress = TinyProgress.init(d, viewer);
     const B = cfg.ui_background, bg = B.styles[params.get("bg")] ? params.get("bg") : B.style;
-    window.tinyBackground = TinyBackground.init(d, viewer, B, bg, uiBase, TF.sharp, uiQ);
+    if (!OFF.has("bg")) window.tinyBackground = TinyBackground.init(d, viewer, B, bg, uiBase, TF.sharp, uiQ);
   }).catch(e => console.warn("no progress:", e));
   // #18 layer toggles (life, labels, lines): dot (red = on, muted = off) + name (ui.toggles.names); same on phone and desktop
   const TN = (cfg.ui_toggles || {}).names || {};
@@ -693,7 +700,7 @@ addEventListener("DOMContentLoaded", async () => {
              fail: () => { btn.hidden = true; } };
   };
   const labelsB = layerBtn("labelsBtn", "labels", "tf_labels", (params.get("labels") ?? localStorage.getItem("tf_labels") ?? "1") !== "0");
-  TF.ready.then(() => getJSON(`${uiBase}/poi.json${uiQ}`)).then(d => {
+  (OFF.has("labels") ? Promise.reject("off") : TF.ready).then(() => getJSON(`${uiBase}/poi.json${uiQ}`)).then(d => {
     const labels = window.tinyLabels = TinyLabels.init(d, viewer, { layout: UL, isPhone: TF.isPhone });
     watchCard($id("card"));
     labelsB.ready(v => labels.set(v));
@@ -703,7 +710,7 @@ addEventListener("DOMContentLoaded", async () => {
   // the choice is remembered. Data (~45 KB) loads after the sharp view (TF.sharp), never competes with map tiles.
   // default (nothing saved, no ?lines=): lines.ui.default_on (config.json lines_default_on)
   const linesB = layerBtn("linesBtn", "lines", "tf_lines", (params.get("lines") ?? localStorage.getItem("tf_lines") ?? (cfg.lines_default_on ? "1" : "0")) !== "0");
-  TF.sharp.then(() => getJSON(`${uiBase}/lines.json${uiQ}`)).then(d => {
+  (OFF.has("lines") ? Promise.reject("off") : TF.sharp).then(() => getJSON(`${uiBase}/lines.json${uiQ}`)).then(d => {
     const lines = window.tinyLines = TinyLines.init(d, viewer, { halo: cfg.halo_px || 0, phonePx: UL.phone_px });
     watchCard($id("linecard"));
     linesB.ready(v => lines.set(v));
@@ -786,7 +793,8 @@ addEventListener("DOMContentLoaded", async () => {
   // it shows at the handoff (or as soon as it is ready). #18 f: phones start with life off
   // (ui.perf.life_phone_default) and load nothing until it is turned on.
   const lifeBtn = document.getElementById("life");
-  let lifeWant = (params.get("life") ?? localStorage.getItem("tf_life") ?? (TF.phone && !PF.life_phone_default ? "0" : "1")) !== "0";
+  if (OFF.has("life")) lifeBtn.hidden = true;
+  let lifeWant = !OFF.has("life") && (params.get("life") ?? localStorage.getItem("tf_life") ?? (TF.phone && !PF.life_phone_default ? "0" : "1")) !== "0";
   let life = null, lifeLoad = null;
   const lifeShow = () => toggle(lifeBtn, lifeWant, "life", !(life && life.on));
   const lifeGo = () => (lifeLoad = lifeLoad || (async () => {
@@ -821,7 +829,8 @@ addEventListener("DOMContentLoaded", async () => {
   // #26 ?sunset=1 (implies ?towers=mix): living sun2 (web/sunset.js): real time + "sunset" toggle (plays 60 s, holds at
   // dusk; tap again = back). Mast lights wait for it (TF.towerLights: dusk / night only). ?now=HH:MM | s-30 = test clock.
   // towers=mix3 is the default look (owner 2026-11-12: + IG Metall sprite; mix = checkpoint). Mast lights only with sunset (dusk/night).
-  const sunsetOn = params.get("sunset") === "1", tv = params.get("towers") || "mix3";
+  const sunsetOn = !OFF.has("sunset") && params.get("sunset") === "1", tv = OFF.has("light") ? null : params.get("towers") || "mix3";
+  const golden = OFF.has("light") ? null : params.get("golden");
   if (!sunsetOn) TF.towerLights = () => false;
   if (sunsetOn) {
     TF.towerLights = () => false;   // no blink in daylight while sunset.js loads
@@ -836,10 +845,10 @@ addEventListener("DOMContentLoaded", async () => {
   }
   // #26 MOCKUP: ?towers=a|b|c and/or ?golden=gentle|strong (web/light.js, data from pipeline/15_light.py). Without these
   // params nothing loads (default page unchanged).
-  if (tv || params.get("golden")) {
+  if (tv || golden) {
     const base = `tiles/${cfg.district}_light`, q = ver(base);
     const sc = document.createElement("script"); sc.src = "light.js" + q;
-    sc.onload = () => getJSON(`${base}/light.json${q}`).then(d => d.style === ovStyle ? TinyLight.init(d, viewer, { base, q, towers: tv, golden: params.get("golden") })
+    sc.onload = () => getJSON(`${base}/light.json${q}`).then(d => d.style === ovStyle ? TinyLight.init(d, viewer, { base, q, towers: tv, golden })
       .then(L => {
         window.tinyLight = L;
         if (!sunsetOn || !d.sunset) return;
