@@ -1,0 +1,880 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="../">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>tiny frankfurt (old viewer)</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #ece6d4; font-family: system-ui, sans-serif; }
+  /* #2: self-hosted pixel fonts (OFL, web/vendor/fonts) */
+  @font-face { font-family: "Pixelify Sans"; src: url(vendor/fonts/pixelify-sans.woff2) format("woff2"); font-weight: 400 700; font-display: swap; }
+  @font-face { font-family: "Silkscreen"; src: url(vendor/fonts/silkscreen-400.woff2) format("woff2"); font-weight: 400; font-display: swap; }
+  @font-face { font-family: "Silkscreen"; src: url(vendor/fonts/silkscreen-700.woff2) format("woff2"); font-weight: 700; font-display: swap; }
+  #map { position: fixed; inset: 0; z-index: 1; }   /* above the background layers (z 0) and after #pv (same z) */
+  #map, #map * { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+  /* #18 round 2 layout (owner pick: desktop A, phone A with +/-). Sizes: config ui.layout -> CSS vars (TF.layoutVars);
+     html.ph = phone (innerWidth < ui.layout.phone_px). One control column bottom right: layer toggles, dice, joined
+     + / - / recenter block (clear gaps between the 3 groups). About box bottom left, progress chip top right.
+     Bottom offsets come from measured rects (place() in the main script: credits wrap / safe areas differ per device). */
+  #ctrl { position: fixed; right: var(--tf-edge, 10px); bottom: var(--tf-ctrl-b, 30px); z-index: 5; display: flex; flex-direction: column;
+          align-items: flex-end; gap: var(--tf-group-gap, 16px); }
+  #ctrl:not(.ready) { visibility: hidden; }   /* #18 fix: the whole column appears at once (main script fills it, then .ready) */
+  #tools { display: flex; flex-direction: column; align-items: stretch; gap: var(--tf-gap, 6px); }
+  .tb { position: relative; box-sizing: border-box; display: flex; align-items: center; gap: 6px; height: var(--tf-btn-h, 26px); margin: 0; padding: 0 var(--tf-btn-px, 9px) 1px;
+        border: 2px solid #20232b; border-radius: 0; background: #f6f0df; color: #20232b; box-shadow: 2px 2px 0 rgba(20,22,28,.55);
+        font: var(--tf-btn-fs, 13px)/1 "Pixelify Sans", ui-monospace, monospace; white-space: nowrap; cursor: pointer;
+        -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+  .tb[hidden], #tools:not(:has(.tb:not([hidden]))) { display: none; }
+  .tb svg { display: block; shape-rendering: crispEdges; width: var(--tf-icon, 18px); height: var(--tf-icon, 18px); }
+  /* #18 fix: phones: invisible hit area grows each button to ui.layout.phone.hit_px (comfortable touch target) */
+  html.ph .tb::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: max(100%, var(--tf-hit, 0px)); transform: translateY(-50%); }
+  /* layer toggles: dot filled red = on; off = muted text + muted dot (same on phone and desktop) */
+  #tools .dot { flex: none; width: 6px; height: 6px; border: 2px solid #20232b; background: #f6f0df; }
+  #tools .on .dot { background: #d8452f; }
+  #tools .tb:not(.on) { color: #6b6a66; } #tools .tb:not(.on) .dot { border-color: #6b6a66; }
+  /* #18 g + fix: a layer whose data is still loading: 3 blinking pixel dots in the indicator's place (same width: no jump) */
+  #tools .ld { flex: none; display: inline-flex; justify-content: space-between; align-items: center; width: 10px; height: 10px; }
+  #tools .ld i { width: 2px; height: 2px; background: currentColor; animation: tfld 0.9s steps(1) infinite; }
+  #tools .ld i:nth-child(2) { animation-delay: 0.3s; } #tools .ld i:nth-child(3) { animation-delay: 0.6s; }
+  @keyframes tfld { 0% { opacity: 1; } 33% { opacity: 0.25; } }
+  @media (prefers-reduced-motion: reduce) { #tools .ld i { animation: none; opacity: 0.6; } }
+  /* #18 fix: dice before the landmarks are in: shown, quiet, does nothing yet */
+  .tb.wait { cursor: progress; } .tb.wait svg { opacity: .35; }
+  .tb.sq { width: var(--tf-sq, 32px); height: var(--tf-sq, 32px); padding: 0 0 2px; justify-content: center; font-size: var(--tf-sq-fs, 22px); }
+  /* zoom block: + / - / recenter joined in one frame (#home = back to the start view) */
+  #zoom { display: flex; flex-direction: column; border: 2px solid #20232b; background: #f6f0df; box-shadow: 2px 2px 0 rgba(20,22,28,.55); }
+  #zoom > .tb { border: 0; box-shadow: none; width: calc(var(--tf-sq, 32px) - 4px); height: calc(var(--tf-sq, 32px) - 2px); }
+  #zoom > .tb + .tb { border-top: 2px solid #20232b; height: var(--tf-sq, 32px); }
+  /* #18 buttons (layer toggles, dice, + / - / recenter; card buttons: labels.js, lines.js): one feedback in the label red
+     (config ui.layout.press -> --tf-hot / --tf-hot-text / --tf-fade). Hover (mouse only): red icon / text, frame stays ink,
+     toggles + dice lift 1 px (joined zoom block: no lift; toggle dot unchanged). Press: .fl (press script, works on touch +
+     shortcut keys; toggles also while loading) = red fill, paper icon / text, pushed in; fades back to the real state. */
+  #tools .tb, #dice, #zoom > .tb { transition: background-color var(--tf-fade), color var(--tf-fade); }
+  @media (hover: hover) { #tools .tb:hover, #dice:not(.wait):hover, #zoom > .tb:hover { color: var(--tf-hot); }
+    #tools .tb:hover, #dice:not(.wait):hover { transform: translate(-1px, -1px); box-shadow: 3px 3px 0 rgba(20,22,28,.55); } }
+  #tools .tb.fl, #dice.fl:not(.wait), #zoom > .tb.fl { transition: none; background: var(--tf-hot); color: var(--tf-hot-text); }
+  #tools .tb.fl, #dice.fl:not(.wait) { transform: translate(2px, 2px); box-shadow: none; }
+  #credits { position: fixed; right: 4px; bottom: max(2px, env(safe-area-inset-bottom)); z-index: 5; max-width: 90vw;
+             padding: 2px 6px; border-radius: 0; background: rgba(32,35,43,.6); color: #eee; font-size: 10px; text-align: right; }
+  html.ph #credits { left: 0; right: 0; bottom: 0; max-width: none; padding: 2px var(--tf-edge, 12px) max(3px, env(safe-area-inset-bottom));
+                     text-align: left; font-size: 9px; background: rgba(32,35,43,.72); }
+  /* landmark card (labels.js #card) + station card (lines.js #linecard). Desktop: the landmark card is a popover placed by
+     labels.js beside its label (left/top set there); the station card sits above the about box. Phone: both are a bottom
+     sheet above the credits strip (credits stay visible). */
+  #card { left: 0; top: 0; width: var(--tf-pop-w, 300px); }
+  #card .arrow { position: absolute; pointer-events: none; shape-rendering: crispEdges; }
+  #linecard { left: var(--tf-edge, 10px); bottom: var(--tf-card-b, 80px); width: var(--tf-card-w, min(320px, calc(100vw - 20px))); }
+  html.ph #card, html.ph #linecard { left: 0; right: 0; top: auto; bottom: var(--tf-sheet-b, 0px); width: auto; z-index: 8; border-width: 2px 0 0;
+    box-shadow: 0 -3px 0 rgba(20,22,28,.3); padding: 24px 16px 16px; }
+  html.ph #card::before, html.ph #linecard::before { content: ""; position: absolute; left: 50%; top: 8px; width: 40px; height: 4px; margin-left: -20px; background: #cdc3ab; }
+  html.ph #card .x, html.ph #linecard .x { top: 10px; right: 10px; }
+  html.ph #card .arrow { display: none; }
+  /* phone with a sheet open: only the zoom block stays (floats above the sheet); about box + layer column + dice hide */
+  html.ph.sheet #tools, html.ph.sheet #dice, html.ph.sheet #title { display: none; }
+  html.short #tools { flex-direction: row; }
+  /* About box bottom left (title + ?, made by, legal links: the legal line is small and quiet, only there for legal
+     reasons); progress chip top right (mini outline, line, bar; filled by progress.js). */
+  .box { position: fixed; z-index: 5; box-sizing: border-box; background: #f6f0df; color: #20232b; border: 2px solid #20232b;
+         box-shadow: 2px 2px 0 rgba(20,22,28,.55);
+         font: calc(13px * var(--tf-bs, 1))/calc(1.35 * var(--tf-lh, 1)) var(--tf-body, "Pixelify Sans", ui-monospace, monospace);
+         font-size: round(calc(13px * var(--tf-bs, 1)), var(--tf-snap, .01px)); letter-spacing: var(--tf-ls, 0); }  /* body font vars: see about.html */
+  .box a { color: inherit; }
+  #title { left: var(--tf-edge, 10px); bottom: var(--tf-title-b, 10px); max-width: min(var(--tf-title-max, 220px), calc(100vw - 24px)); padding: 3px 6px 4px; }
+  #title .hd { display: flex; align-items: center; gap: 10px; }
+  #title .nm { flex: 1; font: 700 15px/1 "Pixelify Sans", ui-monospace, monospace; letter-spacing: .01em; text-decoration: none; white-space: nowrap; }
+  #title .q { display: grid; place-items: center; flex: none; width: 18px; height: 18px; background: #20232b; color: #f6f0df; text-decoration: none;
+              font: 700 12px/1 "Silkscreen", ui-monospace, monospace; }
+  #title .q:active { transform: translate(1px, 1px); }
+  #title .tag { display: none; }   /* #6 layout: compact box; the tagline lives on the about page */
+  #title .by { display: block; margin-top: 3px; color: #6b6a66; white-space: nowrap; }
+  #title .by:empty { display: none; }
+  /* #7 impressum · datenschutz: own line, smaller + quieter than the rest (#18 owner: only there for legal reasons) */
+  #title .lg { display: block; margin-top: 2px; font-size: .72em; line-height: 1.25; color: #9a9587; } #title .lg b { display: none; }
+  #title .lg a { text-decoration-color: rgba(154,149,135,.5); }
+  #prog { top: max(var(--tf-edge, 10px), env(safe-area-inset-top)); right: var(--tf-edge, 10px); display: flex; gap: 8px; align-items: center; padding: 5px 8px 5px 6px; }
+  #prog[hidden] { display: none; }
+  #prog canvas { image-rendering: pixelated; display: block; flex: none; }
+  #prog .ln { display: block; white-space: nowrap; }
+  #prog .ln2 { display: block; white-space: nowrap; color: #6b6a66; font-size: .85em; }   /* "7 of 584 squares" */
+  #prog .ln2:empty, #prog .ln3:empty { display: none; }
+  #prog .ln3 { display: block; white-space: nowrap; color: #6b6a66; font-size: .78em; }   /* "more added over time" */
+  #prog .bar { display: block; margin-top: 4px; height: 6px; border: 2px solid #20232b; background: #cdc3ab; box-sizing: border-box; }
+  #prog .bar i { display: block; height: 100%; background: #d8452f; min-width: 2px; }
+  /* phones: compact; the tagline stays on the about page */
+  html.ph .box { font-size: calc(11px * var(--tf-bs, 1)); font-size: round(calc(11px * var(--tf-bs, 1)), var(--tf-snap, .01px)); }
+  html.ph #title { padding: 3px 4px 4px 6px; } html.ph #title .nm { font-size: 13px; } html.ph #title .by { margin-top: 2px; }
+  html.ph #prog { padding: 3px 6px 4px 4px; gap: 6px; } html.ph #prog .bar { margin-top: 3px; height: 5px; }
+  /* #6 loader v2 (owner: the progress bar felt stuck at the end). An endless little pixel tram (CSS transform only, so it
+     keeps moving while the page is busy) + "drawing frankfurt...". Always shown; the handoff waits for at least
+     ui.loader.min_passes tram passes (pass = ui.loader.pass_ms). The paper backdrop clears as soon as the first frame
+     (preview #pv + low-res background picture, both with the soft map edge) is there. */
+  #loader { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background-color: var(--tf-bg, #ece6d4);
+            transition: opacity .35s ease, background-color .35s ease; pointer-events: none; }
+  #loader.pv { background-color: transparent; }
+  #loader.done { opacity: 0; }
+  #loader .card { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 14px 8px; background: #f6f0df;
+                  border: 2px solid #20232b; box-shadow: 3px 3px 0 rgba(20,22,28,.55); color: #20232b; animation: tf-in .3s ease both; }
+  #loader .nm { font: 700 15px/1 "Pixelify Sans", ui-monospace, monospace; letter-spacing: .02em; }
+  #loader .scene { position: relative; width: 120px; height: 32px; overflow: hidden; }
+  #loader .scene svg { position: absolute; left: 0; top: 0; display: block; shape-rendering: crispEdges; }
+  #loader .scene .tram { top: 14px; will-change: transform; animation: tf-tram 1.3s steps(76, end) infinite; }
+  #loader .tx { font: 12px/1 "Pixelify Sans", ui-monospace, monospace; color: #6b6a66; }
+  #loader .dots { display: inline-block; width: 3ch; overflow: hidden; vertical-align: bottom; text-align: left; animation: tf-dots 1.6s steps(4, jump-none) infinite; }
+  @keyframes tf-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+  @keyframes tf-tram { from { transform: translateX(-32px); } to { transform: translateX(120px); } }
+  @keyframes tf-dots { from { width: 0; } to { width: 3ch; } }
+  @media (prefers-reduced-motion: reduce) { #loader .scene .tram { animation: none; transform: translateX(44px); } #loader .dots { animation: none; } }
+  /* loader v2: low-res preview of the whole map (a few KB: the DZI level ui.loader.preview_drop below the first view),
+     pixelated, under the map at the first view's place; follows the map until the sharp view is loaded, then fades */
+  #pvw { position: fixed; inset: 0; z-index: 1; pointer-events: none; overflow: hidden; }   /* holds #pv, carries the edge mask */
+  #pv { position: absolute; left: 0; top: 0; transform-origin: 0 0; transition: opacity .5s ease; }
+  /* #6 first frame: low-res background picture (12_sketch bg_<style>_lo.webp), smooth (it is faint), under the map */
+  #bglo { position: fixed; left: 0; top: 0; z-index: 0; pointer-events: none; transform-origin: 0 0; transition: opacity .3s ease; }
+  #pv img { position: absolute; display: block; image-rendering: pixelated; }
+  #pv.gone { opacity: 0; }
+</style>
+<script>
+// #6 fast first view (round 3 + loader v2). Runs in <head>, before the (deferred) scripts: fetches config.json at once and
+// starts (1) a tiny preview of the whole map (shown at once under the loader) and (2) the tiles of the first map view: one
+// DZI level, picked with ui.loader.first_view_ratio (coarser than the normal view = few tiles; the intro glide then zooms in
+// while the sharp level loads). Both start while the big map script still loads. TF.marks = timings in ms (QA).
+// #27: the OLD OpenSeadragon viewer, kept for comparison (?viewer=old on the main page redirects here). Delete when no longer needed.
+// OSD 6's WebGL drawer tests `instanceof OffscreenCanvasRenderingContext2D` for every tile: browsers without it (older
+// Safari, some WebKit builds) threw on every tile. A stand-in that nothing is an instance of keeps it working.
+if (typeof OffscreenCanvasRenderingContext2D === "undefined") window.OffscreenCanvasRenderingContext2D = function () {};
+window.TF = (() => {
+  const T = { osd: false, tiles: 0, got: 0, imgs: [], source: null, level: null, pvLevel: null, pv: null, marks: {}, done: false };
+  const q = new URLSearchParams(location.search);
+  // speed lab (/lab/, T28): ?off=all | ?off=life,lines,labels,light,bg,edge,sunset = those overlays off (not saved);
+  // ?hud=1 = frame-time HUD (web/hud.js). Default: nothing off, no HUD.
+  const OFFS = ["life", "lines", "labels", "light", "bg", "edge", "sunset"], off = (q.get("off") || "").split(",");
+  T.off = new Set(off.includes("all") ? OFFS : off.filter(k => OFFS.includes(k)));
+  if (q.get("hud") === "1") { const s = document.createElement("script"); s.src = "hud.js"; document.head.append(s); }
+  // #6 mobile perf: phone = touch-first small screen (config ui.perf)
+  T.phone = matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) < 600;
+  T.mark = k => { if (T.marks[k] == null) T.marks[k] = Math.round(performance.now()); };
+  // perf rule (DECISIONS T28): ONE frame loop for everything we draw. Modules call TF.frame.request(fn, name), never
+  // requestAnimationFrame: a job runs at most once per frame (repeat requests merge), only when something asked for it
+  // (view moved, its own timer), all in one rAF. Per-job time in TF.frame.stats (pipeline/qa_perf.py budgets).
+  // OSD keeps its own loop (library); our map-canvas layers run inside its draw (TF.postDraw, timed as "post:<z>").
+  // perf (DECISIONS T28, round 3): helper images (mask copies, mips, sprite pages too big for the atlas) are ImageBitmaps
+  // made on ONE scratch OffscreenCanvas, not a canvas each. Firefox (and Safari) GPU-accelerate only a limited number of
+  // 2D canvases: life made ~200 helper canvases, after which Firefox moved the big map canvas to the CPU for good
+  // (map frame ~15 -> ~55 ms at 1914x859 DPR 2). bake(w, h, paint(g)) -> ImageBitmap (a canvas where unsupported).
+  T.bake = (() => {
+    const S = typeof OffscreenCanvas !== "undefined" && "transferToImageBitmap" in OffscreenCanvas.prototype ? new OffscreenCanvas(1, 1) : null;
+    let g = null;
+    return (w, h, paint) => {
+      if (S) {
+        S.width = w; S.height = h;   // resets the context state + clears
+        paint(g || (g = S.getContext("2d")));
+        return S.transferToImageBitmap();
+      }
+      const c = document.createElement("canvas");
+      c.width = w; c.height = h; paint(c.getContext("2d"));
+      return c;
+    };
+  })();
+  T.frame = (() => {
+    const q = new Map(), stats = {};
+    let raf = 0;
+    const time = (name, d) => { const s = stats[name] || (stats[name] = { n: 0, ms: 0, max: 0 }); s.n++; s.ms += d; if (d > s.max) s.max = d; };
+    const run = now => {
+      raf = 0;
+      const jobs = [...q]; q.clear();
+      for (const [fn, name] of jobs) {
+        const t = performance.now();
+        try { fn(now); } catch (e) { console.error(e); }
+        time(name, performance.now() - t);
+      }
+    };
+    return { stats, time, request(fn, name) { q.set(fn, name || "?"); if (!raf) raf = requestAnimationFrame(run); }, cancel(fn) { q.delete(fn); } };
+  })();
+  T.ready = new Promise(r => { T.markReady = r; });   // handoff: loader fades, glide starts
+  T.sharp = new Promise(r => { T.markSharp = r; });   // later: sharp view loaded (or a cap) -> life, background picture
+  T.osdLoaded = () => { T.osd = true; T.mark("osd_script"); };
+  const whenBody = f => document.getElementById("map") ? f() : addEventListener("DOMContentLoaded", f);
+  // #6 first frame: soft map edge from the very first frame. One CSS mask (halo_px ramp on all 4 sides) on the map, the
+  // preview wrapper and the life canvas; T.place(x, y, w, h) = map rect in CSS px moves the masks + low-res background.
+  T.masked = []; T.lo = null; T.rect = null; let mask = "", placed = "";
+  T.maskEl = el => { if (!mask || T.masked.includes(el)) return;
+    Object.assign(el.style, { maskImage: mask, webkitMaskImage: mask, maskComposite: "intersect", webkitMaskComposite: "source-in",
+                              maskRepeat: "no-repeat", webkitMaskRepeat: "no-repeat" });
+    T.masked.push(el); placed = ""; if (T.rect) T.place(...T.rect); };
+  T.unmask = el => { if (!T.masked.includes(el)) return; T.masked = T.masked.filter(m => m !== el);
+    for (const k of ["maskImage", "webkitMaskImage", "maskComposite", "webkitMaskComposite", "maskRepeat", "webkitMaskRepeat",
+                     "maskPosition", "webkitMaskPosition", "maskSize", "webkitMaskSize"]) el.style[k] = ""; };
+  T.place = (x, y, w, h) => {
+    T.rect = [x, y, w, h];
+    const k = `${x}|${y}|${w}|${h}`; if (k === placed) return; placed = k;
+    for (const el of T.masked) { el.style.maskPosition = el.style.webkitMaskPosition = `${x}px ${y}px`;
+                                 el.style.maskSize = el.style.webkitMaskSize = `${w}px ${h}px`; }
+    if (T.lo) { const s = w / T.lo.w, o = T.lo.origin;
+      T.lo.el.style.transform = `translate(${x + o[0] * s}px,${y + o[1] * s}px) scale(${s / T.lo.scale})`; }
+  };
+  T.cfg = fetch("config.json").then(r => r.json()).then(cfg => {
+    const style = T.style = cfg.styles.includes(q.get("style")) ? q.get("style") : cfg.style;
+    const url = (cfg.dzi || {})[style] || `tiles/${cfg.district}_${style}/${cfg.district}_${style}.dzi`;
+    const D = (cfg.dzi_info || {})[style], IN = cfg.ui_intro, LD = cfg.ui_loader;
+    T.mark("config");
+    // #18 layout (config ui.layout): phone or desktop sizes as CSS vars + html.ph; again on every resize / rotate
+    const UL = T.layout = cfg.ui_layout || {};
+    T.isPhone = () => innerWidth < (UL.phone_px ?? 600);
+    T.L = () => UL[T.isPhone() ? "phone" : "desktop"] || {};
+    T.layoutVars = () => {
+      const d = document.documentElement, L = T.L();
+      d.classList.toggle("ph", T.isPhone());
+      for (const [k, v] of [["--tf-edge", L.edge_px], ["--tf-gap", L.gap_px], ["--tf-group-gap", L.group_gap_px], ["--tf-btn-h", L.btn_h_px],
+                            ["--tf-btn-px", L.btn_pad_px], ["--tf-btn-fs", L.btn_font_px], ["--tf-sq", L.sq_px], ["--tf-sq-fs", L.sq_font_px], ["--tf-icon", L.icon_px], ["--tf-hit", L.hit_px],
+                            ["--tf-title-max", UL.title_max_px], ["--tf-pop-w", (UL.card || {}).w_px]])
+        if (v != null) d.style.setProperty(k, v + "px");
+    };
+    T.layoutVars(); addEventListener("resize", T.layoutVars);
+    const PR = UL.press || {}, ds = document.documentElement.style;   // #18 press feedback colours + fade (CSS vars)
+    ds.setProperty("--tf-hot", PR.colour || "#d8452f"); ds.setProperty("--tf-hot-text", PR.text || "#f6f0df"); ds.setProperty("--tf-fade", (PR.fade_ms ?? 200) + "ms");
+    // background style (?bg=) colour from the start (before: plain paper until the deferred background.js ran)
+    const B = cfg.ui_background, bgName = T.bgName = B && B.styles[q.get("bg")] ? q.get("bg") : B && B.style, S = !T.off.has("bg") && B && B.styles[bgName];
+    if (S) {
+      const hex = S.bg.startsWith("#"), st = document.createElement("style");
+      st.textContent = `html{background:${hex ? S.bg : "#ece6d4"}}body{background:${S.dots ? `${S.bg} radial-gradient(${S.dots} 1px, transparent 1.2px) 0 0 / 8px 8px` : S.bg};background-attachment:fixed}` +
+                       `#loader{--tf-bg:${hex ? S.bg : "transparent"}}`;
+      document.head.append(st);
+    }
+    if (T.off.has("edge")) cfg.halo_px = 0;   // ?off=edge: no soft map edge (CSS mask + canvas cut)
+    const h = cfg.halo_px || 0, ramp = d => `linear-gradient(to ${d}, transparent, #000 ${h}px, #000 calc(100% - ${h}px), transparent)`;
+    if (h) mask = `${ramp("right")}, ${ramp("bottom")}`;
+    whenBody(() => T.maskEl(document.getElementById("map")));
+    if (!D) return cfg;
+    const base = url.replace(/\.dzi$/, "_files/");
+    T.source = { Image: { xmlns: "http://schemas.microsoft.com/deepzoom/2008", Url: base, Format: D.fmt, Overlap: D.overlap,
+                          TileSize: D.tile, Size: { Width: D.w, Height: D.h } } };
+    if (q.get("at")) return cfg;
+    // The map opens fitted (home) x intro.start_zoom, centred (same rule as the glide in the main script), so every tile
+    // of the level is in view. Level rule = OSD's: the highest level whose px are >= ratio device px on screen.
+    const glide = IN.enabled && !matchMedia("(prefers-reduced-motion: reduce)").matches && q.get("intro") !== "0";
+    const cw = innerWidth, ch = innerHeight, asp = D.w / D.h, dpr = devicePixelRatio || 1;
+    const zw = (asp > cw / ch ? cw : ch * asp) * (glide ? IN.start_zoom : 1), zh = zw / asp;   // CSS px of the first view
+    const maxL = Math.ceil(Math.log2(Math.max(D.w, D.h)));
+    const level = r => Math.max(0, Math.min(maxL, Math.floor(Math.log2(zw * dpr * 2 ** maxL / D.w / r) + 1e-9)));
+    const mpr = cfg.min_pixel_ratio || 0.5, lv = T.level = level(Math.max(mpr, LD.first_view_ratio || mpr));
+    const grid = l => { const f = 2 ** (maxL - l), w = Math.ceil(D.w / f), h = Math.ceil(D.h / f);
+                        return { w, h, cols: Math.ceil(w / D.tile), rows: Math.ceil(h / D.tile) }; };
+    const load = (l, x, y, done) => {
+      const im = new Image();
+      if (cfg.cross_origin) im.crossOrigin = "anonymous";   // must match OSD's own request, else no cache hit
+      im.fetchPriority = "high";
+      im.onload = im.onerror = done;
+      im.src = `${base}${l}/${x}_${y}.${D.fmt}`;
+      T.imgs.push(im);
+      return im;
+    };
+    T.place((cw - zw) / 2, (ch - zh) / 2, zw, zh);   // first view's map rect (OSD opens there; then update-viewport)
+    // (0) #6 first frame: low-res background picture (~50 KB), fetched next to the preview; both appear together
+    const BI = cfg.bg_info, ver = (cfg.v || {})[`tiles/${cfg.district}_ui`];
+    let lo = null;
+    if (S && S.image && BI && BI.lo_scale) {
+      lo = new Image(); lo.id = "bglo"; lo.alt = ""; lo.setAttribute("aria-hidden", "true"); lo.fetchPriority = "high";
+      const url = `tiles/${cfg.district}_ui/bg_${S.image}_lo.webp`, pre = document.querySelector('link[data-tf="bglo"]');
+      lo.src = pre && pre.getAttribute("href").split("?")[0] === url ? pre.href : url + (ver ? `?v=${ver}` : "");   // preloaded by pages.py
+      T.lo = { el: lo, w: D.w, origin: BI.origin, scale: BI.lo_scale }; T.place(...T.rect);
+    }
+    // first frame = preview + low-res background (or the cap ui.loader.bg_lo_wait_ms after the preview), shown together;
+    // the loader backdrop then fades away. A background picture that comes later fades in.
+    let need = 0, shown = false;
+    const show = () => whenBody(() => {
+      if (shown) return; shown = true;
+      if (lo && lo.complete && lo.naturalWidth) document.body.prepend(lo);
+      if (T.pv && !T.done) { document.getElementById("map").before(T.pv.wrap); T.mark("preview"); }
+      T.mark("first_frame");
+      if (T.startTiles) T.startTiles();
+      const ld = document.getElementById("loader"); if (ld) ld.classList.add("pv");
+    });
+    const part = () => { if (--need <= 0) show(); };
+    if (lo) {
+      need++;
+      lo.onload = () => { T.mark("bg_lo");
+        if (shown && !lo.isConnected) { lo.style.opacity = 0; whenBody(() => { document.body.prepend(lo);
+          requestAnimationFrame(() => requestAnimationFrame(() => { lo.style.opacity = 1; })); }); }
+        (lo.decode ? lo.decode() : Promise.resolve()).catch(() => 0).then(part); };
+      lo.onerror = () => { T.lo = null; part(); };
+    }
+    // (1) preview: the whole map at a low level (1-2 tiles, ~10-40 KB), pixelated, where the first view will be
+    const pl = lv - (LD.preview_drop ?? 2);
+    if (LD.preview && pl >= 0 && pl < lv) {
+      const g = grid(pl), box = document.createElement("div"), wrap = document.createElement("div");
+      T.pvLevel = pl; T.pv = { el: box, wrap, w: g.w };
+      wrap.id = "pvw"; wrap.setAttribute("aria-hidden", "true"); wrap.append(box);
+      box.id = "pv";
+      box.style.cssText = `width:${g.w}px;height:${g.h}px;transform:translate(${(cw - zw) / 2}px,${(ch - zh) / 2}px) scale(${zw / g.w})`;
+      T.maskEl(wrap);
+      need++;
+      let n = 0;
+      for (let y = 0; y < g.rows; y++) for (let x = 0; x < g.cols; x++) {
+        const im = load(pl, x, y, e => {
+          if (e.type === "error") im.remove();
+          if (++n < g.cols * g.rows) return;
+          setTimeout(show, LD.bg_lo_wait_ms ?? 1500);   // never wait long for the background picture
+          part();
+        });
+        im.alt = "";
+        im.style.left = x * D.tile - (x ? D.overlap : 0) + "px"; im.style.top = y * D.tile - (y ? D.overlap : 0) + "px";
+        box.append(im);
+      }
+    }
+    if (!need) show();
+    // (2) first view: every tile of level lv (OSD asks for the same URLs and gets them from the memory cache). They start
+    // once the first frame is up (or the bg_lo_wait_ms cap), so on slow links the small first-frame files come first.
+    const g = grid(lv);
+    T.tiles = g.cols * g.rows;
+    let started = false;
+    T.startTiles = () => { if (started) return; started = true;
+      for (let y = 0; y < g.rows; y++) for (let x = 0; x < g.cols; x++)
+        load(lv, x, y, () => { if (++T.got === T.tiles) T.mark("tiles"); }); };
+    if (shown) T.startTiles(); else setTimeout(T.startTiles, LD.bg_lo_wait_ms ?? 1500);
+    return cfg;
+  });
+  return T;
+})();
+</script>
+</head>
+<body>
+<div id="loader" role="status" aria-live="polite"><div class="card"><span class="nm"><!--tf:title-->tiny frankfurt<!--/tf--></span><span class="scene"><svg width="120" height="32" viewBox="0 0 60 16" aria-hidden="true"><g fill="#cdc3ab"><rect x="3" y="7" width="5" height="7"/><rect x="9" y="3" width="3" height="11"/><rect x="10" y="1" width="1" height="2"/><rect x="13" y="10" width="7" height="4"/><rect x="21" y="6" width="3" height="8"/><rect x="22" y="3" width="1" height="3"/><rect x="25" y="9" width="8" height="5"/><rect x="34" y="5" width="4" height="9"/><rect x="39" y="1" width="4" height="13"/><rect x="40" y="0" width="2" height="1"/><rect x="44" y="8" width="6" height="6"/><rect x="51" y="4" width="3" height="10"/><rect x="55" y="10" width="5" height="4"/></g><rect y="14" width="60" height="1" fill="#20232b"/><path d="M1 15h1v1h-1zM5 15h1v1h-1zM9 15h1v1h-1zM13 15h1v1h-1zM17 15h1v1h-1zM21 15h1v1h-1zM25 15h1v1h-1zM29 15h1v1h-1zM33 15h1v1h-1zM37 15h1v1h-1zM41 15h1v1h-1zM45 15h1v1h-1zM49 15h1v1h-1zM53 15h1v1h-1zM57 15h1v1h-1z" fill="#9d937b"/></svg><svg class="tram" style="animation-duration:<!--tf:loader_pass-->1300<!--/tf-->ms" width="32" height="14" viewBox="0 0 16 7" aria-hidden="true"><rect x="7" y="0" width="3" height="1" fill="#20232b"/><rect x="0" y="1" width="16" height="5" fill="#20232b"/><rect x="1" y="2" width="14" height="3" fill="#d8452f"/><path d="M2 2h2v1h-2zM5 2h2v1h-2zM9 2h2v1h-2zM12 2h2v1h-2z" fill="#f6f0df"/><rect x="7" y="2" width="1" height="3" fill="#20232b"/><path d="M2 6h2v1h-2zM12 6h2v1h-2z" fill="#20232b"/></svg></span><span class="tx"><!--tf:loader_text-->drawing frankfurt<!--/tf--><span class="dots">...</span></span></div></div>
+<div id="map"></div>
+<link rel="preload" href="vendor/fonts/pixelify-sans.woff2" as="font" type="font/woff2" crossorigin>
+<div id="ctrl"><div id="tools">
+<button class="tb" id="life" title="animated street life on/off"></button>
+<button class="tb" id="linesBtn" title="U-Bahn, S-Bahn, tram and bus lines on/off"></button>
+<button class="tb" id="labelsBtn" title="map labels on/off"></button>
+<button class="tb" id="sunsetBtn" title="play the sunset" hidden></button>
+</div>
+<button class="tb sq wait" id="dice" title="<!--tf:dice_title-->random spot<!--/tf--> (r)" aria-label="<!--tf:dice_title-->random spot<!--/tf-->" aria-disabled="true"><svg width="18" height="18" viewBox="0 0 9 9" aria-hidden="true"><path d="M1 0h7v1h-7zM1 8h7v1h-7zM0 1h1v7h-1zM8 1h1v7h-1zM2 2h1v1h-1zM6 2h1v1h-1zM4 4h1v1h-1zM2 6h1v1h-1zM6 6h1v1h-1z" fill="currentColor"/></svg></button>
+<div id="zoom"><button class="tb sq" id="zin" title="zoom in (+)" aria-label="zoom in">+</button><button class="tb sq" id="zout" title="zoom out (-)" aria-label="zoom out">&minus;</button><button class="tb sq" id="home" title="<!--tf:recenter_title-->back to start<!--/tf--> (0)" aria-label="<!--tf:recenter_title-->back to start<!--/tf-->"><svg width="18" height="18" viewBox="0 0 9 9" aria-hidden="true"><path id="homeIco" d="M0 0h3v1h-3zM0 1h1v2h-1zM6 0h3v1h-3zM8 1h1v2h-1zM0 8h3v1h-3zM0 6h1v2h-1zM6 8h3v1h-3zM8 6h1v2h-1z" fill="currentColor"/></svg></button></div></div>
+<div id="credits"></div>
+<div id="title" class="box"><div class="hd"><a class="nm" href="about.html"><!--tf:title-->tiny frankfurt<!--/tf--></a><a class="q" href="about.html" title="<!--tf:chip_label-->about<!--/tf-->" aria-label="<!--tf:chip_label-->about<!--/tf-->"><!--tf:chip_about-->?<!--/tf--></a></div><span class="tag"><!--tf:tagline-->Frankfurt as a tiny pixel-art city, square by square.<!--/tf--></span><span class="by"><!--tf:made_by--><!--/tf--><span class="lg"><b> · </b><!--tf:legal_links--><a href="impressum.html">impressum</a> · <a href="datenschutz.html">datenschutz</a><!--/tf--></span></span></div>
+<div id="prog" class="box" hidden><canvas></canvas><span class="pt"><span class="ln"></span><span class="ln2"></span><span class="ln3"></span><span class="bar"><i></i></span></span></div>
+<script defer src="vendor/openseadragon.min.js" fetchpriority="high" onload="TF.osdLoaded()"></script>
+<script defer src="old/labels.js"></script>
+<script defer src="old/progress.js"></script>
+<script defer src="old/background.js"></script>
+<script defer src="old/life.js"></script>
+<script defer src="old/lines.js"></script>
+<script>
+// config.json comes from pipeline/07_serve.py (style, district, credits, gestures, background) or is a static file
+// written by pipeline/08_deploy.py (public site: cfg.dzi = per-style DZI URL, cfg.cross_origin = tiles on another host).
+// One public style (#6: no style switch); ?style=X only for styles in cfg.styles. ?bg=<name> picks the background.
+// Round 3: runs after the deferred scripts (DOMContentLoaded); config.json + first tiles were started by TF in <head>.
+addEventListener("DOMContentLoaded", async () => {
+  const cfg = await TF.cfg;
+  const params = new URLSearchParams(location.search);
+  const style = cfg.styles.includes(params.get("style")) ? params.get("style") : cfg.style;
+  const ovStyle = (cfg.style_base || {})[style] || style;   // compare styles (?style=AIC3roads) keep their base style's overlays
+  const dzi = s => (cfg.dzi || {})[s] || `tiles/${cfg.district}_${s}/${cfg.district}_${s}.dzi`;
+  const G = cfg.gestures, P = OpenSeadragon.Point;
+  const PF = cfg.ui_perf || {};
+  const OFF = TF.off;   // ?off= (speed lab): overlays left out
+  { const cr = document.getElementById("credits"); cr.textContent = cfg.credits;
+    if (cfg.credits_link) { const a = document.createElement("a"); a.href = "about.html#credits"; a.textContent = cfg.credits_link;
+      a.style.color = "inherit"; cr.append(" · ", a); } }
+
+  // #6 gestures, Google-Maps-like: a single click/tap never zooms; double-click/double-tap = zoom in at the pointer
+  // (shift + double-click = out); drag = pan with gentle inertia; wheel / trackpad pinch / Safari gesture = smooth zoom
+  // at the cursor (own handler: OSD's wheel is throttled to one step per 50 ms and ignores the delta size); touch:
+  // pinch + two-finger pan, double-tap-drag zoom, two-finger tap = zoom out; +/- buttons and keys +, -, arrows, 0.
+  const flick = { flickEnabled: true, flickMinSpeed: G.flick_min_speed, flickMomentum: G.flick_momentum };
+  const off = { clickToZoom: false, dblClickToZoom: true, scrollToZoom: false, pinchToZoom: true, dragToPan: true, ...flick };
+  // perf (DECISIONS T28, round 3): OSD's WebGL drawer copies its WebGL canvas into a 2D canvas every frame. Blink does
+  // that cheaply; Firefox and Safari do not (Firefox, 1914x859 at DPR 2: ~55 ms per frame vs ~34 ms with the canvas
+  // drawer; Safari: "unusable"). Drawer per engine: config ui.perf.drawer {blink|firefox|webkit: webgl|canvas}.
+  const ua = navigator.userAgent;
+  const engine = /Firefox\//.test(ua) ? "firefox" : /CriOS|FxiOS|EdgiOS/.test(ua) || (/AppleWebKit/.test(ua) && !/Chrome|Chromium|Edg\//.test(ua)) ? "webkit" : "blink";
+  const drawer = params.get("drawer") || (PF.drawer || {})[engine];
+  TF.engine = engine;
+  const viewer = OpenSeadragon({
+    tileRetryMax: 4, tileRetryDelay: 1500,   // a failed tile (network blip) is fetched again instead of staying blank
+    element: document.getElementById("map"),
+    tileSources: TF.source && style === TF.style ? TF.source : dzi(style),   // inline DZI from config (no .dzi request)
+    immediateRender: true,              // first view: only the needed level (no blurry levels first); off once drawn
+    minPixelRatio: cfg.min_pixel_ratio || 0.5,
+    prefixUrl: "",
+    ...(cfg.cross_origin ? { crossOriginPolicy: "Anonymous" } : {}),
+    showNavigationControl: false,
+    keyboardNavEnabled: false,          // own key handler below (works without focusing the map first)
+    imageSmoothingEnabled: false,       // pixel art: nearest neighbour when zoomed past 1:1
+    maxZoomPixelRatio: cfg.max_zoom_pixel_ratio,
+    minZoomImageRatio: G.min_zoom_ratio,
+    visibilityRatio: G.visibility_ratio,
+    constrainDuringPan: true,
+    animationTime: G.animation_s,
+    springStiffness: G.spring,
+    zoomPerClick: G.zoom_per_click,
+    gestureSettingsMouse: { ...off, dblClickDragToZoom: false },
+    gestureSettingsTouch: { ...off, dblClickDragToZoom: true, pinchToZoom: false },   // pinch: own handler below,
+    gestureSettingsPen: { ...off },
+    ...(drawer ? { drawer } : {}),   // ?drawer=canvas|webgl overrides (headless checks, owner A/B)
+  });
+  const vp = viewer.viewport, mapEl = viewer.element;
+  // #6 mobile perf (A34 lag): the soft map edge is cut into the map canvas after each OSD draw (destination-out ramps,
+  // same look as the CSS mask: halo_px, x ramp x y ramp). A CSS mask on the full-screen map = an extra full-screen mask
+  // pass on every frame the street life draws (it sits above the map). Fallback (no 2D output canvas): keep the mask.
+  { const d = viewer.drawer, c = d && d.canvas, g = c && c.getContext && c.getContext("2d"), h = cfg.halo_px || 0;
+    if (g && h) {
+      const draw = d.draw.bind(d);
+      const band = (x0, y0, x1, y1, rx, ry, w, ht) => {
+        const gr = g.createLinearGradient(x0, y0, x1, y1);
+        gr.addColorStop(0, "rgba(0,0,0,1)"); gr.addColorStop(1, "rgba(0,0,0,0)");
+        g.fillStyle = gr; g.fillRect(rx, ry, w, ht);
+      };
+      d.draw = (...args) => {
+        draw(...args);
+        const ti = viewer.world.getItemAt(0); if (!ti || !c.clientWidth) return;
+        const pd = c.width / c.clientWidth, a = ti.imageToViewerElementCoordinates(new P(0, 0)), b = ti.imageToViewerElementCoordinates(ti.source.dimensions);
+        if (TF.postDraw) for (const f of TF.postDraw) { const t = performance.now(); f(g, ti, pd); TF.frame.time("post:" + (f.z || 0), performance.now() - t); }   // #26 layers (web/light.js, towers.js), before the edge cut
+        const L = a.x * pd, T0 = a.y * pd, R = b.x * pd, B = b.y * pd, hp = h * pd, cw = c.width, ch = c.height;
+        g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = "destination-out";
+        if (L + hp > 0 && L < cw) band(L, 0, L + hp, 0, L, 0, hp, ch);
+        if (R - hp < cw && R > 0) band(R, 0, R - hp, 0, R - hp, 0, hp, ch);
+        if (T0 + hp > 0 && T0 < ch) band(0, T0, 0, T0 + hp, 0, T0, cw, hp);
+        if (B - hp < ch && B > 0) band(0, B, 0, B - hp, 0, B - hp, cw, hp);
+        g.restore();
+      };
+      TF.unmask(mapEl);
+    }
+  }
+  // zoom by f around client point (cx, cy), clamped to min/max zoom (no bounce at the limits)
+  const zoomAt = (f, cx, cy, now) => {
+    const z = vp.getZoom(false), t = Math.min(vp.getMaxZoom(), Math.max(vp.getMinZoom(), z * f));
+    if (Math.abs(t / z - 1) < 1e-4) return;
+    const r = mapEl.getBoundingClientRect();
+    vp.zoomTo(t, vp.pointFromPixel(new P(cx - r.left, cy - r.top), true), now);
+    vp.applyConstraints(now);
+  };
+  const centre = () => { const r = mapEl.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+  let gestureAt = 0, tt = null;   // Safari: trackpad pinch = gesture* events (then ignore ctrl+wheel for a moment)
+  mapEl.addEventListener("wheel", e => {
+    e.preventDefault(); e.stopPropagation();      // capture phase: OSD's own (throttled) wheel never sees it
+    const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1);
+    if (e.ctrlKey) {                              // trackpad pinch (Chrome/Edge/Firefox): follows the fingers
+      if (performance.now() - gestureAt > 500) zoomAt(Math.exp(-dy * G.pinch_per_px), e.clientX, e.clientY, true);
+      return;
+    }
+    const smooth = e.deltaMode === 0 && Math.abs(dy) < 50;   // trackpad two-finger scroll: many small steps, direct
+    zoomAt(Math.exp(-dy / 100 * Math.log(G.wheel_per_100px)), e.clientX, e.clientY, smooth);
+  }, { capture: true, passive: false });
+  let gs = 1;
+  mapEl.addEventListener("gesturestart", e => { e.preventDefault(); gs = 1; gestureAt = performance.now(); });
+  mapEl.addEventListener("gesturechange", e => {
+    e.preventDefault(); gestureAt = performance.now();
+    if (tt) return;                               // iOS touch pinch: OSD handles it
+    zoomAt(e.scale / gs, e.clientX, e.clientY, true); gs = e.scale;
+  });
+  mapEl.addEventListener("gestureend", e => e.preventDefault());
+  // two-finger tap = zoom out (two fingers down and up quickly, without moving). Touch ids are not reliable after
+  // OSD's double tap, so positions are matched to the nearest start point. Listeners on window (capture): run first.
+  const xy = l => [...l].map(t => [t.clientX, t.clientY]);
+  // Pinch + two-finger pan: own handler too (OSD 6.1.1 drops every other pinch in Edge touch tests and then drags):
+  // the map point under the two fingers' midpoint stays under it, zoom = start zoom x finger distance ratio.
+  let pz = null, pzEnd = 0;
+  const two = e => { const [a, b] = xy(e.touches); const r = mapEl.getBoundingClientRect();
+    return { d: Math.hypot(a[0] - b[0], a[1] - b[1]), m: new P((a[0] + b[0]) / 2 - r.left, (a[1] + b[1]) / 2 - r.top) }; };
+  addEventListener("touchstart", e => {
+    if (!mapEl.contains(e.target)) { tt = null; return; }
+    if (!tt || e.touches.length === e.changedTouches.length) tt = { t: performance.now(), p: [], moved: false };
+    if (e.touches.length > tt.p.length) tt.p = xy(e.touches);
+    if (e.touches.length === 2) { const g = two(e); pz = { d0: Math.max(g.d, 1), z0: vp.getZoom(true), p: vp.pointFromPixel(g.m, true) }; }
+    else pz = null;
+  }, { passive: true, capture: true });
+  addEventListener("touchmove", e => {
+    if (tt) for (const [x, y] of xy(e.touches)) if (Math.min(...tt.p.map(s => Math.hypot(x - s[0], y - s[1]))) > G.tap_move_px) tt.moved = true;
+    if (!pz || e.touches.length !== 2 || (tt && !tt.moved)) return;
+    const g = two(e), z = Math.min(vp.getMaxZoom(), Math.max(vp.getMinZoom() * 0.9, pz.z0 * g.d / pz.d0));
+    vp.zoomTo(z, null, true);
+    vp.panBy(pz.p.minus(vp.pointFromPixel(g.m, true)), true);
+  }, { passive: true, capture: true });
+  viewer.addHandler("canvas-drag", e => { if (pz || performance.now() - pzEnd < 250) e.preventDefaultAction = true; });
+  viewer.addHandler("canvas-drag-end", e => { if (pz || performance.now() - pzEnd < 250) e.preventDefaultAction = true; });
+  addEventListener("touchend", e => {
+    if (pz && e.touches.length < 2) { pz = null; pzEnd = performance.now(); vp.applyConstraints(); }
+    if (!tt || e.touches.length) return;
+    const p = tt.p;
+    if (p.length === 2 && !tt.moved && performance.now() - tt.t < G.two_finger_tap_ms)
+      zoomAt(1 / G.zoom_per_click, (p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2, false);
+    tt = null;
+  }, { passive: true, capture: true });
+  addEventListener("touchcancel", () => { tt = pz = null; vp.applyConstraints(); }, { passive: true, capture: true });
+  // +/- buttons and keys (not while typing; ctrl/cmd + key stays browser zoom)
+  document.getElementById("zin").onclick = () => zoomAt(G.zoom_per_click, ...centre(), false);
+  document.getElementById("zout").onclick = () => zoomAt(1 / G.zoom_per_click, ...centre(), false);
+  document.getElementById("home").onclick = () => window.tinyHome();
+  // #18 press feedback (config ui.layout.press): action buttons get .fl on press (pointerdown: :active is unreliable on iOS),
+  // kept while held and at least flash_ms, then removed (CSS fades back). Keyboard: Enter / Space on a focused button and the
+  // shortcut keys flash the matching button. Not map labels.
+  const FX = "#tools .tb, #dice, #zoom > .tb, #card a, #card button, #linecard button", flT = new WeakMap(), held = new Map();
+  const flashOn = b => { if (!b || b.classList.contains("wait")) return; clearTimeout(flT.get(b)); b.classList.add("fl"); held.set(b, performance.now()); };
+  const flashOff = b => { const t0 = held.get(b); held.delete(b);
+    flT.set(b, setTimeout(() => b.classList.remove("fl"), Math.max(0, ((TF.layout.press || {}).flash_ms ?? 150) - (performance.now() - t0)))); };
+  const flash = b => { flashOn(b); if (held.has(b)) flashOff(b); };
+  addEventListener("pointerdown", e => { if (e.button === 0) flashOn(e.target.closest && e.target.closest(FX)); }, true);
+  for (const t of ["pointerup", "pointercancel"]) addEventListener(t, () => { for (const b of [...held.keys()]) flashOff(b); }, true);
+  addEventListener("click", e => { if (e.isTrusted && e.detail === 0 && e.target.closest) flash(e.target.closest(FX)); }, true);
+  addEventListener("keydown", e => {
+    if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+    const b = vp.getBounds(), k = G.key_pan;
+    const pan = { ArrowLeft: [-b.width * k, 0], ArrowRight: [b.width * k, 0], ArrowUp: [0, -b.height * k], ArrowDown: [0, b.height * k] }[e.key];
+    if (pan) { vp.panBy(new P(...pan)); vp.applyConstraints(); }
+    else if (e.key === "+" || e.key === "=") zoomAt(G.zoom_per_click, ...centre(), false);
+    else if (e.key === "-" || e.key === "_") zoomAt(1 / G.zoom_per_click, ...centre(), false);
+    else if (e.key === "0") window.tinyHome();
+    else if ((e.key === "r" || e.key === "R") && window.tinyDice) window.tinyDice();
+    else return;
+    flash(document.getElementById({ "+": "zin", "=": "zin", "-": "zout", _: "zout", 0: "home", r: "dice", R: "dice" }[e.key]));
+    e.preventDefault();
+  });
+  // #18 layout (config ui.layout; sizes per phone / desktop: TF.L()). Every box is placed from measured rects (fonts differ
+  // per phone; Android edge-to-edge lifts the credits by the safe-area inset). Desktop: the control column sits just above
+  // the credits (bottom right); the about box (bottom left) moves above them when they reach under it; the station card
+  // sits above the about box. Phone: credits = full-width strip; column, about box and the bottom sheets sit on it; with a
+  // sheet open only the zoom block stays, just above the sheet (html.sheet). Labels (labels.js) keep clear of every box.
+  const UL = TF.layout || {}, $id = i => document.getElementById(i);
+  const openSheet = () => TF.isPhone() ? ["card", "linecard"].map($id).find(e => e && !e.hidden) : null;
+  const place = () => {
+    const L = TF.L(), edge = L.edge_px ?? 10, gap = L.gap_px ?? 6, ph = TF.isPhone(), de = document.documentElement, rs = de.style;
+    const c = $id("credits").getBoundingClientRect(), cb = c.width ? Math.max(0, Math.round(innerHeight - c.top)) : 0;
+    const sh = openSheet();
+    de.classList.toggle("sheet", !!sh);
+    rs.setProperty("--tf-sheet-b", cb + "px");
+    rs.setProperty("--tf-ctrl-b", (sh ? Math.round(innerHeight - sh.getBoundingClientRect().top) + (L.group_gap_px ?? gap) : cb + (L.above_credits_px ?? edge)) + "px");
+    // short screens (landscape phones): layer toggles in a row when the column would reach the progress chip
+    de.classList.remove("short");
+    const pg = $id("prog"), pr = pg.hidden ? null : pg.getBoundingClientRect();
+    if (pr && $id("ctrl").getBoundingClientRect().top < pr.bottom + gap) de.classList.add("short");
+    const ti = $id("title");
+    rs.setProperty("--tf-title-b", (ph || (c.width && c.left < edge + ti.offsetWidth + gap) ? cb + edge : edge) + "px");
+    const t = ti.getBoundingClientRect(), k = $id("ctrl").getBoundingClientRect();
+    rs.setProperty("--tf-card-w", Math.max(0, Math.min(UL.linecard_w_px ?? 320, (k.width ? k.left : innerWidth) - gap - edge)) + "px");
+    rs.setProperty("--tf-card-b", Math.round(t.width ? innerHeight - t.top + gap : cb + edge) + "px");
+    if (window.tinyLabels) tinyLabels.uiChanged();
+  };
+  place(); addEventListener("resize", place); document.fonts.ready.then(place);
+  addEventListener("orientationchange", () => setTimeout(place, 300));
+  const ro = window.ResizeObserver ? new ResizeObserver(() => place()) : null;
+  if (ro) for (const i of ["credits", "ctrl", "title", "prog"]) ro.observe($id(i));
+  // the cards (made by labels.js / lines.js): open / close / resize -> place (phone: sheet + zoom block)
+  const watchCard = el => { if (!el) return; new MutationObserver(place).observe(el, { attributes: true, attributeFilter: ["hidden"] }); if (ro) ro.observe(el); };
+
+  // ?at=x,y,s = centre on map px (x, y) at s screen px per map px (shareable view, headless checks)
+  const at = (params.get("at") || "").split(",").map(Number);
+  if (at.length === 3 && at.every(Number.isFinite)) viewer.addOnceHandler("open", () => {
+    const w = viewer.world.getItemAt(0).source.dimensions.x;
+    vp.zoomTo(at[2] * w / vp.getContainerSize().x, null, true);
+    vp.panTo(new P(at[0] / w, at[1] / w), true);
+  });
+  window.tinyViewer = viewer;   // headless checks
+
+  // #6 loader v2 + opening glide (config ui.loader / ui.intro). The map opens slightly zoomed out at a coarse level (few
+  // tiles, TF in <head>; the pixelated preview #pv sits under it and fills any hole). Handoff as soon as ready_share of
+  // those tiles are drawn (never waits for stragglers; they and the sharp level fade in during the glide), or max_wait_ms.
+  // Any interaction first skips the glide; prefers-reduced-motion and ?at= skip it too; ?intro=0 = off (headless checks).
+  const LD = cfg.ui_loader || { fade_ms: 0, max_wait_ms: 0 }, IN = cfg.ui_intro || { enabled: false }, loaderEl = document.getElementById("loader");
+  loaderEl.style.transitionDuration = LD.fade_ms + "ms";
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let glide = IN.enabled && !reduced && at.length !== 3 && params.get("intro") !== "0", raf = 0, hidden = false, after = null;
+  const stopGlide = () => { glide = false; if (raf) { TF.frame.cancel(raf); raf = 0; } const a = after; after = null; if (a) a(); };
+  for (const t of ["pointerdown", "wheel", "touchstart", "keydown", "gesturestart"]) addEventListener(t, stopGlide, { capture: true, passive: true });
+  const ease = t => t < .5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
+  // fly to the default view (home): zoom (geometric) + centre together in one eased move. Used by the intro glide and
+  // the recenter button / "0" key (#6 owner: back to the exact start view, pan + zoom, one smooth animation).
+  // #11 flyTo = the same move to any zoom + centre; dip > 0 = zoom out on the way (far targets: start and end both fit)
+  const flyTo = (z1, c1, ms, done, dip = 0) => {
+    if (raf) TF.frame.cancel(raf);
+    const z0 = vp.getZoom(true), c0 = vp.getCenter(true), t0 = performance.now();
+    const step = now => {
+      const t = Math.min(1, (now - t0) / ms), e = ease(t);
+      vp.zoomTo(z0 * (z1 / z0) ** e * Math.exp(-dip * 4 * e * (1 - e)), null, true); vp.panTo(c0.plus(c1.minus(c0).times(e)), true);
+      if (t < 1) TF.frame.request(step, "fly");
+      else { raf = 0; done(); }
+    };
+    raf = step; TF.frame.request(step, "fly");   // raf = the running step (cancel handle)
+  };
+  const flyHome = (ms, done) => flyTo(vp.getHomeZoom(), vp.getHomeBounds().getCenter(), ms, () => { vp.goHome(true); if (done) done(); });
+  const startGlide = () => { if (glide) flyHome(IN.duration_ms, () => { glide = false; document.body.dataset.intro = "done"; }); };
+  window.tinyHome = () => { glide = false; after = null; flyHome(reduced ? 1 : cfg.ui_recenter.duration_ms); };
+  const ti0 = () => viewer.world.getItemAt(0);
+  // soft map edge (masks) + low-res background picture follow the map (TF.place); the preview (#pv, TF in <head>) too,
+  // until the sharp view is loaded, then it fades out
+  const edgeSync = () => {
+    const ti = ti0(); if (!ti) return;
+    const a = ti.imageToViewerElementCoordinates(new P(0, 0)), b = ti.imageToViewerElementCoordinates(ti.source.dimensions);
+    TF.place(a.x, a.y, b.x - a.x, b.y - a.y);
+    if (TF.pv) TF.pv.el.style.transform = `translate(${a.x}px,${a.y}px) scale(${(b.x - a.x) / TF.pv.w})`;
+  };
+  viewer.addHandler("update-viewport", edgeSync);
+  const pvDrop = () => { if (!TF.pv) return; const { el, wrap } = TF.pv; TF.pv = null;
+    el.classList.add("gone"); setTimeout(() => { wrap.remove(); TF.masked = TF.masked.filter(m => m !== wrap); }, 600); };
+  let lv0 = null;   // the source's own min/max level (pinned to TF.level for the first view)
+  const sharp = () => { TF.mark("sharp"); pvDrop(); TF.markSharp(); };
+  // #6 owner: the loader always shows and the tram finishes at least min_passes passes before the handoff
+  // (reduced motion: no ride, the card shows reduced_show_ms from navigation start)
+  let pending = false;
+  const hideLoader = () => {
+    if (hidden || pending) return;
+    pending = true;
+    const tram = loaderEl.querySelector(".tram"), an = !reduced && tram && tram.getAnimations ? tram.getAnimations()[0] : null;
+    const left = reduced ? (LD.reduced_show_ms || 0) - performance.now()
+      : an && an.currentTime != null ? (LD.pass_ms || 0) * (LD.min_passes ?? 1) - an.currentTime : 0;
+    if (left > 0) setTimeout(doHide, left); else doHide();
+  };
+  const doHide = () => {
+    if (hidden) return;
+    hidden = true; TF.done = true; TF.mark("handoff");
+    const ti = ti0();
+    if (ti && lv0) {   // from now on normal OSD: sharp level by min_pixel_ratio, lower levels underneath, new tiles fade in
+      ti.source.minLevel = TF.pvLevel ?? lv0[0]; ti.source.maxLevel = lv0[1];
+      ti.immediateRender = false; ti.blendTime = LD.blend_s; viewer.forceRedraw();
+      // sharp view loaded: poll (the fully-loaded event does not fire when the sharp level loads within one update)
+      const iv = setInterval(() => { if (ti.getFullyLoaded()) { clearInterval(iv); sharp(); } }, 150);
+      setTimeout(() => clearInterval(iv), LD.preview_max_ms);
+    } else pvDrop();
+    loaderEl.classList.add("done");
+    setTimeout(() => { loaderEl.remove(); TF.mark("gone"); }, reduced ? 0 : LD.fade_ms + 50);
+    document.body.dataset.loaded = "1";
+    TF.markReady();
+    setTimeout(() => { TF.markSharp(); if (ti && ti.getFullyLoaded()) pvDrop(); }, LD.extras_after_ms);   // life + background: after the sharp view, or this cap
+    setTimeout(pvDrop, LD.preview_max_ms);
+    if (glide) setTimeout(startGlide, IN.delay_ms);
+  };
+  // first view drawn enough: ready_share of its tiles loaded by OSD (from the memory cache), then 2 frames to paint them
+  let opened = false, drawn = 0;
+  const check = () => {
+    if (hidden || !opened || drawn < Math.ceil((LD.ready_share ?? 1) * TF.tiles)) return;
+    requestAnimationFrame(() => requestAnimationFrame(hideLoader));
+  };
+  viewer.addHandler("tile-loaded", e => { if (!hidden && e.tile.level === TF.level) { drawn++; check(); } });
+  viewer.addOnceHandler("open", () => {
+    TF.mark("osd_open");
+    if (glide) vp.zoomTo(vp.getHomeZoom() * IN.start_zoom, null, true);
+    const ti = ti0();
+    edgeSync();
+    if (TF.level == null || !TF.tiles) {   // ?at= or no inline DZI: old rule (whole view loaded)
+      if (ti.getFullyLoaded()) hideLoader(); else ti.addHandler("fully-loaded-change", e => { if (e.fullyLoaded) hideLoader(); });
+      return;
+    }
+    // first view: only the prefetched level (no other level is asked for while the prefetched tiles decode)
+    lv0 = [ti.source.minLevel || 0, ti.source.maxLevel];
+    ti.source.minLevel = ti.source.maxLevel = TF.level;
+    opened = true; check();
+  });
+  viewer.addOnceHandler("open-failed", hideLoader);
+  setTimeout(hideLoader, Math.max(0, LD.max_wait_ms - performance.now()));   // counted from navigation start
+
+  // #2 labels + #3 progress + #6 background (web/labels.js, progress.js, background.js; data from pipeline/10_poi.py,
+  // 11_progress.py, 12_sketch.py). Not awaited: the map and life do not wait for them. ?labels=0 starts labels off.
+  // The big background picture waits for the sharp view (TF.sharp), so it never competes with map tiles.
+  // #7b cache busting: every data file gets ?v=<hash of its dir> (config.json "v", made by common.data_dir_versions)
+  const ver = dir => (cfg.v || {})[dir] ? `?v=${cfg.v[dir]}` : "";
+  // fetch with retries: a network blip must not leave the page without labels/progress
+  const getJSON = (u, n = 4) => fetch(u).then(r => r.ok ? r.json() : Promise.reject(r.status))
+    .catch(e => n > 1 ? new Promise(res => setTimeout(res, 1500)).then(() => getJSON(u, n - 1)) : Promise.reject(e));
+  const uiBase = `tiles/${cfg.district}_ui`, uiQ = ver(uiBase);
+  // loader v2: labels + progress data wait for the handoff (TF.ready), so the first view gets the whole connection
+  TF.ready.then(() => getJSON(`${uiBase}/progress.json${uiQ}`)).then(d => {
+    window.tinyProgress = TinyProgress.init(d, viewer);
+    const B = cfg.ui_background, bg = B.styles[params.get("bg")] ? params.get("bg") : B.style;
+    if (!OFF.has("bg")) window.tinyBackground = TinyBackground.init(d, viewer, B, bg, uiBase, TF.sharp, uiQ);
+  }).catch(e => console.warn("no progress:", e));
+  // #18 layer toggles (life, labels, lines): dot (red = on, muted = off) + name (ui.toggles.names); same on phone and desktop
+  const TN = (cfg.ui_toggles || {}).names || {};
+  // #18 fix: every button is there from the start (no column jump); a layer whose data is not in yet shows 3 pixel dots in
+  // place of its indicator while it is wanted on (loading); a click meanwhile only flips what is wanted.
+  const toggle = (btn, on, kind, loading) => {
+    btn.innerHTML = loading && on ? '<span class="ld" aria-label="loading"><i></i><i></i><i></i></span>' : '<i class="dot"></i>';
+    btn.append(TN[kind] || kind);
+    btn.classList.toggle("on", on); btn.setAttribute("aria-pressed", on ? "true" : "false");
+    btn.setAttribute("aria-busy", loading && on ? "true" : "false");
+  };
+  // pending layer button: want = wanted state (saved under key); ready(apply) = data in (apply(v) sets layer + button)
+  const layerBtn = (id, kind, key, want) => {
+    const btn = $id(id); let apply = null;
+    const show = () => toggle(btn, want, kind, !apply);
+    btn.onclick = () => { want = !want; localStorage.setItem(key, want ? "1" : "0"); if (apply) apply(want); else show(); };
+    show();
+    return { ready: a => { apply = v => { want = v; a(v); toggle(btn, v, kind, false); }; apply(want); },
+             fail: () => { btn.hidden = true; } };
+  };
+  const labelsB = layerBtn("labelsBtn", "labels", "tf_labels", (params.get("labels") ?? localStorage.getItem("tf_labels") ?? "1") !== "0");
+  (OFF.has("labels") ? Promise.reject("off") : TF.ready).then(() => getJSON(`${uiBase}/poi.json${uiQ}`)).then(d => {
+    const labels = window.tinyLabels = TinyLabels.init(d, viewer, { layout: UL, isPhone: TF.isPhone });
+    watchCard($id("card"));
+    labelsB.ready(v => labels.set(v));
+    initDice(labels);
+  }).catch(e => { console.warn("no labels:", e); labelsB.fail(); $id("dice").hidden = true; });
+  // #14 transit lines (web/lines.js, data from pipeline/14_lines.py): OFF by default (lines.ui.default_on); ?lines=1|0;
+  // the choice is remembered. Data (~45 KB) loads after the sharp view (TF.sharp), never competes with map tiles.
+  // default (nothing saved, no ?lines=): lines.ui.default_on (config.json lines_default_on)
+  const linesB = layerBtn("linesBtn", "lines", "tf_lines", (params.get("lines") ?? localStorage.getItem("tf_lines") ?? (cfg.lines_default_on ? "1" : "0")) !== "0");
+  (OFF.has("lines") ? Promise.reject("off") : TF.sharp).then(() => getJSON(`${uiBase}/lines.json${uiQ}`)).then(d => {
+    const lines = window.tinyLines = TinyLines.init(d, viewer, { halo: cfg.halo_px || 0, phonePx: UL.phone_px });
+    watchCard($id("linecard"));
+    linesB.ready(v => lines.set(v));
+  }).catch(e => { console.warn("no lines:", e); linesB.fail(); });
+
+  // #11 dice (config ui.dice): button above recenter + "r" key. Picks a landmark from a shuffle bag (curated first, then
+  // OSM extras with a text; no repeat until all were shown; per page load), glides there (one eased move, zooming out on
+  // the way when far) and opens its card as if its label was tapped. Arrival zoom: ui.dice.scale, lower for tall towers
+  // so chip to ground fits the free screen (beside or above the card). The die icon shows roll_faces faces on tap.
+  // No per-frame work besides the glide itself (same as recenter); reduced motion = no roll, one-frame jump.
+  function initDice(labels) {
+    const D = cfg.ui_dice || {}, btn = document.getElementById("dice"), svgPath = btn.querySelector("path");
+    const all = labels.lms.map((it, i) => ({ i, l: it.l })).filter(s => s.l.d);
+    const cur = all.filter(s => s.l.c), pools = cur.length ? [cur, D.extras ? all.filter(s => !s.l.c) : []] : [all];
+    if (!all.length) return;
+    let bag = [], last = -1;
+    const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+    const next = () => {
+      if (!bag.length) {   // refill: curated (shuffled), then extras (shuffled); never the last spot twice in a row
+        bag = pools.flatMap(p => shuffle([...p])).reverse();
+        if (bag.length > 1 && bag[bag.length - 1].i === last) [bag[0], bag[bag.length - 1]] = [bag[bag.length - 1], bag[0]];
+      }
+      const s = bag.pop(); last = s.i; return s;
+    };
+    // die faces on the 9x9 icon grid (outline with cut corners + 1 px pips)
+    const PIPS = { 1: [[4, 4]], 2: [[2, 2], [6, 6]], 3: [[2, 2], [4, 4], [6, 6]], 4: [[2, 2], [6, 2], [2, 6], [6, 6]],
+                   5: [[2, 2], [6, 2], [4, 4], [2, 6], [6, 6]], 6: [[2, 2], [6, 2], [2, 4], [6, 4], [2, 6], [6, 6]] };
+    let face = 5, rollT = 0;
+    const show = f => { face = f; svgPath.setAttribute("d", "M1 0h7v1h-7zM1 8h7v1h-7zM0 1h1v7h-1zM8 1h1v7h-1z" + PIPS[f].map(([x, y]) => `M${x} ${y}h1v1h-1z`).join("")); };
+    const other = () => { let f; do f = 1 + Math.floor(Math.random() * 6); while (f === face); return f; };
+    const roll = () => {
+      clearTimeout(rollT);
+      if (reduced) { show(other()); return; }
+      const n0 = Math.max(1, D.roll_faces ?? 3);
+      let n = n0;
+      const tick = () => { show(other()); if (--n > 0) rollT = setTimeout(tick, (D.roll_ms ?? 400) / n0); };
+      tick();
+    };
+    // #18 free screen part for the spot. Phone: above the bottom sheet (measured), below the progress chip. Desktop: left of
+    // the control column; the card opens beside the label (popover), so the label + card block is centred there (fx).
+    const freeRect = card => {
+      const L = TF.L(), edge = L.edge_px ?? 10, gap = L.gap_px ?? 6, r = i => { const e = $id(i); return e && !e.hidden && e.offsetWidth ? e.getBoundingClientRect() : null; };
+      if (TF.isPhone()) {
+        const pg = r("prog"), cr = r("credits");
+        return { f: [0, (pg ? pg.bottom : 0) + gap, innerWidth, card ? card.top - gap : cr ? cr.top - gap : innerHeight], fx: 0 };
+      }
+      const k = r("ctrl"), K = UL.card || {};
+      return { f: [edge, edge, k ? k.left - gap : innerWidth - edge, innerHeight - edge], fx: card ? ((K.gap_px ?? 18) + card.width) / 2 : 0 };
+    };
+    window.tinyDice = () => {
+      roll();
+      const s = next(), l = s.l, W = viewer.world.getItemAt(0).source.dimensions.x;
+      labels.open(s.i, true);   // quiet: measure the card it will open (opened again on arrival; no paint in between)
+      const cardEl = $id("card"), card = cardEl.hidden ? null : cardEl.getBoundingClientRect();
+      labels.close();
+      const { f, fx } = freeRect(card), fh = f[3] - f[1], hpx = (l.z || 0) * (D.px_per_m || 0);
+      const chip = D.chip_px ?? 36, cs = vp.getContainerSize();
+      const sc = Math.max(D.min_scale ?? 0.5, Math.min(D.scale ?? 1.6, hpx ? (fh * (D.fit ?? 0.85) - chip) / hpx : Infinity));
+      const z1 = Math.min(vp.getMaxZoom(), sc * W / cs.x), s1 = z1 * cs.x / W;   // CSS px per map px after the clamp
+      // anchor (building top) on screen: chip above it + building below it, centred in the free part
+      const ax = (f[0] + f[2]) / 2 - fx, ay = (f[1] + f[3]) / 2 - (hpx * s1 - chip) / 2;
+      const c1 = new P((l.x + (cs.x / 2 - ax) / s1) / W, (l.y + (cs.y / 2 - ay) / s1) / W);
+      // far: zoom out on the way so start and spot both fit in dip_fill of the screen
+      const c0 = vp.getCenter(true), z0 = vp.getZoom(true), d = c1.minus(c0);
+      const zFit = Math.max(vp.getMinZoom(), (D.dip_fill ?? 0.8) / Math.max(Math.abs(d.x), Math.abs(d.y) * cs.x / cs.y, 1e-9));
+      const dip = Math.max(0, Math.log(Math.sqrt(z0 * z1) / zFit));
+      const arrive = () => { after = null; labels.open(s.i); };
+      glide = false;
+      flyTo(z1, c1, reduced ? 1 : D.duration_ms ?? 1600, () => { vp.zoomTo(z1, null, true); vp.panTo(c1, true); vp.applyConstraints(true); arrive(); }, reduced ? 0 : dip);
+      after = arrive;   // an interrupted glide (drag, wheel, key) still opens the card
+    };
+    btn.onclick = () => window.tinyDice();
+    btn.classList.remove("wait"); btn.removeAttribute("aria-disabled");
+  }
+
+  // #9 street life overlay (web/life.js, data from pipeline/09_life.py). ?life=0|1 overrides; a click is remembered.
+  // #18 g: the button shows at once (pixel dots while life loads); setup runs in idle slices (life.prep), then life fades
+  // in. #18 h: life starts at page load, in parallel with the map tiles (low fetch priority; before: after the sharp view,
+  // ~2 s later): data + warm-up at once, masks + sprites once the first map view exists (for it and the glide's end);
+  // it shows at the handoff (or as soon as it is ready). #18 f: phones start with life off
+  // (ui.perf.life_phone_default) and load nothing until it is turned on.
+  const lifeBtn = document.getElementById("life");
+  if (OFF.has("life")) lifeBtn.hidden = true;
+  let lifeWant = !OFF.has("life") && (params.get("life") ?? localStorage.getItem("tf_life") ?? (TF.phone && !PF.life_phone_default ? "0" : "1")) !== "0";
+  let life = null, lifeLoad = null;
+  const lifeShow = () => toggle(lifeBtn, lifeWant, "life", !(life && life.on));
+  const lifeGo = () => (lifeLoad = lifeLoad || (async () => {
+    const base = `tiles/${cfg.district}_life`, q = ver(base);
+    const res = await fetch(`${base}/life.json${q}`, { priority: "low" });
+    if (!res.ok) throw new Error(res.status);
+    const data = await res.json();
+    const L = TinyLife.init(data, viewer, { base, q, debug: params.get("life") === "debug", stats: params.get("life") === "stats",
+      halo: cfg.halo_px || 0, fps: TF.phone ? PF.life_fps_phone || 0 : 0,
+      hideZoom: TF.phone && !!PF.life_hide_zooming_phone,
+      redrawPx: PF.life_redraw_px || 0, fpsMin: PF.life_fps_min || 15, atlas: PF.life_atlas_px || 1024, atlasPages: PF.life_atlas_pages || 4,
+      margin: TF.phone ? PF.life_margin_phone_px || 0 : 0, slowLog: params.has("slowlog"), fadeMs: PF.life_fade_ms ?? 300 });
+    // ?life=stats: ms/frame on screen + a bench of 60 full frames written to <body data-life-bench> (headless --dump-dom)
+    if (params.get("life") === "stats") setTimeout(() => {
+      lifeBtn.textContent = document.body.dataset.lifeBench = `${L.bench(60).toFixed(2)} ms/frame, scale ${L.stats.scale.toFixed(3)}, G ${L.stats.gain.toFixed(2)}, drawn ${L.stats.drawn}, counts ${JSON.stringify(L.counts)}`;
+      const pr = (params.get("probe") || "").split(",").map(Number);
+      if (pr.length >= 2) document.body.dataset.lifeProbe = JSON.stringify(L.probe(pr[0], pr[1], pr[2] || 40));
+    }, +(params.get("bench_ms") || 5000));
+    await L.prep(PF.life_slice_ms || 6, PF.life_still_wait_ms ?? 3000, glide ? vp.getHomeZoom() : 0);
+    await TF.ready;   // under the loader there is nothing to see: first frame + fade-in at the handoff
+    life = window.tinyLife = L;  // debugging / headless checks
+  })());
+  const lifeSync = () => lifeGo().then(() => { if (life.on !== lifeWant) life.set(lifeWant); lifeShow(); })
+    .catch(e => { console.warn("no street life:", e); lifeBtn.hidden = true; });
+  lifeBtn.onclick = () => {
+    lifeWant = !lifeWant; localStorage.setItem("tf_life", lifeWant ? "1" : "0");
+    if (life) life.set(lifeWant); else if (lifeWant) lifeSync();
+    lifeShow();
+  };
+  lifeShow();
+  if (lifeWant) lifeSync();
+  // #26 ?sunset=1 (implies ?towers=mix): living sun2 (web/sunset.js): real time + "sunset" toggle (plays 60 s, holds at
+  // dusk; tap again = back). Mast lights wait for it (TF.towerLights: dusk / night only). ?now=HH:MM | s-30 = test clock.
+  // towers=mix3 is the default look (owner 2026-11-12: + IG Metall sprite; mix = checkpoint). Mast lights only with sunset (dusk/night).
+  const sunsetOn = !OFF.has("sunset") && params.get("sunset") === "1", tv = OFF.has("light") ? null : params.get("towers") || "mix3";
+  const golden = OFF.has("light") ? null : params.get("golden");
+  if (!sunsetOn) TF.towerLights = () => false;
+  if (sunsetOn) {
+    TF.towerLights = () => false;   // no blink in daylight while sunset.js loads
+    const btn = $id("sunsetBtn"); let want = false, ss = null, busy = false;
+    const show = () => toggle(btn, want, "sunset", busy);
+    btn.hidden = false; show();
+    btn.onclick = () => {
+      want = !want; busy = want && !(ss && ss.ready); show();
+      if (ss) ss.set(want).then(() => { busy = false; show(); });
+    };
+    TF.sunset = s => { ss = window.tinySunset = s; if (want) ss.set(true).then(() => { busy = false; show(); }); };
+  }
+  // #26 MOCKUP: ?towers=a|b|c and/or ?golden=gentle|strong (web/light.js, data from pipeline/15_light.py). Without these
+  // params nothing loads (default page unchanged).
+  if (tv || golden) {
+    const base = `tiles/${cfg.district}_light`, q = ver(base);
+    const sc = document.createElement("script"); sc.src = "old/light.js" + q;
+    sc.onload = () => getJSON(`${base}/light.json${q}`).then(d => d.style === ovStyle ? TinyLight.init(d, viewer, { base, q, towers: tv, golden })
+      .then(L => {
+        window.tinyLight = L;
+        if (!sunsetOn || !d.sunset) return;
+        const s2 = document.createElement("script"); s2.src = "old/sunset.js" + q;
+        s2.onload = () => TF.sunset(TinySunset.init(d, viewer, { base, q, now: params.get("now") }));
+        document.head.append(s2);
+      }) : null).catch(e => console.warn("no light:", e));
+    document.head.append(sc);
+  }
+  // #26 MOCKUP: ?towers=sprite = hand-made landmark tower sprites (web/towers.js, data from pipeline/16_towers.py);
+  // ?towers=mix|mix2|mix3 = only the sprites light.json lists for that variant (Commerzbank; mix2 = its glossy look;
+  // mix3 = mix2 + IG Metall tower), over towers c
+  const mixV = tv === "mix" || tv === "mix2" || tv === "mix3";
+  if (tv === "sprite" || mixV) {
+    const base = `tiles/${cfg.district}_towers`, q = ver(base), lb = `tiles/${cfg.district}_light`;
+    const only = mixV ? getJSON(`${lb}/light.json${ver(lb)}`).then(d => (d.towers_cfg[tv] || {}).sprites || []) : Promise.resolve(null);
+    const sc = document.createElement("script"); sc.src = "old/towers.js" + q;
+    sc.onload = () => Promise.all([getJSON(`${base}/towers.json${q}`), only])
+      .then(([d, o]) => d.style === ovStyle ? TinyTowers.init(d, viewer, { base, q, only: o }) : null)
+      .then(T => { window.tinyTowers = T; }).catch(e => console.warn("no towers:", e));
+    document.head.append(sc);
+  }
+  $id("ctrl").classList.add("ready");   // #18 fix: all buttons filled -> the column shows at once
+});
+</script>
+</body>
+</html>

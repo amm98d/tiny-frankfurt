@@ -1,0 +1,742 @@
+// #27 one-canvas viewer (DECISIONS T29): replaces OpenSeadragon. ONE WebGL2 canvas draws everything that moves (map
+// tiles, soft edge, background picture + lines, street life, towers / light, transit lines); labels, cards and buttons
+// stay DOM and are moved by transform only. Grown from web/lab/c.html (the only engine that was smooth on Safari AND
+// Firefox in the owner's speed lab).
+//   Tiles: DZI pyramid, level = finest with >= min_pixel_ratio device px per level px (OSD's rule), visible tiles only,
+//   centre-first loads (fetch + createImageBitmap: decode off the main thread), a few uploads per frame, LRU texture
+//   cache with a hard GPU-memory budget, coarser levels drawn under missing / fading tiles (no holes), context-loss restore.
+//   View: s = CSS px per map px, (cx, cy) = map px at the screen centre. Same feel as before (config viewer.gestures):
+//   OSD-style springs (animation_s, spring), wheel / trackpad pinch (ctrl+wheel) / Safari gesture* / touch pinch,
+//   double-click / double-tap (+ drag) zoom, two-finger tap = out, drag + flick inertia, visibility_ratio bounds,
+//   min / max zoom (max = max_zoom_pixel_ratio CSS px per map px), nearest sampling (pixel art).
+//   Frame: one job in TF.frame (the page's one rAF): input -> animation -> "change" listeners (DOM labels) -> layers draw.
+//   Layers: map.add({z, name, draw(R), update?(now) -> keep ticking}). R = small drawing kit (quads, sprites, stencil masks).
+//   Adaptive quality (config viewer.render.quality): p95 frame time while moving vs the screen's frame interval; over
+//   budget -> backing resolution steps down while moving (toward 1 device px per CSS px), then life frame rate / density;
+//   sharp again at rest; steps back up when there is headroom. Backing size also capped by viewer.render.max_mp.
+"use strict";
+window.TinyMap = (() => {
+  const VQ = `#version 300 es
+in vec2 a_p; in vec2 a_uv;
+uniform vec4 u_xf;
+out vec2 v_uv; out vec2 v_m;
+void main() { v_uv = a_uv; v_m = a_p; gl_Position = vec4(a_p * u_xf.xy + u_xf.zw, 0.0, 1.0); }`;
+  // textured / solid / gradient quad; u_fade = (W, H, CSS px per map px / halo, 0): soft map edge (x ramp * y ramp)
+  const FQ = `#version 300 es
+precision highp float;
+in vec2 v_uv; in vec2 v_m;
+uniform sampler2D u_t; uniform vec4 u_c; uniform vec4 u_c2; uniform vec4 u_g; uniform vec4 u_fade; uniform float u_a;
+uniform int u_mode; uniform float u_ch;
+out vec4 o;
+void main() {
+  vec4 c;
+  if (u_mode == 0) c = texture(u_t, v_uv);
+  else if (u_mode == 1) c = u_c;
+  else {
+    vec2 d = vec2(gl_FragCoord.x, u_ch - gl_FragCoord.y);
+    float t = u_mode == 2 ? dot(d, u_g.xy) * u_g.z : length(d - u_g.xy) * u_g.z;
+    c = mix(u_c, u_c2, clamp(t, 0.0, 1.0));
+  }
+  float a = u_a;
+  if (u_fade.z > 0.0) { vec2 e = clamp(min(v_m, u_fade.xy - v_m) * u_fade.z, 0.0, 1.0); a *= e.x * e.y; }
+  o = vec4(c.rgb * c.a, c.a) * a;
+}`;
+  // instanced sprites / rects on an integer pixel grid (street life, light dots). Per instance: a_m = map px anchor
+  // (snapped here: floor(a_m * k + 0.5)), a_r = offset + size (sprite px), a_t = atlas texel x, y, page, k it was made
+  // for (scaled by k / a_t.w while the zoom moves), a_c = solid colour (alpha > 0) or 0 = atlas texel.
+  const VS = `#version 300 es
+in vec2 a_q; in vec2 a_m; in vec4 a_r; in vec4 a_t; in vec4 a_c;
+uniform vec4 u_g; uniform vec2 u_cv;
+out vec3 v_uv; out vec4 v_c; out vec2 v_l;
+void main() {
+  float f = u_g.w / a_t.w;
+  vec2 L = floor(a_m * u_g.w + 0.5) + (a_r.xy + a_q * a_r.zw) * f;
+  v_l = L; v_uv = vec3(a_t.xy + a_q * a_r.zw, a_t.z); v_c = a_c;
+  vec2 d = u_g.xy + L * u_g.z;
+  gl_Position = vec4(d.x / u_cv.x * 2.0 - 1.0, 1.0 - d.y / u_cv.y * 2.0, 0.0, 1.0);
+}`;
+  // u_f = (W, H, CSS px per map px / halo, 0 = no edge / map clip), u_a = alpha
+  const FS = `#version 300 es
+precision highp float; precision highp sampler2DArray;
+in vec3 v_uv; in vec4 v_c; in vec2 v_l;
+uniform sampler2DArray u_at; uniform vec4 u_g; uniform vec4 u_f; uniform float u_a;
+out vec4 o;
+void main() {
+  vec4 c = v_c;
+  if (c.a <= 0.0) { c = texelFetch(u_at, ivec3(floor(v_uv.xy), int(v_uv.z + 0.5)), 0); if (c.a < 0.5) discard; }
+  float a = u_a;
+  if (u_f.z > 0.0) {
+    vec2 m = (floor(v_l) + 0.5) / u_g.w;
+    if (m.x < 0.0 || m.y < 0.0 || m.x > u_f.x || m.y > u_f.y) discard;
+    vec2 e = clamp(min(m, u_f.xy - m) * u_f.z, 0.0, 1.0); a *= e.x * e.y;
+  }
+  o = vec4(c.rgb * c.a, c.a) * a;
+}`;
+  // occlusion mask chunk -> stencil bit: sampled at the life px centre (same grid as the sprites)
+  const FM = `#version 300 es
+precision highp float;
+in vec2 v_uv; in vec2 v_m;
+uniform sampler2D u_t; uniform vec4 u_g; uniform vec4 u_box; uniform float u_ch;
+out vec4 o;
+void main() {
+  vec2 d = vec2(gl_FragCoord.x, u_ch - gl_FragCoord.y);
+  vec2 m = (floor((d - u_g.xy) / u_g.z) + 0.5) / u_g.w;
+  vec2 uv = (m - u_box.xy) / u_box.zw;
+  if (uv.x < 0.0 || uv.y < 0.0 || uv.x >= 1.0 || uv.y >= 1.0 || texture(u_t, uv).a < 0.5) discard;
+  o = vec4(0.0);
+}`;
+  // dashed lines with a constant CSS width (background grid + city line): per vertex the segment end (map px), the other
+  // end, side (-1 / 1), distance along the line (map px). Ends snap to the CSS pixel grid (crisp 1 px lines).
+  const VD = `#version 300 es
+in vec2 a_p; in vec2 a_o; in float a_s; in float a_d;
+uniform vec4 u_v; uniform vec2 u_cv; uniform float u_w;
+out float v_d;
+void main() {
+  vec2 p = (floor((a_p - u_v.xy) * u_v.z) + 0.5) * u_v.w, q = (floor((a_o - u_v.xy) * u_v.z) + 0.5) * u_v.w;
+  vec2 t = q - p; float L = length(t); vec2 n = L > 0.0 ? vec2(-t.y, t.x) / L : vec2(0.0, 1.0);
+  vec2 d = p + n * a_s * u_w * 0.5;
+  v_d = a_d * u_v.z;
+  gl_Position = vec4(d.x / u_cv.x * 2.0 - 1.0, 1.0 - d.y / u_cv.y * 2.0, 0.0, 1.0);
+}`;
+  const FD = `#version 300 es
+precision highp float;
+in float v_d; uniform vec4 u_c; uniform vec2 u_dash; out vec4 o;
+void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o = vec4(u_c.rgb * u_c.a, u_c.a); }`;
+
+  const hexRGB = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
+
+  function create(el, o) {
+    const cfg = o.cfg, G = cfg.gestures || {}, RC = cfg.render || {}, QC = RC.quality || {};
+    const W = o.w, H = o.h, TS = o.tile, OV = o.overlap || 0, FMT = o.fmt, BASE = o.base;
+    const MAXL = Math.ceil(Math.log2(Math.max(W, H))), MPR = cfg.min_pixel_ratio || 0.5;
+    const FR = (window.TF && TF.frame) || { request: f => requestAnimationFrame(f), cancel() {}, time() {} };
+    const cv = document.createElement("canvas");
+    cv.id = "gl";
+    cv.style.cssText = "position:absolute;left:0;top:0;width:100%;height:100%;display:block;touch-action:none;outline:none";
+    el.appendChild(cv);
+    const clear = o.clear ? hexRGB(o.clear) : null;   // opaque page colour (canvas without alpha) or null = see-through
+    const attrs = { alpha: !clear, antialias: false, depth: false, stencil: true, premultipliedAlpha: true,
+                    preserveDrawingBuffer: false, powerPreference: "high-performance" };
+    let gl = cv.getContext("webgl2", attrs);
+    if (!gl) { cv.remove(); return null; }
+    const ev = {};   // tiny emitter
+    const on = (n, f) => { (ev[n] = ev[n] || []).push(f); };
+    const off = (n, f) => { ev[n] = (ev[n] || []).filter(g => g !== f); };
+    const emit = (n, a) => { for (const f of ev[n] || []) { try { f(a); } catch (e) { console.error(e); } } };
+
+    // ---- GL setup (again after a lost context) -------------------------------------------------------------------
+    let P = {}, VB = null, IB = null, QB = null, DB = null, lost = false, maxTex = 4096;
+    const compile = (vs, fs, names) => {
+      const sh = (t, src) => { const s = gl.createShader(t); gl.shaderSource(s, src); gl.compileShader(s);
+        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(gl.getShaderInfoLog(s)); return s; };
+      const p = gl.createProgram();
+      gl.attachShader(p, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p);
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(gl.getProgramInfoLog(p));
+      const u = { p };
+      for (const n of names) u[n] = gl.getUniformLocation(p, n);
+      for (const a of ["a_p", "a_uv", "a_q", "a_m", "a_r", "a_t", "a_c", "a_o", "a_s", "a_d"]) u[a] = gl.getAttribLocation(p, a);
+      return u;
+    };
+    function setup() {
+      maxTex = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096, RC.max_texture_px || 4096);
+      P.q = compile(VQ, FQ, ["u_xf", "u_t", "u_c", "u_c2", "u_g", "u_fade", "u_a", "u_mode", "u_ch"]);
+      P.s = compile(VS, FS, ["u_g", "u_cv", "u_at", "u_f", "u_a"]);
+      P.m = compile(VQ, FM, ["u_xf", "u_t", "u_g", "u_box", "u_ch"]);
+      P.d = compile(VD, FD, ["u_v", "u_cv", "u_w", "u_c", "u_dash"]);
+      // quads: one stream buffer per frame (x, y, u, v per vertex, 6 vertices per quad)
+      VB = gl.createBuffer(); P.q.vao = gl.createVertexArray(); P.m.vao = gl.createVertexArray();
+      for (const pr of [P.q, P.m]) {
+        gl.bindVertexArray(pr.vao); gl.bindBuffer(gl.ARRAY_BUFFER, VB);
+        gl.enableVertexAttribArray(pr.a_p); gl.vertexAttribPointer(pr.a_p, 2, gl.FLOAT, false, 16, 0);
+        if (pr.a_uv >= 0) { gl.enableVertexAttribArray(pr.a_uv); gl.vertexAttribPointer(pr.a_uv, 2, gl.FLOAT, false, 16, 8); }
+      }
+      // sprites: unit quad + instance buffer (10 floats + 4 colour bytes = 44 bytes)
+      QB = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, QB);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 1]), gl.STATIC_DRAW);
+      IB = gl.createBuffer(); P.s.vao = gl.createVertexArray(); gl.bindVertexArray(P.s.vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, QB); gl.enableVertexAttribArray(P.s.a_q); gl.vertexAttribPointer(P.s.a_q, 2, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, IB);
+      for (const [a, n, off_] of [["a_m", 2, 0], ["a_r", 4, 8], ["a_t", 4, 24]]) {
+        gl.enableVertexAttribArray(P.s[a]); gl.vertexAttribPointer(P.s[a], n, gl.FLOAT, false, 44, off_); gl.vertexAttribDivisor(P.s[a], 1); }
+      gl.enableVertexAttribArray(P.s.a_c); gl.vertexAttribPointer(P.s.a_c, 4, gl.UNSIGNED_BYTE, true, 44, 40); gl.vertexAttribDivisor(P.s.a_c, 1);
+      gl.bindVertexArray(null);
+      DB = null;   // dash buffers live with their owner (R.dashes)
+      gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    }
+    setup();
+
+    // ---- view ----------------------------------------------------------------------------------------------------
+    let vw = 1, vh = 1, dpr = 1, full = 1, bs = 1, cw = 1, ch = 1, qScale = 1;
+    let s = 1, cx = W / 2, cy = H / 2, anim = null, changed = true, dirty = true, frameNo = 0, lastMove = -1e9;
+    const homeS = () => Math.min(vw / W, vh / H);
+    const minS = () => (G.min_zoom_ratio ?? 0.55) * homeS();
+    const maxS = () => o.maxS || 4;
+    const clampS = v => Math.min(maxS(), Math.max(minS(), v));
+    // OSD's visibility_ratio rule: at least that share of the view stays over the map (or the map is centred)
+    function constrain(sv, x, y) {
+      const r = G.visibility_ratio ?? 0.5, out = [x, y];
+      for (const [i, Wd, bw] of [[0, W, vw / sv], [1, H, vh / sv]]) {
+        let a = out[i] - bw / 2; const th = r * bw;
+        const rightDx = Wd - a - th, leftDx = th - (a + bw);
+        if (th > Wd) a += (leftDx + rightDx) / 2; else if (rightDx < 0) a += rightDx; else if (leftDx > 0) a += leftDx;
+        out[i] = a + bw / 2;
+      }
+      return out;
+    }
+    const toMap = (x, y) => [cx + (x - vw / 2) / s, cy + (y - vh / 2) / s];
+    const toScreen = (mx, my) => [(mx - cx) * s + vw / 2, (my - cy) * s + vh / 2];
+    const mark = () => { changed = dirty = true; request(); };
+    const redraw = () => { dirty = true; request(); };   // a layer's picture changed (the view did not)
+    // immediate view (no spring): constrained unless free (fly / pinch in progress)
+    function set(sv, x, y, free) {
+      anim = null;
+      s = free ? sv : clampS(sv);
+      [cx, cy] = free ? [x, y] : constrain(s, x, y);
+      mark();
+    }
+    // spring move (OSD: start = now, target, value = start + (target - start) * (1 - e^(-k u)) / (1 - e^(-k)), zoom in log)
+    // anchor = screen point that keeps its map point while zooming (wheel at the cursor); the bounds correction is
+    // eased in on top, so the move ends on the constrained target
+    function animTo(s1, x1, y1, anchor) {
+      s1 = clampS(s1);
+      let a = null;
+      if (anchor) { const m = toMap(anchor[0], anchor[1]); x1 = m[0] - (anchor[0] - vw / 2) / s1; y1 = m[1] - (anchor[1] - vh / 2) / s1; a = [anchor[0], anchor[1], m[0], m[1]]; }
+      const c = constrain(s1, x1, y1);
+      anim = { t0: performance.now(), s0: s, x0: cx, y0: cy, s1, x1: c[0], y1: c[1], a, dx: c[0] - x1, dy: c[1] - y1 };
+      request();
+    }
+    const target = () => anim ? { s: anim.s1, cx: anim.x1, cy: anim.y1 } : { s, cx, cy };
+    function step(now) {
+      if (!anim) return;
+      const A = anim, u = Math.min(1, (now - A.t0) / ((G.animation_s ?? 0.6) * 1000)), k = G.spring ?? 7;
+      const p = (1 - Math.exp(-k * u)) / (1 - Math.exp(-k));
+      s = A.s0 * (A.s1 / A.s0) ** p;
+      if (A.a) { cx = A.a[2] - (A.a[0] - vw / 2) / s + A.dx * p; cy = A.a[3] - (A.a[1] - vh / 2) / s + A.dy * p; }
+      else { cx = A.x0 + (A.x1 - A.x0) * p; cy = A.y0 + (A.y1 - A.y0) * p; }
+      if (u >= 1) { s = A.s1; cx = A.x1; cy = A.y1; anim = null; }
+      changed = dirty = true;
+    }
+    // zoom by f around screen point (x, y); immediate = follow the fingers / trackpad (no spring)
+    function zoomAt(f, x, y, immediate) {
+      const t = target(), z = clampS(t.s * f);
+      if (Math.abs(z / t.s - 1) < 1e-4) return;
+      if (immediate) { const m = toMap(x, y); set(z, m[0] - (x - vw / 2) / z, m[1] - (y - vh / 2) / z); }
+      else animTo(z, 0, 0, [x, y]);
+    }
+    // camera move by (dx, dy) CSS px
+    function moveBy(dx, dy, immediate) {
+      if (immediate) { set(s, cx + dx / s, cy + dy / s); return; }
+      const t = target(); animTo(t.s, t.cx + dx / t.s, t.cy + dy / t.s);
+    }
+    const settle = () => animTo(s, cx, cy);   // back inside the bounds (after a pinch past min zoom)
+
+    // ---- backing size (one budget) + adaptive quality ------------------------------------------------------------
+    const QS = (QC.steps && QC.steps.length ? QC.steps : [{ scale: 1 }]);
+    let qLevel = 0, qBad = 0, qGood = 0, sharp = true;
+    const dts = [];
+    let lastT = 0, vsync = 1000 / 60;
+    function backing(scale) {
+      const maxMp = (RC.max_mp || 9) * 1e6;
+      full = Math.min(dpr, Math.sqrt(maxMp / Math.max(1, vw * vh)));
+      const b = scale >= 1 ? full : Math.max(Math.min(full, 1), full * scale);
+      if (b === bs && cv.width === Math.round(vw * b) && cv.height === Math.round(vh * b)) return;
+      bs = b; cw = cv.width = Math.max(1, Math.round(vw * bs)); ch = cv.height = Math.max(1, Math.round(vh * bs));
+      cv.style.imageRendering = bs === dpr ? "pixelated" : "auto";
+      dirty = true;
+    }
+    function resize() {
+      const nw = el.clientWidth || innerWidth, nh = el.clientHeight || innerHeight, ow = vw;
+      dpr = window.devicePixelRatio || 1;
+      if (nw !== vw || nh !== vh) {
+        vw = nw; vh = nh;
+        if (ow > 1) s *= vw / ow;   // like OSD: the same map part stays in view
+        s = clampS(s); [cx, cy] = constrain(s, cx, cy);
+        changed = true;
+      }
+      backing(sharp ? 1 : qScale);
+      mark();
+    }
+    function quality(now, moved) {
+      if (moved) lastMove = now;
+      const dt = lastT ? now - lastT : 0; lastT = now;
+      if (moved && dt > 0 && dt < 1000) {
+        dts.push(dt);
+        const N = QC.window_frames || 60;
+        if (dts.length >= N) {
+          const so = [...dts].sort((a, b) => a - b); dts.length = 0;
+          vsync = Math.min(vsync * 1.02, so[Math.floor(so.length * 0.1)]);   // the screen's frame interval (slowly forgets)
+          const p95 = so[Math.floor(so.length * 0.95)];
+          const bad = p95 > Math.max(QC.min_budget_ms || 12, vsync * (QC.over || 1.6)), good = p95 < vsync * (QC.under || 1.2);
+          if (bad && qLevel < QS.length - 1) { qLevel++; qGood = 0; emit("quality", qLevel); }
+          else if (good && qLevel > 0 && ++qGood >= (QC.up_windows || 3)) { qLevel--; qGood = 0; emit("quality", qLevel); }
+          else if (!good) qGood = 0;
+          qBad = bad ? qBad + 1 : 0;
+        }
+      }
+      // moving: the level's backing scale; at rest (rest_ms without movement): full resolution again (sharp)
+      const rest = now - lastMove > (QC.rest_ms ?? 200);
+      const want = rest ? 1 : (QS[qLevel].scale ?? 1);
+      if (rest !== sharp || want !== qScale) { sharp = rest; qScale = want; backing(want); }
+    }
+
+    // ---- tiles ---------------------------------------------------------------------------------------------------
+    const cache = new Map(), loading = new Set(), failed = new Map(), decoded = [];
+    let bytes = 0, pin = null, pinBase = null, blendMs = 0, holes = false, complete = false, lastLevel = -1;
+    const isPhone = !!o.phone, budget = ((isPhone ? RC.tile_cache_mb_phone : RC.tile_cache_mb) || 192) * 1048576;
+    const levelFor = sDev => pin ?? Math.max(0, Math.min(MAXL, Math.floor(MAXL + Math.log2(sDev / MPR) + 1e-9)));
+    function range(l, margin = 0) {   // visible tile range of level l (current view)
+      const f = 2 ** (MAXL - l), lw = Math.ceil(W / f), lh = Math.ceil(H / f), m = margin / s;
+      const x0 = cx - vw / 2 / s - m, x1 = cx + vw / 2 / s + m, y0 = cy - vh / 2 / s - m, y1 = cy + vh / 2 / s + m;
+      return { l, f, a: Math.max(0, Math.floor(x0 / f / TS)), b: Math.min(Math.ceil(lw / TS) - 1, Math.floor(x1 / f / TS)),
+               c: Math.max(0, Math.floor(y0 / f / TS)), d: Math.min(Math.ceil(lh / TS) - 1, Math.floor(y1 / f / TS)) };
+    }
+    const url = (l, x, y) => `${BASE}${l}/${x}_${y}.${FMT}`;
+    const fetchOpts = o.crossOrigin ? { mode: "cors", credentials: "omit" } : {};
+    async function blobOf(u) {
+      const pre = window.TF && TF.pre && TF.pre.get(u);   // started by TF in <head> (first view, preview)
+      if (pre) { TF.pre.delete(u); try { return await pre; } catch (e) { /* fetch again */ } }
+      const r = await fetch(u, fetchOpts);
+      if (!r.ok) throw new Error(r.status);
+      return r.blob();
+    }
+    const decode = async blob => {
+      if (window.createImageBitmap) return createImageBitmap(blob);
+      const i = new Image(); i.src = URL.createObjectURL(blob); await i.decode(); return i;
+    };
+    async function load(key, l, x, y) {
+      loading.add(key);
+      try { decoded.push({ key, l, x, y, bm: await decode(await blobOf(url(l, x, y))) }); failed.delete(key); }
+      catch (e) {
+        const n = (failed.get(key) || { n: 0 }).n + 1;
+        failed.set(key, { n, at: performance.now() + (RC.retry_ms || 1500) });
+        if (n <= (RC.retry_max ?? 4)) setTimeout(request, (RC.retry_ms || 1500) + 10); else console.warn("tile", key, e);
+      }
+      loading.delete(key); request();
+    }
+    function upload(now) {   // a few decoded tiles per frame -> textures
+      let n = RC.uploads_per_frame || 4;
+      while (decoded.length && n-- > 0) {
+        const d = decoded.shift();
+        if (lost) { if (d.bm.close) d.bm.close(); continue; }
+        const t = texture(d.bm, gl.NEAREST);
+        const e = { t, w: d.bm.width, h: d.bm.height, l: d.l, x: d.x, y: d.y, born: blendMs ? 0 : -1, used: frameNo };
+        if (d.bm.close) d.bm.close();
+        const old = cache.get(d.key); if (old) { gl.deleteTexture(old.t); bytes -= old.w * old.h * 4; }
+        cache.set(d.key, e); bytes += e.w * e.h * 4; dirty = true;
+        emit("tile", d.l);
+      }
+      if (decoded.length) request();
+      // evict least recently used (never what was drawn in the last frame, never the pinned base level)
+      if (bytes > budget) for (const [k, e] of cache) {
+        if (bytes <= budget) break;
+        if (e.used >= frameNo - 1 || e.l === pinBase) continue;
+        gl.deleteTexture(e.t); bytes -= e.w * e.h * 4; cache.delete(k);
+      }
+    }
+    function schedule() {   // centre first; one coarse level first so a fast move never shows paper
+      const l = levelFor(s * bs), want = [];
+      const add = (r, first) => {
+        const list = [];
+        for (let y = r.c; y <= r.d; y++) for (let x = r.a; x <= r.b; x++) {
+          const k = `${r.l}/${x}_${y}`; if (cache.has(k) || loading.has(k)) continue;
+          const fl = failed.get(k); if (fl && (fl.n > (RC.retry_max ?? 4) || fl.at > performance.now())) continue;
+          const mx = ((x + 0.5) * TS) * r.f - cx, my = ((y + 0.5) * TS) * r.f - cy;
+          list.push([mx * mx + my * my, k, r.l, x, y]);
+        }
+        list.sort((p, q) => p[0] - q[0]);
+        if (first) want.unshift(...list); else want.push(...list);
+      };
+      if (pinBase != null) add(range(pinBase), true);
+      add(range(Math.max(pinBase ?? 0, l - 2)), false);
+      add(range(l), false);
+      const par = RC.parallel_loads || 6;
+      for (const w of want) { if (loading.size >= par) break; load(w[1], w[2], w[3], w[4]); }
+    }
+    // tile quads (map px) -> one buffer per frame, one draw per texture
+    let qf = new Float32Array(24 * 512), qn = 0;
+    const qPush = (x0, y0, x1, y1, u0 = 0, v0 = 0, u1 = 1, v1 = 1) => {
+      if ((qn + 1) * 24 > qf.length) { const n = new Float32Array(qf.length * 2); n.set(qf); qf = n; }
+      qf.set([x0, y0, u0, v0, x1, y0, u1, v0, x0, y1, u0, v1, x0, y1, u0, v1, x1, y0, u1, v0, x1, y1, u1, v1], qn * 24);
+      return qn++;
+    };
+    const qUpload = () => { gl.bindBuffer(gl.ARRAY_BUFFER, VB); gl.bufferData(gl.ARRAY_BUFFER, qf.subarray(0, qn * 24), gl.STREAM_DRAW); };
+    function drawTiles(R, now) {
+      const l = levelFor(s * bs);
+      if (l !== lastLevel) { lastLevel = l; complete = false; }
+      const r = range(l), draws = [];   // [entry, alpha]
+      let hole = false;
+      for (let y = r.c; y <= r.d; y++) for (let x = r.a; x <= r.b; x++) {
+        const e = cache.get(`${l}/${x}_${y}`);
+        if (!e) { hole = true; continue; }
+        if (e.born === 0) e.born = now;
+        const a = e.born > 0 && blendMs ? Math.min(1, (now - e.born) / blendMs) : 1;
+        if (a < 1) { hole = true; dirty = true; request(); }   // fading in: draw again next frame
+        draws.push([e, a]);
+      }
+      const under = [];
+      if (hole) {   // coarser loaded levels underneath (coarse first): no holes while the sharp level loads
+        const lo = Math.min(l - 1, Math.max(0, l - (RC.fallback_levels || 4)));
+        const levels = [];
+        if (pinBase != null && pinBase < lo) levels.push(pinBase);
+        for (let fl = Math.max(0, lo); fl < l; fl++) levels.push(fl);
+        for (const fl of levels) { const rr = range(fl);
+          for (let y = rr.c; y <= rr.d; y++) for (let x = rr.a; x <= rr.b; x++) { const e = cache.get(`${fl}/${x}_${y}`); if (e) under.push([e, 1]); } }
+      }
+      holes = hole; complete = !hole;
+      qn = 0;
+      const all = under.concat(draws);
+      for (const [e] of all) {
+        const f = 2 ** (MAXL - e.l), px = (e.x * TS - (e.x ? OV : 0)) * f, py = (e.y * TS - (e.y ? OV : 0)) * f;
+        e.q = qPush(px, py, Math.min(W, px + e.w * f), Math.min(H, py + e.h * f));
+        e.used = frameNo; cache.delete(`${e.l}/${e.x}_${e.y}`); cache.set(`${e.l}/${e.x}_${e.y}`, e);   // LRU order
+      }
+      if (!qn) return;
+      qUpload();
+      R.quadState(R.xf, { fade: true });
+      let la = -1;
+      for (const [e, a] of all) { if (a !== la) { gl.uniform1f(P.q.u_a, a); la = a; } gl.bindTexture(gl.TEXTURE_2D, e.t); gl.drawArrays(gl.TRIANGLES, e.q * 6, 6); }
+    }
+
+    // ---- textures + drawing kit for layers -------------------------------------------------------------------------
+    function texture(src, filter = gl.NEAREST, w, h, data, fmt) {
+      const t = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      for (const [p, v] of [[gl.TEXTURE_MIN_FILTER, filter], [gl.TEXTURE_MAG_FILTER, filter], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]])
+        gl.texParameteri(gl.TEXTURE_2D, p, v);
+      if (src) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
+      else gl.texImage2D(gl.TEXTURE_2D, 0, fmt || gl.RGBA, w, h, 0, fmt === gl.R8 ? gl.RED : gl.RGBA, gl.UNSIGNED_BYTE, data || null);
+      return t;
+    }
+    // a picture of any size as GL textures: cut into pieces of <= maxTex px. Returns { w, h, pieces: [{t, x, y, w, h}] }.
+    async function picture(src, filter = gl.NEAREST) {
+      const w = src.width, h = src.height, pieces = [];
+      if (w <= maxTex && h <= maxTex) pieces.push({ t: texture(src, filter), x: 0, y: 0, w, h });
+      else for (let y = 0; y < h; y += maxTex) for (let x = 0; x < w; x += maxTex) {
+        const pw = Math.min(maxTex, w - x), ph = Math.min(maxTex, h - y);
+        const bm = await createImageBitmap(src, x, y, pw, ph, { premultiplyAlpha: "none" });
+        pieces.push({ t: texture(bm, filter), x, y, w: pw, h: ph }); if (bm.close) bm.close();
+      }
+      return { w, h, pieces, free() { for (const p of pieces) gl.deleteTexture(p.t); pieces.length = 0; } };
+    }
+    // fetch + decode (straight alpha, off the main thread where possible)
+    async function image(u) {
+      const r = await fetch(u); if (!r.ok) throw new Error(r.status);
+      const b = await r.blob();
+      try { return await createImageBitmap(b, { premultiplyAlpha: "none" }); }
+      catch (e) { const i = new Image(); i.src = URL.createObjectURL(b); await i.decode(); return i; }
+    }
+
+    let curXf = null, curFade = false, mode = -1;
+    // R: what layers draw with. All coordinates: map px unless the name says Dev (backing / device px).
+    const R = {
+      get gl() { return gl; }, P: () => P,
+      W, H,
+      view: {},
+      xf: [0, 0, 0, 0], xfDev: [0, 0, 0, 0],
+      blend(b) {   // premultiplied: normal, multiply, screen (soft-light: approximated by a half-strength normal blend)
+        if (b === "multiply") gl.blendFunc(gl.DST_COLOR, gl.ONE_MINUS_SRC_ALPHA);
+        else if (b === "screen") gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_COLOR);
+        else gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      },
+      quadState(xf, opt = {}) {
+        gl.useProgram(P.q.p); gl.bindVertexArray(P.q.vao); gl.activeTexture(gl.TEXTURE0); gl.uniform1i(P.q.u_t, 0);
+        gl.uniform4fv(P.q.u_xf, xf);
+        gl.uniform4f(P.q.u_fade, W, H, opt.fade && o.halo ? s / o.halo : 0, 0);
+        gl.uniform1i(P.q.u_mode, opt.mode || 0); gl.uniform1f(P.q.u_a, opt.alpha ?? 1); gl.uniform1f(P.q.u_ch, ch);
+        R.blend(opt.blend);
+      },
+      // pictures (R.picture) in a map-px box: [x0, y0, x1, y1]; opt: alpha, blend, fade, snap (whole device px)
+      image(pic, box, opt = {}) {
+        if (!pic || !pic.pieces.length) return;
+        const sx = (box[2] - box[0]) / pic.w, sy = (box[3] - box[1]) / pic.h;
+        let ox = 0, oy = 0;
+        if (opt.snap) { const d = (box[0] - R.view.mx0) * R.view.sDev, e = (box[1] - R.view.my0) * R.view.sDev;
+          ox = (Math.round(d) - d) / R.view.sDev; oy = (Math.round(e) - e) / R.view.sDev; }
+        // visible pieces only
+        const v = R.view, vx0 = v.mx0, vy0 = v.my0, vx1 = v.mx0 + cw / v.sDev, vy1 = v.my0 + ch / v.sDev;
+        qn = 0; const list = [];
+        for (const p of pic.pieces) {
+          const x0 = box[0] + p.x * sx + ox, y0 = box[1] + p.y * sy + oy, x1 = x0 + p.w * sx, y1 = y0 + p.h * sy;
+          if (!opt.dev && (x1 < vx0 || y1 < vy0 || x0 > vx1 || y0 > vy1)) continue;
+          list.push([p, qPush(x0, y0, x1, y1)]);
+        }
+        if (!list.length) return;
+        qUpload();
+        R.quadState(opt.dev ? R.xfDev : R.xf, opt);
+        for (const [p, i] of list) { gl.bindTexture(gl.TEXTURE_2D, p.t); gl.drawArrays(gl.TRIANGLES, i * 6, 6); }
+        R.blend();
+      },
+      // solid / gradient fill of a map-px box; opt.mode 1 = u_c, 2 = linear (g = [gx, gy, 1 / len^2]), 3 = radial (g = [x, y, 1 / r])
+      fill(box, c, opt = {}) {
+        qn = 0; const i = qPush(...box); qUpload();
+        R.quadState(opt.dev ? R.xfDev : R.xf, { mode: opt.mode || 1, alpha: opt.alpha, blend: opt.blend, fade: opt.fade });
+        gl.uniform4fv(P.q.u_c, c); gl.uniform4fv(P.q.u_c2, opt.c2 || c); gl.uniform4fv(P.q.u_g, opt.g || [0, 0, 0, 0]);
+        gl.drawArrays(gl.TRIANGLES, i * 6, 6); R.blend();
+      },
+      texture, picture, load: image,
+      // sprite batch (life, dots): Batch = makeBatch(); batch.push(...) per instance; R.sprites(batch, atlasTex, grid, opt)
+      sprites(b, atlas, g, opt = {}) {
+        if (!b.n) return;
+        gl.useProgram(P.s.p); gl.bindVertexArray(P.s.vao);
+        if (!b.gb || b.ctx !== gl) { b.gb = gl.createBuffer(); b.ctx = gl; b.up = -1; }
+        gl.bindBuffer(gl.ARRAY_BUFFER, b.gb);
+        if (b.up !== b.ver) { gl.bufferData(gl.ARRAY_BUFFER, b.buf.subarray(0, b.n * 44), gl.DYNAMIC_DRAW); b.up = b.ver; }
+        for (const [a, n, off_] of [["a_m", 2, 0], ["a_r", 4, 8], ["a_t", 4, 24]]) gl.vertexAttribPointer(P.s[a], n, gl.FLOAT, false, 44, off_);
+        gl.vertexAttribPointer(P.s.a_c, 4, gl.UNSIGNED_BYTE, true, 44, 40);
+        gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D_ARRAY, atlas || null); gl.uniform1i(P.s.u_at, 1);
+        gl.uniform4fv(P.s.u_g, g); gl.uniform2f(P.s.u_cv, cw, ch);
+        gl.uniform4f(P.s.u_f, W, H, opt.fade ? (o.halo ? s / o.halo : 1e6) : 0, 0);
+        gl.uniform1f(P.s.u_a, opt.alpha ?? 1);
+        R.blend();
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, b.n);
+        gl.activeTexture(gl.TEXTURE0);
+      },
+      makeBatch() {
+        const b = { n: 0, ver: 0, up: -1, gb: null, ctx: null, buf: new Uint8Array(44 * 1024), f: null, u: null };
+        const views = () => { b.f = new Float32Array(b.buf.buffer); };
+        views();
+        b.clear = () => { b.n = 0; b.ver++; };
+        // mx, my: map px anchor (or 0, 0); ox, oy, w, h: sprite px; u, v, page; kb: k it was made for; col: [r, g, b, a] 0..255 or null
+        b.push = (mx, my, ox, oy, w, h, u, v, page, kb, col) => {
+          if ((b.n + 1) * 44 > b.buf.length) { const n = new Uint8Array(b.buf.length * 2); n.set(b.buf); b.buf = n; views(); }
+          const i = b.n * 11, F = b.f;
+          F[i] = mx; F[i + 1] = my; F[i + 2] = ox; F[i + 3] = oy; F[i + 4] = w; F[i + 5] = h; F[i + 6] = u; F[i + 7] = v; F[i + 8] = page; F[i + 9] = kb;
+          const c = b.n * 44 + 40, B = b.buf;
+          if (col) { B[c] = col[0]; B[c + 1] = col[1]; B[c + 2] = col[2]; B[c + 3] = col[3]; } else B[c] = B[c + 1] = B[c + 2] = B[c + 3] = 0;
+          b.n++; b.ver++;
+        };
+        return b;
+      },
+      // stencil masks: chunks = [{t, box: [x0, y0, w, h] map px}] -> stencil |= bit where the mask is set (life grid g)
+      stencilMask(chunks, bit, g) {
+        if (!chunks.length) return;
+        gl.enable(gl.STENCIL_TEST); gl.stencilMask(bit); gl.stencilFunc(gl.ALWAYS, bit, bit); gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
+        gl.colorMask(false, false, false, false);
+        qn = 0; const list = chunks.map(c => [c, qPush(c.box[0], c.box[1], c.box[0] + c.box[2], c.box[1] + c.box[3])]); qUpload();
+        gl.useProgram(P.m.p); gl.bindVertexArray(P.m.vao); gl.activeTexture(gl.TEXTURE0); gl.uniform1i(P.m.u_t, 0);
+        gl.uniform4fv(P.m.u_xf, R.xf); gl.uniform4fv(P.m.u_g, g); gl.uniform1f(P.m.u_ch, ch);
+        for (const [c, i] of list) { gl.uniform4fv(P.m.u_box, c.box); gl.bindTexture(gl.TEXTURE_2D, c.t); gl.drawArrays(gl.TRIANGLES, i * 6, 6); }
+        gl.colorMask(true, true, true, true); gl.disable(gl.STENCIL_TEST);
+      },
+      stencilTest(bits) { if (!bits) { gl.disable(gl.STENCIL_TEST); return; } gl.enable(gl.STENCIL_TEST); gl.stencilMask(0); gl.stencilFunc(gl.EQUAL, 0, bits); gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP); },
+      stencilClear() { gl.stencilMask(0xff); gl.clearStencil(0); gl.clear(gl.STENCIL_BUFFER_BIT); },
+      // dashed lines: lines = [[x0, y0, x1, y1, ...], ...] map px (closed: repeat the first point). Static buffer.
+      dashes(lines) {
+        const v = [];
+        for (const L of lines) {
+          let d = 0;
+          for (let i = 0; i + 3 < L.length; i += 2) {
+            const ax = L[i], ay = L[i + 1], bx = L[i + 2], by = L[i + 3], len = Math.hypot(bx - ax, by - ay);
+            // quad: a(-1) a(+1) b(-1) / b(-1) a(+1) b(+1); per vertex: p, other end (direction), side, distance
+            const A = sd => v.push(ax, ay, bx, by, sd, d);
+            const B = sd => v.push(bx, by, 2 * bx - ax, 2 * by - ay, sd, d + len);
+            A(-1); A(1); B(-1); B(-1); A(1); B(1);
+            d += len;
+          }
+        }
+        const D = { n: v.length / 6, data: new Float32Array(v), vao: null, vb: null };
+        D.make = () => {
+          D.vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, D.vb); gl.bufferData(gl.ARRAY_BUFFER, D.data, gl.STATIC_DRAW);
+          D.vao = gl.createVertexArray(); gl.bindVertexArray(D.vao);
+          for (const [a, n, off_] of [["a_p", 2, 0], ["a_o", 2, 8], ["a_s", 1, 16], ["a_d", 1, 20]]) {
+            gl.enableVertexAttribArray(P.d[a]); gl.vertexAttribPointer(P.d[a], n, gl.FLOAT, false, 24, off_); }
+          gl.bindVertexArray(null);
+        };
+        return D;
+      },
+      // width in CSS px, dash = [on, off] CSS px (or null), colour [r, g, b, a] 0..1
+      drawDashes(D, width, dash, colour) {
+        if (!D.n) return;
+        if (!D.vao || D.ctx !== gl) { D.make(); D.ctx = gl; }
+        gl.useProgram(P.d.p); gl.bindVertexArray(D.vao);
+        gl.uniform4f(P.d.u_v, R.view.mx0 * 1, R.view.my0 * 1, s, bs);
+        gl.uniform2f(P.d.u_cv, cw, ch); gl.uniform1f(P.d.u_w, width * bs); gl.uniform4fv(P.d.u_c, colour);
+        gl.uniform2f(P.d.u_dash, dash ? dash[0] : 0, dash ? dash[0] + dash[1] : 0);
+        R.blend(); gl.drawArrays(gl.TRIANGLES, 0, D.n);
+      },
+    };
+
+    // ---- layers + frame --------------------------------------------------------------------------------------------
+    const layers = [{ z: 10, name: "tiles", draw: drawTiles }];
+    const add = L => { layers.push(L); layers.sort((a, b) => a.z - b.z); mark(); return L; };
+    const remove = L => { const i = layers.indexOf(L); if (i >= 0) layers.splice(i, 1); mark(); };
+    let req = false;
+    const pre = new Set();
+    function request() { if (!req) { req = true; FR.request(frame, "map"); } }
+    const stats = { level: 0, tiles: 0, mb: 0, draws: 0, quality: 0, bs: 1 };
+    function frame(now) {
+      req = false;
+      if (lost) return;
+      frameNo++;
+      if (pre.size) { const fs = [...pre]; pre.clear(); for (const f of fs) { try { f(now); } catch (e) { console.error(e); } } }   // map.next (camera flights)
+      step(now);
+      const moved = changed;
+      quality(now, moved);
+      if (changed) {
+        changed = false;
+        const v = R.view;
+        v.s = s; v.cx = cx; v.cy = cy; v.vw = vw; v.vh = vh;
+        emit("change", v);
+      }
+      let tick = !!anim || !sharp;
+      for (const L of layers) if (L.update && L.on !== false) { const t = performance.now(); if (L.update(now, R)) tick = true; FR.time("map:" + L.name, performance.now() - t); }
+      upload(now);
+      if (moved || decoded.length || holes) schedule();
+      if (dirty) {
+        dirty = false;
+        const v = R.view, sDev = s * bs;
+        v.s = s; v.cx = cx; v.cy = cy; v.vw = vw; v.vh = vh; v.bs = bs; v.dpr = dpr; v.sDev = sDev; v.cw = cw; v.ch = ch;
+        v.mx0 = cx - vw / 2 / s; v.my0 = cy - vh / 2 / s; v.hs = homeS(); v.now = now;
+        R.xf = [2 * sDev / cw, -2 * sDev / ch, -1 - 2 * v.mx0 * sDev / cw, 1 + 2 * v.my0 * sDev / ch];
+        R.xfDev = [2 / cw, -2 / ch, -1, 1];
+        gl.viewport(0, 0, cw, ch);
+        if (clear) gl.clearColor(clear[0], clear[1], clear[2], 1); else gl.clearColor(0, 0, 0, 0);
+        gl.stencilMask(0xff); gl.clearStencil(0);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
+        for (const L of layers) {
+          if (L.on === false) continue;
+          const t = performance.now();
+          try { L.draw(R, now); } catch (e) { console.error(L.name, e); }
+          FR.time("map:" + L.name, performance.now() - t);
+        }
+        stats.draws++;
+      }
+      stats.level = lastLevel; stats.tiles = cache.size; stats.mb = Math.round(bytes / 1048576); stats.quality = qLevel; stats.bs = +bs.toFixed(2);
+      if (tick || anim || decoded.length || loading.size) request();
+    }
+
+    // ---- input (pointer events for mouse, pen and touch; wheel; Safari gesture*) ----------------------------------
+    const pts = new Map();
+    let lastType = "mouse", lastTypeAt = 0, drag = null, pinch = null, gestureAt = 0, gs = 1, tap = null, lastTap = null, dblDrag = null, two = null, pinchEnd = 0;
+    const local = e => { const r = el.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+    el.addEventListener("wheel", e => {
+      e.preventDefault();
+      const [x, y] = local(e), dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1);
+      if (e.ctrlKey) { if (performance.now() - gestureAt > 500) zoomAt(Math.exp(-dy * (G.pinch_per_px ?? 0.012)), x, y, true); return; }
+      const smooth = e.deltaMode === 0 && Math.abs(dy) < 50;   // trackpad two-finger scroll: many small steps, direct
+      zoomAt(Math.exp(-dy / 100 * Math.log(G.wheel_per_100px ?? 1.6)), x, y, smooth);
+    }, { passive: false });
+    el.addEventListener("gesturestart", e => { e.preventDefault(); gs = 1; gestureAt = performance.now(); });
+    el.addEventListener("gesturechange", e => {
+      e.preventDefault(); gestureAt = performance.now();
+      if ([...pts.values()].some(p => p.type === "touch")) return;   // iOS touch pinch: pointer handler
+      const [x, y] = local(e); zoomAt(e.scale / gs, x, y, true); gs = e.scale;
+    });
+    el.addEventListener("gestureend", e => e.preventDefault());
+    const twoOf = () => { const [a, b] = [...pts.values()]; return { d: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
+    cv.addEventListener("pointerdown", e => {
+      if (e.button > 0) return;
+      try { cv.setPointerCapture(e.pointerId); } catch (x) { /* synthetic */ }
+      lastType = e.pointerType; lastTypeAt = performance.now();
+      const [x, y] = local(e), now = performance.now();
+      pts.set(e.pointerId, { x, y, x0: x, y0: y, t0: now, type: e.pointerType });
+      anim = null;   // a touch stops the spring (Google Maps)
+      if (pts.size === 1) {
+        drag = { last: [x, y], hist: [[now, x, y]], moved: false };
+        tap = { x, y, t: now, type: e.pointerType };
+        // touch: second tap down near the first one quickly = double-tap (+ drag = zoom)
+        if (e.pointerType !== "mouse" && lastTap && now - lastTap.t < (G.dbl_tap_ms ?? 300) && Math.hypot(x - lastTap.x, y - lastTap.y) < (G.dbl_tap_px ?? 20))
+          dblDrag = { x, y, y0: y, s0: s, m: toMap(x, y), moved: false };
+        two = null;
+      } else if (pts.size === 2) {
+        drag = null; dblDrag = null; tap = null;
+        const g = twoOf(); pinch = { d0: g.d, s0: s, m: toMap(g.x, g.y) };
+        two = { t: now, moved: false };
+      }
+    });
+    cv.addEventListener("pointermove", e => {
+      const p = pts.get(e.pointerId); if (!p) return;
+      const [x, y] = local(e);
+      if (Math.hypot(x - p.x0, y - p.y0) > (G.tap_move_px ?? 12) && two) two.moved = true;
+      p.x = x; p.y = y;
+      if (dblDrag) {   // double-tap + drag: down = zoom in, up = out (around the tap)
+        if (Math.abs(y - dblDrag.y0) > (G.click_px ?? 5)) dblDrag.moved = true;
+        if (dblDrag.moved) { const z = clampS(dblDrag.s0 * (G.dbl_drag_per_50px ?? 1.2) ** ((y - dblDrag.y0) / 50));
+          set(z, dblDrag.m[0] - (dblDrag.x - vw / 2) / z, dblDrag.m[1] - (dblDrag.y - vh / 2) / z); }
+        return;
+      }
+      if (pts.size === 2 && pinch) {   // pinch + two-finger pan: the map point under the midpoint stays under it
+        if (two && !two.moved) return;
+        const g = twoOf(), z = Math.min(maxS(), Math.max(minS() * 0.9, pinch.s0 * g.d / pinch.d0));
+        set(z, pinch.m[0] - (g.x - vw / 2) / z, pinch.m[1] - (g.y - vh / 2) / z, true);
+        return;
+      }
+      if (!drag || pts.size !== 1 || performance.now() - pinchEnd < 250) return;
+      const dx = x - drag.last[0], dy = y - drag.last[1];
+      if (!drag.moved && Math.hypot(x - p.x0, y - p.y0) <= (G.click_px ?? 5)) return;
+      drag.moved = true; drag.last = [x, y];
+      const now = performance.now(); drag.hist.push([now, x, y]);
+      while (drag.hist.length > 2 && now - drag.hist[0][0] > (G.flick_window_ms ?? 100)) drag.hist.shift();
+      moveBy(-dx, -dy, true);
+    });
+    function up(e) {
+      const p = pts.get(e.pointerId); if (!p) return;
+      pts.delete(e.pointerId);
+      const now = performance.now(), [x, y] = local(e);
+      if (pinch && pts.size < 2) {
+        pinch = null; pinchEnd = now;
+        if (two && !two.moved && now - two.t < (G.two_finger_tap_ms ?? 300) && e.type === "pointerup") { const g = [(p.x + ([...pts.values()][0] || p).x) / 2, (p.y + ([...pts.values()][0] || p).y) / 2]; zoomAt(1 / (G.zoom_per_click ?? 2), g[0], g[1], false); }
+        else settle();
+        two = null; drag = null; tap = null;
+        if (pts.size === 1) { const q = [...pts.values()][0]; drag = { last: [q.x, q.y], hist: [[now, q.x, q.y]], moved: true }; }
+        return;
+      }
+      if (pts.size) return;
+      if (dblDrag) {
+        const d = dblDrag; dblDrag = null; lastTap = null;
+        if (!d.moved && e.type === "pointerup") zoomAt(G.zoom_per_click ?? 2, d.x, d.y, false);   // double tap
+        else settle();
+        drag = null; tap = null; return;
+      }
+      const t = tap; tap = null;
+      if (t && e.type === "pointerup" && (!drag || !drag.moved) && now - t.t < (G.click_ms ?? 300)) {
+        emit("click", { x, y, quick: true, pointerType: t.type, shift: e.shiftKey });
+        lastTap = t.type !== "mouse" ? { x, y, t: now } : null;
+      }
+      if (drag && drag.moved) {   // flick: OSD's gentle inertia (momentum x speed, spring)
+        const h = drag.hist, a = h[0], b = h[h.length - 1], dt = Math.max(1, b[0] - a[0]);
+        const vx = (b[1] - a[1]) / dt * 1000, vy = (b[2] - a[2]) / dt * 1000, sp = Math.hypot(vx, vy);
+        if (now - b[0] < 60 && sp >= (G.flick_min_speed ?? 120)) moveBy(-vx * (G.flick_momentum ?? 0.2), -vy * (G.flick_momentum ?? 0.2), false);
+      }
+      drag = null;
+    }
+    cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
+    cv.addEventListener("dblclick", e => {   // mouse double-click = zoom in at the pointer, shift = out (touch: pointer handler)
+      if (lastType !== "mouse" && performance.now() - lastTypeAt < 1500) return;
+      const [x, y] = local(e); zoomAt(e.shiftKey ? 1 / (G.zoom_per_click ?? 2) : G.zoom_per_click ?? 2, x, y, false);
+    });
+    cv.addEventListener("contextmenu", e => { if (pts.size) e.preventDefault(); });
+    addEventListener("resize", resize);
+
+    // ---- context loss -----------------------------------------------------------------------------------------------
+    const restores = [];
+    cv.addEventListener("webglcontextlost", e => { e.preventDefault(); lost = true; });
+    cv.addEventListener("webglcontextrestored", () => {
+      lost = false; P = {}; cache.clear(); bytes = 0; decoded.length = 0; setup();
+      for (const f of restores) { try { f(); } catch (e) { console.error(e); } }
+      mark();
+    });
+
+    resize();
+    const api = {
+      W, H, canvas: cv, el, R, stats, on, off, request, mark, redraw, add, remove,
+      get gl() { return gl; },
+      get s() { return s; }, get cx() { return cx; }, get cy() { return cy; }, get vw() { return vw; }, get vh() { return vh; },
+      get bs() { return bs; }, get dpr() { return dpr; }, get quality() { return qLevel; }, get qstep() { return QS[qLevel]; },
+      get moving() { return !!anim || performance.now() - lastMove < 120; }, get animating() { return !!anim; },
+      homeS, minS, maxS, toMap, toScreen, target, set, animTo, zoomAt, moveBy, settle, constrain,
+      home(immediate) { if (immediate) set(homeS(), W / 2, H / 2); else animTo(homeS(), W / 2, H / 2); },
+      // first view: only this level (prefetched by TF in <head>); base = always kept (drawn under holes)
+      pin(l, base) { pin = l; pinBase = base ?? pinBase; mark(); },
+      unpin(blend) { pin = null; blendMs = blend || 0; mark(); },
+      get fullyLoaded() { return complete && !decoded.length; },
+      onRestore(f) { restores.push(f); },
+      // fn(now) runs once at the start of the next map frame, before the view is drawn (camera flights: same frame)
+      next(fn) { pre.add(fn); request(); }, cancelNext(fn) { pre.delete(fn); },
+      level: () => levelFor(s * bs), MAXL,
+    };
+    return api;
+  }
+  return { create };
+})();

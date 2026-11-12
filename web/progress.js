@@ -3,7 +3,7 @@
 // The background beyond the map edge (coming-soon squares, city line, fade) is web/background.js (#6).
 "use strict";
 window.TinyProgress = (() => {
-  function init(data, viewer) {
+  function init(data) {
     const U = data.ui, C = U.colours, CU = U.colours_ui;
     const phoneW = 600;   // = the phone breakpoint of .box in index.html
     const box = document.getElementById("prog");
@@ -21,19 +21,18 @@ window.TinyProgress = (() => {
     box.setAttribute("aria-label", [txt, txt2, txt3, U.sub].filter(Boolean).join(". "));
     box.hidden = false;
 
-    // mini outline: one cell = cell_px CSS px, drawn at device resolution (crisp)
+    // mini outline: one cell = cell_px CSS px, an SVG of crisp rects (#27: no canvas besides the map, DECISIONS T29)
     function mini() {
-      const m = data.mini, cp = innerWidth <= phoneW ? U.cell_px_phone : U.cell_px, dpr = Math.max(1, Math.round(devicePixelRatio || 1));
-      const cv = box.querySelector("canvas"), q = cp * dpr;
-      cv.width = m.cols * q; cv.height = m.rows * q;
-      cv.style.width = m.cols * cp + "px"; cv.style.height = m.rows * cp + "px";
-      const c = cv.getContext("2d");
-      m.bitmap.forEach((row, r) => { for (let i = 0; i < row.length; i++) if (row[i] !== "0") {
-        c.fillStyle = row[i] === "2" ? C.done : C.todo; c.fillRect(i * q, r * q, q, q); } });
+      const m = data.mini, cp = innerWidth <= phoneW ? U.cell_px_phone : U.cell_px;
+      const svg = box.querySelector("svg"), cells = { todo: [], done: [], ink: [] };
+      const r = (i, j) => `M${i} ${j}h1v1h-1z`;
+      m.bitmap.forEach((row, j) => { for (let i = 0; i < row.length; i++) if (row[i] !== "0") (row[i] === "2" ? cells.done : cells.todo).push(r(i, j)); });
       // done cells get a 1-cell ink ring so a few squares are findable on the outline
-      c.fillStyle = CU.ink;
-      m.bitmap.forEach((row, r) => { for (let i = 0; i < row.length; i++) if (row[i] === "2") {
-        for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) { const v = (m.bitmap[r + dy] || "")[i + dx]; if (v && v !== "2") c.fillRect((i + dx) * q, (r + dy) * q, q, q); } } });
+      m.bitmap.forEach((row, j) => { for (let i = 0; i < row.length; i++) if (row[i] === "2") {
+        for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) { const v = (m.bitmap[j + dy] || "")[i + dx]; if (v && v !== "2") cells.ink.push(r(i + dx, j + dy)); } } });
+      svg.setAttribute("viewBox", `0 0 ${m.cols} ${m.rows}`);
+      svg.setAttribute("width", m.cols * cp); svg.setAttribute("height", m.rows * cp);
+      svg.innerHTML = `<path fill="${C.todo}" d="${cells.todo.join("")}"/><path fill="${C.done}" d="${cells.done.join("")}"/><path fill="${CU.ink}" d="${cells.ink.join("")}"/>`;
     }
     mini();
 

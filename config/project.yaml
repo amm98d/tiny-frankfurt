@@ -446,6 +446,37 @@ viewer:
     two_finger_tap_ms: 300       # two fingers down + up within this, moving < tap_move_px -> zoom out
     tap_move_px: 12
     key_pan: 0.2                 # arrow keys pan this share of the viewport
+    click_ms: 300                # #27 own viewer (web/map.js): a press shorter than this, moving <= click_px = a click / tap
+    click_px: 5
+    dbl_tap_ms: 300              # touch: second tap within this + dbl_tap_px = double tap (zoom in); keep the finger down + drag = zoom
+    dbl_tap_px: 20
+    dbl_drag_per_50px: 1.2       # double-tap-drag: zoom factor per 50 px of finger drag (down = in)
+    flick_window_ms: 100         # drag speed for the flick = finger movement over the last this many ms
+  # #27 one-canvas viewer (web/map.js, DECISIONS T29): everything that moves is drawn in ONE WebGL2 canvas
+  render:
+    max_mp: 9                    # canvas backing size budget (device megapixels): above it the canvas uses fewer px than devicePixelRatio
+    tile_cache_mb: 192           # GPU memory for map tile textures (LRU; the tiles on screen are never evicted)
+    tile_cache_mb_phone: 96
+    parallel_loads: 6            # tile downloads at once (centre first)
+    uploads_per_frame: 4         # decoded tiles turned into textures per frame (decode itself is off the main thread)
+    fallback_levels: 4           # coarser levels drawn under missing / fading tiles (no holes)
+    retry_max: 4                 # a failed tile is fetched again (network blip) ...
+    retry_ms: 1500               # ... after this
+    max_texture_px: 4096         # big pictures (background, overlays) are cut into pieces of at most this
+    life_mask_mb: 48             # GPU memory for street-life occlusion mask chunks
+    quality:                     # adaptive quality WHILE MOVING (sharp again at rest), same rule on every browser
+      window_frames: 60          # judged over this many moving frames
+      over: 1.6                  # p95 frame time > over x the screen's frame interval -> one step down
+      under: 1.2                 # p95 < under x the frame interval for up_windows windows -> one step up
+      up_windows: 3
+      min_budget_ms: 12          # never step down while p95 is below this
+      rest_ms: 200               # this long without movement = at rest: full resolution again
+      steps:                     # 0 = full. scale = canvas resolution while moving (x the full one; never below 1 px per CSS px)
+        - {scale: 1.0}
+        - {scale: 0.75}
+        - {scale: 0.5}
+        - {scale: 0.5, life_fps: 30}
+        - {scale: 0.5, life_fps: 20, life_density: 0.6}
   # #6 launch: Google Maps Platform policy for Photorealistic 3D Tiles = show the tiles' data attribution (glTF asset.copyright,
   # all cached tiles say "Google") + "Google Maps" (logo, or text when space is short) and say which part is Google's.
   credits: "Map data ©2026 Google · © OpenStreetMap contributors · Geobasisdaten © HVBG"   # short on-map line (legal minimum); full list on about.html#credits
