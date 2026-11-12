@@ -1008,6 +1008,18 @@ street:
 
 # QA images.
 qa:
+  district_sheet:               # #20 qa_district_sheet.py --district <d> -> out/qa/<d>/: home view + spots + seam glance
+    centre:
+      styles: [Z4b, AIC3roads5]   # spot rows: one crop per style (before AI | final)
+      final: AIC3roads5
+      screen: [1440, 900]         # home view = whole mosaic fitted to this screen (default zoom)
+      crop_px: [480, 320]
+      zoom: 2                     # nearest upscale of spot / seam crops
+      spots: {roemer: [477269, 5550976], hbf: [475866, 5550582], messeturm: [475168, 5551197], ezb: [478742, 5550870],
+              sachsenhausen: [477688, 5550129], konstablerwache: [477607, 5551420], alte_oper: [476550, 5551569],
+              eschenheimer_turm: [477172, 5551722]}   # EPSG:25832, ground (z = 0)
+      seams: [test, lora_test]    # crops on the edges of these districts' mosaics (old AI <-> new AI)
+      seam_points: 3              # crops per edge
   details_before_after:         # #3 qa_details_before_after.py: [before style, after style], spots = centre px in the pilot mosaic
     styles: [AIC3old, AIC3]
     crop_px: [210, 140]

@@ -61,7 +61,7 @@ import shapely
 from shapely.geometry import LineString, Polygon
 from PIL import Image, ImageDraw
 
-from common import base_args, load_config, lora_styles, path, resolve_squares
+from common import box_sum, base_args, load_config, lora_styles, path, resolve_squares
 from osm_ground import find_osm, load_osm, parse_m, road_width
 from shader_style import GROUND, TREE, hex_rgb, light_levels, load_passes, osm_ground_ids, world_pos
 
@@ -87,10 +87,7 @@ def to_rgb(lab: np.ndarray) -> np.ndarray:
 
 def box(m: np.ndarray, r: int) -> np.ndarray:
     """Sum over a (2r+1)^2 box (zero padded), any trailing channels."""
-    p = np.pad(m.astype(np.float32), [(r + 1, r), (r + 1, r)] + [(0, 0)] * (m.ndim - 2))
-    c = p.cumsum(0).cumsum(1)
-    k = 2 * r + 1
-    return c[k:, k:] - c[:-k, k:] - c[k:, :-k] + c[:-k, :-k]
+    return box_sum(m, r)  # #20: float64 strips (city-size mosaics)
 
 
 def grow(m: np.ndarray, r: int) -> np.ndarray:

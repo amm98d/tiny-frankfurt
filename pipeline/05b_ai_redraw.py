@@ -44,7 +44,7 @@ import pyvips
 import requests
 from PIL import Image
 
-from common import ROOT, base_args, load_config, lora_styles, path, resolve_squares
+from common import box_sum, ROOT, base_args, load_config, lora_styles, path, resolve_squares
 from qa_t5c_redraw import dilate, edges, shift_px, upload
 from tools import comfy_alive, comfy_dir, comfy_url, start_comfy, stop_comfy
 
@@ -59,11 +59,7 @@ def box(m: np.ndarray, r: int) -> np.ndarray:
     """Mean of m over a (2r+1)^2 box (edge padded)."""
     if r <= 0:
         return m.astype(np.float32)
-    p = np.pad(m.astype(np.float32), r + 1, mode="edge")
-    c = p.cumsum(0).cumsum(1)
-    k = 2 * r + 1
-    s = c[k:, k:] - c[:-k, k:] - c[k:, :-k] + c[:-k, :-k]
-    return s[: m.shape[0], : m.shape[1]] / (k * k)
+    return box_sum(m, r, "edge") / ((2 * r + 1) ** 2)
 
 
 def crop(a: np.ndarray, x0: int, y0: int, n: int) -> np.ndarray:
@@ -509,7 +505,9 @@ def run(cfg: dict[str, Any], args: Any) -> int:
         wi["water"] = round(float(wmask[wi["y0"]:wi["y0"] + n, wi["x0"]:wi["x0"] + n].mean()), 4)
         wi["prompt"] = "prompt_dry" if wi["water"] < m["dry_water_max"] else m["prompt"]
     cdir = PurePosixPath("/tmp/cond") if cfg.get("_modal") else work / "cond"  # Modal: .pt stay in the container
-    todo = draw if cfg.get("_modal") else [wi for wi in draw if not (work / "cond" / f"{wi['id']}_dry.pt").exists()]
+    todo = [wi for wi in draw if not (work / "tiles" / f"{wi['id']}.png").exists()]  # #20: finished windows need no encode
+    if not cfg.get("_modal"):
+        todo = [wi for wi in todo if not (work / "cond" / f"{wi['id']}_dry.pt").exists()]
     if todo:
         s = sA = Session(cfg, work / "logs" / "comfy_A.log")
         t0 = time.time()

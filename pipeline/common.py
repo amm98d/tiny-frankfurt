@@ -39,6 +39,31 @@ def base_args(description: str) -> argparse.ArgumentParser:
     return p
 
 
+def box_sum(m: Any, r: int, mode: str = "constant", chunk: int = 512) -> Any:
+    """Sum over a centred (2r+1)^2 box (padding: "constant" = zeros or "edge"), any trailing channels, float32 out.
+    #20: separable running sums in float64, in strips: a float32 integral image of a city-size mosaic (87 M px) loses
+    so much precision that local means turn into colour noise."""
+    import numpy as np
+
+    a = np.asarray(m, dtype=np.float32)
+    k = 2 * r + 1
+    for ax in (0, 1):
+        pad = [(0, 0)] * a.ndim
+        pad[ax] = (r + 1, r)
+        p = np.pad(a, pad, mode=mode)
+        out = np.empty_like(a)
+        other = 1 - ax
+        for i in range(0, a.shape[other], chunk):
+            sl = [slice(None)] * a.ndim
+            sl[other] = slice(i, i + chunk)
+            cs = np.cumsum(p[tuple(sl)], axis=ax, dtype=np.float64)
+            hi, lo = [slice(None)] * a.ndim, [slice(None)] * a.ndim
+            hi[ax], lo[ax] = slice(k, None), slice(None, -k)
+            out[tuple(sl)] = cs[tuple(hi)] - cs[tuple(lo)]
+        a = out
+    return a
+
+
 def square_bbox(cfg: dict[str, Any], square_id: str) -> Bbox:
     m = SQUARE_RE.match(square_id)
     if not m:

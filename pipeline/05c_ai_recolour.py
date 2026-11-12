@@ -33,7 +33,7 @@ import numpy as np
 import pyvips
 from PIL import Image, ImageDraw
 
-from common import base_args, load_config, lora_styles, path
+from common import box_sum, base_args, load_config, lora_styles, path
 
 Image.MAX_IMAGE_PIXELS = None
 
@@ -47,11 +47,7 @@ def box(m: np.ndarray, r: int) -> np.ndarray:
     """Mean over a (2r+1)^2 box (edge padded), any trailing channels."""
     if r <= 0:
         return m.astype(np.float32)
-    p = np.pad(m.astype(np.float32), [(r + 1, r + 1), (r + 1, r + 1)] + [(0, 0)] * (m.ndim - 2), mode="edge")
-    c = p.cumsum(0).cumsum(1)
-    k = 2 * r + 1
-    s = c[k:, k:] - c[:-k, k:] - c[k:, :-k] + c[:-k, :-k]
-    return s[: m.shape[0], : m.shape[1]] / (k * k)
+    return box_sum(m, r, "edge") / ((2 * r + 1) ** 2)
 
 
 def oklab(rgb: np.ndarray) -> np.ndarray:
