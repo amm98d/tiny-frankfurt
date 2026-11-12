@@ -489,17 +489,18 @@ window.TinyLines = (() => {
 
     // ---- input: mouse hover (rAF), tap / click (OSD quick click), leave ----
     let mv = null, raf = 0;
+    const hover = () => {
+      raf = 0;
+      if (!on || pinned || !mv) return;
+      const H = hitLines(mv[0], mv[1], U.hover_px ?? 6);
+      if (H) showTip(H, mv[0], mv[1], false); else if (tipAt) clearTip();
+    };
     const vp = ev => { const r = viewer.element.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; };
     viewer.canvas.addEventListener("pointermove", ev => {
       if (!on || ev.pointerType !== "mouse" || pinned) return;
       if (ev.buttons) { if (tipAt) clearTip(); return; }   // dragging the map
       mv = vp(ev);
-      if (!raf) raf = requestAnimationFrame(() => {
-        raf = 0;
-        if (!on || pinned || !mv) return;
-        const H = hitLines(mv[0], mv[1], U.hover_px ?? 6);
-        if (H) showTip(H, mv[0], mv[1], false); else if (tipAt) clearTip();
-      });
+      if (!raf) { raf = 1; TF.frame.request(hover, "lines-hover"); }   // one shared frame loop (DECISIONS T28)
     });
     viewer.element.addEventListener("pointerleave", () => { mv = null; if (on && !pinned && tipAt) clearTip(); });
     viewer.addHandler("canvas-click", e => {

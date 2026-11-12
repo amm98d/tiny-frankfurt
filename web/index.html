@@ -144,6 +144,25 @@ window.TF = (() => {
   // #6 mobile perf: phone = touch-first small screen (config ui.perf)
   T.phone = matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) < 600;
   T.mark = k => { if (T.marks[k] == null) T.marks[k] = Math.round(performance.now()); };
+  // perf rule (DECISIONS T28): ONE frame loop for everything we draw. Modules call TF.frame.request(fn, name), never
+  // requestAnimationFrame: a job runs at most once per frame (repeat requests merge), only when something asked for it
+  // (view moved, its own timer), all in one rAF. Per-job time in TF.frame.stats (pipeline/qa_perf.py budgets).
+  // OSD keeps its own loop (library); our map-canvas layers run inside its draw (TF.postDraw, timed as "post:<z>").
+  T.frame = (() => {
+    const q = new Map(), stats = {};
+    let raf = 0;
+    const time = (name, d) => { const s = stats[name] || (stats[name] = { n: 0, ms: 0, max: 0 }); s.n++; s.ms += d; if (d > s.max) s.max = d; };
+    const run = now => {
+      raf = 0;
+      const jobs = [...q]; q.clear();
+      for (const [fn, name] of jobs) {
+        const t = performance.now();
+        try { fn(now); } catch (e) { console.error(e); }
+        time(name, performance.now() - t);
+      }
+    };
+    return { stats, time, request(fn, name) { q.set(fn, name || "?"); if (!raf) raf = requestAnimationFrame(run); }, cancel(fn) { q.delete(fn); } };
+  })();
   T.ready = new Promise(r => { T.markReady = r; });   // handoff: loader fades, glide starts
   T.sharp = new Promise(r => { T.markSharp = r; });   // later: sharp view loaded (or a cap) -> life, background picture
   T.osdLoaded = () => { T.osd = true; T.mark("osd_script"); };
@@ -373,7 +392,7 @@ addEventListener("DOMContentLoaded", async () => {
         draw(...args);
         const ti = viewer.world.getItemAt(0); if (!ti || !c.clientWidth) return;
         const pd = c.width / c.clientWidth, a = ti.imageToViewerElementCoordinates(new P(0, 0)), b = ti.imageToViewerElementCoordinates(ti.source.dimensions);
-        if (TF.postDraw) for (const f of TF.postDraw) f(g, ti, pd);   // #26 mockup layers (web/light.js), before the edge cut
+        if (TF.postDraw) for (const f of TF.postDraw) { const t = performance.now(); f(g, ti, pd); TF.frame.time("post:" + (f.z || 0), performance.now() - t); }   // #26 layers (web/light.js, towers.js), before the edge cut
         const L = a.x * pd, T0 = a.y * pd, R = b.x * pd, B = b.y * pd, hp = h * pd, cw = c.width, ch = c.height;
         g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = "destination-out";
         if (L + hp > 0 && L < cw) band(L, 0, L + hp, 0, L, 0, hp, ch);
@@ -523,22 +542,22 @@ addEventListener("DOMContentLoaded", async () => {
   loaderEl.style.transitionDuration = LD.fade_ms + "ms";
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let glide = IN.enabled && !reduced && at.length !== 3 && params.get("intro") !== "0", raf = 0, hidden = false, after = null;
-  const stopGlide = () => { glide = false; if (raf) { cancelAnimationFrame(raf); raf = 0; } const a = after; after = null; if (a) a(); };
+  const stopGlide = () => { glide = false; if (raf) { TF.frame.cancel(raf); raf = 0; } const a = after; after = null; if (a) a(); };
   for (const t of ["pointerdown", "wheel", "touchstart", "keydown", "gesturestart"]) addEventListener(t, stopGlide, { capture: true, passive: true });
   const ease = t => t < .5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
   // fly to the default view (home): zoom (geometric) + centre together in one eased move. Used by the intro glide and
   // the recenter button / "0" key (#6 owner: back to the exact start view, pan + zoom, one smooth animation).
   // #11 flyTo = the same move to any zoom + centre; dip > 0 = zoom out on the way (far targets: start and end both fit)
   const flyTo = (z1, c1, ms, done, dip = 0) => {
-    if (raf) cancelAnimationFrame(raf);
+    if (raf) TF.frame.cancel(raf);
     const z0 = vp.getZoom(true), c0 = vp.getCenter(true), t0 = performance.now();
     const step = now => {
       const t = Math.min(1, (now - t0) / ms), e = ease(t);
       vp.zoomTo(z0 * (z1 / z0) ** e * Math.exp(-dip * 4 * e * (1 - e)), null, true); vp.panTo(c0.plus(c1.minus(c0).times(e)), true);
-      if (t < 1) raf = requestAnimationFrame(step);
+      if (t < 1) TF.frame.request(step, "fly");
       else { raf = 0; done(); }
     };
-    raf = requestAnimationFrame(step);
+    raf = step; TF.frame.request(step, "fly");   // raf = the running step (cancel handle)
   };
   const flyHome = (ms, done) => flyTo(vp.getHomeZoom(), vp.getHomeBounds().getCenter(), ms, () => { vp.goHome(true); if (done) done(); });
   const startGlide = () => { if (glide) flyHome(IN.duration_ms, () => { glide = false; document.body.dataset.intro = "done"; }); };

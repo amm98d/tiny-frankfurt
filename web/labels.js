@@ -196,7 +196,7 @@ window.TinyLabels = (() => {
         if (w !== it.shown) { it.el.style.display = w ? "block" : "none"; it.shown = w; }
       }
     }
-    const req = () => { if (!raf) raf = requestAnimationFrame(layout); };
+    const req = () => { if (!raf) { raf = 1; TF.frame.request(layout, "labels"); } };   // one shared frame loop (DECISIONS T28)
     viewer.addHandler("update-viewport", req);
     viewer.addHandler("open", req);
     addEventListener("resize", () => { phone = null; ui = null; req(); });

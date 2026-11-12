@@ -484,7 +484,7 @@ window.TinyLife = (() => {
     document.body.appendChild(wrap);
     const wc = wcv.getContext("2d"), ctx = cv.getContext("2d");
     let off = cv, oc = ctx;   // the layer being drawn (both have the same size + place)
-    const clearAll = () => { wc.clearRect(0, 0, wcv.width, wcv.height); ctx.clearRect(0, 0, cv.width, cv.height); full = true; };
+    const clearAll = () => { wc.clearRect(0, 0, wcv.width, wcv.height); ctx.clearRect(0, 0, cv.width, cv.height); full = true; drawnOnce = false; };
     let cssKey = "";
     const halo = opts.halo || 0;
     // edge fade like the map's CSS mask: alpha x ramp(0 -> 1 over halo life px) on all 4 map edges (x pass, then y pass)
@@ -514,8 +514,8 @@ window.TinyLife = (() => {
     const redrawPx = opts.redrawPx || 0, fpsMin = opts.fpsMin || 15;
     let drawGap = 0, lastView = "";
     const viewKey = () => { const b = viewer.viewport.getBoundsNoRotate(true); return `${b.x}|${b.y}|${b.width}|${innerWidth}|${innerHeight}`; };
-    let sPrev = 0, zoomHidden = false;
-    let on = false, raf = 0, last = 0, simT = 0, k = 1, ox = 0, oy = 0, ex = 0, ey = 0;
+    let sPrev = 0, zoomHidden = false, zoomingNow = false, scaledView = false, drawnOnce = false;
+    let on = false, last = 0, simT = 0, k = 1, ox = 0, oy = 0, ex = 0, ey = 0;
     // current game gain per kind: [length, width/height]; G = 1 is true size
     const GN = Object.fromEntries(KINDS.map(kd => [kd, [1, 1]]));
     function setGain(sCss) {
@@ -759,10 +759,14 @@ window.TinyLife = (() => {
     // #6 v2 frame loop: the canvases follow the map on every frame (CSS move only, while the canvas still covers the view);
     // sprites are drawn again only when due (adaptive rate, phone cap, zoomed-out cap) or when the canvas must re-anchor
     function frame(now) {
-      raf = requestAnimationFrame(frame);
+      TF.frame.request(frame, "life");   // one shared frame loop (DECISIONS T28)
       const vk = viewKey(), moved = vk !== lastView;
       lastView = vk;
-      let due = !last;
+      // zoom changing this frame? (once per frame: layout() may run twice in a frame)
+      const sNow = cssScale();
+      zoomingNow = sPrev > 0 && Math.abs(sNow / sPrev - 1) > 1e-4;
+      sPrev = sNow;
+      let due = !last || (scaledView && !zoomingNow);   // the zoom holds again after a CSS-scaled stretch: draw now
       if (!due) {
         let gap = redrawPx > 0 ? drawGap : 0;
         if (fpsCap) gap = Math.max(gap, 1000 / fpsCap);
@@ -788,6 +792,12 @@ window.TinyLife = (() => {
     // covers the view: content stays valid), 3 = (re)anchored: grid origin (ox, oy) / zoom / size changed -> draw all.
     // #6 v2: phones get a margin around the screen (ui.perf.life_margin_phone_px), so short pans only move the canvas.
     let sC = 0, dprC = 1;
+    function cssScale() {   // CSS px per map px (0 = no map)
+      const ti = viewer.world.getItemAt(0);
+      if (!ti) return 0;
+      const b = viewer.viewport.getBoundsNoRotate(true), r = ti.getBounds(true);
+      return (r.width / W) * viewer.viewport.getContainerSize().x / b.width;
+    }
     function layout() {
       const ti = viewer.world.getItemAt(0);
       if (!ti) { clearAll(); return 0; }
@@ -799,10 +809,21 @@ window.TinyLife = (() => {
       stats.scale = sCss;
       // #6 phones (ui.perf.life_hide_zooming_phone): while the zoom changes (pinch, double tap, glide) life hides instead of
       // re-rendering every sprite + mask for each zoom step; it is back on the first frame the zoom holds still
-      const zooming = opts.hideZoom && sPrev > 0 && Math.abs(sCss / sPrev - 1) > 1e-4;
-      sPrev = sCss;
+      const zooming = opts.hideZoom && zoomingNow;
       if (zooming !== zoomHidden) { zoomHidden = zooming; wrap.style.visibility = zooming ? "hidden" : ""; }
       if (zooming) { full = true; return 1; }
+      // perf (DECISIONS T28), other screens: while the zoom changes, the last drawn canvases are scaled with the map by CSS
+      // (like lines.js) instead of rendering every sprite + mask again for each ~4 % zoom step (frames up to ~90 ms on a
+      // desktop, ~290 ms at CPU 4x). Drawn again (sharp, same look) on the first frame the zoom holds.
+      if (zoomingNow && drawnOnce) {
+        const b = viewer.viewport.getBoundsNoRotate(true), r = ti.getBounds(true);
+        const mx0 = (b.x - r.x) * W / r.width, my0 = (b.y - r.y) * W / r.width, f = (sCss / k) / (stats.S / dpr);
+        const t = `translate(${(ox - mx0) * sCss}px,${(oy - my0) * sCss}px) scale(${f})`;
+        for (const c of [wcv, cv]) c.style.transform = t;
+        cssKey = ""; scaledView = true;
+        return 1;
+      }
+      scaledView = false;
       if (sCss < Math.min(...Object.values(V.min_scale))) { clearAll(); return 0; }
       // zoomed out (below life.view.grid_css_below screen px per map px) the grid is CSS px (S = dpr): 4x fewer px on Retina
       const S = sCss < (V.grid_css_below ?? 0) ? Math.max(1, Math.round(dpr)) : Math.max(1, Math.round(sDev));
@@ -839,6 +860,7 @@ window.TinyLife = (() => {
     }
     function draw() {
       if (layout() < 2) return;
+      drawnOnce = true;
       const sCss = sC, dpr = dprC, S = stats.S;
       stats.gain = setGain(sCss);
       for (const g of [wc, ctx]) {
@@ -1010,11 +1032,11 @@ window.TinyLife = (() => {
     let fadeT = 0;
     function set(v) {
       on = v;
-      cancelAnimationFrame(raf); clearTimeout(fadeT);
-      last = 0;
+      TF.frame.cancel(frame); clearTimeout(fadeT);
+      last = 0; drawnOnce = false; scaledView = false;
       warm(Infinity);
       if (on) {
-        raf = requestAnimationFrame(frame);
+        TF.frame.request(frame, "life");
         requestAnimationFrame(() => requestAnimationFrame(() => {   // after the first frame is drawn
           if (!on) return;
           wrap.style.transition = fadeMs ? `opacity ${fadeMs}ms ease-out` : ""; wrap.style.opacity = "1";

@@ -100,6 +100,7 @@ Order agreed with owner 2026-11-02 (claim-first plan): launch + tiny-world listi
   - Released 2026-11-11: round 2 UI (#18) + towers mix2 (Commerzbank gloss sprite, c on other towers, no mast lights) live on tinyfrankfurt.de. Checkpoint tag `checkpoint-towers-mix` = mix.
   - Perf (software headless Edge, busy main thread): 60 s anim desktop 9.3 s, phone DPR3 16.4 s (~173 map redraws: only on `redraw_step` changes); real time / hold = same as towers=mix alone (0.4 / 0.85 s per 5 s). Sheet `out/qa/sunset_live/sheet.png`.
   - `?towers=mix2` (2026-11-11): mix + Commerzbank gloss touch: cool blue glass faces, light vertical streaks, white glass edge rim, brighter white cores, darker outline (config `tower_sprites.variants.mix2`, layer `commerzbank_mix2.png`, `light.towers.mix2`). `mix` unchanged (tag `checkpoint-towers-mix`). Sheet `out/qa/commerz_touch/sheet.png`.
+  - Perf fix (2026-11-12, DECISIONS T28): lag on pan/zoom = every overlay redid full work each frame (life re-rendered all sprites per zoom step, full-map towers image, empty full-screen dot canvases). Now one frame loop (`TF.frame`), life CSS-scaled while zooming, towers overlay in 512 px pieces, dot canvases only when lights show. Guard: `pipeline/qa_perf.py --district test` (config `qa_perf`). Stills identical: `out/qa/perf_towers/stills/`.
 
 ---
 # Done (2026-11-02, old numbers)

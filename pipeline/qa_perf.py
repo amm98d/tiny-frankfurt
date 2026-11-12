@@ -1,0 +1,242 @@
+"""Perf guard (DECISIONS T28): frame times while panning / zooming the viewer, checked against config qa_perf.budget.
+
+Run before each deploy:  python pipeline/qa_perf.py --district test   (exit 1 = over budget)
+Starts 07_serve on qa_perf.port if nothing listens there (stopped at the end), opens headless Edge (real GPU) per case
+(config qa_perf.cases: screen size, DPR, CPU throttle, URL query), waits qa_perf.warm_s, then per phase (qa_perf.phase_s):
+  zoompan = viewport zoom + pan changed every frame by script (no input lag in the numbers), pan = mouse drags.
+Per phase: rAF frame p50 / p95 / long frames (> qa_perf.long_ms), our JS per frame (TF.frame.stats jobs + map-canvas
+layers), slowest job. -> out/qa/perf/qa_perf.json + a table. Idempotent: just measures (no --force needed).
+"""
+from __future__ import annotations
+
+import base64
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+sys.stdout.reconfigure(errors="replace")   # Windows console (cp1252): never die on a character
+
+from common import base_args, load_config, path
+
+ROOT = Path(__file__).resolve().parents[1]
+# scripted zoom + pan: every frame a small zoom (in and out, sine) and a small pan, applied at once (no springs)
+ZOOMPAN = """(()=>{const v=tinyViewer.viewport,P=OpenSeadragon.Point;let n=0;window.__qa=true;
+(function st(){if(!__qa)return;n++;v.zoomBy(Math.pow(1.012,Math.cos(n/40)),null,true);
+v.panBy(new P(0.002*Math.sin(n/25),0.001*Math.cos(n/31)),true);requestAnimationFrame(st)})()})()"""
+FRAMES = "window.__f=[];(function l(t){__f.push(t);requestAnimationFrame(l)})(0);"
+
+
+class Browser:
+    """Minimal Chrome DevTools Protocol client (one page, blocking calls)."""
+
+    def __init__(self, exe: str, w: int, h: int, dpr: float, port: int) -> None:
+        self.prof = tempfile.mkdtemp(prefix="tfperf_")
+        self.p = subprocess.Popen([exe, "--headless=new", f"--remote-debugging-port={port}", f"--user-data-dir={self.prof}",
+                                   "--enable-gpu-rasterization", "--ignore-gpu-blocklist", f"--window-size={w},{h}",
+                                   f"--force-device-scale-factor={dpr}", "about:blank"],
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        tabs: list[dict[str, Any]] = []
+        for _ in range(100):
+            try:
+                tabs = json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/json"))
+                break
+            except Exception:
+                time.sleep(0.2)
+        ws = [t for t in tabs if t["type"] == "page"][0]["webSocketDebuggerUrl"]
+        host, wpath = ws[5:].split("/", 1)
+        self.s = socket.create_connection((host.split(":")[0], int(host.split(":")[1])))
+        key = base64.b64encode(os.urandom(16)).decode()
+        self.s.send(f"GET /{wpath} HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                    f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n".encode())
+        b = b""
+        while b"\r\n\r\n" not in b:
+            b += self.s.recv(4096)
+        self.buf, self.i, self.events = b.split(b"\r\n\r\n", 1)[1], 0, []
+        self.call("Emulation.setDeviceMetricsOverride", {"width": w, "height": h, "deviceScaleFactor": dpr, "mobile": False})
+
+    def _send(self, obj: dict[str, Any]) -> None:
+        d, m = json.dumps(obj).encode(), os.urandom(4)
+        n = len(d)
+        hdr = bytes([0x81]) + (bytes([0x80 | n]) if n < 126 else bytes([0xFE]) + n.to_bytes(2, "big") if n < 65536
+                               else bytes([0xFF]) + n.to_bytes(8, "big"))
+        self.s.send(hdr + m + bytes(c ^ m[k % 4] for k, c in enumerate(d)))
+
+    def _recv(self, timeout: float | None = None) -> dict[str, Any]:
+        self.s.settimeout(timeout)
+
+        def need(n: int) -> None:
+            while len(self.buf) < n:
+                self.buf += self.s.recv(1 << 20)
+        need(2)
+        n, o = self.buf[1] & 127, 2
+        if n == 126:
+            need(4); n = int.from_bytes(self.buf[2:4], "big"); o = 4
+        elif n == 127:
+            need(10); n = int.from_bytes(self.buf[2:10], "big"); o = 10
+        need(o + n)
+        d, self.buf = self.buf[o:o + n], self.buf[o + n:]
+        return json.loads(d)
+
+    def call(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+        self.i += 1
+        self._send({"id": self.i, "method": method, "params": params or {}})
+        while True:
+            r = self._recv()
+            if r.get("id") == self.i:
+                return r
+            if "method" in r:
+                self.events.append(r)
+
+    def pump(self, secs: float) -> None:
+        end = time.time() + secs
+        while time.time() < end:
+            try:
+                r = self._recv(timeout=max(0.01, end - time.time()))
+                if "method" in r:
+                    self.events.append(r)
+            except (socket.timeout, TimeoutError):
+                break
+        self.s.settimeout(None)
+
+    def ev(self, expr: str) -> Any:
+        return self.call("Runtime.evaluate", {"expression": expr, "returnByValue": True})["result"]["result"].get("value")
+
+    def close(self) -> None:   # Edge on Windows: the launcher pid is not the browser -> close via CDP + kill the tree
+        try:
+            self.i += 1
+            self._send({"id": self.i, "method": "Browser.close", "params": {}})
+            time.sleep(0.3)
+        except Exception:
+            pass
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(self.p.pid)], capture_output=True)
+        self.p.kill(); self.p.wait()
+        shutil.rmtree(self.prof, ignore_errors=True)
+
+
+def pct(v: list[float], p: float) -> float:
+    if not v:
+        return 0.0
+    v = sorted(v)
+    return v[min(len(v) - 1, int(p / 100 * len(v)))]
+
+
+def drag_pan(b: Browser, w: int, h: int, secs: float) -> None:
+    t0, k = time.time(), 0
+    while time.time() - t0 < secs - 0.4:
+        k += 1
+        sx, x0, y0 = (1 if k % 2 else -1), w / 2, h / 2
+        x0 -= sx * min(200, w / 3)
+        b.call("Input.dispatchMouseEvent", {"type": "mousePressed", "x": x0, "y": y0, "button": "left", "buttons": 1, "clickCount": 1})
+        for j in range(1, 40):
+            b.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x0 + sx * min(10, w / 120) * j,
+                                                 "y": y0 + (5 if k % 4 < 2 else -5) * j, "button": "left", "buttons": 1})
+            time.sleep(0.012)
+        b.call("Input.dispatchMouseEvent", {"type": "mouseReleased", "x": x0, "y": y0, "button": "left", "buttons": 0, "clickCount": 1})
+        time.sleep(0.25)
+
+
+def phase(b: Browser, run: Any, secs: float, long_ms: float) -> dict[str, Any]:
+    b.ev("__f.length=0;if(TF.frame)for(const k in TF.frame.stats)delete TF.frame.stats[k];0")
+    t0 = time.time()
+    run(secs)
+    if (left := secs - (time.time() - t0)) > 0:
+        b.pump(left)
+    st = json.loads(b.ev("JSON.stringify({f:__f.slice(),jobs:TF.frame?TF.frame.stats:{}})"))
+    f = st["f"]
+    dts = [y - x for x, y in zip(f, f[1:])]
+    jobs = {k: v for k, v in st["jobs"].items() if k != "fly"}   # fly = the camera move itself (intro / recenter)
+    js = sum(v["ms"] for v in jobs.values())
+    slow = max(jobs.items(), key=lambda x: x[1]["max"], default=("-", {"max": 0}))
+    return {"frames": len(dts), "p50_ms": round(pct(dts, 50), 1), "p95_ms": round(pct(dts, 95), 1),
+            "long_frames": sum(d > long_ms for d in dts), "js_ms_per_frame": round(js / max(1, len(dts)), 2),
+            "slowest_job": f"{slow[0]} {slow[1]['max']:.0f} ms",
+            "jobs": {k: [v["n"], round(v["ms"]), round(v["max"], 1)] for k, v in sorted(jobs.items(), key=lambda x: -x[1]["ms"])}}
+
+
+def listening(port: int) -> bool:
+    with socket.socket() as s:
+        s.settimeout(0.3)
+        return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+def main() -> int:
+    ap = base_args(__doc__.splitlines()[0])
+    ap.add_argument("--cases", help="comma list of case names (default: all in qa_perf.cases)")
+    ap.add_argument("--url", help="measure this viewer URL instead of starting 07_serve (e.g. another port)")
+    args = ap.parse_args()
+    cfg = load_config()
+    Q = cfg["qa_perf"]
+    if not args.district:
+        print("qa_perf needs --district (the served map)")
+        return 1
+    server = None
+    url = args.url
+    if not url:
+        url = f"http://127.0.0.1:{Q['port']}/"
+        if not listening(Q["port"]):
+            style = cfg["deploy"]["styles"][0]
+            server = subprocess.Popen([sys.executable, str(ROOT / "pipeline" / "07_serve.py"), "--district", args.district,
+                                       "--styles", style, "--port", str(Q["port"])], cwd=ROOT,
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            for _ in range(50):
+                if listening(Q["port"]):
+                    break
+                time.sleep(0.2)
+    names = args.cases.split(",") if args.cases else list(Q["cases"])
+    bud, out, fails = Q["budget"], {}, []
+    try:
+        for name in names:
+            c = Q["cases"][name]
+            b = Browser(Q["browser"], c["w"], c["h"], c["dpr"], Q["cdp_port"])
+            try:
+                b.call("Page.enable"); b.call("Runtime.enable")
+                b.call("Page.addScriptToEvaluateOnNewDocument", {"source": FRAMES})
+                b.call("Page.navigate", {"url": url + c.get("q", "")})
+                t0 = time.time()
+                while time.time() - t0 < 60:
+                    b.pump(0.3)
+                    if b.ev("!!(window.tinyViewer && !document.getElementById('loader'))"):
+                        break
+                b.pump(Q["warm_s"])
+                if c.get("cpu", 1) != 1:
+                    b.call("Emulation.setCPUThrottlingRate", {"rate": c["cpu"]})
+                b.pump(1)
+                res = {"zoompan": phase(b, lambda s: (b.ev(ZOOMPAN), b.pump(s - 0.2), b.ev("window.__qa=false")), Q["phase_s"], Q["long_ms"]),
+                       "pan": phase(b, lambda s: drag_pan(b, c["w"], c["h"], s), Q["phase_s"], Q["long_ms"])}
+                errs = [e["params"]["exceptionDetails"].get("exception", {}).get("description", "")[:200]
+                        for e in b.events if e["method"] == "Runtime.exceptionThrown"]
+                out[name] = {"case": c, **res, "errors": errs}
+                cb = {**bud, **c.get("budget", {})}
+                for ph, r in res.items():
+                    over = [k for k in ("p95_ms", "long_frames", "js_ms_per_frame") if r[k] > cb[k]]
+                    flag = "FAIL " + ",".join(over) if over else "ok"
+                    if over:
+                        fails.append(f"{name}/{ph}")
+                    print(f"{name:12s} {ph:8s} p50 {r['p50_ms']:5.1f}  p95 {r['p95_ms']:5.1f}  long {r['long_frames']:3d}  "
+                          f"js/frame {r['js_ms_per_frame']:5.2f} ms  slowest {r['slowest_job']:18s} {flag}", flush=True)
+                if errs:
+                    fails.append(f"{name}/errors")
+                    print("  page errors:", errs)
+            finally:
+                b.close()
+    finally:
+        if server:
+            server.terminate(); server.wait()
+    dst = path(cfg, "qa") / "perf"
+    dst.mkdir(parents=True, exist_ok=True)
+    (dst / "qa_perf.json").write_text(json.dumps({"url": url, "budget": bud, "results": out, "fails": fails}, indent=1))
+    print(f"budget: p95 <= {bud['p95_ms']} ms, long frames <= {bud['long_frames']}, js/frame <= {bud['js_ms_per_frame']} ms ->",
+          "FAIL: " + ", ".join(fails) if fails else "all ok")
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

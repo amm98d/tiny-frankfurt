@@ -45,12 +45,18 @@ window.TinyTowers = (() => {
 
     const LT = data.light, lights = (data.lights || []).filter(([x, y]) => layers.some(({ box: [x0, y0, x1, y1] }) => x >= x0 && x < x1 && y >= y0 && y < y1));
     if (!lights.length) return { layers };
-    const cv = document.createElement("canvas");
-    cv.style.cssText = "position:fixed;left:0;top:0;pointer-events:none;z-index:2;image-rendering:pixelated";
-    document.body.appendChild(cv);
-    const g = cv.getContext("2d");
-    let last = "";
+    // perf (DECISIONS T28): the dot canvas exists / shows only while the mast lights may blink (TF.towerLights);
+    // default page (daylight): no canvas, no per-frame work, no layout reads
+    let cv = null, g = null, shown = false, last = "";
+    const want = () => !TF.towerLights || TF.towerLights();
     const draw = now => {
+      if (!want()) { if (shown) { cv.style.display = "none"; cv.width = cv.height = 0; shown = false; last = ""; } return; }
+      if (!cv) {
+        cv = document.createElement("canvas");
+        cv.style.cssText = "position:fixed;left:0;top:0;pointer-events:none;z-index:2;image-rendering:pixelated";
+        document.body.appendChild(cv); g = cv.getContext("2d");
+      }
+      if (!shown) { cv.style.display = ""; shown = true; }
       const ti = viewer.world.getItemAt(0); if (!ti) return;
       const dpr = window.devicePixelRatio || 1, el = viewer.element, w = el.clientWidth, h = el.clientHeight;
       const a = ti.imageToViewerElementCoordinates(new P(0, 0)), b = ti.imageToViewerElementCoordinates(ti.source.dimensions);
@@ -67,10 +73,11 @@ window.TinyTowers = (() => {
       g.fillStyle = LT.hex;
       for (const [mx, my] of lights) g.fillRect(Math.round((a.x + mx * k) * dpr - s / 2), Math.round((a.y + my * k) * dpr - s / 2), s, s);
     };
-    viewer.addHandler("update-viewport", () => draw(performance.now()));
-    setInterval(() => draw(performance.now()), 50);
-    draw(performance.now());
-    return { layers, canvas: cv };
+    const req = () => { if (shown || want()) TF.frame.request(draw, "tower-dots"); };   // one shared frame loop
+    viewer.addHandler("update-viewport", req);
+    setInterval(req, 50);
+    req();
+    return { layers, get canvas() { return cv; } };
   }
   return { init };
 })();

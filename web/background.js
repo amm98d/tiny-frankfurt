@@ -92,7 +92,8 @@ window.TinyBackground = (() => {
       clouds.sort((a, b) => a.y - b.y);
     }
 
-    let raf = 0;
+    let raf = 0, uiR = null, uiT = 0;
+    addEventListener("resize", () => { uiR = null; });
     function draw() {
       raf = 0;
       const ti = viewer.world.getItemAt(0);
@@ -153,8 +154,13 @@ window.TinyBackground = (() => {
         g.textAlign = "center"; g.textBaseline = "middle";
         const txt = U.soon.toUpperCase(), bw = Math.ceil(g.measureText(txt).width) + 2 * pad, bh = fs + 2 * pad;
         const gap = ph ? (T.spacing_phone_px || 120) : (T.spacing_px || 240), mx = (o.x + e.x) / 2, my = (o.y + e.y) / 2;
-        const ui = ["title", "prog", "credits", "zoom", "tools", "dice"].map(i => document.getElementById(i)).filter(Boolean)
-          .map(el => el.getBoundingClientRect()).filter(r => r.width > 0);
+        // perf (DECISIONS T28): UI boxes read at most once a second / on resize, not every frame (a forced layout per frame)
+        if (!uiR || performance.now() - uiT > 1000) {
+          uiT = performance.now();
+          uiR = ["title", "prog", "credits", "zoom", "tools", "dice"].map(i => document.getElementById(i)).filter(Boolean)
+            .map(el => el.getBoundingClientRect()).filter(r => r.width > 0);
+        }
+        const ui = uiR;
         const hit = (x0, y0, x1, y1, r) => x0 < r.right && r.left < x1 && y0 < r.bottom && r.top < y1;
         const placed = [];
         labels.sort((a, b) => Math.hypot(a[0] - mx, a[1] - my) - Math.hypot(b[0] - mx, b[1] - my));
@@ -177,7 +183,7 @@ window.TinyBackground = (() => {
         }
       }
     }
-    const req = () => { if (!raf) raf = requestAnimationFrame(draw); };
+    const req = () => { if (!raf) { raf = 1; TF.frame.request(draw, "background"); } };   // one shared frame loop (DECISIONS T28)
     viewer.addHandler("update-viewport", req);
     viewer.addHandler("open", req);
     addEventListener("resize", req);

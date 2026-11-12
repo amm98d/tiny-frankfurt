@@ -26,6 +26,20 @@ window.TinyLight = (() => {
     return out;
   }
 
+  // perf (DECISIONS T28): mips wider than CH px are also cut into CH x CH ImageBitmaps (async; until then the whole mip
+  // is drawn). A zoomed-in frame then uploads / draws only the few visible pieces, not a full-map image (the first frame
+  // at mip 0 of towers_c was ~15 ms desktop, ~50 ms at CPU 4x). Same pixels, same placement.
+  const CH = 512;
+  function chunk(L) {
+    if (!window.createImageBitmap) return;
+    Promise.all(L.lv.map(im => im.width <= CH && im.height <= CH ? null : (async () => {
+      const cols = Math.ceil(im.width / CH), rows = Math.ceil(im.height / CH), t = [];
+      for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++)
+        t.push(createImageBitmap(im, i * CH, j * CH, Math.min(CH, im.width - i * CH), Math.min(CH, im.height - j * CH)));
+      return { cols, rows, t: await Promise.all(t) };
+    })())).then(ch => { L.ch = ch; }, () => {});
+  }
+
   // draw RGBA map-px layers into the map canvas (TF.postDraw): visible part only, nearest, coarsest mip still >= 1 device px
   // per px; L.blend = canvas blend, L.alpha = global alpha (sunset.js fades; 0 = skipped). W = map width (map px).
   function drawMap(g, ti, pd, list, W) {
@@ -45,7 +59,14 @@ window.TinyLight = (() => {
       const sw = Math.min(im.width - sx, Math.ceil((vx1 - x0) / f) - sx + 1), sh = Math.min(im.height - sy, Math.ceil((vy1 - y0) / f) - sy + 1);
       g.globalCompositeOperation = L.blend || "source-over";
       g.globalAlpha = L.alpha ?? 1;
-      if (sw > 0 && sh > 0) g.drawImage(im, sx, sy, sw, sh, ox + (x0 + sx * f) * k, oy + (y0 + sy * f) * k, sw * f * k, sh * f * k);
+      if (!(sw > 0 && sh > 0)) continue;
+      const T = L.ch && L.ch[m];
+      if (!T) { g.drawImage(im, sx, sy, sw, sh, ox + (x0 + sx * f) * k, oy + (y0 + sy * f) * k, sw * f * k, sh * f * k); continue; }
+      for (let j = Math.floor(sy / CH); j * CH < sy + sh; j++) for (let i = Math.floor(sx / CH); i * CH < sx + sw; i++) {
+        const cx0 = Math.max(sx, i * CH), cy0 = Math.max(sy, j * CH), cx1 = Math.min(sx + sw, (i + 1) * CH), cy1 = Math.min(sy + sh, (j + 1) * CH);
+        g.drawImage(T.t[j * T.cols + i], cx0 - i * CH, cy0 - j * CH, cx1 - cx0, cy1 - cy0,
+          ox + (x0 + cx0 * f) * k, oy + (y0 + cy0 * f) * k, (cx1 - cx0) * f * k, (cy1 - cy0) * f * k);
+      }
     }
     g.restore();
     return { a, b, cw, ch };
@@ -62,7 +83,9 @@ window.TinyLight = (() => {
     names.push(...spr.filter(n => data.layers[n]));
     const layers = await Promise.all(names.map(async n => {
       const L = data.layers[n], im = await load(`${o.base}/${L.file}${o.q}`);
-      return { ...L, lv: mips(im) };
+      const r = { ...L, lv: mips(im) };
+      chunk(r);
+      return r;
     }));
     const P = OpenSeadragon.Point, W = data.size[0];
     const GC = Gd ? data.golden_cfg[Gd] : null;
@@ -102,14 +125,21 @@ window.TinyLight = (() => {
     const glow = T && data.towers_cfg[T].glow;
     const tw = Gd ? data.twinkles[Gd] || [] : [];
     if (!lights.length && !tw.length) return { layers };
-    const cv = document.createElement("canvas");
-    cv.style.cssText = "position:fixed;left:0;top:0;pointer-events:none;z-index:2;image-rendering:pixelated";
-    document.body.appendChild(cv);
-    const g = cv.getContext("2d");
+    // perf (DECISIONS T28): the dot canvas exists / shows only while there is something to draw (twinkles, or mast
+    // lights that may blink now). Default page (daylight, no sunset): no canvas, no per-frame work, no layout reads.
+    let cv = null, g = null, shown = false;
     const red = LT.hex, gold = ["#fff2c4", "#ffd36b"];
     let last = "";
+    const lightsOn = () => lights.length > 0 && (!TF.towerLights || TF.towerLights());
+    const want = () => tw.length > 0 || lightsOn();
     const draw = now => {
-
+      if (!want()) { if (shown) { cv.style.display = "none"; cv.width = cv.height = 0; shown = false; last = ""; } return; }
+      if (!cv) {
+        cv = document.createElement("canvas");
+        cv.style.cssText = "position:fixed;left:0;top:0;pointer-events:none;z-index:2;image-rendering:pixelated";
+        document.body.appendChild(cv); g = cv.getContext("2d");
+      }
+      if (!shown) { cv.style.display = ""; shown = true; }
       const ti = viewer.world.getItemAt(0); if (!ti) return;
       const dpr = window.devicePixelRatio || 1, el = viewer.element, w = el.clientWidth, h = el.clientHeight;
       const a = ti.imageToViewerElementCoordinates(new P(0, 0)), b = ti.imageToViewerElementCoordinates(ti.source.dimensions);
@@ -145,11 +175,12 @@ window.TinyLight = (() => {
         }
       }
     };
-    // view moves: redraw with the map (OSD frame); blink + twinkle: a timer (draws only when the key changes)
-    viewer.addHandler("update-viewport", () => draw(performance.now()));
-    setInterval(() => draw(performance.now()), tw.length ? 1000 / TK.fps : 50);
-    draw(performance.now());
-    return { layers, canvas: cv };
+    // view moves / blink + twinkle timer: one job in the shared frame loop (draws only when the key changes)
+    const req = () => { if (shown || want()) TF.frame.request(draw, "light-dots"); };
+    viewer.addHandler("update-viewport", req);
+    setInterval(req, tw.length ? 1000 / TK.fps : 50);
+    req();
+    return { layers, get canvas() { return cv; } };
   }
-  return { init, drawMap, mips, load };
+  return { init, drawMap, mips, load, chunk };
 })();

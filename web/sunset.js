@@ -59,7 +59,9 @@ window.TinySunset = (() => {
     let L = null, loading = null;
     const ensure = () => loading || (loading = Promise.all(names.map(async n => {
       const D = data.layers[n], im = await TinyLight.load(`${o.base}/${D.file}${o.q}`);
-      return [n, { ...D, lv: TinyLight.mips(im), alpha: 0 }];
+      const r = { ...D, lv: TinyLight.mips(im), alpha: 0 };
+      TinyLight.chunk(r);   // perf: zoomed in, only the visible pieces are drawn (DECISIONS T28)
+      return [n, r];
     })).then(e => { L = Object.fromEntries(e); setAlphas(); viewer.forceRedraw(); }));
     const base = () => [S.cool, ...S.shadows, S.warm, S.water].filter(n => L[n]).map(n => L[n]);
     const spr = () => [...S.spr_cool, ...S.spr_warm].filter(n => L[n]).map(n => L[n]);
@@ -128,7 +130,7 @@ window.TinySunset = (() => {
           if (u >= 1) { mode = "real"; return; }
         }
       }
-      raf = requestAnimationFrame(frame);
+      raf = 1; TF.frame.request(frame, "sunset");   // one shared frame loop (DECISIONS T28)
     };
     const set = async on => {
       if (on) {
@@ -138,7 +140,7 @@ window.TinySunset = (() => {
         if (mode === "real") return;
         mode = "back"; from = { ...cur }; tB = performance.now(); lastF = 0;
       }
-      if (!raf) raf = requestAnimationFrame(frame);
+      if (!raf) { raf = 1; TF.frame.request(frame, "sunset"); }
     };
     return { set, ensure, clock, real, get mode() { return mode; }, get state() { return { ...cur }; }, get ready() { return !!L; }, get draws() { return draws; } };
   }
