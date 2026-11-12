@@ -458,7 +458,8 @@ viewer:
     tile_cache_mb: 192           # GPU memory for map tile textures (LRU; the tiles on screen are never evicted)
     tile_cache_mb_phone: 96
     parallel_loads: 6            # tile downloads at once (centre first)
-    uploads_per_frame: 4         # decoded tiles turned into textures per frame (decode itself is off the main thread)
+    uploads_per_frame: 4         # decoded tiles turned into textures per frame (decode itself is off the main thread) ...
+    upload_ms: 2                 # ... and no more than this many ms of uploads per frame (at least one tile)
     fallback_levels: 4           # coarser levels drawn under missing / fading tiles (no holes)
     retry_max: 4                 # a failed tile is fetched again (network blip) ...
     retry_ms: 1500               # ... after this
@@ -1788,6 +1789,7 @@ ui:
     # desktop default ~30, zoomed in = every frame. The canvas follows pans every frame (CSS move). 0 = every frame.
     life_redraw_px: 0.33
     life_fps_min: 15            # ... but at least this often (walk/pedal cycles, glints, shimmer)
+    life_zoom_fps: 20           # #27: while the zoom moves, life is rebuilt at most this often (the GPU scales the sprites in between)
     life_atlas_px: 1024         # all sprites in one atlas canvas of this size (one texture -> batched draws on the GPU)
     life_atlas_pages: 4         # up to this many atlas pages (other zoom steps) before it is cleared and refilled
     life_margin_phone_px: 160   # phones: life canvas reaches this far (CSS px) past each screen edge, so a pan only moves it
@@ -2543,8 +2545,13 @@ qa_perf:
     desk_nolife: {w: 2560, h: 1400, dpr: 2, cpu: 1, q: "?life=0"}
     phone_cpu4:  {w: 412, h: 915, dpr: 2.625, cpu: 4, q: ""}
   engines:                      # T28 round 3 (owner on Firefox + Safari, Mac Retina): Playwright browsers (python -m playwright install firefox webkit)
-    firefox: {w: 1914, h: 859, dpr: 2, headed: true, q: "", budget: {p50_ms: 70, long_frames: 80}}   # headed = real GPU (a window opens briefly). Measured 2026-11-12: pinch p50 62 ms either way, long frames 75 (webgl) -> 52-57 (canvas)
-    webkit:  {w: 1914, h: 859, dpr: 2, q: ""}   # Windows WebKit renders in software (not like Safari on a Mac): errors + buttons only
+    # headed = real GPU (a window opens briefly). Old OSD viewer 2026-11-12: pinch p50 62 ms, 52-75 long frames. #27 one-canvas
+    # viewer: ~17 ms (60 Hz). Budget = 2 frames at 60 Hz: headed Firefox on the dev PC is noisy (runs swing 17 <-> 31 ms).
+    firefox: {w: 1914, h: 859, dpr: 2, headed: true, q: "", budget: {p95_ms: 34, long_frames: 5}}
+    webkit:  {w: 1914, h: 859, dpr: 2, q: ""}   # Windows WebKit renders in software (not like Safari on a Mac): errors + buttons + rules only
+  rules:                        # #27 (DECISIONS T29), checked on every page: must hold before a deploy
+    canvases: 1                 # exactly one canvas (the map's WebGL2 canvas)
+    big_share: 0.25             # no CSS mask / filter / mix-blend-mode on elements bigger than this share of the screen (or on map layers)
   budget:                       # per phase: p95 frame ms, long frames (count), our JS per frame (ms, mean of TF.frame jobs), slowest single job (ms); a case may override (budget: {...})
     p95_ms: 20                  # headless frames are ~18.2 ms (55 Hz): p95 above this = frames are being dropped
     long_frames: 3

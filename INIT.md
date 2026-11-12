@@ -25,7 +25,7 @@ standalone `7zr.exe` to `%LOCALAPPDATA%/Programs/ComfyUI/ComfyUI_windows_portabl
 ## One-line pipeline
 Hessen open 3D buildings (LoD2) + aerial photos → Blender headless isometric render per square
 → pixel-art style (shader first, optional local AI redraw) → stitch + seam blend → Deep Zoom tiles
-→ OpenSeadragon static viewer on Cloudflare Pages + R2.
+→ own one-canvas WebGL2 viewer (`web/map.js`, DECISIONS T29) on Cloudflare Pages + R2.
 
 ## Machine
 Windows 11, RTX 5060 8 GB VRAM, 16 GB RAM. All GPU work runs locally.

@@ -2,7 +2,7 @@
 
 The script: `.venv/Scripts/python pipeline/08_deploy.py --district pilot`
 (`--dry-run` = build `out/site/` and show what would be uploaded, nothing is sent).
-Before it: `.venv/Scripts/python pipeline/qa_perf.py --district <d>` (pan/zoom frame times vs config `qa_perf` budgets; must say "all ok", DECISIONS T28), then `pipeline/13_share.py --district <d>` (link-preview image `og.jpg` + favicons). Pages text/meta: config `ui.about`, `ui.share`, `deploy.site_url`.
+Before it: `.venv/Scripts/python pipeline/qa_perf.py --district <d>` (pan/zoom frame times vs config `qa_perf` budgets in Edge + Firefox, WebKit smoke, rule checks: one canvas, no CSS mask/filter/blend on map layers; must say "all ok", DECISIONS T28/T29), then `pipeline/13_share.py --district <d>` (link-preview image `og.jpg` + favicons). Pages text/meta: config `ui.about`, `ui.share`, `deploy.site_url`.
 Node + wrangler are already installed (portable, no admin) in `%LOCALAPPDATA%/Programs/nodejs` and `.../wrangler`.
 
 ## 1. Cloudflare account (once, free)

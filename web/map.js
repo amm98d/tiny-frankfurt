@@ -316,7 +316,8 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     }
     function upload(now) {   // a few decoded tiles per frame -> textures
       let n = RC.uploads_per_frame || 4;
-      while (decoded.length && n-- > 0) {
+      const t0 = performance.now(), ms = RC.upload_ms || 2;   // and at most upload_ms (slow phones), but >= 1 per frame
+      while (decoded.length && n-- > 0 && (n === (RC.uploads_per_frame || 4) - 1 || performance.now() - t0 < ms)) {
         const d = decoded.shift();
         if (lost) { if (d.bm.close) d.bm.close(); continue; }
         const t = texture(d.bm, gl.NEAREST);
@@ -708,7 +709,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         lastTap = t.type !== "mouse" ? { x, y, t: now } : null;
       }
       if (drag && drag.moved) {   // flick: OSD's gentle inertia (momentum x speed, spring)
-        const h = drag.hist, a = h[0], b = h[h.length - 1], dt = Math.max(1, b[0] - a[0]);
+        const h = drag.hist, a = h[0], b = h[h.length - 1], dt = Math.max(16, b[0] - a[0]);   // >= 1 frame: no absurd speed from bunched events
         const vx = (b[1] - a[1]) / dt * 1000, vy = (b[2] - a[2]) / dt * 1000, sp = Math.hypot(vx, vy);
         if (now - b[0] < 60 && sp >= (G.flick_min_speed ?? 120)) moveBy(-vx * (G.flick_momentum ?? 0.2), -vy * (G.flick_momentum ?? 0.2), false);
       }

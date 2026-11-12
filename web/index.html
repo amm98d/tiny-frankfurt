@@ -134,8 +134,7 @@
 // TF.marks = timings in ms (QA). ?viewer=old = the old OpenSeadragon viewer (web/old/, kept for comparison).
 window.TF = (() => {
   const q = new URLSearchParams(location.search);
-  const NEW_DEFAULT = false;   // #27: the new viewer becomes the default at the end (M4); until then ?viewer=new
-  if (q.get("viewer") === "old" || (!NEW_DEFAULT && q.get("viewer") !== "new")) { location.replace("old/" + location.search + location.hash); return { off: new Set(), frame: { request() {}, cancel() {}, time() {} }, cfg: new Promise(() => {}) }; }
+  if (q.get("viewer") === "old") { location.replace("old/" + location.search + location.hash); return { off: new Set(), frame: { request() {}, cancel() {}, time() {} }, cfg: new Promise(() => {}) }; }
   const T = { tiles: 0, got: 0, source: null, level: null, pvLevel: null, pvTiles: 0, marks: {}, done: false, pre: new Map(), lo: null };
   // speed lab (/lab/, T28): ?off=all | ?off=life,lines,labels,light,bg,edge,sunset = those overlays off (not saved);
   // ?hud=1 = frame-time HUD (web/hud.js). Default: nothing off, no HUD.
@@ -614,7 +613,7 @@ addEventListener("DOMContentLoaded", async () => {
     const L = TinyLife.init(data, map, { base, q, stats: params.get("life") === "stats",
       halo: cfg.halo_px || 0, fps: TF.phone ? PF.life_fps_phone || 0 : 0,
       redrawPx: PF.life_redraw_px || 0, fpsMin: PF.life_fps_min || 15, atlas: PF.life_atlas_px || 1024, atlasPages: PF.life_atlas_pages || 4,
-      fadeMs: PF.life_fade_ms ?? 300, maskMb: (cfg.render || {}).life_mask_mb || 48 });
+      fadeMs: PF.life_fade_ms ?? 300, maskMb: (cfg.render || {}).life_mask_mb || 48, zoomFps: PF.life_zoom_fps || 20 });
     // ?life=stats: a bench of 60 full frames written to <body data-life-bench> (headless --dump-dom)
     if (params.get("life") === "stats") setTimeout(() => {
       lifeBtn.textContent = document.body.dataset.lifeBench = `${L.bench(60).toFixed(2)} ms/frame, scale ${L.stats.scale.toFixed(3)}, G ${L.stats.gain.toFixed(2)}, drawn ${L.stats.drawn}, counts ${JSON.stringify(L.counts)}`;

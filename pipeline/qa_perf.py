@@ -7,6 +7,8 @@ Starts 07_serve on qa_perf.port if nothing listens there (stopped at the end), o
   deep = wheel-like deep zoom in / out (animated steps x1.6, 3 times; ~5 s).
 Per phase: rAF frame p50 / p95 / long frames (> qa_perf.long_ms), our JS per frame (TF.frame.stats jobs + map-canvas
 layers), slowest job. -> out/qa/perf/qa_perf.json + a table. Idempotent: just measures (no --force needed).
+#27 (DECISIONS T29) rule checks on every page: exactly ONE canvas, no CSS mask / filter / mix-blend-mode on map-sized or
+map-moving elements (config qa_perf.rules). Viewer = web/map.js (window.tinyMap); ?viewer=old pages are not measured.
 """
 from __future__ import annotations
 
@@ -29,14 +31,21 @@ from common import base_args, load_config, path
 
 ROOT = Path(__file__).resolve().parents[1]
 # scripted zoom + pan: every frame a small zoom (in and out, sine) and a small pan, applied at once (no springs)
-ZOOMPAN = """(()=>{const v=tinyViewer.viewport,P=OpenSeadragon.Point;let n=0;window.__qa=true;
-(function st(){if(!__qa)return;n++;v.zoomBy(Math.pow(1.012,Math.cos(n/40)),null,true);
-v.panBy(new P(0.002*Math.sin(n/25),0.001*Math.cos(n/31)),true);requestAnimationFrame(st)})()})()"""
+ZOOMPAN = """(()=>{const m=tinyMap;let n=0;window.__qa=true;
+(function st(){if(!__qa)return;n++;m.zoomAt(Math.pow(1.012,Math.cos(n/40)),m.vw/2,m.vh/2,true);
+const k=m.W*m.s;m.moveBy(0.002*Math.sin(n/25)*k,0.001*Math.cos(n/31)*k,true);requestAnimationFrame(st)})()})()"""
 # deep zoom like a mouse wheel: 8 animated steps x1.6 in, hold, 8 out, hold; 3 times (springs, new tile levels)
-DEEP = """(async()=>{const v=tinyViewer.viewport,P=OpenSeadragon.Point,w=t=>new Promise(r=>setTimeout(r,t));
-const pt=v.pointFromPixel(new P(tinyViewer.element.clientWidth*0.55,tinyViewer.element.clientHeight*0.45),true);
-for(let c=0;c<3;c++){for(let i=0;i<8;i++){v.zoomBy(1.6,pt);v.applyConstraints();await w(30)}await w(500);
-for(let i=0;i<8;i++){v.zoomBy(1/1.6,pt);v.applyConstraints();await w(30)}await w(500)}})()"""
+DEEP = """(async()=>{const m=tinyMap,w=t=>new Promise(r=>setTimeout(r,t)),x=m.vw*0.55,y=m.vh*0.45;
+for(let c=0;c<3;c++){for(let i=0;i<8;i++){m.zoomAt(1.6,x,y,false);await w(30)}await w(500);
+for(let i=0;i<8;i++){m.zoomAt(1/1.6,x,y,false);await w(30)}await w(500)}})()"""
+READY = "!!(window.tinyMap && !document.getElementById('loader'))"
+# T29 rules: canvases on the page; elements with a CSS mask / filter / blend that are map-sized (> rules.big_share of the
+# screen) or map layers (moved with the map). Returns {canvases, bad: [..]}.
+RULES = """(()=>{const A=innerWidth*innerHeight,bad=[];for(const e of document.querySelectorAll('body *')){const c=getComputedStyle(e);
+const m=(c.maskImage&&c.maskImage!=='none')||(c.webkitMaskImage&&c.webkitMaskImage!=='none'),f=c.filter&&c.filter!=='none',b=c.mixBlendMode&&c.mixBlendMode!=='normal';
+if(!(m||f||b))continue;const r=e.getBoundingClientRect();if(r.width*r.height>A*__SHARE__||e.closest('#map,#lifew,#linesw,#labels,#soonw'))
+bad.push((e.id||e.tagName)+':'+(m?'mask ':'')+(f?'filter ':'')+(b?'blend':''))}
+return {canvases:document.querySelectorAll('canvas').length,bad}})()"""
 FRAMES = "window.__f=[];(function l(t){__f.push(t);requestAnimationFrame(l)})(0);"
 
 
@@ -158,17 +167,18 @@ def phase(b: Browser, run: Any, secs: float, long_ms: float) -> dict[str, Any]:
     st = json.loads(b.ev("JSON.stringify({f:__f.slice(),jobs:TF.frame?TF.frame.stats:{}})"))
     f = st["f"]
     dts = [y - x for x, y in zip(f, f[1:])]
-    jobs = {k: v for k, v in st["jobs"].items() if k != "fly"}   # fly = the camera move itself (intro / recenter)
+    # top-level jobs only ("map:<layer>", "life:<part>" are parts of the "map" job); fly = the old viewer's camera move
+    jobs = {k: v for k, v in st["jobs"].items() if k != "fly" and ":" not in k}
     js = sum(v["ms"] for v in jobs.values())
     slow = max(jobs.items(), key=lambda x: x[1]["max"], default=("-", {"max": 0}))
     return {"frames": len(dts), "p50_ms": round(pct(dts, 50), 1), "p95_ms": round(pct(dts, 95), 1),
             "long_frames": sum(d > long_ms for d in dts), "js_ms_per_frame": round(js / max(1, len(dts)), 2),
             "slowest_job": f"{slow[0]} {slow[1]['max']:.0f} ms", "job_max_ms": round(slow[1]["max"], 1),
-            "jobs": {k: [v["n"], round(v["ms"]), round(v["max"], 1)] for k, v in sorted(jobs.items(), key=lambda x: -x[1]["ms"])}}
+            "jobs": {k: [v["n"], round(v["ms"]), round(v["max"], 1)] for k, v in sorted(st["jobs"].items(), key=lambda x: -x[1]["ms"])}}
 
 
 # trackpad pinch flood (macOS: ctrl+wheel, small deltas, ~120 events/s): 1.3 s in, 0.3 s hold, 1.3 s out
-PINCH = """(async()=>{const el=tinyViewer.element,r=el.getBoundingClientRect(),x=r.width*0.5,y=r.height*0.45,w=t=>new Promise(q=>setTimeout(q,t));
+PINCH = """(async()=>{const el=tinyMap.el,r=el.getBoundingClientRect(),x=r.width*0.5,y=r.height*0.45,w=t=>new Promise(q=>setTimeout(q,t));
 for(const d of [-3,3]){const t0=performance.now();while(performance.now()-t0<1300){el.dispatchEvent(new WheelEvent('wheel',{deltaY:d,deltaMode:0,
 ctrlKey:true,clientX:x,clientY:y,bubbles:true,cancelable:true}));await w(8)}await w(300)}})()"""
 
@@ -196,10 +206,11 @@ def other_engines(Q: dict[str, Any], url: str, long_ms: float) -> tuple[dict[str
                 pg.on("console", lambda m: errs.append(m.text[:160]) if m.type == "error" else None)
                 pg.add_init_script(FRAMES)
                 pg.goto(url + e.get("q", ""))
-                pg.wait_for_function("window.tinyViewer && !document.getElementById('loader')", timeout=60000)
+                pg.wait_for_function(READY, timeout=60000)
                 pg.wait_for_timeout(int(Q["warm_s"] * 1000))
                 missing = pg.evaluate("['life','linesBtn','labelsBtn'].filter(i=>{const b=document.getElementById(i);return !b||b.hidden||!b.offsetWidth})")
-                r: dict[str, Any] = {"drawer": pg.evaluate("tinyViewer.drawer.getType()"), "missing_buttons": missing, "errors": errs}
+                rules = pg.evaluate(RULES.replace("__SHARE__", str(Q["rules"]["big_share"])))
+                r: dict[str, Any] = {"drawer": "webgl2", "missing_buttons": missing, "errors": errs, "rules": rules}
                 if e.get("budget"):
                     pg.evaluate("__f.length=0;for(const k in TF.frame.stats)delete TF.frame.stats[k];0")
                     pg.evaluate(PINCH); pg.wait_for_timeout(3300)
@@ -211,10 +222,11 @@ def other_engines(Q: dict[str, Any], url: str, long_ms: float) -> tuple[dict[str
                 else:
                     over = []
                 if missing: over.append("buttons")
+                if rules["canvases"] != Q["rules"]["canvases"] or rules["bad"]: over.append("rules")
                 if errs: over.append("errors")
                 fails += [f"{name}/{o}" for o in over]
                 out[name] = r
-                print(f"{name:8s} pinch   drawer {r['drawer']:6s} " + (f"p50 {r['p50_ms']:5.1f}  p95 {r['p95_ms']:5.1f}  long {r['long_frames']:3d}  fps {r['fps']:5.1f}  "
+                print(f"{name:8s} pinch   canvases {rules['canvases']} css {len(rules['bad'])} " + (f"p50 {r['p50_ms']:5.1f}  p95 {r['p95_ms']:5.1f}  long {r['long_frames']:3d}  fps {r['fps']:5.1f}  "
                       if "p50_ms" in r else "smoke only  ") + ("FAIL " + ",".join(over) if over else "ok"), flush=True)
                 if errs or missing:
                     print("  ", {"errors": errs, "missing_buttons": missing})
@@ -266,7 +278,7 @@ def main() -> int:
                 t0 = time.time()
                 while time.time() - t0 < 60:
                     b.pump(0.3)
-                    if b.ev("!!(window.tinyViewer && !document.getElementById('loader'))"):
+                    if b.ev(READY):
                         break
                 b.pump(Q["warm_s"])
                 if c.get("cpu", 1) != 1:
@@ -277,7 +289,11 @@ def main() -> int:
                        "deep": phase(b, lambda s: (b.ev(DEEP), b.pump(s)), 5, Q["long_ms"])}
                 errs = [e["params"]["exceptionDetails"].get("exception", {}).get("description", "")[:200]
                         for e in b.events if e["method"] == "Runtime.exceptionThrown"]
-                out[name] = {"case": c, **res, "errors": errs}
+                rules = b.ev(RULES.replace("__SHARE__", str(Q["rules"]["big_share"])))
+                out[name] = {"case": c, **res, "errors": errs, "rules": rules}
+                if rules["canvases"] != Q["rules"]["canvases"] or rules["bad"]:
+                    fails.append(f"{name}/rules")
+                    print(f"  rules: {rules['canvases']} canvases (want {Q['rules']['canvases']}), CSS effects on map layers: {rules['bad']}")
                 cb = {**bud, **c.get("budget", {})}
                 for ph, r in res.items():
                     over = [k for k in ("p95_ms", "long_frames", "js_ms_per_frame", "job_max_ms") if k in cb and r[k] > cb[k]]

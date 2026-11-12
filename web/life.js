@@ -735,7 +735,9 @@ window.TinyLife = (() => {
       const b = built, vw = map.vw / g.sCss, vh = map.vh / g.sCss, mx0 = map.cx - vw / 2, my0 = map.cy - vh / 2;
       const left = !b || mx0 < b.x0 && b.x0 > 0 || my0 < b.y0 && b.y0 > 0 || mx0 + vw > b.x1 && b.x1 < W || my0 + vh > b.y1 && b.y1 < H;
       const zoomed = b && Math.abs(Math.log(g.sCss / b.s)) > Math.log(1.25);
-      const due = !last || now - last >= gap - 4 || left || zoomed || (owed && steady);
+      // while the zoom moves: rebuilt at most zoomFps (the GPU scales the last build in between; the old viewer froze life)
+      if (!steady) gap = Math.max(gap, 1000 / (opts.zoomFps || 20));
+      const due = !last || now - last >= gap - 4 || (left || zoomed) && (steady || now - last >= gap - 4) || (owed && steady);
       if (!due) {   // nothing new: still one paint per frame while life runs. Firefox paces rAF to the paint cadence: painting
         // only at life's own rate (~30 fps) made every frame there ~33 ms (measured p95 31.7 vs 17.3 painting every frame)
         if (steadyPaint) { map.redraw(); return true; }

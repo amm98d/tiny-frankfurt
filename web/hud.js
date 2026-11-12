@@ -51,7 +51,7 @@
              long: dts.filter(d => d > LONG_MS).length, longAll, dpr: devicePixelRatio || 1,
              mp: +(cs.reduce((a, c) => a + c.width * c.height, 0) / 1e6).toFixed(2), canvases: cs.length,
              biggest: big ? `${big.width}x${big.height}` : "-", browser,
-             drawer: window.TFHUD_drawer || (v && v.drawer && v.drawer.getType ? v.drawer.getType() : "-"), page: window.TFHUD_page || (window.TF && TF.off ? `D · real viewer, off: ${[...TF.off].join(",") || "none"}` : document.title) };
+             drawer: window.TFHUD_drawer || (v && v.drawer && v.drawer.getType ? v.drawer.getType() : "-"), page: window.TFHUD_page || (window.TF && TF.off ? `${window.tinyMap ? "N · new 1-canvas viewer" : "D · old OSD viewer"}, off: ${[...TF.off].join(",") || "none"}` : document.title) };
   };
   el = document.createElement("div");
   el.style.cssText = "position:fixed;left:max(6px,env(safe-area-inset-left));top:max(6px,env(safe-area-inset-top));z-index:2147483647;" +
@@ -80,7 +80,8 @@
 ${verdict}`);
     badge.style.background = state === "run" ? "#2a5bd0" : state === "idle" || s.n < MIN_N ? "#666" : ok ? "#1f9d3a" : "#d0302a";
     txt.textContent = `${s.page}\np50 ${s.p50} · p95 ${s.p95} ms (${s.n} frames, ${s.secs} s)\n` +
-      `long >${LONG_MS}ms: ${s.long} (since reset ${s.longAll})\nDPR ${s.dpr} · canvas ${s.mp} MP (${s.canvases}, max ${s.biggest})\n${s.browser} · drawer ${s.drawer}`;
+      `long >${LONG_MS}ms: ${s.long} (since reset ${s.longAll})\nDPR ${s.dpr} · canvas ${s.mp} MP (${s.canvases}, max ${s.biggest})\n${s.browser} · drawer ${s.drawer}` +
+      (window.tinyMap ? `\nquality step ${tinyMap.quality} · backing ${tinyMap.bs}x · level ${tinyMap.stats.level} · tiles ${tinyMap.stats.tiles} (${tinyMap.stats.mb} MB)` : "");
   };
   const start = () => { document.body.append(el); show(); setInterval(show, 250); };
   if (document.body) start(); else addEventListener("DOMContentLoaded", start);

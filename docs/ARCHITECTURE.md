@@ -17,7 +17,7 @@
 05_stitch          place squares on global canvas, feather-blend overlaps,  → out/mosaic/{district}_{style}.tif
                    crop to largest fully covered rectangle
 06_tile            vips dzsave → DZI pyramid, WebP                         → out/tiles/{district}_{style}/
-07_serve           local server: web/ (OpenSeadragon) + tiles, 1 port/style → http://127.0.0.1:8001 …
+07_serve           local server: web/ (own WebGL2 viewer web/map.js, T29) + tiles, 1 port/style → http://127.0.0.1:8001 …
 08_deploy          tiles → R2, web → Pages (owner does first login)
 09_life            OSM roads/trams/paths/river → paths in mosaic px + occlusion mask → out/tiles/{district}_life/ (viewer animates it, #9)
 qa_style_variants  all style variants on one square, side by side           → out/qa/style_variants.html
