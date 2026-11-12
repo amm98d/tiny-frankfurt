@@ -579,8 +579,15 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         v.s = s; v.cx = cx; v.cy = cy; v.vw = vw; v.vh = vh;
         emit("change", v);
       }
-      let tick = !!anim || !sharp;
-      for (const L of layers) if (L.update && L.on !== false) { const t = performance.now(); if (L.update(now, R)) tick = true; FR.time("map:" + L.name, performance.now() - t); }
+      // layers say when they next need a frame (true = next frame, a time = then). Frames are only asked for when
+      // something will be drawn: Firefox paces frames badly when rAF callbacks run without painting (measured: p95
+      // 17 -> 31 ms just from idle ticking), so waits go through one timer, not empty frames.
+      let wake = sharp ? Infinity : lastMove + (QC.rest_ms ?? 200) + 1;
+      for (const L of layers) if (L.update && L.on !== false) {
+        const t = performance.now(), r = L.update(now, R);
+        if (r === true) wake = now; else if (r) wake = Math.min(wake, r);
+        FR.time("map:" + L.name, performance.now() - t);
+      }
       upload(now);
       if (moved || decoded.length || holes) schedule();
       if (dirty) {
@@ -603,8 +610,10 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         stats.draws++;
       }
       stats.level = lastLevel; stats.tiles = cache.size; stats.mb = Math.round(bytes / 1048576); stats.quality = qLevel; stats.bs = +bs.toFixed(2);
-      if (tick || anim || decoded.length || loading.size) request();
+      if (anim || decoded.length || wake <= now + 4) request();
+      else if (wake < Infinity) { clearTimeout(wakeT); wakeT = setTimeout(request, wake - now - 4); }
     }
+    let wakeT = 0;
 
     // ---- input (pointer events for mouse, pen and touch; wheel; Safari gesture*) ----------------------------------
     const pts = new Map();

@@ -1,4 +1,4 @@
-// #9 street life overlay: cars, trams, bikes, boats, people + river glints on a canvas above OpenSeadragon.
+// #9 street life: cars, trams, bikes, boats, people + river glints. #27: a GL layer of the map's one canvas (web/map.js).
 // Data: tiles/<district>_life/life.json (pipeline/09_life.py): paths in map (mosaic) pixels + occlusion / deck mask chunks.
 // #16 sharp pixel art: everything is drawn on an integer pixel grid (1 life px = S device px, S integer). #6 mobile perf:
 // the canvas itself is that grid (S x fewer px per side than a devicePixelRatio canvas, no second full-screen blit); the
@@ -75,7 +75,7 @@ window.TinyLife = (() => {
     S: [[".h.", "sss", "bsb", ".l.", ".w.", ".w."], [".h.", "sss", "bsb", "..l", ".w.", ".w."]],
   };
 
-  function init(data, viewer, opts) {
+  function init(data, map, opts) {
     const V = data.view, W = data.size[0], H = data.size[1];
     const A = [data.A[0][0], data.A[0][1], data.A[1][0], data.A[1][1]];
     const det = A[0] * A[3] - A[1] * A[2];
@@ -165,11 +165,10 @@ window.TinyLife = (() => {
       if (paths.glint.length) for (let i = 0; i < Math.min(V.caps[kind], Math.round(water * perKm)); i++) { const a = { rank: R() }; re(a, true); T[kind].push(a); }
       return re;
     }
-    const gl = V.glint, sh = V.shimmer || null;
-    const reGlint = spawner("glint", gl, data.river_cfg.glints_per_km);
+    const gl_ = V.glint, sh = V.shimmer || null;
+    const reGlint = spawner("glint", gl_, data.river_cfg.glints_per_km);
     const reShim = sh ? spawner("shimmer", sh, data.river_cfg.shimmer_per_km || 0) : null;
-    const glintCol = [css(hex(gl.colour)), css(hex(gl.colour2 || gl.colour))], shimCol = sh ? css(hex(sh.colour)) : "";
-    const wake = V.wake, wakeCol = wake ? [css(hex(wake.colour)), css(hex(wake.colour2 || wake.colour))] : null;
+    const wake = V.wake;
 
     // ---- #16 sprite models (metres; x along, front +; y to the left; z up) -> colour per face + point ----
     const box = (x0, x1, y0, y1, z0, z1, col) => ({ x0, x1, y0, y1, z0, z1, col });
@@ -280,240 +279,140 @@ window.TinyLife = (() => {
       }
       return { buf, w, h, ax: Math.floor(rows[0].length / 2) * m, ay: h };
     }
-    // #6 v2 sprite atlas: every sprite is a slot (sx, sy, w, h) in an atlas page (shelf packing). Page full -> a new page
-    // (up to ui.perf.life_atlas_pages, so zooming back and forth keeps its sprites), then all cleared and refilled
-    // (gen++ invalidates cached group sprites). Too big for a page -> own canvas.
-    const ATS = opts.atlas || 1024, ATP = opts.atlasPages || 4, AT = { cv: null, g: null, pages: 0, x: 0, y: 0, h: 0, gen: 0 };
-    function newPage() {
-      AT.cv = document.createElement("canvas"); AT.cv.width = AT.cv.height = ATS;
-      AT.g = AT.cv.getContext("2d"); AT.pages++; AT.x = AT.y = AT.h = 0;
+    // #27 (DECISIONS T29): life is a GL layer of the map (web/map.js). Sprites are pixel buffers (box models rendered per
+    // zoom step, hand-made grids) packed into ONE atlas texture array (shelf packing, pages = layers; all pages full ->
+    // cleared and refilled, gen++). Every visible agent = one instance (map px anchor, snapped to the integer life grid in
+    // the vertex shader); glints, wakes, shimmer = solid rect instances. Buildings / trees in front (occlusion mask
+    // chunks) and bridge decks (water layer only) are stencil bits; the soft map edge is in the fragment shader.
+    // While the zoom moves, sprites of the last zoom step are scaled by the GPU (like the old CSS scaling, but positions
+    // stay live); the new step's sprites are made once the zoom holds (time-sliced).
+    const gl = map.gl, RK = map.R;
+    const ATS = opts.atlas || 1024, ATP = opts.atlasPages || 4, AT = { t: null, page: 0, x: 0, y: 0, h: 0, gen: 0, cpu: [], dirty: [] };
+    function atlasTex() {
+      AT.t = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, AT.t);
+      gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA8, ATS, ATS, ATP);
+      for (const [p, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]])
+        gl.texParameteri(gl.TEXTURE_2D_ARRAY, p, v);
     }
-    newPage();
-    function resetAtlas() { AT.pages = 0; newPage(); AT.gen++; cache.clear(); }
-    function pack(s) {   // s = {buf, w, h, ax, ay} (pixels) or {cv, ax, ay} (canvas)
-      const w = s.w ?? s.cv.width, h = s.h ?? s.cv.height;
-      if (w + 1 > ATS || h + 1 > ATS) return { cv: s.cv || toCanvas(s.buf, w, h), sx: 0, sy: 0, w, h, ax: s.ax, ay: s.ay };
+    atlasTex();
+    const cache = new Map(), latest = new Map();   // key -> sprite; fallback key (any zoom) -> last sprite made
+    function resetAtlas() { AT.page = 0; AT.x = AT.y = AT.h = 0; AT.gen++; cache.clear(); latest.clear(); for (const c of AT.cpu) if (c) c.fill(0); }
+    function flush() {   // changed rows of each page -> texture (once per frame, before drawing)
+      AT.dirty.forEach((d, pg) => {
+        if (!d || d[3] <= d[1]) return;
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY, AT.t);
+        gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, d[1], pg, ATS, d[3] - d[1], 1, gl.RGBA, gl.UNSIGNED_BYTE, AT.cpu[pg].subarray(d[1] * ATS * 4, d[3] * ATS * 4));
+        d[1] = ATS; d[3] = 0;
+      });
+    }
+    function pack(s) {   // s = {buf, w, h, ax, ay} -> slot {page, sx, sy, w, h, ax, ay, kb}
+      const w = s.w, h = s.h;
+      if (w + 1 > ATS || h + 1 > ATS) return null;   // never at our sizes
       if (AT.x + w + 1 > ATS) { AT.x = 0; AT.y += AT.h + 1; AT.h = 0; }
-      if (AT.y + h + 1 > ATS) { if (AT.pages < ATP) newPage(); else resetAtlas(); }
-      if (s.buf) AT.g.putImageData(new ImageData(s.buf, w, h), AT.x, AT.y); else AT.g.drawImage(s.cv, AT.x, AT.y);
-      const r = { cv: AT.cv, sx: AT.x, sy: AT.y, w, h, ax: s.ax, ay: s.ay };
+      if (AT.y + h + 1 > ATS) { if (AT.page < ATP - 1) { AT.page++; AT.x = AT.y = AT.h = 0; } else resetAtlas(); }
+      // into the page's CPU copy; the changed rows go up once per frame (flush): many small uploads into a texture the
+      // GPU is still drawing from can stall it
+      const P = AT.cpu[AT.page] || (AT.cpu[AT.page] = new Uint8Array(ATS * ATS * 4)), src = s.buf;
+      for (let j = 0; j < h; j++) P.set(src.subarray(j * w * 4, (j + 1) * w * 4), ((AT.y + j) * ATS + AT.x) * 4);
+      const d = AT.dirty[AT.page] || (AT.dirty[AT.page] = [ATS, ATS, 0, 0]);
+      d[1] = Math.min(d[1], AT.y); d[3] = Math.max(d[3], AT.y + h);
+      const r = { page: AT.page, sx: AT.x, sy: AT.y, w, h, ax: s.ax, ay: s.ay, kb: k };
       AT.x += w + 1; AT.h = Math.max(AT.h, h);
       return r;
     }
-    // sprite cache (zoom step x variant x direction), filled lazily
-    const cache = new Map();
+    // sprite cache (zoom step x variant x direction). Missing + the zoom still moving (or this frame's build time used
+    // up) -> the last sprite of that variant / direction from another zoom step, scaled (made later, `owed`)
     const Q = v => Math.round(Math.log2(v) * 16);   // ~4 % zoom steps
-    function sprite(kind, v, dir, gL, gW) {
-      const qL = Q(k * gL), qW = Q(k * gW), key = `${kind}${v}|${dir}|${qL}|${qW}`;
+    let steady = true, buildT = 0, owed = false;
+    const BUILD_MS = opts.buildMs || 6;
+    function get(key, fb, make) {
       let s = cache.get(key);
-      if (!s) {
-        if (cache.size > SP.cache) resetAtlas();
-        s = pack(render(MODELS[kind][v], dir, 2 ** (qL / 16), 2 ** (qW / 16)));
-        cache.set(key, s);
-      }
+      if (s) return s;
+      const f = latest.get(fb);
+      if (f && (!steady || performance.now() - buildT > BUILD_MS)) { owed = true; return f; }
+      if (cache.size > SP.cache) resetAtlas();
+      const t0 = performance.now();
+      s = pack(make()); TF.frame.time("life:sprite", performance.now() - t0);
+      if (!s) return f || null;
+      cache.set(key, s); latest.set(fb, s);
       return s;
     }
-    function pixSprite(key, make) {
-      let s = cache.get(key);
-      if (!s) { if (cache.size > SP.cache) resetAtlas(); s = pack(make()); cache.set(key, s); }
-      return s;
+    function sprite(kind, v, dir, gL, gW) {
+      const qL = Q(k * gL), qW = Q(k * gW);
+      return get(`${kind}${v}|${dir}|${qL}|${qW}`, `${kind}${v}|${dir}`, () => render(MODELS[kind][v], dir, 2 ** (qL / 16), 2 ** (qW / 16)));
     }
 
-    // occlusion (buildings / trees in front) + bridge deck masks: 1-bit chunks, loaded on demand, cut with nearest scaling
+    // occlusion (buildings / trees in front) + bridge deck masks: 1-bit PNG chunks (alpha = cut), fetched once (low
+    // priority, kept as Blobs), textures per zoom level L (power of two <= 1, nearest copies made off the main thread)
     function Mask(info, prefix) {
-      const MC = info ? info.chunk : 1024, chunks = new Map();
-      if (info) for (const [cx, cy] of info.chunks) chunks.set(cx + "_" + cy, null);
-      // #18 h: a chunk is fetched once (low priority: map tiles first) and shown from that Blob (object URL); prefill
-      // makes its scaled copies from the same Blob (before: an <img> load + a second fetch of the same file)
-      function img(key) {
-        let c = chunks.get(key);
-        if (!c) {
-          const url = `${opts.base}/${prefix}_${key}.png${opts.q || ""}`;
-          c = new Image(); c.decoding = "async"; chunks.set(key, c);
-          c.ready = fetch(url, { priority: "low" }).then(r => { if (!r.ok) throw r.status; return r.blob(); })
-            .then(b => { c.blob = b; return url; }, () => url)   // no Blob (fetch failed): plain <img> load as before
-            .then(u => new Promise(r => { c.onload = c.onerror = r; c.src = c.blob ? URL.createObjectURL(c.blob) : u; }))
-            // perf (DECISIONS T28): + a decoded copy (off the main thread). Drawing the <img> after a zoom made Chrome decode
-            // the 1024 px chunk again inside the frame (~30-60 ms at the end of a zoom on a 2560 px screen)
-            .then(() => c.blob && window.createImageBitmap ? createImageBitmap(c.blob).then(b => { c.bmp = b; }, () => {}) : 0);
+      const MC = info ? info.chunk : 1024, chunks = new Map(), tex = new Map();   // key -> {blob|promise}; key|L -> {t, bytes, used}
+      if (info) for (const [cx, cy] of info.chunks) chunks.set(cx + "_" + cy, { cx, cy, blob: null, p: null });
+      let bytes = 0, use = 0;
+      const upq = [];
+      const budget = (opts.maskMb || 48) * 1048576 / 2;
+      function blob(c) {
+        if (!c.p) c.p = fetch(`${opts.base}/${prefix}_${c.cx}_${c.cy}.png${opts.q || ""}`, { priority: "low" })
+          .then(r => r.ok ? r.blob() : Promise.reject(r.status)).then(b => { c.blob = b; return b; }, e => { console.warn("life mask", e); c.p = null; });
+        return c.p;
+      }
+      const lvOf = kk => Math.max(1 / 64, Math.min(1, 2 ** Math.ceil(Math.log2(Math.max(kk, 1e-3)))));
+      function make(c, L) {
+        const key = `${c.cx}_${c.cy}|${L}`;
+        if (tex.has(key)) return;
+        const nw = Math.min(MC, W - c.cx * MC), nh = Math.min(MC, H - c.cy * MC), e = { t: null, bytes: 0, used: use, L };
+        tex.set(key, e);
+        blob(c).then(b => b && (L < 1 ? createImageBitmap(b, { resizeWidth: Math.max(1, Math.round(nw * L)), resizeHeight: Math.max(1, Math.round(nh * L)), resizeQuality: "pixelated" })
+          .catch(() => createImageBitmap(b)) : createImageBitmap(b))).then(bm => {
+          if (!bm || tex.get(key) !== e) return;
+          e.bm = bm; upq.push(e); map.redraw();   // uploaded in the frame, a few per frame (big uploads stall the GPU)
+        }).catch(() => tex.delete(key));
+      }
+      function uploads() {
+        let n = opts.maskUploads || 2;
+        while (upq.length && n-- > 0) {
+          const e = upq.shift(); if (!e.bm) continue;
+          const t0 = performance.now();
+          e.t = RK.texture(e.bm, gl.NEAREST); TF.frame.time("life:mask-upload", performance.now() - t0); e.bytes = e.bm.width * e.bm.height * 4; bytes += e.bytes; if (e.bm.close) e.bm.close(); e.bm = null;
         }
-        return c;
-      }
-      // the chunks of the current canvas rect (ox..ex, oy..ey): start their downloads
-      function load() { for (const key of keysIn()) img(key); }
-      function keysIn() {
-        const keys = [];
-        for (let cy = Math.max(0, Math.floor(oy / MC)); cy * MC < ey; cy++) for (let cx = Math.max(0, Math.floor(ox / MC)); cx * MC < ex; cx++) {
-          const key = cx + "_" + cy;
-          if (chunks.has(key)) keys.push(key);
-        }
-        return keys;
-      }
-      function chunk(cx, cy) {
-        const key = cx + "_" + cy;
-        if (!chunks.has(key)) return undefined;  // empty chunk
-        const c = img(key);
-        return c.complete && c.naturalWidth ? c : null;
-      }
-      // #6 mobile perf: scaling every 1024 px chunk down to life px each frame was the biggest cost at the default view.
-      // Chunks are now scaled once per zoom (k) into small canvases and drawn 1:1; while k changes (pinch) they are
-      // drawn scaled directly, as before.
-      let sk = -1, scaled = new Map(), kSeen = -1, kSame = 0;
-      // #6 v2: power-of-two copies of each chunk (1/2, 1/4, ...; made once each, nearest) are the source for the zoom's
-      // scaled copy: a new zoom (after a pinch) no longer scales every full 1024 px chunk again (that was ~170 ms at CPU 6x)
-      const levels = new Map();
-      // Levels <= 1/4 are made all at once from one full-size decode (1/4 -> 1/8 -> ... -> 1/64, each from the one above):
-      // a zoom step to another level costs no new 1024 px decode (that was ~600 ms at CPU 6x on the first pinch).
-      function level(src, L, key, img) {
-        const w = Math.max(1, Math.round(img.naturalWidth * L)), h = Math.max(1, Math.round(img.naturalHeight * L));
-        const c = bake(w, h, g => { g.imageSmoothingEnabled = false; g.drawImage(src, 0, 0, w, h); });
-        levels.set(key + "|" + L, c);
-        return c;
-      }
-      function base(key, img) {
-        const L = Math.max(1 / 64, Math.min(1, 2 ** Math.ceil(Math.log2(Math.max(k, 1e-3)))));
-        if (L >= 1) return [img.bmp || img, 1];
-        let c = levels.get(key + "|" + L);
-        if (!c && L <= 0.25) { let src = img.bmp || img; for (let l = 0.25; l >= 1 / 64; l /= 2) src = levels.get(key + "|" + l) || level(src, l, key, img); c = levels.get(key + "|" + L); }
-        if (!c) c = level(img.bmp || img, L, key, img);
-        return [c, L];
-      }
-      // #18 h: copies made ahead for another zoom (the intro glide's end) wait here until the view reaches that zoom
-      const ahead = new Map(), near = (a, b) => Math.abs(a / b - 1) < 1e-6;   // (float noise: zoom vs 1 / bounds width)
-      const reK = () => { sk = k; scaled = new Map(); for (const [f, m] of ahead) if (near(f, k)) scaled = m; ahead.clear(); };
-      function small(key, img) {
-        if (sk !== k) reK();
-        let c = scaled.get(key);
-        if (!c) {
-          const [src] = base(key, img);
-          c = bake(Math.max(1, Math.round(img.naturalWidth * k)), Math.max(1, Math.round(img.naturalHeight * k)), g => {
-            g.imageSmoothingEnabled = false; g.drawImage(src, 0, 0, img.naturalWidth * k, img.naturalHeight * k); });
-          scaled.set(key, c);
-        }
-        return c;
-      }
-      function paint(g, steady) {
-        for (let cy = Math.max(0, Math.floor(oy / MC)); cy * MC < ey; cy++) for (let cx = Math.max(0, Math.floor(ox / MC)); cx * MC < ex; cx++) {
-          const img = chunk(cx, cy);
-          if (!img) continue;
-          if (steady) g.drawImage(small(cx + "_" + cy, img), Math.round((cx * MC - ox) * k), Math.round((cy * MC - oy) * k));
-          else g.drawImage(base(cx + "_" + cy, img)[0], (cx * MC - ox) * k, (cy * MC - oy) * k, img.naturalWidth * k, img.naturalHeight * k);
-        }
-      }
-      // #6 v2: the whole cut (chunks + extra, e.g. the edge fade) is drawn once into its own canvas when the view holds
-      // for a few frames (key = view + loaded chunks); then every frame = one destination-out drawImage
-      let cKey = "", cSame = 0, cc = null, ccKey = "";
-      function cut(bb, extra, extraKey = "") {
-        if (k === kSeen) kSame++; else { kSeen = k; kSame = 0; }
-        const steady = kSame >= 2 || zoomHeld;   // same zoom for a few frames (or a zoom just ended, T28): use (and fill) the scaled chunk cache
-        let ready = 0;
-        for (let cy = Math.max(0, Math.floor(oy / MC)); cy * MC < ey; cy++) for (let cx = Math.max(0, Math.floor(ox / MC)); cx * MC < ex; cx++) if (chunk(cx, cy)) ready++;
-        const key = `${ox}|${oy}|${k}|${off.width}|${off.height}|${ready}|${extraKey}`;
-        if (key === cKey) cSame++; else { cKey = key; cSame = 0; }
-        const bx = Math.max(0, Math.floor(bb[0])), by = Math.max(0, Math.floor(bb[1]));
-        const bw = Math.min(off.width, Math.ceil(bb[2])) - bx, bh = Math.min(off.height, Math.ceil(bb[3])) - by;
-        if (bw <= 0 || bh <= 0) return;   // nothing drawn: nothing to cut
-        oc.globalCompositeOperation = "destination-out";
-        if (cSame >= 2 && steady) {
-          if (ccKey !== key) {   // T28: an ImageBitmap (no extra full-size canvas per mask, see TF.bake)
-            if (cc && cc.close) cc.close();
-            cc = bake(off.width, off.height, g => {
-              g.imageSmoothingEnabled = false; g.globalCompositeOperation = "source-over";
-              paint(g, true);
-              if (extra) extra(g);   // source-over union of the cuts = the same result as cutting them one by one
-            });
-            ccKey = key;
+        if (upq.length) map.redraw();
+          if (bytes > budget) for (const [k2, x] of [...tex].sort((a, b) => a[1].used - b[1].used)) {
+            if (bytes <= budget) break;
+            if (x.used >= use - 1 || !x.t) continue;
+            gl.deleteTexture(x.t); bytes -= x.bytes; tex.delete(k2);
           }
-          oc.drawImage(cc, bx, by, bw, bh, bx, by, bw, bh);   // only where something was drawn
-        } else { oc.save(); oc.beginPath(); oc.rect(bx, by, bw, bh); oc.clip(); paint(oc, steady); if (extra) extra(oc); oc.restore(); }
-        oc.globalCompositeOperation = "source-over";
       }
-      // #18 g: before life shows, the chunks of the view are fetched + decoded (img.decode, off the main thread) and their
-      // scaled copies for this zoom (level L + the zoom's own size) made with createImageBitmap (also off the main thread).
-      // Before, the first frames decoded + scaled every 1024 px chunk on the main thread (~120 ms desktop, ~800 ms A34).
-      // Browsers without resize options: the copies are made later as before (one chunk per idle slice here, see prep).
-      // #18 h: kNext = the zoom the view is about to reach (intro glide end): its level + scaled copies are made too, so
-      // the glide and its end need no main-thread scaling either
-      async function prefill(yieldFn, kNext = 0) {
-        const lvOf = f => Math.max(1 / 64, Math.min(1, 2 ** Math.ceil(Math.log2(Math.max(f, 1e-3)))));
-        const kk = k, ks = kNext && kNext !== kk ? [kk, kNext] : [kk];
-        if (ks.length > 1) ahead.set(kNext, new Map());
-        // from the Blob: decode + resize run off the main thread (from an <img> Chrome does it inline)
-        const bmp = (blob, im, f) => createImageBitmap(blob, { resizeWidth: Math.max(1, Math.round(im.naturalWidth * f)),
-          resizeHeight: Math.max(1, Math.round(im.naturalHeight * f)), resizeQuality: "pixelated" });
-        const later = [];
-        await Promise.all(keysIn().map(async key => {
-          const im = img(key);
-          await im.ready;
-          if (!im.naturalWidth) return;
-          try {
-            const blob = im.blob || await (await fetch(im.src)).blob();
-            await Promise.all(ks.flatMap(f => {
-              const L = lvOf(f);
-              return [L < 1 && !levels.has(key + "|" + L) ? bmp(blob, im, L).then(lv => { if (!levels.has(key + "|" + L)) levels.set(key + "|" + L, lv); }) : null,
-                bmp(blob, im, f).then(sm => {
-                  if (near(k, f)) { if (sk !== k) reK(); scaled.set(key, sm); }
-                  else if (ahead.has(f)) ahead.get(f).set(key, sm);
-                })];
-            }));
-          } catch (e) { later.push([key, im]); }   // no createImageBitmap resize: made below, one chunk per slice
-        }));
-        for (const [key, im] of later) { if (k === kk) small(key, im); await yieldFn(); }
+      // chunks over the map rect [x0, y0, x1, y1] for life px per map px kk -> [{t, box}] (other levels while loading)
+      function visible(x0, y0, x1, y1, kk) {
+        const out = [], L = lvOf(kk);
+        use++; uploads();
+        for (let cy = Math.max(0, Math.floor(y0 / MC)); cy * MC < y1; cy++) for (let cx = Math.max(0, Math.floor(x0 / MC)); cx * MC < x1; cx++) {
+          const c = chunks.get(cx + "_" + cy);
+          if (!c) continue;
+          let e = tex.get(`${cx}_${cy}|${L}`);
+          const any = () => { for (let l = 1; l >= 1 / 64; l /= 2) { const x = tex.get(`${cx}_${cy}|${l}`); if (x && x.t) return x; } return null; };
+          if (!e && (steady || !any())) make(c, L);
+          e = tex.get(`${cx}_${cy}|${L}`);
+          if (!e || !e.t) e = any();
+          if (!e || !e.t) continue;
+          e.used = use;
+          out.push({ t: e.t, box: [cx * MC, cy * MC, Math.min(MC, W - cx * MC), Math.min(MC, H - cy * MC)] });
+        }
+        return out;
       }
-      return { chunk, cut, prefill, load, MC, any: chunks.size > 0, get state() { return cKey + (ccKey === cKey ? "|c" : "|d"); } };
+      function restore() { tex.clear(); bytes = 0; upq.length = 0; }
+      return { visible, restore, any: chunks.size > 0, ready: (x0, y0, x1, y1, kk) => visible(x0, y0, x1, y1, kk).length };
     }
     const occl = Mask(data.mask, "mask"), decks = Mask(data.decks, "deck");
+    map.onRestore(() => { atlasTex(); AT.cpu.forEach((c, pg) => { AT.dirty[pg] = [0, 0, 0, 0]; }); resetAtlas(); occl.restore(); decks.restore(); built = null; map.redraw(); });
 
-    // ---- canvas ----
-    // #6 mobile perf: one small canvas = the life grid (was: an offscreen grid canvas + a full devicePixelRatio canvas,
-    // 1082x2402 on a 412 px phone, blitted every frame, plus a CSS mask on it = a full-screen mask pass per frame). The
-    // soft map edge (halo) is now cut into the canvas itself (destination-out ramps), so the layer needs no CSS mask.
-    const wrap = document.createElement("div");
-    wrap.id = "lifew";
-    wrap.style.cssText = "position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:2;opacity:0";
-    const mk = () => {
-      const c = document.createElement("canvas");
-      c.style.cssText = "position:absolute;left:0;top:0;transform-origin:0 0;image-rendering:pixelated;image-rendering:crisp-edges";
-      wrap.appendChild(c);
-      return c;
-    };
-    const wcv = mk(), cv = mk();   // #6 v2: water layer under the street layer
-    document.body.appendChild(wrap);
-    const wc = wcv.getContext("2d"), ctx = cv.getContext("2d");
-    let off = cv, oc = ctx;   // the layer being drawn (both have the same size + place)
-    const clearAll = () => { wc.clearRect(0, 0, wcv.width, wcv.height); ctx.clearRect(0, 0, cv.width, cv.height); full = true; drawnOnce = false; };
-    let cssKey = "";
+    // ---- instances ----
+    const wat = RK.makeBatch(), street = RK.makeBatch();
+    let batch = wat, FILL = [0, 0, 0, 255];
+    const rgb = h => hex(h);
+    const fillOf = (c, a = 1) => { FILL = [c[0], c[1], c[2], Math.max(1, Math.round(255 * a))]; };
+    let k = 1, S = 1, ox = 0, oy = 0, ex = W, ey = H;   // life px per map px, device px per life px, culled map rect
     const halo = opts.halo || 0;
-    // edge fade like the map's CSS mask: alpha x ramp(0 -> 1 over halo life px) on all 4 map edges (x pass, then y pass)
-    // drawn on g with the caller's composite op (destination-out on the life canvas, or source-over into the cached cut)
-    function edgeFade(g, L, T0, R, B, h) {
-      if (!(h > 0)) return;
-      const band = (x0, y0, x1, y1, w, ht) => {
-        const gr = g.createLinearGradient(x0, y0, x1, y1);
-        gr.addColorStop(0, "rgba(0,0,0,1)"); gr.addColorStop(1, "rgba(0,0,0,0)");
-        g.fillStyle = gr; g.fillRect(Math.min(x0, x1), Math.min(y0, y1), w, ht);
-      };
-      const cwid = off.width, chgt = off.height;
-      if (L + h > 0 && L < cwid) band(L, 0, L + h, 0, h, chgt);
-      if (R - h < cwid && R > 0) band(R, 0, R - h, 0, h, chgt);
-      if (T0 + h > 0 && T0 < chgt) band(0, T0, 0, T0 + h, cwid, h);
-      if (B - h < chgt && B > 0) band(0, B, 0, B - h, cwid, h);
-      // #6 v2: nothing outside the map rect (sprites at a path end could stick out past the edge as dark specks)
-      g.fillStyle = "#000";
-      if (L > 0) g.fillRect(0, 0, Math.ceil(L), chgt);
-      if (R < cwid) g.fillRect(Math.floor(R), 0, cwid, chgt);
-      if (T0 > 0) g.fillRect(0, 0, cwid, Math.ceil(T0));
-      if (B < chgt) g.fillRect(0, Math.floor(B), cwid, chgt);
-    }
-    // #6 phones: frame cap for the whole loop (ui.perf.life_fps_phone; 0 = none)
-    const fpsCap = opts.fps || 0;
-    // #6 v2: idle view -> draw again once the fastest visible kind may have moved redrawPx life px (>= fpsMin, <= every frame)
-    const redrawPx = opts.redrawPx || 0, fpsMin = opts.fpsMin || 15;
-    let drawGap = 0, lastView = "";
-    const viewKey = () => { const b = viewer.viewport.getBoundsNoRotate(true); return `${b.x}|${b.y}|${b.width}|${innerWidth}|${innerHeight}`; };
-    let sPrev = 0, zoomHidden = false, zoomingNow = false, scaledView = false, drawnOnce = false, zoomHeld = false;
-    let preK = 0, preDone = false, preT = -1e9;   // mask prefill for the zoom a gesture ended at
-    let on = false, last = 0, simT = 0, k = 1, ox = 0, oy = 0, ex = 0, ey = 0;
     // current game gain per kind: [length, width/height]; G = 1 is true size
     const GN = Object.fromEntries(KINDS.map(kd => [kd, [1, 1]]));
     function setGain(sCss) {
@@ -524,14 +423,14 @@ window.TinyLife = (() => {
       }
       return G;
     }
-
     function frac(kind, s) {
       const a = V.min_scale[kind], b = V.full_scale[kind];
       return s < a ? 0 : Math.min(1, (s - a) / Math.max(b - a, 1e-6) * 0.85 + 0.15);
     }
     const fade = (p, d) => Math.max(0, Math.min(1, d / V.fade_m, (p.len - d) / V.fade_m));
 
-    const shown = { walk: true, crowd: true, bike: true }, owed = { walk: 0, crowd: 0, bike: 0 };
+    const shown = { walk: true, crowd: true, bike: true }, owedT = { walk: 0, crowd: 0, bike: 0 };
+    let simT = 0;
     function step(dt) {
       simT += dt;
       for (const kind of ["car", "tram", "boat"]) {
@@ -555,22 +454,16 @@ window.TinyLife = (() => {
         }
       }
       for (const kind of ["walk", "crowd", "bike"]) {
-        if (!shown[kind]) { owed[kind] += dt; continue; }   // #6 v2: hidden kind (e.g. walkers at the default view): catch up later
-        const t = dt + owed[kind];
-        owed[kind] = 0;
+        if (!shown[kind]) { owedT[kind] += dt; continue; }   // #6 v2: hidden kind (e.g. walkers at the default view): catch up later
+        const t = dt + owedT[kind];
+        owedT[kind] = 0;
         for (const a of T[kind]) {
           a.d += a.v0 * t;
           if (a.d >= a.p.len || a.d < 0) a.d = ((a.d % a.p.len) + a.p.len) % a.p.len;
         }
       }
-      for (const a of T.glint) {
-        a.age += dt; a.d += a.v0 * dt;
-        if (a.age >= a.life || a.d >= a.p.len) reGlint(a, false);
-      }
-      for (const a of T.shimmer) {
-        a.age += dt; a.d += a.v0 * dt;
-        if (a.age >= a.life || a.d >= a.p.len) reShim(a, false);
-      }
+      for (const a of T.glint) { a.age += dt; a.d += a.v0 * dt; if (a.age >= a.life || a.d >= a.p.len) reGlint(a, false); }
+      for (const a of T.shimmer) { a.age += dt; a.d += a.v0 * dt; if (a.age >= a.life || a.d >= a.p.len) reShim(a, false); }
     }
 
     // point at distance d along path p -> PX, PY (map px), PI (segment)
@@ -581,50 +474,11 @@ window.TinyLife = (() => {
       const t = (d - p.cum[i]) / Math.max(p.cum[i + 1] - p.cum[i], 1e-6);
       PX = p.xs[i] + (p.xs[i + 1] - p.xs[i]) * t; PY = p.ys[i] + (p.ys[i + 1] - p.ys[i]) * t;
     }
-    function headXY(a) { at(a.p, a.d, a.si); a.si = PI; }   // -> PX, PY (no array per call)
-    // #6 v2: box of everything drawn this frame (life px): clear / cut only there; BATCH: rects go into one path (1 fill)
-    const BB = [1e9, 1e9, -1e9, -1e9], PREV = [0, 0, 0, 0];
-    let BATCH = false;
-    function grow(x, y, w, h) { if (x < BB[0]) BB[0] = x; if (y < BB[1]) BB[1] = y; if (x + w > BB[2]) BB[2] = x + w; if (y + h > BB[3]) BB[3] = y + h; }
-    function rect(x, y, w, h) { grow(x, y, w, h); if (BATCH) oc.rect(x, y, w, h); else oc.fillRect(x, y, w, h); }
-    // sprite at map px (x, y), integer life px, scaled by integer m
-    function blit(s, x, y) {
-      const X = Math.round((x - ox) * k) - s.ax, Y = Math.round((y - oy) * k) - s.ay;
-      if (X >= off.width || Y >= off.height || X + s.w <= 0 || Y + s.h <= 0) return;
-      if (REC) { record(s, X, Y); return; }
-      oc.drawImage(s.cv, s.sx, s.sy, s.w, s.h, X, Y, s.w, s.h);
-      grow(X, Y, s.w, s.h);
-      stats.blits++;
-    }
-    // ---- #6 v2 street layer: record the blits, compare with each agent's last ones, redraw only the dirty tiles ----
-    const TS = 8;   // tile size (life px)
-    let REC = false, CUR = null, CJ = 0, full = true, fullKey = "", frameNo = 0, tw = 0, th = 0, tiles = new Uint8Array(0);
-    let RN = 0, prevA = [], curA = [];
-    const RS = [], RX = [], RY = [];
-    function dirty(s, X, Y) {
-      const i0 = Math.max(0, Math.floor(X / TS)), i1 = Math.min(tw - 1, Math.floor((X + s.w - 1) / TS));
-      const j0 = Math.max(0, Math.floor(Y / TS)), j1 = Math.min(th - 1, Math.floor((Y + s.h - 1) / TS));
-      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) tiles[j * tw + i] = 1;
-    }
-    function hits(s, X, Y) {
-      const i0 = Math.max(0, Math.floor(X / TS)), i1 = Math.min(tw - 1, Math.floor((X + s.w - 1) / TS));
-      const j0 = Math.max(0, Math.floor(Y / TS)), j1 = Math.min(th - 1, Math.floor((Y + s.h - 1) / TS));
-      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (tiles[j * tw + i]) return true;
-      return false;
-    }
-    function record(s, X, Y) {
-      RS[RN] = s; RX[RN] = X; RY[RN] = Y; RN++;
-      const a = CUR, j = 3 * CJ++, pb = a.pb || (a.pb = []), pn = 3 * (a.pn || 0);
-      if (!full && (j >= pn || pb[j] !== s || pb[j + 1] !== X || pb[j + 2] !== Y)) {
-        if (j < pn) dirty(pb[j], pb[j + 1], pb[j + 2]);
-        stats.changed++;
-        dirty(s, X, Y);
-      }
-      pb[j] = s; pb[j + 1] = X; pb[j + 2] = Y;
-    }
-    function forget(a, from) {   // old blits of a that are gone this frame -> dirty
-      if (!full) for (let j = 3 * from; j < 3 * (a.pn || 0); j += 3) dirty(a.pb[j], a.pb[j + 1], a.pb[j + 2]);
-    }
+    function headXY(a) { at(a.p, a.d, a.si); a.si = PI; }
+    // solid rect in life px (map origin = life px 0)
+    function rect(x, y, w, h) { batch.push(0, 0, x, y, w, h, 0, 0, 0, k, FILL); }
+    // sprite at map px (x, y): anchor snapped to the life grid in the shader
+    function blit(s, x, y) { if (s) batch.push(x, y, -s.ax, -s.ay, s.w, s.h, s.sx, s.sy, s.page, s.kb, null); }
 
     // stamps of the path behind the head (glints, wakes): map px centres -> life px. px = stamp spacing (life px)
     const SX = new Float32Array(4096), SY = new Float32Array(4096);
@@ -636,8 +490,8 @@ window.TinyLife = (() => {
         if (d < 0) break;
         while (i > 0 && d < p.cum[i]) i--;
         const t = (d - p.cum[i]) / Math.max(p.cum[i + 1] - p.cum[i], 1e-6);
-        SX[n] = ((p.xs[i] + (p.xs[i + 1] - p.xs[i]) * t) - ox) * k;
-        SY[n] = ((p.ys[i] + (p.ys[i + 1] - p.ys[i]) * t) - oy) * k;
+        SX[n] = (p.xs[i] + (p.xs[i + 1] - p.xs[i]) * t) * k;
+        SY[n] = (p.ys[i] + (p.ys[i + 1] - p.ys[i]) * t) * k;
         n++;
       }
       return n;
@@ -665,6 +519,7 @@ window.TinyLife = (() => {
       for (let j = 1; j < n; j++) line(SX[j - 1], SY[j - 1], SX[j], SY[j], w);
     }
     // solid V wake + stern foam behind a boat (near half colour, far half colour2); 4 straight pieces per arm
+    const wakeRGB = wake ? [rgb(wake.colour), rgb(wake.colour2 || wake.colour)] : null;
     function drawWake(a) {
       const g = GN.boat, p = a.p, L0 = a.bt.len_m * g[0], Lw = wake.len_m * g[0], N = 4;
       const n = trace(a, L0, L0 + Lw, Lw / N * pxmMax * k), i = a.si;
@@ -672,11 +527,11 @@ window.TinyLife = (() => {
       const nx = p.nx[i], ny = p.ny[i], half = a.bt.boxes[0][2] * g[1] / 2;
       const px = Math.max(1, Math.round(wake.line_m * g[1] * k * p.perp[i])), fw = Math.max(1, Math.round(1.2 * half * p.perp[i] * k));
       const X = SX.slice(0, n), Y = SY.slice(0, n), sg = Lw / (n - 1);
-      oc.fillStyle = wakeCol[0];
+      fillOf(wakeRGB[0]);
       const fx = X[0] + (X[1] - X[0]) * Math.min(1, wake.foam_m / sg), fy = Y[0] + (Y[1] - Y[0]) * Math.min(1, wake.foam_m / sg);
       line(X[0], Y[0], fx, fy, fw);
       for (let j = 1; j < n; j++) {
-        oc.fillStyle = wakeCol[j <= (n - 1) / 2 ? 0 : 1];
+        fillOf(wakeRGB[j <= (n - 1) / 2 ? 0 : 1]);
         const o0 = (half * 0.7 + (j - 1) * sg * wake.spread) * k, o1 = (half * 0.7 + j * sg * wake.spread) * k;
         line(X[j - 1] + nx * o0, Y[j - 1] + ny * o0, X[j] + nx * o1, Y[j] + ny * o1, px);
         line(X[j - 1] - nx * o0, Y[j - 1] - ny * o0, X[j] - nx * o1, Y[j] - ny * o1, px);
@@ -685,8 +540,6 @@ window.TinyLife = (() => {
 
     // people + bikes: hand-made grids, integer scale m (life px per grid px) from the game gain
     const pm = () => Math.max(1, Math.round(k * GN.walk[1]));
-    // perf (DECISIONS T28): a person's pixels (grid) are kept too, so a crowd's group sprite is put together in memory
-    // (no small canvas per group + drawImage from the atlas, which made the GPU send pixels back: ~10 ms per zoom end)
     const raw = new Map();
     function personGrid(c, still, m) {
       const fr = still ? 0 : (Math.floor(simT * 4 + c.ph) & 1), key = `p${c.skin}${c.shirt}${c.legs}${still ? 2 : fr}${m}`;
@@ -696,23 +549,20 @@ window.TinyLife = (() => {
         r = grid((still ? PERSON.still : PERSON.walk)[fr], { h: c.skin, s: c.shirt, l: c.legs, d: PP.shadow }, false, m);
         raw.set(key, r);
       }
-      return [key, r];
+      return [key, r, `p${c.skin}${c.shirt}${c.legs}${still ? 2 : fr}`];
     }
-    function personSprite(c, still, m) {
-      const [key, r] = personGrid(c, still, m);
-      return pixSprite(key, () => r);
-    }
+    function personSprite(c, still, m) { const [key, r, fb] = personGrid(c, still, m); return get(key, fb, () => r); }
     // zoomed out: a crowd baked into one sprite per heading / zoom step (members standing; saves ~1 draw per person)
     function groupSprite(a, dir, m, s) {
       const key = `${dir}|${m}|${Q(k * s)}`;
-      if (a.gk === key && a.gg === AT.gen) return a.gs;
+      if (a.gg === AT.gen && (a.gk === key || (!steady && a.gs))) { if (a.gk !== key) owed = true; return a.gs; }
       const ph = dir * 2 * Math.PI / ND, c = Math.cos(ph), sn = Math.sin(ph), f = s * k;
       const tx = A[0] * c + A[1] * sn, ty = A[2] * c + A[3] * sn, nx = A[0] * -sn + A[1] * c, ny = A[2] * -sn + A[3] * c;
       const pts = a.m.map(q => [Math.round((tx * q.da + nx * q.dn) * f), Math.round((ty * q.da + ny * q.dn) * f), personGrid(q, true, m)[1]]).sort((u, v) => u[1] - v[1]);
       let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
       for (const [x, y, sp] of pts) { x0 = Math.min(x0, x - sp.ax); y0 = Math.min(y0, y - sp.ay); x1 = Math.max(x1, x - sp.ax + sp.w); y1 = Math.max(y1, y - sp.ay + sp.h); }
       const w = x1 - x0, h = y1 - y0, buf = new Uint8ClampedArray(w * h * 4);
-      for (const [x, y, sp] of pts) {   // later members over earlier ones (opaque px only, like drawImage of these sprites)
+      for (const [x, y, sp] of pts) {   // later members over earlier ones (opaque px only)
         const bx = x - sp.ax - x0, by = y - sp.ay - y0, sb = sp.buf;
         for (let j = 0; j < sp.h; j++) for (let i = 0; i < sp.w; i++) {
           const q = 4 * (j * sp.w + i);
@@ -721,6 +571,7 @@ window.TinyLife = (() => {
           buf[o] = sb[q]; buf[o + 1] = sb[q + 1]; buf[o + 2] = sb[q + 2]; buf[o + 3] = sb[q + 3];
         }
       }
+      if (cache.size > SP.cache) resetAtlas();
       a.gs = pack({ buf, w, h, ax: -x0, ay: -y0 }); a.gk = key; a.gg = AT.gen;
       return a.gs;
     }
@@ -745,213 +596,79 @@ window.TinyLife = (() => {
         at(a.p, a.d - a.bt.len_m * gL / 2, a.si);
         blit(sprite("boat", ti, dirOf(a.p.hd[PI]), gL, gW), PX, PY);
       },
-      walk(a) {
-        headXY(a);
-        blit(personSprite(a, false, pm()), PX, PY);
-      },
+      walk(a) { headXY(a); blit(personSprite(a, false, pm()), PX, PY); },
       crowd(a) {
         headXY(a);
         const x = PX, y = PY, p = a.p, i = a.si, s = GN.crowd[1], m = pm(), still = a.v0 === 0;
-        if (stats.S > 1 && k < 1) { blit(groupSprite(a, dirOf(p.hd[i]), m, s), x, y); return; }  // zoomed out: whole group = 1 cached sprite
+        if (S > 1 && k < 1) { blit(groupSprite(a, dirOf(p.hd[i]), m, s), x, y); return; }  // zoomed out: whole group = 1 cached sprite
         for (const c of a.m) blit(personSprite(c, still, m), x + (p.tx[i] * c.da + p.nx[i] * c.dn) * s, y + (p.ty[i] * c.da + p.ny[i] * c.dn) * s);
       },
       bike(a) {
         headXY(a);
         const x = PX, y = PY, p = a.p, i = a.si, tx = p.tx[i], ty = p.ty[i];
         const d = Math.abs(tx) >= Math.abs(ty) ? (tx >= 0 ? "E" : "W") : (ty < 0 ? "N" : "S");
-        const fr = Math.floor(simT * 5 + a.ph) & 1, m = pm();
-        const s = pixSprite(`b${d}${a.skin}${a.shirt}${a.legs}${a.bike}${fr}${m}`, () =>
-          grid(BIKE[d === "W" ? "E" : d][fr], { h: a.skin, s: a.shirt, l: a.legs, b: a.bike, w: PP.wheel }, d === "W", m));
-        blit(s, x, y);
+        const fr = Math.floor(simT * 5 + a.ph) & 1, m = pm(), b = `b${d}${a.skin}${a.shirt}${a.legs}${a.bike}${fr}`;
+        blit(get(b + m, b, () => grid(BIKE[d === "W" ? "E" : d][fr], { h: a.skin, s: a.shirt, l: a.legs, b: a.bike, w: PP.wheel }, d === "W", m)), x, y);
       },
     };
 
-    const stats = { ms: 0, drawn: 0, frames: 0, gain: 1, scale: 0, S: 1, blits: 0, fps: 0 };
+    const stats = { ms: 0, drawn: 0, frames: 0, gain: 1, scale: 0, S: 1, fps: 0, kinds: null };
     // fastest agent per kind (m/s; cars: + the speed wobble in step()) for the redraw rate
     const VMAX = Object.fromEntries(KINDS.map(kd => [kd, T[kd].reduce((m, a) => Math.max(m, Math.abs(a.v0 || 0)), 0) * (kd === "car" ? 1.1 : 1)]));
-    const VS = [];   // visible agents this frame (reused)
-    // #6 v2 frame loop: the canvases follow the map on every frame (CSS move only, while the canvas still covers the view);
-    // sprites are drawn again only when due (adaptive rate, phone cap, zoomed-out cap) or when the canvas must re-anchor
-    function frame(now) {
-      TF.frame.request(frame, "life");   // one shared frame loop (DECISIONS T28)
-      const vk = viewKey(), moved = vk !== lastView;
-      lastView = vk;
-      // zoom changing this frame? (once per frame: layout() may run twice in a frame)
-      const sNow = cssScale();
-      zoomingNow = sPrev > 0 && Math.abs(sNow / sPrev - 1) > 1e-4;
-      sPrev = sNow;
-      let due = !last || (scaledView && !zoomingNow);   // the zoom holds again after a CSS-scaled stretch: draw now
-      zoomHeld = (scaledView || zoomHidden) && !zoomingNow;   // ... at a zoom that stays: masks go straight to their cached copies
-      // perf (DECISIONS T28): the zoom just ended. The occlusion / deck mask copies for the new zoom are made off the main
-      // thread first (createImageBitmap, like the intro's prefill); the CSS-scaled picture stays up meanwhile (a few
-      // frames, max life_prefill_wait_ms). Before, the first sharp frame scaled every 1024 px mask chunk inline (~30 ms).
-      if (zoomHeld && sNow > 0) {
-        const kn = kFor(sNow);
-        if (kn !== k) {
-          if (preK !== kn) {
-            preK = kn; preDone = false; preT = now;
-            const y = () => new Promise(r => setTimeout(r));
-            Promise.all([occl.prefill(y, kn), decks.prefill(y, kn)]).then(() => { if (preK === kn) preDone = true; }, () => { preDone = true; });
-          }
-          if (!preDone && now - preT < (opts.prefillWait ?? 150)) return;
-        }
-      }
-      if (!due) {
-        let gap = redrawPx > 0 ? drawGap : 0;
-        if (fpsCap) gap = Math.max(gap, 1000 / fpsCap);
-        if (V.fps_zoomed_out && stats.scale < 0.5) gap = Math.max(gap, 1000 / V.fps_zoomed_out);   // whole-map view: slow motion
-        due = now - last >= gap - 4;
-      }
-      if (!due && (!moved || layout() !== 3)) return;   // nothing due, or the view moved and the canvas still covers it
-      const dt = Math.min(0.25, last ? (now - last) / 1000 : 0);
-      last = now;
+    const glintRGB = [rgb(gl_.colour), rgb(gl_.colour2 || gl_.colour)], shimRGB = sh ? rgb(sh.colour) : null;
+    const VS = [];
+    // the life grid for the current view: S device (backing) px per life px (integer), k life px per map px
+    function grid0() {
+      const sCss = map.s, bs = map.bs, sDev = sCss * bs;
+      const SS = sCss < (V.grid_css_below ?? 0) ? Math.max(1, Math.round(bs)) : Math.max(1, Math.round(sDev));
+      return { sCss, SS, kk: sDev / SS, sDev };
+    }
+    // build every instance for the current state (water + street), culled to the view + half a view each side
+    let built = null;
+    function build() {
       const t0 = performance.now();
-      step(dt);
-      draw();
-      stats.frames++;
-      stats.ms += (performance.now() - t0 - stats.ms) * (stats.frames < 20 ? 0.3 : 0.05);
-      if (opts.slowLog) { const ms = performance.now() - t0; if (ms > 30) (stats.slow = stats.slow || []).push(Math.round(ms)); }
-      if (opts.debug || opts.stats) {
-        ctx.fillStyle = "rgba(0,0,0,.6)"; ctx.fillRect(0, cv.height - 30, 310, 15);
-        ctx.fillStyle = "#fff"; ctx.font = "10px monospace";
-        ctx.fillText(`life ${stats.ms.toFixed(2)} ms/frame, ${stats.drawn} drawn, G ${stats.gain.toFixed(2)}, S ${stats.S}`, 4, cv.height - 19);
-      }
-    }
-    // view -> life grid + canvas place. 0 = nothing to draw (cleared), 1 = hidden (zooming), 2 = placed (the canvas still
-    // covers the view: content stays valid), 3 = (re)anchored: grid origin (ox, oy) / zoom / size changed -> draw all.
-    // #6 v2: phones get a margin around the screen (ui.perf.life_margin_phone_px), so short pans only move the canvas.
-    let sC = 0, dprC = 1;
-    function kFor(sCss) {   // life px per map px at this CSS scale (same rule as layout())
-      const dpr = window.devicePixelRatio || 1, sDev = sCss * dpr;
-      return sDev / (sCss < (V.grid_css_below ?? 0) ? Math.max(1, Math.round(dpr)) : Math.max(1, Math.round(sDev)));
-    }
-    function cssScale() {   // CSS px per map px (0 = no map)
-      const ti = viewer.world.getItemAt(0);
-      if (!ti) return 0;
-      const b = viewer.viewport.getBoundsNoRotate(true), r = ti.getBounds(true);
-      return (r.width / W) * viewer.viewport.getContainerSize().x / b.width;
-    }
-    function layout() {
-      const ti = viewer.world.getItemAt(0);
-      if (!ti) { clearAll(); return 0; }
-      const b = viewer.viewport.getBoundsNoRotate(true), r = ti.getBounds(true);
-      const vc = viewer.viewport.getContainerSize();
-      const sCss = sC = (r.width / W) * vc.x / b.width;
-      // #16: life grid = S device px, S integer (#6: the canvas is that grid, scaled x S by the browser)
-      const dpr = dprC = window.devicePixelRatio || 1, cw = wrap.clientWidth, ch = wrap.clientHeight, sDev = sCss * dpr;
-      stats.scale = sCss;
-      // #6 phones (ui.perf.life_hide_zooming_phone): while the zoom changes (pinch, double tap, glide) life hides instead of
-      // re-rendering every sprite + mask for each zoom step; it is back on the first frame the zoom holds still
-      const zooming = opts.hideZoom && zoomingNow;
-      if (zooming !== zoomHidden) { zoomHidden = zooming; wrap.style.visibility = zooming ? "hidden" : ""; }
-      if (zooming) { full = true; return 1; }
-      // perf (DECISIONS T28), other screens: while the zoom changes, the last drawn canvases are scaled with the map by CSS
-      // (like lines.js) instead of rendering every sprite + mask again for each ~4 % zoom step (frames up to ~90 ms on a
-      // desktop, ~290 ms at CPU 4x). Drawn again (sharp, same look) on the first frame the zoom holds.
-      if (zoomingNow && drawnOnce) {
-        const b = viewer.viewport.getBoundsNoRotate(true), r = ti.getBounds(true);
-        const mx0 = (b.x - r.x) * W / r.width, my0 = (b.y - r.y) * W / r.width, f = (sCss / k) / (stats.S / dpr);
-        const t = `translate(${(ox - mx0) * sCss}px,${(oy - my0) * sCss}px) scale(${f})`;
-        for (const c of [wcv, cv]) c.style.transform = t;
-        cssKey = ""; scaledView = true;
-        return 1;
-      }
-      scaledView = false;
-      if (sCss < Math.min(...Object.values(V.min_scale))) { clearAll(); return 0; }
-      // zoomed out (below life.view.grid_css_below screen px per map px) the grid is CSS px (S = dpr): 4x fewer px on Retina
-      const S = sCss < (V.grid_css_below ?? 0) ? Math.max(1, Math.round(dpr)) : Math.max(1, Math.round(sDev));
-      const kk = sDev / S;   // life px per map px
-      const mx0 = (b.x - r.x) * W / r.width, my0 = (b.y - r.y) * W / r.width;
-      const mx1 = mx0 + vc.x / sCss, my1 = my0 + vc.y / sCss;
-      const vx0 = Math.max(0, mx0), vy0 = Math.max(0, my0), vx1 = Math.min(W, mx1), vy1 = Math.min(H, my1);
-      if (vx1 <= vx0 || vy1 <= vy0) { clearAll(); return 0; }
-      // canvas = screen / S + margin + 4 px slack (resized only when S or the screen changes)
-      const mg = Math.round((opts.margin || 0) * dpr / S);
-      const gw = Math.ceil(cw * dpr / S) + 4 + 2 * mg, gh = Math.ceil(ch * dpr / S) + 4 + 2 * mg;
-      let st = 2;
-      if (kk !== k || S !== stats.S || cv.width !== gw || cv.height !== gh || vx0 < ox || vy0 < oy || (vx1 - ox) * k > gw || (vy1 - oy) * k > gh) {
-        st = 3;
-        k = kk; stats.S = S;
-        ox = Math.max(0, Math.floor(mx0 - mg / k)); oy = Math.max(0, Math.floor(my0 - mg / k));
-        ex = Math.min(W, Math.ceil(ox + gw / k)); ey = Math.min(H, Math.ceil(oy + gh / k));
-      }
-      if (cv.width !== gw || cv.height !== gh) {
-        for (const c of [wcv, cv]) { c.width = gw; c.height = gh; }
-        cssKey = ""; PREV[2] = PREV[0] - 1;
-        tw = Math.ceil(gw / TS); th = Math.ceil(gh / TS); tiles = new Uint8Array(tw * th);
-      }
-      // place it: grid origin = map px (ox, oy) at a whole device px; CSS size = canvas x S device px (nearest, crisp)
-      const dx = Math.round((ox - mx0) * sDev), dy = Math.round((oy - my0) * sDev), key = `${gw}|${gh}|${S}|${dx}|${dy}|${dpr}`;
-      if (key !== cssKey) {
-        cssKey = key;
-        for (const c of [wcv, cv]) {
-          c.style.width = gw * S / dpr + "px"; c.style.height = gh * S / dpr + "px";
-          c.style.transform = `translate(${dx / dpr}px,${dy / dpr}px)`;
-        }
-      }
-      return st;
-    }
-    function draw() {
-      if (layout() < 2) return;
-      drawnOnce = true;
-      const sCss = sC, dpr = dprC, S = stats.S;
-      stats.gain = setGain(sCss);
-      for (const g of [wc, ctx]) {
-        g.setTransform(1, 0, 0, 1, 0, 0);
-        g.globalCompositeOperation = "source-over";
-        g.globalAlpha = 1;
-        g.imageSmoothingEnabled = false;
-      }
-      // water layer: cleared (last frame's box) and drawn again every frame
-      off = wcv; oc = wc;
-      if (PREV[2] > PREV[0]) oc.clearRect(PREV[0] - 1, PREV[1] - 1, PREV[2] - PREV[0] + 2, PREV[3] - PREV[1] + 2);
-      BB[0] = BB[1] = 1e9; BB[2] = BB[3] = -1e9;
+      const g = grid0(), sCss = g.sCss;
+      k = g.kk; S = g.SS; buildT = t0; owed = false;
+      stats.scale = sCss; stats.S = S; stats.gain = setGain(sCss);
+      const vw = map.vw / sCss, vh = map.vh / sCss, mx0 = map.cx - vw / 2, my0 = map.cy - vh / 2;
+      ox = Math.max(0, mx0 - vw / 2); oy = Math.max(0, my0 - vh / 2); ex = Math.min(W, mx0 + vw * 1.5); ey = Math.min(H, my0 + vh * 1.5);
+      const dens = (map.qstep && map.qstep.life_density) || 1;
       const M = 260 * GN.boat[0] + (wake ? wake.len_m * 4 : 0);  // map px margin (long boats + wakes)
       const inView = (x, y, m) => x > ox - m && x < ex + m && y > oy - m && y < ey + m;
-      const fr = {}; for (const kd of KINDS) fr[kd] = V.min_scale[kd] === undefined || SKIP.has(kd) ? 0 : frac(kd, sCss);
+      const fr = {}; for (const kd of KINDS) fr[kd] = V.min_scale[kd] === undefined || SKIP.has(kd) ? 0 : frac(kd, sCss) * dens;
       let vmax = 0;
       for (const kd of KINDS) if (fr[kd] > 0) vmax = Math.max(vmax, VMAX[kd]);
-      for (const kd in shown) {
-        const was = shown[kd];
-        shown[kd] = fr[kd] > 0;
-        if (shown[kd] && !was) step(0);   // apply the owed time before drawing them
-      }
-      stats.fps = Math.min(60, Math.max(fpsMin, vmax * pxmMax * k / Math.max(redrawPx, 1e-6)));
-      drawGap = 1000 / stats.fps;
-      stats.blits = 0; stats.atlas = [AT.gen, AT.pages, AT.y, cache.size];
-
-      // water: shimmer bands (faint tint), glints (solid 2-tone blink), wakes, boats; then cut out bridge decks
+      for (const kd in shown) { const was = shown[kd]; shown[kd] = fr[kd] > 0; if (shown[kd] && !was) step(0); }
+      const redrawPx = opts.redrawPx || 0;
+      stats.fps = Math.min(60, Math.max(opts.fpsMin || 15, vmax * pxmMax * k / Math.max(redrawPx, 1e-6)));
+      // water: shimmer bands (faint tint), glints (solid 2-tone blink), wakes, boats
+      wat.clear(); street.clear(); batch = wat;
       if (sh && fr.shimmer > 0) {
-        const g = GN.shimmer;
-        oc.fillStyle = shimCol;
+        const gg = GN.shimmer;
         for (const a of T.shimmer) {
           if (a.rank >= fr.shimmer) continue;
           headXY(a);
-          if (!inView(PX, PY, a.L * pxmMax * g[0])) continue;
+          if (!inView(PX, PY, a.L * pxmMax * gg[0])) continue;
           const e = Math.sin(Math.PI * a.age / a.life);
-          oc.globalAlpha = sh.alpha * e * e * fade(a.p, a.d);
-          mark(a, a.L * g[0], Math.max(1, Math.round(sh.wid_m * a.p.perp[a.si] * k * g[1])));
+          fillOf(shimRGB, sh.alpha * e * e * fade(a.p, a.d));
+          mark(a, a.L * gg[0], Math.max(1, Math.round(sh.wid_m * a.p.perp[a.si] * k * gg[1])));
         }
-        oc.globalAlpha = 1;
       }
       if (fr.glint > 0) {
-        const g = GN.glint, show = gl.show || [0.5, 0.2];
-        for (const core of [false, true]) {  // one pass per colour (no fillStyle switch per glint)
-          oc.fillStyle = glintCol[core ? 0 : 1];
-          oc.beginPath(); BATCH = true;   // #6 v2: all glints of a colour = one fill (was ~1 fillRect per piece)
+        const gg = GN.glint, show = gl_.show || [0.5, 0.2];
+        for (const core of [false, true]) {
+          fillOf(glintRGB[core ? 0 : 1]);
           for (const a of T.glint) {
             if (a.rank >= fr.glint) continue;
             const e = Math.sin(Math.PI * a.age / a.life) * fade(a.p, a.d);
             if (e <= show[1] || (e > show[0]) !== core) continue;
             headXY(a);
-            if (!inView(PX, PY, a.L * pxmMax * g[0])) continue;
-            mark(a, a.L * g[0], Math.max(1, Math.round(gl.wid_m * a.p.perp[a.si] * k * g[1])));
+            if (!inView(PX, PY, a.L * pxmMax * gg[0])) continue;
+            mark(a, a.L * gg[0], Math.max(1, Math.round(gl_.wid_m * a.p.perp[a.si] * k * gg[1])));
           }
-          BATCH = false; oc.fill();
         }
       }
-      const vs = VS;
-      vs.length = 0;
+      const vs = VS; vs.length = 0;
       const collect = kind => {   // paths whose box is off screen are skipped whole
         if (!(fr[kind] > 0)) return;
         const f = fr[kind], m = kind === "boat" ? M : 40 * GN[kind][0];
@@ -961,195 +678,143 @@ window.TinyLife = (() => {
           for (const a of p.agents) {
             if (a.rank >= f) continue;
             headXY(a);
-            if (inView(PX, PY, m)) { a.y = PY; a.kq = Math.round((PY - oy) * k); a.kind = kind; vs.push(a); }
+            if (inView(PX, PY, m)) { a.y = PY; a.kq = Math.round(PY * k); a.kind = kind; vs.push(a); }
           }
         }
       };
-      // back to front by whole life px row, ties by a fixed id: the order only changes when a row changes (dirty tiles)
+      // back to front by whole life px row, ties by a fixed id
       const byY = (p, q) => p.kq - q.kq || p.id - q.id;
-      collect("boat");
-      vs.sort(byY);
+      collect("boat"); vs.sort(byY);
       for (const a of vs) if (fade(a.p, a.d) > 0.35) { if (wake) drawWake(a); drawers.boat(a); }
       let drawn = vs.length;
-      if (vs.length || fr.glint > 0) decks.cut(BB);   // water box only
-      // buildings / trees in front hide life; + the soft map edge (one cached cut while the view holds)
-      const hl = halo * dpr / S, fadeCut = g => edgeFade(g, -ox * k, -oy * k, (W - ox) * k, (H - oy) * k, hl);
-      occl.cut(BB, fadeCut, hl);
-      PREV[0] = BB[0]; PREV[1] = BB[1]; PREV[2] = BB[2]; PREV[3] = BB[3];
-
-      // street layer: trams, cars, bikes, people, groups, back to front (no alpha: pop in/out at path ends)
-      off = cv; oc = ctx;
-      vs.length = 0;
+      // street: trams, cars, bikes, people, groups, back to front (no alpha: pop in/out at path ends)
+      batch = street; vs.length = 0;
       collect("tram"); collect("car"); collect("bike"); collect("walk"); collect("crowd");
       vs.sort(byY);
       stats.drawn = drawn + vs.length;
-      if (opts.stats || opts.debug) { const n = stats.kinds = { boat: drawn }; for (const a of vs) n[a.kind] = (n[a.kind] || 0) + 1; }
-      const fk = `${ox}|${oy}|${k}|${cv.width}|${cv.height}|${occl.state}`;
-      if (fk !== fullKey || opts.debug || opts.stats || SKIP.size) { full = true; fullKey = fk; }
-      let gen;
-      do {   // record the blits (atlas refilled meanwhile: records point at old slots -> record again, full redraw)
-        gen = AT.gen; RN = 0; frameNo++; curA.length = 0; REC = true; stats.changed = 0;
-        if (!full) tiles.fill(0);
-        for (const a of vs) {
-          const ppl = a.kind === "walk" || a.kind === "crowd" || a.kind === "bike";
-          const f = fade(a.p, a.d), tail = ppl ? 1 : fade(a.p, Math.max(0, a.d - a.len * GN[a.kind][0]));
-          if (!(Math.min(f, tail) > 0.5)) continue;
-          CUR = a; CJ = 0;
-          drawers[a.kind](a);
-          if (CJ) {
-            forget(a, CJ);
-            if (!full && a.kq !== a.pkq) for (let i = RN - CJ; i < RN; i++) dirty(RS[i], RX[i], RY[i]);   // moved in the order
-            a.pn = CJ; a.pf = frameNo; a.pkq = a.kq; curA.push(a);
-          }
-        }
-        REC = false;
-        if (gen !== AT.gen) full = true;
-      } while (gen !== AT.gen);
-      for (const a of prevA) if (a.pf !== frameNo) { forget(a, 0); a.pn = 0; }   // gone since last frame
-      [prevA, curA] = [curA, prevA];
+      if (opts.stats) { const n = stats.kinds = { boat: drawn }; for (const a of vs) n[a.kind] = (n[a.kind] || 0) + 1; }
+      const gen = AT.gen;
+      for (const a of vs) {
+        const ppl = a.kind === "walk" || a.kind === "crowd" || a.kind === "bike";
+        const f = fade(a.p, a.d), tail = ppl ? 1 : fade(a.p, Math.max(0, a.d - a.len * GN[a.kind][0]));
+        if (Math.min(f, tail) > 0.5) drawers[a.kind](a);
+      }
       vs.length = 0;
-      let n = 0;
-      if (!full) for (let i = 0; i < tiles.length; i++) n += tiles[i];
-      if (!full && n > 0.5 * tiles.length) full = true;   // most of it changed: a plain full redraw is cheaper
-      if (full) {
-        ctx.clearRect(0, 0, cv.width, cv.height);
-        BB[0] = BB[1] = 1e9; BB[2] = BB[3] = -1e9;
-        for (let i = 0; i < RN; i++) { const s = RS[i]; ctx.drawImage(s.cv, s.sx, s.sy, s.w, s.h, RX[i], RY[i], s.w, s.h); grow(RX[i], RY[i], s.w, s.h); }
-        stats.blits += RN;
-        occl.cut(BB, fadeCut, hl);
-        full = false;
-      } else if (n) {   // clip to the dirty tiles (row runs), clear them, draw what touches them, cut again there
-        ctx.save(); ctx.beginPath();
-        let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
-        for (let j = 0; j < th; j++) for (let i = 0; i < tw; i++) {
-          if (!tiles[j * tw + i]) continue;
-          let e = i;
-          while (e + 1 < tw && tiles[j * tw + e + 1]) e++;
-          ctx.rect(i * TS, j * TS, (e - i + 1) * TS, TS);
-          x0 = Math.min(x0, i * TS); x1 = Math.max(x1, (e + 1) * TS); y0 = Math.min(y0, j * TS); y1 = Math.max(y1, (j + 1) * TS);
-          i = e;
-        }
-        ctx.clip();
-        ctx.clearRect(x0, y0, x1 - x0, y1 - y0);
-        for (let i = 0; i < RN; i++) {
-          const s = RS[i];
-          if (hits(s, RX[i], RY[i])) { ctx.drawImage(s.cv, s.sx, s.sy, s.w, s.h, RX[i], RY[i], s.w, s.h); stats.blits++; }
-        }
-        BB[0] = x0; BB[1] = y0; BB[2] = x1; BB[3] = y1;
-        occl.cut(BB, fadeCut, hl);
-        ctx.restore();
-      }
-      stats.tiles = n;
-      if (opts.debug) {  // ?life=debug: path lines on top (alignment check)
-        ctx.setTransform(k, 0, 0, k, -ox * k, -oy * k);
-        ctx.globalAlpha = 0.25;
-        for (let cy = Math.floor(oy / occl.MC); cy * occl.MC < ey; cy++) for (let cx = Math.floor(ox / occl.MC); cx * occl.MC < ex; cx++) {
-          const img = occl.chunk(cx, cy);
-          if (img) ctx.drawImage(img, cx * occl.MC, cy * occl.MC);
-        }
-        ctx.globalAlpha = 1;
-        ctx.lineWidth = 1 / k;
-        for (const [kind, col] of [["car", "#ff0"], ["tram", "#f0f"], ["bike", "#0f0"], ["walk", "#0ff"], ["crowd", "#f80"], ["boat", "#00f"]]) {
-          ctx.strokeStyle = col;
-          ctx.beginPath();
-          for (const p of paths[kind]) { ctx.moveTo(p.xs[0], p.ys[0]); for (let i = 1; i < p.n; i++) ctx.lineTo(p.xs[i], p.ys[i]); }
-          ctx.stroke();
-        }
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-      }
+      if (gen !== AT.gen && !build.again) { build.again = true; build(); build.again = false; return; }   // atlas refilled meanwhile: once more
+      built = { s: sCss, x0: ox, y0: oy, x1: ex, y1: ey, kb: k };
+      stats.frames++;
+      stats.ms += (performance.now() - t0 - stats.ms) * (stats.frames < 20 ? 0.3 : 0.05);
     }
 
-    // #18 g: life fades in / out (ui.perf.life_fade_ms) instead of popping. Opacity is set back to "" (no extra layer)
-    // once the fade is over.
-    const fadeMs = opts.fadeMs ?? 300;
-    let fadeT = 0;
-    function set(v) {
-      on = v;
-      TF.frame.cancel(frame); clearTimeout(fadeT);
-      last = 0; drawnOnce = false; scaledView = false;
-      warm(Infinity);
-      if (on) {
-        TF.frame.request(frame, "life");
-        requestAnimationFrame(() => requestAnimationFrame(() => {   // after the first frame is drawn
-          if (!on) return;
-          wrap.style.transition = fadeMs ? `opacity ${fadeMs}ms ease-out` : ""; wrap.style.opacity = "1";
-          fadeT = setTimeout(() => { if (on) wrap.style.transition = ""; }, fadeMs + 50);
-        }));
-      } else {
-        wrap.style.transition = fadeMs ? `opacity ${fadeMs}ms ease-in` : ""; wrap.style.opacity = "0";
-        fadeT = setTimeout(() => { if (!on) clearAll(); }, fadeMs);
+    // ---- frame (map layer) ----
+    const steadyPaint = opts.paintEveryFrame ?? true;
+    const fpsCap = opts.fps || 0, fadeMs = opts.fadeMs ?? 300;
+    const MINS = Math.min(...Object.values(V.min_scale));
+    let on = false, alpha = 0, fadeFrom = 0, fadeAt = 0, last = 0, kPrev = 0, kAt = 0;
+    function update(now) {
+      if (!on && alpha <= 0) return false;
+      if (fadeAt) {   // #18 g: fade in / out
+        const u = fadeMs ? Math.min(1, (now - fadeAt) / fadeMs) : 1;
+        alpha = on ? fadeFrom + (1 - fadeFrom) * u : fadeFrom * (1 - u);
+        if (u >= 1) fadeAt = 0;
+        map.redraw();
+        if (!on && alpha <= 0) { wat.clear(); street.clear(); return false; }
+        if (!on) return true;
       }
+      const g = grid0();
+      // steady = the zoom has held for steady_ms: only then sprites / mask copies of a new zoom step are made (during a
+      // gesture the last step's sprites are scaled by the GPU; each atlas upload can stall the GPU, esp. Firefox)
+      if (Math.abs(g.kk / (kPrev || g.kk) - 1) > 1e-6 || map.animating) kAt = now;
+      kPrev = g.kk; steady = now - kAt >= (opts.steadyMs ?? 150);
+      if (g.sCss < MINS) { if (wat.n || street.n) { wat.clear(); street.clear(); map.redraw(); } built = null; return false; }
+      // due: the fastest visible sprite may have moved redraw_px life px (>= fps_min), phone / quality / zoomed-out caps
+      let gap = 1000 / (stats.fps || 60);
+      if (fpsCap) gap = Math.max(gap, 1000 / fpsCap);
+      const qf = map.qstep && map.qstep.life_fps; if (qf) gap = Math.max(gap, 1000 / qf);
+      if (V.fps_zoomed_out && g.sCss < 0.5) gap = Math.max(gap, 1000 / V.fps_zoomed_out);
+      const b = built, vw = map.vw / g.sCss, vh = map.vh / g.sCss, mx0 = map.cx - vw / 2, my0 = map.cy - vh / 2;
+      const left = !b || mx0 < b.x0 && b.x0 > 0 || my0 < b.y0 && b.y0 > 0 || mx0 + vw > b.x1 && b.x1 < W || my0 + vh > b.y1 && b.y1 < H;
+      const zoomed = b && Math.abs(Math.log(g.sCss / b.s)) > Math.log(1.25);
+      const due = !last || now - last >= gap - 4 || left || zoomed || (owed && steady);
+      if (!due) {   // nothing new: still one paint per frame while life runs. Firefox paces rAF to the paint cadence: painting
+        // only at life's own rate (~30 fps) made every frame there ~33 ms (measured p95 31.7 vs 17.3 painting every frame)
+        if (steadyPaint) { map.redraw(); return true; }
+        return fadeAt ? true : last + gap - 4;
+      }
+      const dt = Math.min(0.25, last ? (now - last) / 1000 : 0);
+      last = now;
+      step(dt); build();
+      map.redraw();
+      return owed || fadeAt || steadyPaint ? true : now + gap - 4;
+    }
+    function draw(R2) {
+      if (alpha <= 0 || (!wat.n && !street.n)) return;
+      flush();
+      const v = R2.view, g = grid0();
+      const u = [Math.round(-v.mx0 * v.sDev), Math.round(-v.my0 * v.sDev), g.SS, g.kk];
+      const x0 = v.mx0, y0 = v.my0, x1 = v.mx0 + v.vw / v.s, y1 = v.my0 + v.vh / v.s;
+      if (wat.n) {
+        R2.stencilMask(occl.visible(x0, y0, x1, y1, g.kk), 1, u);
+        R2.stencilMask(decks.visible(x0, y0, x1, y1, g.kk), 2, u);
+        R2.stencilTest(3); R2.sprites(wat, AT.t, u, { fade: true, alpha });
+      }
+      if (street.n) {
+        if (!wat.n) R2.stencilMask(occl.visible(x0, y0, x1, y1, g.kk), 1, u);
+        R2.stencilTest(1); R2.sprites(street, AT.t, u, { fade: true, alpha });
+      }
+      R2.stencilTest(0);
+    }
+    map.add({ z: 20, name: "life", update, draw });
+
+    function set(v) {
+      if (on === v) return;
+      on = v; fadeFrom = alpha; fadeAt = performance.now(); last = 0;
+      if (on) warm(Infinity);
+      map.redraw();
     }
     // fixed warm-up so the first view is already "in motion" and the same every load (#18 g: done in slices by prep())
-    // 30 s of simulated time in 40 steps (was 300 x 0.1 s: ~2 s of CPU on an A34-like phone; queues still form)
     let warmed = 0;
     function warm(budget) {
       const t0 = performance.now();
       while (warmed < 40 && performance.now() - t0 < budget) { step(0.75); warmed++; }
       return warmed >= 40;
     }
-    // #18 g: all setup before the first frame, in idle slices of ui.perf.life_slice_ms (the map stays smooth meanwhile):
-    // warm-up steps; then (once the view holds: intro glide over, at most stillMs) the zoom-dependent part: mask chunks of
-    // the view fetched + decoded + scaled off the main thread, and the sprites of this zoom step pre-rendered into the atlas
-    // #18 h: prep starts at page load, in parallel with the map tiles (before: after the sharp view, ~2 s later). Mask
-    // downloads start as soon as the map has its first view; the zoom-dependent part is made for the first view AND for
-    // nextZoom (the intro glide's end = home zoom), so life can show at the handoff and glide in without main-thread work.
-    function scaleAt(z) {   // viewport zoom -> [k, screen px per map px], the same numbers layout() gets at that zoom
-      const ti = viewer.world.getItemAt(0), r = ti.getBounds(true), dpr = window.devicePixelRatio || 1;
-      const sCss = (r.width / W) * viewer.viewport.getContainerSize().x * z, sDev = sCss * dpr;
-      const S = sCss < (V.grid_css_below ?? 0) ? Math.max(1, Math.round(dpr)) : Math.max(1, Math.round(sDev));
-      return [sDev / S, sCss];
-    }
-    async function prep(slice = 6, stillMs = 3000, nextZoom = 0) {
-      // yield between slices: a normal task (rendering + input run in between; "background" priority starved on a busy
-      // phone: the warm-up took ~6 s at CPU 6x while tiles loaded)
+    // #18 g: setup before the first frame, in slices of ui.perf.life_slice_ms (the map stays smooth meanwhile): warm-up
+    // steps; then (once the view holds: intro glide over, at most stillMs) the masks of the view and the sprites of this
+    // zoom step
+    async function prep(slice = 6, stillMs = 3000) {
       const idle = () => new Promise(r => setTimeout(r, 0));
-      const mark = n => { try { performance.mark("life_" + n); } catch (e) { /* old browsers */ } };
-      mark("prep");
-      const view = (async () => {
-        while (!viewer.world.getItemAt(0)) await new Promise(r => setTimeout(r, 50));
-        if (layout() >= 2) { occl.load(); decks.load(); }
-      })();
       while (!warm(slice)) await idle();
-      mark("warm");
-      await view;
-      const vp = viewer.viewport, t0 = performance.now();
-      const still = () => Math.abs(vp.getZoom(true) / vp.getZoom(false) - 1) < 1e-3 && vp.getCenter(true).distanceTo(vp.getCenter(false)) < 1e-4;
-      while (!still() && performance.now() - t0 < stillMs) await idle();
-      mark("still");
-      if (layout() < 2) return;   // nothing in view (or zooming): the first frames do it as before
-      const nx = nextZoom ? scaleAt(nextZoom) : null, kNext = nx && Math.abs(nx[0] / k - 1) > 1e-9 ? nx[0] : 0;
-      await Promise.all([occl.prefill(idle, kNext), decks.prefill(idle, kNext)]);
-      mark("masks");
-      const k0 = k, views = kNext ? [[k0, sC], nx] : [[k0, sC]], jobs = [];
-      for (const [kk, s] of views) for (const kind of ["car", "tram", "boat"]) if (frac(kind, s) > 0)
-        for (let v = 0; v < MODELS[kind].length; v++) for (let d = 0; d < ND; d++) jobs.push([kk, s, kind, v, d]);
+      const t0 = performance.now();
+      while (map.animating && performance.now() - t0 < stillMs) await idle();
+      const g = grid0(); k = g.kk; S = g.SS; setGain(g.sCss);
+      const vw = map.vw / g.sCss, vh = map.vh / g.sCss;
+      occl.visible(map.cx - vw / 2, map.cy - vh / 2, map.cx + vw / 2, map.cy + vh / 2, k);
+      decks.visible(map.cx - vw / 2, map.cy - vh / 2, map.cx + vw / 2, map.cy + vh / 2, k);
       let t = performance.now();
-      for (const [kk, s, kind, v, d] of jobs) {
-        k = kk; setGain(s);
-        sprite(kind, v, d, GN[kind][0], GN[kind][1]);
-        if (performance.now() - t > slice) { k = k0; setGain(sC); await idle(); t = performance.now(); }
-      }
-      k = k0; setGain(sC);
-      mark("sprites");
+      for (const kind of ["car", "tram", "boat"]) if (frac(kind, g.sCss) > 0)
+        for (let v = 0; v < MODELS[kind].length; v++) for (let d = 0; d < ND; d++) {
+          steady = true; buildT = performance.now();
+          sprite(kind, v, d, GN[kind][0], GN[kind][1]);
+          if (performance.now() - t > slice) { await idle(); t = performance.now(); }
+        }
     }
-    // headless perf check (?life=stats): time n full draws of the current view
+    // headless perf check (?life=stats): time n simulation steps + instance builds of the current view
     let SKIP = new Set();
     function bench(n = 60, skip = []) {
       SKIP = new Set(skip); warm(Infinity);
       const t0 = performance.now();
-      for (let i = 0; i < n; i++) { step(1 / 60); draw(); }
+      for (let i = 0; i < n; i++) { step(1 / 60); build(); }
       SKIP = new Set();
+      map.redraw();
       return (performance.now() - t0) / n;
     }
     const counts = Object.fromEntries(KINDS.map(kd => [kd, T[kd].length]));
-    // debugging: agents whose head is within r map px of (x, y)
-    function probe(x, y, r = 40) {
+    function probe(x, y, r = 40) {   // debugging: agents whose head is within r map px of (x, y)
       const out = [];
       for (const kd of KINDS) for (const a of T[kd]) {
         headXY(a);
-        const hx = PX, hy = PY;
-        if (Math.hypot(hx - x, hy - y) < r) out.push([kd, Math.round(hx), Math.round(hy), Math.round(a.p.xs[0]), Math.round(a.p.ys[0]), Math.round(a.p.len)]);
+        if (Math.hypot(PX - x, PY - y) < r) out.push([kd, Math.round(PX), Math.round(PY), Math.round(a.p.xs[0]), Math.round(a.p.ys[0]), Math.round(a.p.len)]);
       }
       return out;
     }
@@ -1158,44 +823,28 @@ window.TinyLife = (() => {
       const kOld = k; k = kk;
       setGain(V.game.ref_scale / Math.pow(G, 1 / V.game.power));
       const rows = [];
-      for (const kind of kinds) for (let v = 0; v < MODELS[kind].length; v += kind === "tram" ? 1 : 1) {
+      for (const kind of kinds) for (let v = 0; v < MODELS[kind].length; v++) {
         if (kind === "car" && v > 3) break;
-        rows.push(Array.from({ length: ND }, (_, d) => sprite(kind, v, d, GN[kind][0], GN[kind][1])));
+        rows.push(Array.from({ length: ND }, (_, d) => render(MODELS[kind][v], d, kk * GN[kind][0], kk * GN[kind][1])));
       }
       const pc = { skin: wk.skin[0], shirt: wk.shirt[0], legs: wk.legs[0], ph: 0, bike: PP.bike[0] };
       const m = Math.max(1, Math.round(kk * GN.walk[1]));
       rows.push([0, 1].map(f => grid(PERSON.walk[f], { h: pc.skin, s: pc.shirt, l: pc.legs, d: PP.shadow }, false, m))
         .concat(["E", "W", "N", "S"].map(d => grid(BIKE[d === "W" ? "E" : d][0], { h: pc.skin, s: pc.shirt, l: pc.legs, b: pc.bike, w: PP.wheel }, d === "W", m))));
-      const raw = rows.map(r => r.map(s => s.buf ? { cv: toCanvas(s.buf, s.w, s.h), sx: 0, sy: 0, w: s.w, h: s.h } : s));
-      const pad = 3, wd = Math.max(...raw.map(r => r.reduce((s, x) => s + x.w + pad, pad)));
-      const ht = raw.reduce((s, r) => s + Math.max(...r.map(x => x.h)) + pad, pad);
-      const c = document.createElement("canvas"); c.width = wd * scale; c.height = ht * scale;
+      const pad = 3, wd = Math.max(...rows.map(r => r.reduce((s, x) => s + x.w + pad, pad)));
+      const ht = rows.reduce((s, r) => s + Math.max(...r.map(x => x.h)) + pad, pad);
+      const c = document.createElement("canvas"); c.width = wd * scale; c.height = ht * scale;   // QA only, never on the page
       const g = c.getContext("2d"); g.imageSmoothingEnabled = false;
       let y = pad;
-      for (const r of raw) {
+      for (const r of rows) {
         let x = pad;
-        for (const s of r) { g.drawImage(s.cv, s.sx, s.sy, s.w, s.h, x * scale, y * scale, s.w * scale, s.h * scale); x += s.w + pad; }
+        for (const s of r) { g.drawImage(toCanvas(s.buf, s.w, s.h), 0, 0, s.w, s.h, x * scale, y * scale, s.w * scale, s.h * scale); x += s.w + pad; }
         y += Math.max(...r.map(s => s.h)) + pad;
       }
       k = kOld;
       return c.toDataURL("image/png");
     }
-    // QA (#6 v2): n steps drawn with dirty tiles, then the same state drawn whole: number of street px that differ (want 0)
-    function selfcheck(n = 30, dt = 0.25) {
-      warm(Infinity);
-      for (let i = 0; i < n; i++) { step(dt); draw(); }
-      const tilesUsed = stats.tiles, a = ctx.getImageData(0, 0, cv.width, cv.height).data;
-      full = true; draw();
-      const b = ctx.getImageData(0, 0, cv.width, cv.height).data;
-      let bad = 0;
-      const where = [];
-      for (let i = 0; i < a.length; i += 4) if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2] || a[i + 3] !== b[i + 3]) {
-        bad++;
-        if (where.length < 5) where.push([(i / 4) % cv.width, Math.floor(i / 4 / cv.width), [...a.slice(i, i + 4)], [...b.slice(i, i + 4)]]);
-      }
-      return { bad, where, tiles: tilesUsed, of: tiles.length };
-    }
-    return { set, prep, get on() { return on; }, counts, stats, bench, probe, sheet, selfcheck };
+    return { set, prep, get on() { return on; }, counts, stats, bench, probe, sheet };
   }
 
   return { init };

@@ -156,7 +156,7 @@ window.TinyBackground = (() => {
 
     // GL layers: pictures (z 1), lines (z 2) under the map; clouds (z 30) over its edge
     map.add({ z: 1, name: "bg-picture",
-      update(now) { if (big && big.t0 === 0) big.t0 = now; const f = !!(big && (fadeMs && now - big.t0 < fadeMs || lo)); if (f) map.redraw(); return f; },
+      update(now) { if (big && big.t0 === 0) big.t0 = now; const f = !!(big && ((fadeMs && now - big.t0 < fadeMs) || lo)); if (f) map.redraw(); return f; },
       draw(R, now) {
         const a = big ? (fadeMs ? Math.min(1, (now - (big.t0 || now)) / fadeMs) : 1) : 0;
         if (lo && a < 1) R.image(lo.pic, lo.box, {});
