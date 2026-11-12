@@ -2484,8 +2484,8 @@ roads_stamp:
 # perf guard (DECISIONS T28): pipeline/qa_perf.py --district test, run before each deploy (docs/DEPLOY.md). Headless Edge
 # (real GPU) on a local 07_serve; per case: scripted zoom+pan (viewport API, every frame) and mouse-drag pan, frame times
 # from requestAnimationFrame + our per-job times (TF.frame.stats). Fails (exit 1) when a number is over its budget.
-# Numbers 2026-11-12 after the T28 fix (desktop RTX 5060): p95 ~18 ms, long frames 0-2 per phase; before: d2 zoompan
-# p95 37 / 7 long, phone 4x p95 91 / 17 long.
+# Numbers 2026-11-12 after T28 round 2 (desktop RTX 5060, ANGLE D3D11): every phase p95 ~18.4 ms, 0-2 long frames, slowest
+# job <= 20 ms; before T28: hidpi zoompan p95 37 / 7 long, phone 4x p95 91 / 17 long, deep zoom p95 54 / 24-31 long.
 qa_perf:
   browser: "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"
   port: 8021                    # 07_serve --port for the check (started + stopped by the script if nothing listens)
@@ -2495,10 +2495,11 @@ qa_perf:
   long_ms: 50                   # a frame longer than this = a visible hitch
   cases:                        # w, h, dpr, cpu = CPU throttle (4 = mid-range phone), q = URL query
     desk:        {w: 1600, h: 900, dpr: 1, cpu: 1, q: ""}
-    desk_hidpi:  {w: 2560, h: 1400, dpr: 2, cpu: 1, q: "", budget: {p95_ms: 40}}   # drag pan with life: every ~10th frame 36 ms (GPU, 5120x2800 px; same before T28)
+    desk_hidpi:  {w: 2560, h: 1400, dpr: 2, cpu: 1, q: ""}
     desk_nolife: {w: 2560, h: 1400, dpr: 2, cpu: 1, q: "?life=0"}
     phone_cpu4:  {w: 412, h: 915, dpr: 2.625, cpu: 4, q: ""}
-  budget:                       # per phase: p95 frame ms, long frames (count), our JS per frame (ms, mean of TF.frame jobs); a case may override
-    p95_ms: 25
-    long_frames: 4
-    js_ms_per_frame: 4
+  budget:                       # per phase: p95 frame ms, long frames (count), our JS per frame (ms, mean of TF.frame jobs), slowest single job (ms); a case may override (budget: {...})
+    p95_ms: 20                  # headless frames are ~18.2 ms (55 Hz): p95 above this = frames are being dropped
+    long_frames: 3
+    js_ms_per_frame: 3
+    job_max_ms: 30

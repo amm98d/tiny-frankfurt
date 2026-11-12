@@ -3,7 +3,8 @@
 Run before each deploy:  python pipeline/qa_perf.py --district test   (exit 1 = over budget)
 Starts 07_serve on qa_perf.port if nothing listens there (stopped at the end), opens headless Edge (real GPU) per case
 (config qa_perf.cases: screen size, DPR, CPU throttle, URL query), waits qa_perf.warm_s, then per phase (qa_perf.phase_s):
-  zoompan = viewport zoom + pan changed every frame by script (no input lag in the numbers), pan = mouse drags.
+  zoompan = viewport zoom + pan changed every frame by script (no input lag in the numbers), pan = mouse drags,
+  deep = wheel-like deep zoom in / out (animated steps x1.6, 3 times; ~5 s).
 Per phase: rAF frame p50 / p95 / long frames (> qa_perf.long_ms), our JS per frame (TF.frame.stats jobs + map-canvas
 layers), slowest job. -> out/qa/perf/qa_perf.json + a table. Idempotent: just measures (no --force needed).
 """
@@ -31,6 +32,11 @@ ROOT = Path(__file__).resolve().parents[1]
 ZOOMPAN = """(()=>{const v=tinyViewer.viewport,P=OpenSeadragon.Point;let n=0;window.__qa=true;
 (function st(){if(!__qa)return;n++;v.zoomBy(Math.pow(1.012,Math.cos(n/40)),null,true);
 v.panBy(new P(0.002*Math.sin(n/25),0.001*Math.cos(n/31)),true);requestAnimationFrame(st)})()})()"""
+# deep zoom like a mouse wheel: 8 animated steps x1.6 in, hold, 8 out, hold; 3 times (springs, new tile levels)
+DEEP = """(async()=>{const v=tinyViewer.viewport,P=OpenSeadragon.Point,w=t=>new Promise(r=>setTimeout(r,t));
+const pt=v.pointFromPixel(new P(tinyViewer.element.clientWidth*0.55,tinyViewer.element.clientHeight*0.45),true);
+for(let c=0;c<3;c++){for(let i=0;i<8;i++){v.zoomBy(1.6,pt);v.applyConstraints();await w(30)}await w(500);
+for(let i=0;i<8;i++){v.zoomBy(1/1.6,pt);v.applyConstraints();await w(30)}await w(500)}})()"""
 FRAMES = "window.__f=[];(function l(t){__f.push(t);requestAnimationFrame(l)})(0);"
 
 
@@ -157,7 +163,7 @@ def phase(b: Browser, run: Any, secs: float, long_ms: float) -> dict[str, Any]:
     slow = max(jobs.items(), key=lambda x: x[1]["max"], default=("-", {"max": 0}))
     return {"frames": len(dts), "p50_ms": round(pct(dts, 50), 1), "p95_ms": round(pct(dts, 95), 1),
             "long_frames": sum(d > long_ms for d in dts), "js_ms_per_frame": round(js / max(1, len(dts)), 2),
-            "slowest_job": f"{slow[0]} {slow[1]['max']:.0f} ms",
+            "slowest_job": f"{slow[0]} {slow[1]['max']:.0f} ms", "job_max_ms": round(slow[1]["max"], 1),
             "jobs": {k: [v["n"], round(v["ms"]), round(v["max"], 1)] for k, v in sorted(jobs.items(), key=lambda x: -x[1]["ms"])}}
 
 
@@ -210,13 +216,14 @@ def main() -> int:
                     b.call("Emulation.setCPUThrottlingRate", {"rate": c["cpu"]})
                 b.pump(1)
                 res = {"zoompan": phase(b, lambda s: (b.ev(ZOOMPAN), b.pump(s - 0.2), b.ev("window.__qa=false")), Q["phase_s"], Q["long_ms"]),
-                       "pan": phase(b, lambda s: drag_pan(b, c["w"], c["h"], s), Q["phase_s"], Q["long_ms"])}
+                       "pan": phase(b, lambda s: drag_pan(b, c["w"], c["h"], s), Q["phase_s"], Q["long_ms"]),
+                       "deep": phase(b, lambda s: (b.ev(DEEP), b.pump(s)), 5, Q["long_ms"])}
                 errs = [e["params"]["exceptionDetails"].get("exception", {}).get("description", "")[:200]
                         for e in b.events if e["method"] == "Runtime.exceptionThrown"]
                 out[name] = {"case": c, **res, "errors": errs}
                 cb = {**bud, **c.get("budget", {})}
                 for ph, r in res.items():
-                    over = [k for k in ("p95_ms", "long_frames", "js_ms_per_frame") if r[k] > cb[k]]
+                    over = [k for k in ("p95_ms", "long_frames", "js_ms_per_frame", "job_max_ms") if k in cb and r[k] > cb[k]]
                     flag = "FAIL " + ",".join(over) if over else "ok"
                     if over:
                         fails.append(f"{name}/{ph}")
@@ -233,7 +240,8 @@ def main() -> int:
     dst = path(cfg, "qa") / "perf"
     dst.mkdir(parents=True, exist_ok=True)
     (dst / "qa_perf.json").write_text(json.dumps({"url": url, "budget": bud, "results": out, "fails": fails}, indent=1))
-    print(f"budget: p95 <= {bud['p95_ms']} ms, long frames <= {bud['long_frames']}, js/frame <= {bud['js_ms_per_frame']} ms ->",
+    print(f"budget: p95 <= {bud['p95_ms']} ms, long frames <= {bud['long_frames']}, js/frame <= {bud['js_ms_per_frame']} ms, "
+          f"slowest job <= {bud.get('job_max_ms', '-')} ms ->",
           "FAIL: " + ", ".join(fails) if fails else "all ok")
     return 1 if fails else 0
 

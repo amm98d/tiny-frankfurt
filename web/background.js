@@ -92,6 +92,43 @@ window.TinyBackground = (() => {
       clouds.sort((a, b) => a.y - b.y);
     }
 
+    // perf (DECISIONS T28): dashed lines are added to the path only where they cross the screen (+ pad). Zoomed in, a
+    // "soon" square / the city line is thousands of px long and the GPU made every dash of it (~15 ms GPU per frame,
+    // the deep-zoom jank). A cut piece starts where the dash pattern restarts (whole periods from the line's start),
+    // so the dashes on screen are exactly the same; fully visible shapes stay one closed subpath as before.
+    function dashPath(g, pts, closed, per, R) {
+      const n = pts.length / 2, m = closed ? n : n - 1;
+      const inside = (x, y) => x >= R[0] && x <= R[2] && y >= R[1] && y <= R[3];
+      let all = true;
+      for (let i = 0; i < n && all; i++) all = inside(pts[2 * i], pts[2 * i + 1]);
+      if (all) {
+        g.moveTo(pts[0], pts[1]);
+        for (let i = 1; i < n; i++) g.lineTo(pts[2 * i], pts[2 * i + 1]);
+        if (closed) g.closePath();
+        return;
+      }
+      let L = 0, open = false;
+      for (let i = 0; i < m; i++) {
+        const x0 = pts[2 * i], y0 = pts[2 * i + 1], j = (i + 1) % n, x1 = pts[2 * j], y1 = pts[2 * j + 1];
+        const dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy);
+        // Liang-Barsky: visible part [ta, tb] of the segment
+        let ta = 0, tb = 1;
+        for (const [pp, q] of [[-dx, x0 - R[0]], [dx, R[2] - x0], [-dy, y0 - R[1]], [dy, R[3] - y0]]) {
+          if (pp === 0) { if (q < 0) { ta = 1; tb = 0; } continue; }
+          const r = q / pp;
+          if (pp < 0) { if (r > ta) ta = r; } else if (r < tb) tb = r;
+        }
+        if (ta >= tb || len === 0) { open = false; L += len; continue; }
+        if (!open || ta > 0) {   // new piece: start on the next pattern restart at or after ta
+          const d0 = ta * len, d = d0 + ((per - ((L + d0) % per)) % per);
+          if (d >= tb * len) { open = false; L += len; continue; }
+          g.moveTo(x0 + dx * d / len, y0 + dy * d / len); open = true;
+        }
+        g.lineTo(x0 + dx * tb, y0 + dy * tb);
+        if (tb < 1) open = false;
+        L += len;
+      }
+    }
     let raf = 0, uiR = null, uiT = 0;
     addEventListener("resize", () => { uiR = null; });
     function draw() {
@@ -124,12 +161,11 @@ window.TinyBackground = (() => {
         g.setLineDash([4, 4]);
         g.strokeStyle = C.soon;
         g.beginPath();
+        const R = [-16, -16, cw + 16, ch + 16];   // screen + pad (CSS px; > dash period + line width)
         for (const q of prog.soon) {
           const xs = [X(q[0]), X(q[2]), X(q[4]), X(q[6])], ys = [Y(q[1]), Y(q[3]), Y(q[5]), Y(q[7])];
           if (Math.max(...xs) < 0 || Math.min(...xs) > cw || Math.max(...ys) < 0 || Math.min(...ys) > ch) continue;
-          g.moveTo(Math.round(xs[0]) + .5, Math.round(ys[0]) + .5);
-          for (let i = 1; i < 4; i++) g.lineTo(Math.round(xs[i]) + .5, Math.round(ys[i]) + .5);
-          g.closePath();
+          if (S.grid > 0) dashPath(g, [0, 1, 2, 3].flatMap(i => [Math.round(xs[i]) + .5, Math.round(ys[i]) + .5]), true, 8, R);
           const cx = (xs[0] + xs[2]) / 2, cy = (ys[0] + ys[2]) / 2;
           if (cx > 0 && cx < cw && cy > 0 && cy < ch && (cx < o.x || cx > e.x || cy < o.y || cy > e.y)) labels.push([cx, cy, Math.abs(xs[1] - xs[0])]);
         }
@@ -141,7 +177,8 @@ window.TinyBackground = (() => {
         g.strokeStyle = S.city_colour || C.city;
         g.lineWidth = 2;
         g.beginPath();
-        for (const r of prog.city) { g.moveTo(X(r[0]), Y(r[1])); for (let i = 2; i < r.length; i += 2) g.lineTo(X(r[i]), Y(r[i + 1])); }
+        const R = [-16, -16, cw + 16, ch + 16];
+        for (const r of prog.city) dashPath(g, r.map((v, i) => i % 2 ? Y(v) : X(v)), false, 5, R);
         g.stroke();
       }
       g.setLineDash([]);

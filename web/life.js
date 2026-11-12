@@ -334,7 +334,10 @@ window.TinyLife = (() => {
           c = new Image(); c.decoding = "async"; chunks.set(key, c);
           c.ready = fetch(url, { priority: "low" }).then(r => { if (!r.ok) throw r.status; return r.blob(); })
             .then(b => { c.blob = b; return url; }, () => url)   // no Blob (fetch failed): plain <img> load as before
-            .then(u => new Promise(r => { c.onload = c.onerror = r; c.src = c.blob ? URL.createObjectURL(c.blob) : u; }));
+            .then(u => new Promise(r => { c.onload = c.onerror = r; c.src = c.blob ? URL.createObjectURL(c.blob) : u; }))
+            // perf (DECISIONS T28): + a decoded copy (off the main thread). Drawing the <img> after a zoom made Chrome decode
+            // the 1024 px chunk again inside the frame (~30-60 ms at the end of a zoom on a 2560 px screen)
+            .then(() => c.blob && window.createImageBitmap ? createImageBitmap(c.blob).then(b => { c.bmp = b; }, () => {}) : 0);
         }
         return c;
       }
@@ -373,10 +376,10 @@ window.TinyLife = (() => {
       }
       function base(key, img) {
         const L = Math.max(1 / 64, Math.min(1, 2 ** Math.ceil(Math.log2(Math.max(k, 1e-3)))));
-        if (L >= 1) return [img, 1];
+        if (L >= 1) return [img.bmp || img, 1];
         let c = levels.get(key + "|" + L);
-        if (!c && L <= 0.25) { let src = img; for (let l = 0.25; l >= 1 / 64; l /= 2) src = levels.get(key + "|" + l) || level(src, l, key, img); c = levels.get(key + "|" + L); }
-        if (!c) c = level(img, L, key, img);
+        if (!c && L <= 0.25) { let src = img.bmp || img; for (let l = 0.25; l >= 1 / 64; l /= 2) src = levels.get(key + "|" + l) || level(src, l, key, img); c = levels.get(key + "|" + L); }
+        if (!c) c = level(img.bmp || img, L, key, img);
         return [c, L];
       }
       // #18 h: copies made ahead for another zoom (the intro glide's end) wait here until the view reaches that zoom
@@ -408,7 +411,7 @@ window.TinyLife = (() => {
       let cKey = "", cSame = 0, cc = null, ccKey = "";
       function cut(bb, extra, extraKey = "") {
         if (k === kSeen) kSame++; else { kSeen = k; kSame = 0; }
-        const steady = kSame >= 2;   // same zoom for a few frames: use (and fill) the scaled chunk cache
+        const steady = kSame >= 2 || zoomHeld;   // same zoom for a few frames (or a zoom just ended, T28): use (and fill) the scaled chunk cache
         let ready = 0;
         for (let cy = Math.max(0, Math.floor(oy / MC)); cy * MC < ey; cy++) for (let cx = Math.max(0, Math.floor(ox / MC)); cx * MC < ex; cx++) if (chunk(cx, cy)) ready++;
         const key = `${ox}|${oy}|${k}|${off.width}|${off.height}|${ready}|${extraKey}`;
@@ -514,7 +517,8 @@ window.TinyLife = (() => {
     const redrawPx = opts.redrawPx || 0, fpsMin = opts.fpsMin || 15;
     let drawGap = 0, lastView = "";
     const viewKey = () => { const b = viewer.viewport.getBoundsNoRotate(true); return `${b.x}|${b.y}|${b.width}|${innerWidth}|${innerHeight}`; };
-    let sPrev = 0, zoomHidden = false, zoomingNow = false, scaledView = false, drawnOnce = false;
+    let sPrev = 0, zoomHidden = false, zoomingNow = false, scaledView = false, drawnOnce = false, zoomHeld = false;
+    let preK = 0, preDone = false, preT = -1e9;   // mask prefill for the zoom a gesture ended at
     let on = false, last = 0, simT = 0, k = 1, ox = 0, oy = 0, ex = 0, ey = 0;
     // current game gain per kind: [length, width/height]; G = 1 is true size
     const GN = Object.fromEntries(KINDS.map(kd => [kd, [1, 1]]));
@@ -687,9 +691,22 @@ window.TinyLife = (() => {
 
     // people + bikes: hand-made grids, integer scale m (life px per grid px) from the game gain
     const pm = () => Math.max(1, Math.round(k * GN.walk[1]));
+    // perf (DECISIONS T28): a person's pixels (grid) are kept too, so a crowd's group sprite is put together in memory
+    // (no small canvas per group + drawImage from the atlas, which made the GPU send pixels back: ~10 ms per zoom end)
+    const raw = new Map();
+    function personGrid(c, still, m) {
+      const fr = still ? 0 : (Math.floor(simT * 4 + c.ph) & 1), key = `p${c.skin}${c.shirt}${c.legs}${still ? 2 : fr}${m}`;
+      let r = raw.get(key);
+      if (!r) {
+        if (raw.size > 4000) raw.clear();
+        r = grid((still ? PERSON.still : PERSON.walk)[fr], { h: c.skin, s: c.shirt, l: c.legs, d: PP.shadow }, false, m);
+        raw.set(key, r);
+      }
+      return [key, r];
+    }
     function personSprite(c, still, m) {
-      const fr = still ? 0 : (Math.floor(simT * 4 + c.ph) & 1), rows = (still ? PERSON.still : PERSON.walk)[fr];
-      return pixSprite(`p${c.skin}${c.shirt}${c.legs}${still ? 2 : fr}${m}`, () => grid(rows, { h: c.skin, s: c.shirt, l: c.legs, d: PP.shadow }, false, m));
+      const [key, r] = personGrid(c, still, m);
+      return pixSprite(key, () => r);
     }
     // zoomed out: a crowd baked into one sprite per heading / zoom step (members standing; saves ~1 draw per person)
     function groupSprite(a, dir, m, s) {
@@ -697,17 +714,20 @@ window.TinyLife = (() => {
       if (a.gk === key && a.gg === AT.gen) return a.gs;
       const ph = dir * 2 * Math.PI / ND, c = Math.cos(ph), sn = Math.sin(ph), f = s * k;
       const tx = A[0] * c + A[1] * sn, ty = A[2] * c + A[3] * sn, nx = A[0] * -sn + A[1] * c, ny = A[2] * -sn + A[3] * c;
-      let pts, gen;
-      do {   // members come from the atlas; if it was refilled meanwhile, fetch them again
-        gen = AT.gen;
-        pts = a.m.map(q => [Math.round((tx * q.da + nx * q.dn) * f), Math.round((ty * q.da + ny * q.dn) * f), personSprite(q, true, m)]).sort((u, v) => u[1] - v[1]);
-      } while (gen !== AT.gen);
+      const pts = a.m.map(q => [Math.round((tx * q.da + nx * q.dn) * f), Math.round((ty * q.da + ny * q.dn) * f), personGrid(q, true, m)[1]]).sort((u, v) => u[1] - v[1]);
       let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
       for (const [x, y, sp] of pts) { x0 = Math.min(x0, x - sp.ax); y0 = Math.min(y0, y - sp.ay); x1 = Math.max(x1, x - sp.ax + sp.w); y1 = Math.max(y1, y - sp.ay + sp.h); }
-      const cv = document.createElement("canvas"); cv.width = x1 - x0; cv.height = y1 - y0;
-      const g = cv.getContext("2d");
-      for (const [x, y, sp] of pts) g.drawImage(sp.cv, sp.sx, sp.sy, sp.w, sp.h, x - sp.ax - x0, y - sp.ay - y0, sp.w, sp.h);
-      a.gs = pack({ cv, ax: -x0, ay: -y0 }); a.gk = key; a.gg = AT.gen;
+      const w = x1 - x0, h = y1 - y0, buf = new Uint8ClampedArray(w * h * 4);
+      for (const [x, y, sp] of pts) {   // later members over earlier ones (opaque px only, like drawImage of these sprites)
+        const bx = x - sp.ax - x0, by = y - sp.ay - y0, sb = sp.buf;
+        for (let j = 0; j < sp.h; j++) for (let i = 0; i < sp.w; i++) {
+          const q = 4 * (j * sp.w + i);
+          if (!sb[q + 3]) continue;
+          const o = 4 * ((by + j) * w + bx + i);
+          buf[o] = sb[q]; buf[o + 1] = sb[q + 1]; buf[o + 2] = sb[q + 2]; buf[o + 3] = sb[q + 3];
+        }
+      }
+      a.gs = pack({ buf, w, h, ax: -x0, ay: -y0 }); a.gk = key; a.gg = AT.gen;
       return a.gs;
     }
     const drawers = {
@@ -767,6 +787,21 @@ window.TinyLife = (() => {
       zoomingNow = sPrev > 0 && Math.abs(sNow / sPrev - 1) > 1e-4;
       sPrev = sNow;
       let due = !last || (scaledView && !zoomingNow);   // the zoom holds again after a CSS-scaled stretch: draw now
+      zoomHeld = (scaledView || zoomHidden) && !zoomingNow;   // ... at a zoom that stays: masks go straight to their cached copies
+      // perf (DECISIONS T28): the zoom just ended. The occlusion / deck mask copies for the new zoom are made off the main
+      // thread first (createImageBitmap, like the intro's prefill); the CSS-scaled picture stays up meanwhile (a few
+      // frames, max life_prefill_wait_ms). Before, the first sharp frame scaled every 1024 px mask chunk inline (~30 ms).
+      if (zoomHeld && sNow > 0) {
+        const kn = kFor(sNow);
+        if (kn !== k) {
+          if (preK !== kn) {
+            preK = kn; preDone = false; preT = now;
+            const y = () => new Promise(r => setTimeout(r));
+            Promise.all([occl.prefill(y, kn), decks.prefill(y, kn)]).then(() => { if (preK === kn) preDone = true; }, () => { preDone = true; });
+          }
+          if (!preDone && now - preT < (opts.prefillWait ?? 150)) return;
+        }
+      }
       if (!due) {
         let gap = redrawPx > 0 ? drawGap : 0;
         if (fpsCap) gap = Math.max(gap, 1000 / fpsCap);
@@ -792,6 +827,10 @@ window.TinyLife = (() => {
     // covers the view: content stays valid), 3 = (re)anchored: grid origin (ox, oy) / zoom / size changed -> draw all.
     // #6 v2: phones get a margin around the screen (ui.perf.life_margin_phone_px), so short pans only move the canvas.
     let sC = 0, dprC = 1;
+    function kFor(sCss) {   // life px per map px at this CSS scale (same rule as layout())
+      const dpr = window.devicePixelRatio || 1, sDev = sCss * dpr;
+      return sDev / (sCss < (V.grid_css_below ?? 0) ? Math.max(1, Math.round(dpr)) : Math.max(1, Math.round(sDev)));
+    }
     function cssScale() {   // CSS px per map px (0 = no map)
       const ti = viewer.world.getItemAt(0);
       if (!ti) return 0;
