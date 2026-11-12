@@ -1,10 +1,10 @@
 // #2 map labels: landmarks (pixel chip + pointer at the building top) and city quarters, with a small info card.
 // Data: tiles/<district>_ui/poi.json (pipeline/10_poi.py): label anchors in map (mosaic) px, rank order, short text,
-// all UI text + sizes from config ui. Zoom-aware: quarter names + the top ui.labels.default_count landmarks at the
+// all UI text + sizes from config ui (#27: placed from the map API of web/map.js). Zoom-aware: quarter names + the top ui.labels.default_count landmarks at the
 // default view, more when zoomed in; greedy by rank, no overlaps. DOM overlay (one transform per label per view change).
 "use strict";
 window.TinyLabels = (() => {
-  function init(data, viewer, opts = {}) {
+  function init(data, map, opts = {}) {
     const U = data.ui, C = U.colours, W = data.size[0];
     const root = document.createElement("div");
     root.id = "labels";
@@ -140,21 +140,12 @@ window.TinyLabels = (() => {
       }
       for (const it of items) { it.w = it.el.offsetWidth; it.h = it.el.offsetHeight; it.el.style.display = "none"; it.shown = false; }
     }
-    function scaleNow() {  // CSS px per map px
-      const ti = viewer.world.getItemAt(0);
-      if (!ti) return 0;
-      const a = ti.imageToViewerElementCoordinates(new OpenSeadragon.Point(0, 0), true);
-      const b = ti.imageToViewerElementCoordinates(new OpenSeadragon.Point(W, 0), true);
-      return (b.x - a.x) / W;
-    }
     function layout() {
       raf = 0;
-      const ti = viewer.world.getItemAt(0);
-      if (!ti || !on) { for (const it of items) if (it.shown) { it.el.style.display = "none"; it.shown = false; } return; }
+      if (!on) { for (const it of items) if (it.shown) { it.el.style.display = "none"; it.shown = false; } return; }
       measure();
-      const o = ti.imageToViewerElementCoordinates(new OpenSeadragon.Point(0, 0), true);
-      const s = scaleNow(), vp = viewer.viewport;
-      const homeS = s * vp.getHomeZoom() / vp.getZoom(true);   // scale of the default (whole-map) view
+      const [ox0, oy0] = map.toScreen(0, 0), o = { x: ox0, y: oy0 };
+      const s = map.s, homeS = map.homeS();   // CSS px per map px now / at the default (whole-map) view
       const n = Math.round(U.default_count * Math.pow(Math.max(1, s / homeS), U.grow_power));
       const vw = innerWidth, vh = innerHeight, pad = U.pad_px, boxes = [];
       // #6 A34: never under a UI box (about box, progress chip, controls, credits, info card); rects cached, refreshed
@@ -197,8 +188,7 @@ window.TinyLabels = (() => {
       }
     }
     const req = () => { if (!raf) { raf = 1; TF.frame.request(layout, "labels"); } };   // one shared frame loop (DECISIONS T28)
-    viewer.addHandler("update-viewport", req);
-    viewer.addHandler("open", req);
+    map.on("change", layout);   // inside the map's frame: labels move in the same frame as the map
     addEventListener("resize", () => { phone = null; ui = null; req(); });
 
     function close() {
@@ -218,23 +208,20 @@ window.TinyLabels = (() => {
       if (l.w) card.querySelector("a").href = K.wiki_base + encodeURIComponent(l.w.replace(/ /g, "_"));
       card.querySelector(".x").onclick = close;
       card.querySelector(".act").onclick = () => {
-        const vp = viewer.viewport, cs = vp.getContainerSize();
-        vp.zoomTo(Math.max(vp.getZoom(), K.zoom_to * W / cs.x));
-        vp.panTo(new OpenSeadragon.Point(l.x / W, l.y / W));
+        map.animTo(Math.max(map.target().s, K.zoom_to), l.x, l.y);
       };
       card.hidden = false; ui = null;
       if (quiet) return;
       layout();   // place the card now (no frame with the card at its old place)
       // #18 phone: a landmark under the sheet (or under the top edge / off the side) is panned into the free map above it
-      const ti = viewer.world.getItemAt(0);
-      if (isPhone() && ti) {
-        const a = ti.imageToViewerElementCoordinates(new OpenSeadragon.Point(l.x, l.y), true), top = card.getBoundingClientRect().top;
+      if (isPhone()) {
+        const [ax, ay] = map.toScreen(l.x, l.y), a = { x: ax, y: ay }, top = card.getBoundingClientRect().top;
         const m = SH.pan_margin_px ?? 40, dx = a.x < m || a.x > innerWidth - m ? a.x - innerWidth / 2 : 0;
         const dy = a.y > top - m || a.y - it.h < m ? a.y - top * (SH.pan_to ?? 0.6) : 0;
-        if (dx || dy) { const vp = viewer.viewport; vp.panBy(vp.deltaPointsFromPixels(new OpenSeadragon.Point(dx, dy))); vp.applyConstraints(); }
+        if (dx || dy) map.moveBy(dx, dy, false);
       }
     }
-    viewer.addHandler("canvas-click", e => { if (e.quick && sel) close(); });
+    map.on("click", e => { if (e.quick && sel) close(); });
     addEventListener("keydown", e => { if (e.key === "Escape") close(); });
     // phone sheet: swipe down on it = close
     let sy = null;

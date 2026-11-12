@@ -484,7 +484,11 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         if (b.up !== b.ver) { gl.bufferData(gl.ARRAY_BUFFER, b.buf.subarray(0, b.n * 44), gl.DYNAMIC_DRAW); b.up = b.ver; }
         for (const [a, n, off_] of [["a_m", 2, 0], ["a_r", 4, 8], ["a_t", 4, 24]]) gl.vertexAttribPointer(P.s[a], n, gl.FLOAT, false, 44, off_);
         gl.vertexAttribPointer(P.s.a_c, 4, gl.UNSIGNED_BYTE, true, 44, 40);
-        gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D_ARRAY, atlas || null); gl.uniform1i(P.s.u_at, 1);
+        if (!atlas && (!P.dummy || P.dummyCtx !== gl)) {   // solid rects only: a 1x1 array keeps the sampler complete
+          P.dummy = gl.createTexture(); P.dummyCtx = gl; gl.bindTexture(gl.TEXTURE_2D_ARRAY, P.dummy);
+          gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, 1, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+          gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST); }
+        gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D_ARRAY, atlas || P.dummy); gl.uniform1i(P.s.u_at, 1);
         gl.uniform4fv(P.s.u_g, g); gl.uniform2f(P.s.u_cv, cw, ch);
         gl.uniform4f(P.s.u_f, W, H, opt.fade ? (o.halo ? s / o.halo : 1e6) : 0, 0);
         gl.uniform1f(P.s.u_a, opt.alpha ?? 1);

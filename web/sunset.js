@@ -6,7 +6,7 @@
 // s+10 (minutes vs sunset) = test clock, ticking from there.
 // Layers (pipeline/15_light.py, lazy: loaded only near sunset or on the first tap): ss_cool (walls + roofs, multiply),
 // ss_shadow_<state> (ground + river shadows per sun height, cross-faded), sun2 warm + river sheen, sun2 sprite light.
-// Drawn into the map canvas after each OSD draw (TF.postDraw) like light.js; the dusk grade = one multiply fill.
+// #27: drawn by the map's one GL canvas (web/map.js) like light.js; the dusk grade = one multiply fill. Parked (#19).
 "use strict";
 window.TinySunset = (() => {
   const R = Math.PI / 180;
@@ -30,7 +30,7 @@ window.TinySunset = (() => {
   const KEYS = ["warm", "sun", "shade", "dusk"];
   const lerp = (a, b, f) => a + (b - a) * f;
 
-  function init(data, viewer, o) {
+  function init(data, map, o) {
     const S = data.sunset, TL = S.timeline, A = S.anim, W = data.size[0];
     // clock: minutes vs today's sunset / sunrise (Frankfurt). ?now= shifts it, then it ticks in real time.
     const nw = o.now || "";
@@ -59,10 +59,8 @@ window.TinySunset = (() => {
     let L = null, loading = null;
     const ensure = () => loading || (loading = Promise.all(names.map(async n => {
       const D = data.layers[n], im = await TinyLight.load(`${o.base}/${D.file}${o.q}`);
-      const r = { ...D, lv: TinyLight.mips(im), alpha: 0 };
-      TinyLight.chunk(r);   // perf: zoomed in, only the visible pieces are drawn (DECISIONS T28)
-      return [n, r];
-    })).then(e => { L = Object.fromEntries(e); setAlphas(); viewer.forceRedraw(); }));
+      return [n, { ...D, lv: await TinyLight.pictures(map, im), alpha: 0 }];
+    })).then(e => { L = Object.fromEntries(e); setAlphas(); map.redraw(); }));
     const base = () => [S.cool, ...S.shadows, S.warm, S.water].filter(n => L[n]).map(n => L[n]);
     const spr = () => [...S.spr_cool, ...S.spr_warm].filter(n => L[n]).map(n => L[n]);
     let cur = { warm: 0, sun: 0, shade: 0, dusk: 0, lights: false };
@@ -74,23 +72,12 @@ window.TinySunset = (() => {
       for (const k of [S.warm, S.water, ...S.spr_warm]) if (L[k]) L[k].alpha = cur.warm;
       for (const k of S.spr_cool) if (L[k]) L[k].alpha = cur.shade;
     };
-    const P = OpenSeadragon.Point, dk = S.dusk;
-    const post = (g, ti, pd) => { if (L && (cur.warm > 0.004 || cur.shade > 0.004)) TinyLight.drawMap(g, ti, pd, base(), W); };
-    post.z = 0.5;   // after light.js (towers mix), before the sprites (1)
-    const post2 = (g, ti, pd) => {   // light on the sprites + the dusk grade over the map rect
-      if (L) TinyLight.drawMap(g, ti, pd, spr(), W);
-      if (cur.dusk < 0.004) return;
-      const a = ti.imageToViewerElementCoordinates(new P(0, 0)), b = ti.imageToViewerElementCoordinates(ti.source.dimensions);
-      const cw = g.canvas.width, ch = g.canvas.height, x = Math.max(0, a.x * pd), y = Math.max(0, a.y * pd);
-      const w = Math.min(cw, b.x * pd) - x, h = Math.min(ch, b.y * pd) - y;
-      if (w <= 0 || h <= 0) return;
-      g.save(); g.setTransform(1, 0, 0, 1, 0, 0);
-      g.globalCompositeOperation = dk.blend; g.globalAlpha = dk.a * cur.dusk; g.fillStyle = dk.hex; g.fillRect(x, y, w, h);
-      g.restore();
-    };
-    post2.z = 2.5;   // after the sprites (1) and light.js sprite light (2)
-    (TF.postDraw = TF.postDraw || []).push(post, post2);
-    TF.postDraw.sort((p, q) => (p.z || 0) - (q.z || 0));
+    const dk = S.dusk, hx = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
+    map.add({ z: 11.5, name: "sunset", draw(R) { if (L && (cur.warm > 0.004 || cur.shade > 0.004)) TinyLight.drawMap(R, base()); } });   // after light.js, before the sprites
+    map.add({ z: 13.5, name: "sunset-top", draw(R) {   // light on the sprites + the dusk grade over the map
+      if (L) TinyLight.drawMap(R, spr());
+      if (cur.dusk >= 0.004) R.fill([0, 0, map.W, map.H], [...hx(dk.hex), 1], { alpha: dk.a * cur.dusk, blend: dk.blend, fade: true });
+    } });
     TF.towerLights = () => cur.lights;
 
     let last = "", draws = 0;
@@ -98,7 +85,7 @@ window.TinySunset = (() => {
       const key = KEYS.map(k => Math.round(st[k] / S.redraw_step)).join("|") + (L ? "L" : "");
       cur.lights = st.lights;
       if (key === last) return;
-      last = key; cur = st; setAlphas(); viewer.forceRedraw(); draws++;
+      last = key; cur = st; setAlphas(); map.redraw(); draws++;
     };
 
     // --- real time ----------------------------------------------------------------------------------------------

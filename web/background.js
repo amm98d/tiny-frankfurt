@@ -175,7 +175,7 @@ window.TinyBackground = (() => {
         R.image(c.pic, [x, y, x + c.sp.width * q, y + c.sp.height * q], { dev: true });
       }
     } });
-    return { name, progress, words };
+    return { name, progress, words, get state() { return { lo: !!lo, big: !!big, t0: big && big.t0, meta: !!meta } } };
   }
   return { init };
 })();

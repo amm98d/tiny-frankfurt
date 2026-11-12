@@ -219,6 +219,14 @@ window.TF = (() => {
         .then(r => r.ok ? r.blob() : Promise.reject(r.status)); p.catch(() => 0); T.pre.set(u, p); }
       return T.pre.get(u);
     };
+    const BI = cfg.bg_info, ver = (cfg.v || {})[`tiles/${cfg.district}_ui`];
+    // (0) #6 first frame: low-res background picture (~50 KB; an <img>, so the preload link pages.py adds is used)
+    if (S && S.image && BI && BI.lo_scale) {
+      const lo = new Image(), u = `tiles/${cfg.district}_ui/bg_${S.image}_lo.webp`, pre = document.querySelector('link[data-tf="bglo"]');
+      lo.fetchPriority = "high";
+      T.lo = { img: lo, origin: BI.origin, scale: BI.lo_scale, ready: new Promise(r => { lo.onload = () => { T.mark("bg_lo"); r(true); }; lo.onerror = () => r(false); }) };
+      lo.src = pre && pre.getAttribute("href").split("?")[0] === u ? pre.href : u + (ver ? `?v=${ver}` : "");   // preloaded by pages.py
+    }
     if (q.get("at")) return cfg;
     // The map opens fitted (home) x intro.start_zoom, centred (same rule as the glide in the main script), so every tile
     // of the level is in view. Level rule = OSD's: the highest level whose px are >= ratio device px on screen.
@@ -231,19 +239,11 @@ window.TF = (() => {
     const grid = l => { const f = 2 ** (maxL - l), w = Math.ceil(D.w / f), h = Math.ceil(D.h / f);
                         return { cols: Math.ceil(w / D.tile), rows: Math.ceil(h / D.tile) }; };
     const tile = (l, x, y) => `${base}${l}/${x}_${y}.${D.fmt}`;
-    // (0) #6 first frame: low-res background picture (~50 KB; an <img>, so the preload link pages.py adds is used)
-    const BI = cfg.bg_info, ver = (cfg.v || {})[`tiles/${cfg.district}_ui`];
+    // (1) preview: the whole map at a low level (1-2 tiles, ~10-40 KB): drawn under the map wherever tiles are missing
     let need = 0, shown = false;
     const show = () => { if (shown) return; shown = true; T.mark("first_dl"); if (T.startTiles) T.startTiles(); };
     const part = () => { if (--need <= 0) show(); };
-    if (S && S.image && BI && BI.lo_scale) {
-      const lo = new Image(), u = `tiles/${cfg.district}_ui/bg_${S.image}_lo.webp`, pre = document.querySelector('link[data-tf="bglo"]');
-      lo.fetchPriority = "high";
-      T.lo = { img: lo, origin: BI.origin, scale: BI.lo_scale, ready: new Promise(r => { lo.onload = () => { T.mark("bg_lo"); r(true); }; lo.onerror = () => r(false); }) };
-      lo.src = pre && pre.getAttribute("href").split("?")[0] === u ? pre.href : u + (ver ? `?v=${ver}` : "");   // preloaded by pages.py
-      need++; T.lo.ready.then(part);
-    }
-    // (1) preview: the whole map at a low level (1-2 tiles, ~10-40 KB): drawn under the map wherever tiles are missing
+    if (T.lo) { need++; T.lo.ready.then(part); }
     const pl = lv - (LD.preview_drop ?? 2);
     if (LD.preview && pl >= 0 && pl < lv) {
       const g = grid(pl); T.pvLevel = pl; T.pvTiles = g.cols * g.rows;

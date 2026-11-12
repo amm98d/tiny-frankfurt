@@ -2,9 +2,10 @@
 // Data: tiles/<district>_ui/lines.json (pipeline/14_lines.py): polylines in map (mosaic) px; per vertex a flag (0 seen,
 // 1 behind a building, 2 tunnel) and a side-by-side slot (lines sharing a corridor sit next to each other; the offset is
 // in screen px, so bundles stay readable at every zoom). Config: lines.ui (copied into lines.json).
-// Pixel look: lines are rasterised by hand into a small canvas on an integer art grid (1 art px = S whole device px,
-// shown x S with nearest scaling): no anti-aliasing, square brushes, ink outline. Badges are DOM chips (crisp browser
-// text) in the same moving layer.
+// Pixel look: lines are rasterised by hand into a pixel buffer on an integer art grid (1 art px = S whole device px,
+// shown x S with nearest scaling): no anti-aliasing, square brushes, ink outline. #27: the buffer is a texture drawn by
+// the map's one GL canvas (web/map.js) in map px, so it moves with the map; badges are DOM chips (crisp browser text)
+// in a layer moved by one CSS transform.
 // #18e: S-Bahn lines sharing a corridor come as one band (line with trunk: true; per vertex g -> data.groups = its S
 // lines); per-mode widths (thin trams); dashes / checker only if the config asks. Hover (mouse) / tap on a line = small
 // tip with the line (ref · from – to) or all lines on that track; those are highlighted, the others dimmed. Station tap =
@@ -20,7 +21,7 @@ window.TinyLines = (() => {
   const px32 = (c, a = 255) => ((a << 24) | (c[2] << 16) | (c[1] << 8) | c[0]) >>> 0;   // ImageData word (little endian)
   const lum = c => (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) / 255;
 
-  function init(data, viewer, opts = {}) {
+  function init(data, map, opts = {}) {
     const U = data.ui, C = U.colours, W = data.size[0], H = data.size[1];
     const INK = hex(U.outline);
     const BG = U.badge, ST = U.station, TIP = U.tip || {};
@@ -82,18 +83,19 @@ window.TinyLines = (() => {
       return { ...s, at };
     });
 
-    // ---- DOM: wrap (fixed, clips) > layer (moved / scaled as one) > canvas + badges; station card; line tip ----
+    // ---- DOM: wrap (fixed, clips) > layer (moved / scaled as one) > badges; station card; line tip. Lines: GL texture ----
     const wrap = document.createElement("div");
     wrap.id = "linesw";
     wrap.style.cssText = "position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:3;display:none";
     const layer = document.createElement("div");
     layer.style.cssText = "position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform";
-    const cv = document.createElement("canvas");
-    cv.style.cssText = "position:absolute;image-rendering:pixelated;image-rendering:crisp-edges";
     const bl = document.createElement("div");
     bl.style.cssText = "position:absolute;left:0;top:0";
-    layer.append(cv, bl); wrap.append(layer); document.body.appendChild(wrap);
-    const g = cv.getContext("2d");
+    layer.append(bl); wrap.append(layer); document.body.appendChild(wrap);
+    const gl = map.gl;
+    let tex = null, texW = 0, texH = 0;
+    const pic = { w: 0, h: 0, pieces: [] };
+    map.onRestore(() => { tex = null; texW = texH = 0; pic.pieces = []; if (on) raster(); });
     const card = document.createElement("div");
     card.id = "linecard"; card.hidden = true;
     document.body.appendChild(card);
@@ -128,7 +130,7 @@ window.TinyLines = (() => {
       for (let j = 0; j < BG.max_zoomed; j++) {
         const e = document.createElement("span");
         e.className = "bd"; e.textContent = l.ref; e.style.cssText = chipCss(l) + ";display:none";
-        const at = () => { const r = e.getBoundingClientRect(), o = viewer.element.getBoundingClientRect(); return [(r.left + r.right) / 2 - o.left, r.top - o.top]; };
+        const at = () => { const r = e.getBoundingClientRect(), o = map.el.getBoundingClientRect(); return [(r.left + r.right) / 2 - o.left, r.top - o.top]; };
         e.onclick = ev => { ev.stopPropagation(); pin(badgeHit(l), ...at()); };
         e.onmouseenter = () => { if (!pinned) showTip(badgeHit(l), ...at(), false); };
         e.onmouseleave = () => { if (!pinned) clearTip(); };
@@ -147,13 +149,9 @@ window.TinyLines = (() => {
     }
 
     // ---- view <-> map px ----
-    function view() {
-      const ti = viewer.world.getItemAt(0);
-      if (!ti) return null;
-      const b = viewer.viewport.getBoundsNoRotate(true), r = ti.getBounds(true), vc = viewer.viewport.getContainerSize();
-      const s = (r.width / W) * vc.x / b.width;   // CSS px per map px
-      const vp = viewer.viewport, hs = s * vp.getHomeZoom() / vp.getZoom(true);   // home view's s
-      return { s, hs, mx: (b.x - r.x) * W / r.width, my: (b.y - r.y) * W / r.width, cw: vc.x, ch: vc.y };
+    function view() {   // s = CSS px per map px, hs = the home view's s, (mx, my) = map px at the screen's top left
+      const s = map.s;
+      return { s, hs: map.homeS(), mx: map.cx - map.vw / 2 / s, my: map.cy - map.vh / 2 / s, cw: map.vw, ch: map.vh };
     }
 
     // ---- raster ----
@@ -167,13 +165,12 @@ window.TinyLines = (() => {
       measure();
       // zoomed far out (phones at the default view): finer art px, thinner lines, no gaps, small stations (ui.thin)
       const thin = U.thin && v.s < U.thin.below_scale, Z = thin ? { ...U, ...U.thin } : U;
-      const dpr = window.devicePixelRatio || 1, S = Math.max(1, Math.round(dpr * Z.px));
+      const dpr = map.bs, S = Math.max(1, Math.round(dpr * Z.px));
       const mgD = Math.round(U.margin_px * dpr), mg = mgD / dpr;   // margin, whole device px
       const gw = Math.ceil((v.cw * dpr + 2 * mgD) / S), gh = Math.ceil((v.ch * dpr + 2 * mgD) / S);
       const k = v.s * dpr / S;   // art px per map px
       const gx0 = v.mx - mg / v.s, gy0 = v.my - mg / v.s;   // map px at the canvas' top left
-      if (cv.width !== gw || cv.height !== gh) { cv.width = gw; cv.height = gh; img = null; }
-      if (!img) { img = g.createImageData(gw, gh); buf = new Uint32Array(img.data.buffer); } else buf.fill(0);
+      if (!img || img.w !== gw || img.h !== gh) { img = { w: gw, h: gh, data: new Uint8Array(gw * gh * 4) }; buf = new Uint32Array(img.data.buffer); } else buf.fill(0);
       const ph = (Math.round(gx0 * k) + Math.round(gy0 * k)) & 1, ox = Math.round(gx0 * k), oy = Math.round(gy0 * k);
       const w0 = Z.width, wt = Z.width_tunnel, sp0 = w0 + (Z.gap ?? 1), spT = wt + (Z.gap_tunnel ?? 0);
       const dash = Array.isArray(U.dash), dOn = dash ? U.dash[0] : 0, dP = dash ? U.dash[0] + U.dash[1] : 1, checker = U.hidden === "checker";
@@ -282,15 +279,18 @@ window.TinyLines = (() => {
           buf[row + x] = fade(p, Math.min(fx, fy));
         }
       }
-      g.putImageData(img, 0, 0);
+      // -> texture (same size: replaced in place)
+      if (!tex) tex = map.R.texture(null, gl.NEAREST, gw, gh, img.data);
+      else { gl.bindTexture(gl.TEXTURE_2D, tex);
+        if (texW === gw && texH === gh) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gw, gh, gl.RGBA, gl.UNSIGNED_BYTE, img.data);
+        else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gw, gh, 0, gl.RGBA, gl.UNSIGNED_BYTE, img.data); }
+      texW = gw; texH = gh; pic.w = gw; pic.h = gh; pic.pieces = [{ t: tex, x: 0, y: 0, w: gw, h: gh }];
+      map.redraw();
       // badges (DOM, CSS px): candidates every gap_px along each line inside the screen + map (minus halo), greedy, no overlap
       // with stations, other badges, UI boxes or map labels; round robin: first one per line, then more when zoomed in.
       // Kept in place while only the highlight changes (no jumping under the pointer).
       if (!R || R.s !== v.s || R.mx !== v.mx || R.my !== v.my || R.cw !== v.cw || R.ch !== v.ch || !R.badged) placeBadges(v, { gx0, gy0, mx1, my1, k, S, dpr, mg, art, boxes, zoomed });
       for (const b of badges) for (const e of b.els) e.style.opacity = hl && !hl.has(b.l) ? (TIP.dim_alpha ?? 0.3) : "";
-      // canvas place: its top left = screen (-mg, -mg) at raster time; CSS size = canvas x S device px
-      cv.style.left = cv.style.top = -mg + "px";
-      cv.style.width = gw * S / dpr + "px"; cv.style.height = gh * S / dpr + "px";
       R = { s: v.s, hs: v.hs, mx: v.mx, my: v.my, cw: v.cw, ch: v.ch, gx0, gy0, k, gw, gh, S, dpr, sp0, spT, mg, badged: true };
       follow();
       st.ms = performance.now() - t0; st.n++; st.segs = segs; st.px = gw * gh;
@@ -352,7 +352,12 @@ window.TinyLines = (() => {
       clearTimeout(tm); tm = out ? setTimeout(raster, U.settle_ms ?? 120) : 0;
       placeTip(v);
     }
-    viewer.addHandler("update-viewport", () => { if (on) follow(); });
+    map.on("change", () => { if (on) follow(); });
+    // GL: the raster in map px (top left = map px (gx0, gy0), k art px per map px); whole device px while the zoom is the raster's
+    map.add({ z: 35, name: "lines", draw(Rr) {
+      if (!on || !R || !pic.pieces.length) return;
+      Rr.image(pic, [R.gx0, R.gy0, R.gx0 + R.gw / R.k, R.gy0 + R.gh / R.k], { snap: Math.abs(map.s / R.s - 1) < 1e-6 });
+    } });
     addEventListener("resize", () => { phone = null; if (on) { clearTimeout(tm); tm = setTimeout(raster, 60); } });
 
     // ---- hit test (CSS px relative to the viewer): grid cells near the pointer, exact distance on the offset line ----
@@ -440,14 +445,14 @@ window.TinyLines = (() => {
       pinned = !!pin_;
       placeTip(v);
       setHl(set);
-      viewer.canvas.style.cursor = "pointer";
+      map.canvas.style.cursor = "pointer";
     }
     function placeTip(v) {
       if (tip.hidden || !tipAt) return;
       v = v || view();
       let x = tipAt.sx, y = tipAt.sy;
       if (tipAt.mx != null && v) { x = (tipAt.mx - v.mx) * v.s + tipAt.ox; y = (tipAt.my - v.my) * v.s + tipAt.oy; }
-      const r = viewer.element.getBoundingClientRect(), off = TIP.offset_px ?? 14, w = tip.offsetWidth, h = tip.offsetHeight;
+      const r = map.el.getBoundingClientRect(), off = TIP.offset_px ?? 14, w = tip.offsetWidth, h = tip.offsetHeight;
       let X = r.left + x - w / 2, Y = r.top + y - off - h;
       if (Y < 4) Y = r.top + y + off;
       X = Math.max(4, Math.min(innerWidth - w - 4, X)); Y = Math.max(4, Math.min(innerHeight - h - 4, Y));
@@ -456,7 +461,7 @@ window.TinyLines = (() => {
     function clearTip() {
       pinned = false; tipAt = null; tipKey = "";
       if (!tip.hidden) tip.hidden = true;
-      viewer.canvas.style.cursor = "";
+      map.canvas.style.cursor = "";
       setHl(null);
     }
     function setHl(set) {
@@ -495,17 +500,17 @@ window.TinyLines = (() => {
       const H = hitLines(mv[0], mv[1], U.hover_px ?? 6);
       if (H) showTip(H, mv[0], mv[1], false); else if (tipAt) clearTip();
     };
-    const vp = ev => { const r = viewer.element.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; };
-    viewer.canvas.addEventListener("pointermove", ev => {
+    const vp = ev => { const r = map.el.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; };
+    map.canvas.addEventListener("pointermove", ev => {
       if (!on || ev.pointerType !== "mouse" || pinned) return;
       if (ev.buttons) { if (tipAt) clearTip(); return; }   // dragging the map
       mv = vp(ev);
       if (!raf) { raf = 1; TF.frame.request(hover, "lines-hover"); }   // one shared frame loop (DECISIONS T28)
     });
-    viewer.element.addEventListener("pointerleave", () => { mv = null; if (on && !pinned && tipAt) clearTip(); });
-    viewer.addHandler("canvas-click", e => {
+    map.el.addEventListener("pointerleave", () => { mv = null; if (on && !pinned && tipAt) clearTip(); });
+    map.on("click", e => {
       if (!on || !e.quick) return;
-      const x = e.position.x, y = e.position.y, s = hitStation(x, y, U.tap_px);
+      const x = e.x, y = e.y, s = hitStation(x, y, U.tap_px);
       if (s) return openStation(s);
       const H = hitLines(x, y, U.tap_px);
       if (H) pin(H, x, y); else { clearTip(); closeCard(); }
@@ -518,6 +523,7 @@ window.TinyLines = (() => {
       wrap.style.display = on ? "" : "none";
       clearTimeout(tm); tm = 0;
       if (on) raster(); else { clearTip(); closeCard(); R = null; }
+      map.redraw();
     }
     const F = document.fonts;   // badge widths change once the pixel font is in
     if (F) F.load(`12px "${BG.font}"`).catch(() => 0).then(() => { phone = null; if (on) { R && (R.badged = false); raster(); } });
