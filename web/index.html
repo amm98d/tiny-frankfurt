@@ -138,6 +138,9 @@
 // starts (1) a tiny preview of the whole map (shown at once under the loader) and (2) the tiles of the first map view: one
 // DZI level, picked with ui.loader.first_view_ratio (coarser than the normal view = few tiles; the intro glide then zooms in
 // while the sharp level loads). Both start while the big map script still loads. TF.marks = timings in ms (QA).
+// OSD 6's WebGL drawer tests `instanceof OffscreenCanvasRenderingContext2D` for every tile: browsers without it (older
+// Safari, some WebKit builds) threw on every tile. A stand-in that nothing is an instance of keeps it working.
+if (typeof OffscreenCanvasRenderingContext2D === "undefined") window.OffscreenCanvasRenderingContext2D = function () {};
 window.TF = (() => {
   const T = { osd: false, tiles: 0, got: 0, imgs: [], source: null, level: null, pvLevel: null, pv: null, marks: {}, done: false };
   const q = new URLSearchParams(location.search);
@@ -148,6 +151,24 @@ window.TF = (() => {
   // requestAnimationFrame: a job runs at most once per frame (repeat requests merge), only when something asked for it
   // (view moved, its own timer), all in one rAF. Per-job time in TF.frame.stats (pipeline/qa_perf.py budgets).
   // OSD keeps its own loop (library); our map-canvas layers run inside its draw (TF.postDraw, timed as "post:<z>").
+  // perf (DECISIONS T28, round 3): helper images (mask copies, mips, sprite pages too big for the atlas) are ImageBitmaps
+  // made on ONE scratch OffscreenCanvas, not a canvas each. Firefox (and Safari) GPU-accelerate only a limited number of
+  // 2D canvases: life made ~200 helper canvases, after which Firefox moved the big map canvas to the CPU for good
+  // (map frame ~15 -> ~55 ms at 1914x859 DPR 2). bake(w, h, paint(g)) -> ImageBitmap (a canvas where unsupported).
+  T.bake = (() => {
+    const S = typeof OffscreenCanvas !== "undefined" && "transferToImageBitmap" in OffscreenCanvas.prototype ? new OffscreenCanvas(1, 1) : null;
+    let g = null;
+    return (w, h, paint) => {
+      if (S) {
+        S.width = w; S.height = h;   // resets the context state + clears
+        paint(g || (g = S.getContext("2d")));
+        return S.transferToImageBitmap();
+      }
+      const c = document.createElement("canvas");
+      c.width = w; c.height = h; paint(c.getContext("2d"));
+      return c;
+    };
+  })();
   T.frame = (() => {
     const q = new Map(), stats = {};
     let raf = 0;
@@ -353,6 +374,13 @@ addEventListener("DOMContentLoaded", async () => {
   // pinch + two-finger pan, double-tap-drag zoom, two-finger tap = zoom out; +/- buttons and keys +, -, arrows, 0.
   const flick = { flickEnabled: true, flickMinSpeed: G.flick_min_speed, flickMomentum: G.flick_momentum };
   const off = { clickToZoom: false, dblClickToZoom: true, scrollToZoom: false, pinchToZoom: true, dragToPan: true, ...flick };
+  // perf (DECISIONS T28, round 3): OSD's WebGL drawer copies its WebGL canvas into a 2D canvas every frame. Blink does
+  // that cheaply; Firefox and Safari do not (Firefox, 1914x859 at DPR 2: ~55 ms per frame vs ~34 ms with the canvas
+  // drawer; Safari: "unusable"). Drawer per engine: config ui.perf.drawer {blink|firefox|webkit: webgl|canvas}.
+  const ua = navigator.userAgent;
+  const engine = /Firefox\//.test(ua) ? "firefox" : /CriOS|FxiOS|EdgiOS/.test(ua) || (/AppleWebKit/.test(ua) && !/Chrome|Chromium|Edg\//.test(ua)) ? "webkit" : "blink";
+  const drawer = params.get("drawer") || (PF.drawer || {})[engine];
+  TF.engine = engine;
   const viewer = OpenSeadragon({
     tileRetryMax: 4, tileRetryDelay: 1500,   // a failed tile (network blip) is fetched again instead of staying blank
     element: document.getElementById("map"),
@@ -374,7 +402,7 @@ addEventListener("DOMContentLoaded", async () => {
     gestureSettingsMouse: { ...off, dblClickDragToZoom: false },
     gestureSettingsTouch: { ...off, dblClickDragToZoom: true, pinchToZoom: false },   // pinch: own handler below,
     gestureSettingsPen: { ...off },
-    ...(params.get("drawer") ? { drawer: params.get("drawer") } : {}),   // ?drawer=canvas|webgl (headless checks)
+    ...(drawer ? { drawer } : {}),   // ?drawer=canvas|webgl overrides (headless checks, owner A/B)
   });
   const vp = viewer.viewport, mapEl = viewer.element;
   // #6 mobile perf (A34 lag): the soft map edge is cut into the map canvas after each OSD draw (destination-out ramps,

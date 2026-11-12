@@ -16,6 +16,7 @@
 // move ~2 px per second, so most of the street layer stays as it is from frame to frame).
 "use strict";
 window.TinyLife = (() => {
+  const bake = (w, h, paint) => window.TF.bake(w, h, paint);   // helper images (DECISIONS T28): ImageBitmaps, not canvases
   const KINDS = ["shimmer", "glint", "boat", "tram", "car", "bike", "walk", "crowd"];
 
   function rng(seed) {  // mulberry32
@@ -265,10 +266,7 @@ window.TinyLife = (() => {
       }
     }
     function toCanvas(buf, w, h) {
-      const cv = document.createElement("canvas");
-      cv.width = w; cv.height = h;
-      cv.getContext("2d").putImageData(new ImageData(buf, w, h), 0, 0);
-      return cv;
+      return bake(w, h, g => g.putImageData(new ImageData(buf, w, h), 0, 0));
     }
     // hand-made grid -> canvas (pal: char -> hex), mirrored for W; anchor bottom centre
     // m = integer pixel scale baked in (no scaled drawImage per frame)
@@ -367,10 +365,8 @@ window.TinyLife = (() => {
       // Levels <= 1/4 are made all at once from one full-size decode (1/4 -> 1/8 -> ... -> 1/64, each from the one above):
       // a zoom step to another level costs no new 1024 px decode (that was ~600 ms at CPU 6x on the first pinch).
       function level(src, L, key, img) {
-        const c = document.createElement("canvas");
-        c.width = Math.max(1, Math.round(img.naturalWidth * L)); c.height = Math.max(1, Math.round(img.naturalHeight * L));
-        const g = c.getContext("2d"); g.imageSmoothingEnabled = false;
-        g.drawImage(src, 0, 0, c.width, c.height);
+        const w = Math.max(1, Math.round(img.naturalWidth * L)), h = Math.max(1, Math.round(img.naturalHeight * L));
+        const c = bake(w, h, g => { g.imageSmoothingEnabled = false; g.drawImage(src, 0, 0, w, h); });
         levels.set(key + "|" + L, c);
         return c;
       }
@@ -390,10 +386,8 @@ window.TinyLife = (() => {
         let c = scaled.get(key);
         if (!c) {
           const [src] = base(key, img);
-          c = document.createElement("canvas");
-          c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
-          const g = c.getContext("2d"); g.imageSmoothingEnabled = false;
-          g.drawImage(src, 0, 0, img.naturalWidth * k, img.naturalHeight * k);
+          c = bake(Math.max(1, Math.round(img.naturalWidth * k)), Math.max(1, Math.round(img.naturalHeight * k)), g => {
+            g.imageSmoothingEnabled = false; g.drawImage(src, 0, 0, img.naturalWidth * k, img.naturalHeight * k); });
           scaled.set(key, c);
         }
         return c;
@@ -421,13 +415,13 @@ window.TinyLife = (() => {
         if (bw <= 0 || bh <= 0) return;   // nothing drawn: nothing to cut
         oc.globalCompositeOperation = "destination-out";
         if (cSame >= 2 && steady) {
-          if (ccKey !== key) {
-            if (!cc) cc = document.createElement("canvas");
-            const g = cc.getContext("2d");
-            if (cc.width !== off.width || cc.height !== off.height) { cc.width = off.width; cc.height = off.height; } else g.clearRect(0, 0, cc.width, cc.height);
-            g.imageSmoothingEnabled = false; g.globalCompositeOperation = "source-over";
-            paint(g, true);
-            if (extra) extra(g);   // source-over union of the cuts = the same result as cutting them one by one
+          if (ccKey !== key) {   // T28: an ImageBitmap (no extra full-size canvas per mask, see TF.bake)
+            if (cc && cc.close) cc.close();
+            cc = bake(off.width, off.height, g => {
+              g.imageSmoothingEnabled = false; g.globalCompositeOperation = "source-over";
+              paint(g, true);
+              if (extra) extra(g);   // source-over union of the cuts = the same result as cutting them one by one
+            });
             ccKey = key;
           }
           oc.drawImage(cc, bx, by, bw, bh, bx, by, bw, bh);   // only where something was drawn

@@ -12,8 +12,7 @@ window.TinyTowers = (() => {
     const out = [im]; let src = im, w = im.width, h = im.height;
     for (let i = 0; i < 3 && w > 32; i++) {
       w = Math.ceil(w / 2); h = Math.ceil(h / 2);
-      const c = document.createElement("canvas"); c.width = w; c.height = h;
-      const g = c.getContext("2d"); g.imageSmoothingEnabled = true; g.drawImage(src, 0, 0, w, h);
+      const c = TF.bake(w, h, g => { g.imageSmoothingEnabled = true; g.drawImage(src, 0, 0, w, h); });   // ImageBitmap (T28)
       out.push(c); src = c;
     }
     return out;

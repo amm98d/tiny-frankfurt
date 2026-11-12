@@ -167,6 +167,62 @@ def phase(b: Browser, run: Any, secs: float, long_ms: float) -> dict[str, Any]:
             "jobs": {k: [v["n"], round(v["ms"]), round(v["max"], 1)] for k, v in sorted(jobs.items(), key=lambda x: -x[1]["ms"])}}
 
 
+# trackpad pinch flood (macOS: ctrl+wheel, small deltas, ~120 events/s): 1.3 s in, 0.3 s hold, 1.3 s out
+PINCH = """(async()=>{const el=tinyViewer.element,r=el.getBoundingClientRect(),x=r.width*0.5,y=r.height*0.45,w=t=>new Promise(q=>setTimeout(q,t));
+for(const d of [-3,3]){const t0=performance.now();while(performance.now()-t0<1300){el.dispatchEvent(new WheelEvent('wheel',{deltaY:d,deltaMode:0,
+ctrlKey:true,clientX:x,clientY:y,bubbles:true,cancelable:true}));await w(8)}await w(300)}})()"""
+
+
+def other_engines(Q: dict[str, Any], url: str, long_ms: float) -> tuple[dict[str, Any], list[str]]:
+    """Firefox + WebKit (Playwright, if installed): no page errors, all buttons there, pinch frame times vs
+    qa_perf.engines.<name>.budget. Playwright's WebKit on Windows renders in software: smoke check only there."""
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        print("other engines: skipped (pip install playwright; python -m playwright install firefox webkit)")
+        return {}, []
+    out, fails = {}, []
+    with sync_playwright() as pw:
+        for name, e in Q.get("engines", {}).items():
+            try:
+                br = getattr(pw, name).launch(headless=not e.get("headed", False))
+            except Exception as ex:
+                print(f"{name}: not installed ({str(ex)[:80]})")
+                continue
+            try:
+                ctx = br.new_context(viewport={"width": e["w"], "height": e["h"]}, device_scale_factor=e["dpr"])
+                pg, errs = ctx.new_page(), []
+                pg.on("pageerror", lambda x: errs.append(str(x)[:160]))
+                pg.on("console", lambda m: errs.append(m.text[:160]) if m.type == "error" else None)
+                pg.add_init_script(FRAMES)
+                pg.goto(url + e.get("q", ""))
+                pg.wait_for_function("window.tinyViewer && !document.getElementById('loader')", timeout=60000)
+                pg.wait_for_timeout(int(Q["warm_s"] * 1000))
+                missing = pg.evaluate("['life','linesBtn','labelsBtn'].filter(i=>{const b=document.getElementById(i);return !b||b.hidden||!b.offsetWidth})")
+                r: dict[str, Any] = {"drawer": pg.evaluate("tinyViewer.drawer.getType()"), "missing_buttons": missing, "errors": errs}
+                if e.get("budget"):
+                    pg.evaluate("__f.length=0;for(const k in TF.frame.stats)delete TF.frame.stats[k];0")
+                    pg.evaluate(PINCH); pg.wait_for_timeout(3300)
+                    st = json.loads(pg.evaluate("JSON.stringify({f:__f.slice(),jobs:TF.frame.stats})"))
+                    dts = [y - x for x, y in zip(st["f"], st["f"][1:])]
+                    r.update({"p50_ms": round(pct(dts, 50), 1), "p95_ms": round(pct(dts, 95), 1), "long_frames": sum(d > long_ms for d in dts),
+                              "fps": round(len(dts) / 3.3, 1)})
+                    over = [k for k, v in e["budget"].items() if r[k] > v]
+                else:
+                    over = []
+                if missing: over.append("buttons")
+                if errs: over.append("errors")
+                fails += [f"{name}/{o}" for o in over]
+                out[name] = r
+                print(f"{name:8s} pinch   drawer {r['drawer']:6s} " + (f"p50 {r['p50_ms']:5.1f}  p95 {r['p95_ms']:5.1f}  long {r['long_frames']:3d}  fps {r['fps']:5.1f}  "
+                      if "p50_ms" in r else "smoke only  ") + ("FAIL " + ",".join(over) if over else "ok"), flush=True)
+                if errs or missing:
+                    print("  ", {"errors": errs, "missing_buttons": missing})
+            finally:
+                br.close()
+    return out, fails
+
+
 def listening(port: int) -> bool:
     with socket.socket() as s:
         s.settimeout(0.3)
@@ -177,6 +233,7 @@ def main() -> int:
     ap = base_args(__doc__.splitlines()[0])
     ap.add_argument("--cases", help="comma list of case names (default: all in qa_perf.cases)")
     ap.add_argument("--url", help="measure this viewer URL instead of starting 07_serve (e.g. another port)")
+    ap.add_argument("--engines", action="store_true", help="also run the Firefox / WebKit checks when --cases is given")
     args = ap.parse_args()
     cfg = load_config()
     Q = cfg["qa_perf"]
@@ -196,7 +253,7 @@ def main() -> int:
                 if listening(Q["port"]):
                     break
                 time.sleep(0.2)
-    names = args.cases.split(",") if args.cases else list(Q["cases"])
+    names = [n for n in args.cases.split(",") if n] if args.cases is not None else list(Q["cases"])
     bud, out, fails = Q["budget"], {}, []
     try:
         for name in names:
@@ -234,6 +291,9 @@ def main() -> int:
                     print("  page errors:", errs)
             finally:
                 b.close()
+        if not args.cases or args.engines:
+            out["engines"], f2 = other_engines(Q, url, Q["long_ms"])
+            fails += f2
     finally:
         if server:
             server.terminate(); server.wait()

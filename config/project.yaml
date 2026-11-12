@@ -1748,6 +1748,7 @@ ui:
     life_atlas_px: 1024         # all sprites in one atlas canvas of this size (one texture -> batched draws on the GPU)
     life_atlas_pages: 4         # up to this many atlas pages (other zoom steps) before it is cleared and refilled
     life_margin_phone_px: 160   # phones: life canvas reaches this far (CSS px) past each screen edge, so a pan only moves it
+    drawer: {firefox: canvas, webkit: canvas}   # OSD drawer per browser engine (blink: OSD default = webgl). T28 round 3: Firefox/Safari copy WebGL -> 2D slowly
                                 # (no redraw) until the view leaves it; then it re-anchors (one full redraw)
     life_phone_default: false   # #18 f: phones start with street life off (nothing loads until turned on); desktop always on
     life_fade_ms: 300           # #18 g: life fades in / out instead of popping
@@ -2498,6 +2499,9 @@ qa_perf:
     desk_hidpi:  {w: 2560, h: 1400, dpr: 2, cpu: 1, q: ""}
     desk_nolife: {w: 2560, h: 1400, dpr: 2, cpu: 1, q: "?life=0"}
     phone_cpu4:  {w: 412, h: 915, dpr: 2.625, cpu: 4, q: ""}
+  engines:                      # T28 round 3 (owner on Firefox + Safari, Mac Retina): Playwright browsers (python -m playwright install firefox webkit)
+    firefox: {w: 1914, h: 859, dpr: 2, headed: true, q: "", budget: {p50_ms: 70, long_frames: 80}}   # headed = real GPU (a window opens briefly). Measured 2026-11-12: pinch p50 62 ms either way, long frames 75 (webgl) -> 52-57 (canvas)
+    webkit:  {w: 1914, h: 859, dpr: 2, q: ""}   # Windows WebKit renders in software (not like Safari on a Mac): errors + buttons only
   budget:                       # per phase: p95 frame ms, long frames (count), our JS per frame (ms, mean of TF.frame jobs), slowest single job (ms); a case may override (budget: {...})
     p95_ms: 20                  # headless frames are ~18.2 ms (55 Hz): p95 above this = frames are being dropped
     long_frames: 3
