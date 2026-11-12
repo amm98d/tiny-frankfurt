@@ -1,18 +1,27 @@
 // Perf HUD (T28 Safari check, /lab/). Viewer: ?hud=1 loads it; /lab/ pages load it always (?hud=0 = off).
 // Frame time = time between animation frames, counted only while the map is being moved (input in the last ACTIVE_MS).
 // Window = the last WIN_MS of such frames. Shows p50 / p95, long frames (> LONG_MS), devicePixelRatio, canvas backing
-// size (MP), browser + map drawer. Badge: green = p95 <= GOOD_MS. Tap the HUD = reset. window.TFHUD.stats() for scripts.
+// size (MP), browser + map drawer. Badge: green = p95 <= GOOD_MS. window.TFHUD.stats() for scripts.
+// Test run (owner, 2026-11-12): the first map input after load/"restart" starts a RUN_MS countdown; frames are counted
+// only during the run, then frozen ("DONE - screenshot now"). Two fields (browser, input device) are remembered per viewer.
 (() => {
   if (window.TFHUD || new URLSearchParams(location.search).get("hud") === "0") return;
-  const WIN_MS = 5000, ACTIVE_MS = 1000, LONG_MS = 50, GOOD_MS = 20, MIN_N = 30;
-  let dts = [], sum = 0, last = 0, lastInput = -1e9, longAll = 0;
-  const input = e => { if (e.type === "pointermove" && e.pointerType === "mouse" && !e.buttons) return; lastInput = performance.now(); };
+  const WIN_MS = 5000, ACTIVE_MS = 1000, LONG_MS = 50, GOOD_MS = 20, MIN_N = 30, RUN_MS = 10000;
+  let dts = [], sum = 0, last = 0, lastInput = -1e9, longAll = 0, runAt = 0, state = "idle";   // idle | run | done
+  let el;
+  const input = e => {
+    if (el && el.contains(e.target)) return;                       // typing / clicking in the box is not map input
+    if (e.type === "pointermove" && e.pointerType === "mouse" && !e.buttons) return;
+    lastInput = performance.now();
+    if (state === "idle") { state = "run"; runAt = lastInput; dts = []; sum = 0; longAll = 0; }
+  };
   for (const t of ["pointerdown", "pointermove", "wheel", "touchstart", "touchmove", "gesturechange", "keydown"])
     addEventListener(t, input, { capture: true, passive: true });
   const loop = t => {
-    if (last && t - lastInput < ACTIVE_MS) {
+    if (state === "run" && t - runAt >= RUN_MS) state = "done";
+    if (last && t - lastInput < ACTIVE_MS && state !== "done") {
       const d = t - last; dts.push(d); sum += d; if (d > LONG_MS) longAll++;
-      while (sum > WIN_MS && dts.length > 1) sum -= dts.shift();
+      if (state !== "run") while (sum > WIN_MS && dts.length > 1) sum -= dts.shift();   // whole run kept while timing
     }
     last = t; requestAnimationFrame(loop);
   };
@@ -44,20 +53,32 @@
              biggest: big ? `${big.width}x${big.height}` : "-", browser,
              drawer: window.TFHUD_drawer || (v && v.drawer && v.drawer.getType ? v.drawer.getType() : "-"), page: window.TFHUD_page || (window.TF && TF.off ? `D · real viewer, off: ${[...TF.off].join(",") || "none"}` : document.title) };
   };
-  const el = document.createElement("div");
+  el = document.createElement("div");
   el.style.cssText = "position:fixed;left:max(6px,env(safe-area-inset-left));top:max(6px,env(safe-area-inset-top));z-index:2147483647;" +
     "padding:6px 8px;background:rgba(20,22,28,.85);color:#fff;font:12px/1.35 ui-monospace,Menlo,Consolas,monospace;" +
-    "max-width:calc(100vw - 24px);white-space:pre-wrap;contain:content;cursor:pointer;-webkit-user-select:none;user-select:none";
-  el.title = "tap = reset";
+    "max-width:calc(100vw - 24px);white-space:pre-wrap;contain:content;-webkit-user-select:none;user-select:none";
   const badge = document.createElement("div"), txt = document.createElement("div");
-  badge.style.cssText = "display:inline-block;padding:2px 10px;margin-bottom:4px;font:700 20px/1.2 system-ui,sans-serif;color:#fff";
-  el.append(badge, txt);
-  const reset = () => { dts = []; sum = 0; longAll = 0; };
-  el.addEventListener("pointerdown", e => { e.stopPropagation(); reset(); });
+  badge.style.cssText = "display:inline-block;white-space:pre-line;padding:2px 10px;margin-bottom:4px;font:700 20px/1.2 system-ui,sans-serif;color:#fff";
+  const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {} return null; };
+  const field = (key, ph, val) => {
+    const f = document.createElement("input"); f.placeholder = ph; f.value = store(key) || val;
+    f.style.cssText = "display:block;width:230px;margin:3px 0;padding:3px 5px;font:13px system-ui,sans-serif;color:#000;background:#fff;border:0;border-radius:3px";
+    f.oninput = () => store(key, f.value); return f;
+  };
+  const fBrowser = field("tfhud.browser", "browser (e.g. Safari)", browser), fInput = field("tfhud.input", "mouse or trackpad?", "");
+  const btn = document.createElement("button"); btn.textContent = "restart 10 s test";
+  btn.style.cssText = "margin-top:4px;padding:4px 10px;font:13px system-ui,sans-serif;cursor:pointer";
+  el.append(badge, txt, fBrowser, fInput, btn);
+  const reset = () => { dts = []; sum = 0; longAll = 0; state = "idle"; };
+  for (const t of ["pointerdown", "wheel", "touchstart", "keydown"]) el.addEventListener(t, e => e.stopPropagation());
+  btn.addEventListener("click", reset);
   const show = () => {
-    const s = stats(), ok = s.n >= MIN_N && s.p95 <= GOOD_MS;
-    badge.textContent = s.n < MIN_N ? "move the map" : `${ok ? "SMOOTH" : "SLOW"} p95 ${s.p95} ms`;
-    badge.style.background = s.n < MIN_N ? "#666" : ok ? "#1f9d3a" : "#d0302a";
+    const s = stats(), ok = s.n >= MIN_N && s.p95 <= GOOD_MS, verdict = `${ok ? "SMOOTH" : "SLOW"} p95 ${s.p95} ms`;
+    const left = Math.max(0, Math.ceil((RUN_MS - (performance.now() - runAt)) / 1000));
+    badge.textContent = state === "idle" ? "zoom + drag to start (10 s)" : state === "run" ? `${left} s left - keep moving`
+      : s.n < MIN_N ? "DONE - too few frames, restart" : `DONE - screenshot now
+${verdict}`;
+    badge.style.background = state === "run" ? "#2a5bd0" : state === "idle" || s.n < MIN_N ? "#666" : ok ? "#1f9d3a" : "#d0302a";
     txt.textContent = `${s.page}\np50 ${s.p50} · p95 ${s.p95} ms (${s.n} frames, ${s.secs} s)\n` +
       `long >${LONG_MS}ms: ${s.long} (since reset ${s.longAll})\nDPR ${s.dpr} · canvas ${s.mp} MP (${s.canvases}, max ${s.biggest})\n${s.browser} · drawer ${s.drawer}`;
   };
