@@ -75,9 +75,9 @@
   const show = () => {
     const s = stats(), ok = s.n >= MIN_N && s.p95 <= GOOD_MS, verdict = `${ok ? "SMOOTH" : "SLOW"} p95 ${s.p95} ms`;
     const left = Math.max(0, Math.ceil((RUN_MS - (performance.now() - runAt)) / 1000));
-    badge.textContent = state === "idle" ? "zoom + drag to start (10 s)" : state === "run" ? `${left} s left - keep moving`
+    badge.textContent = `TEST ${s.page.split(" ")[0]} · ` + (state === "idle" ? "zoom + drag to start (10 s)" : state === "run" ? `${left} s left - keep moving`
       : s.n < MIN_N ? "DONE - too few frames, restart" : `DONE - screenshot now
-${verdict}`;
+${verdict}`);
     badge.style.background = state === "run" ? "#2a5bd0" : state === "idle" || s.n < MIN_N ? "#666" : ok ? "#1f9d3a" : "#d0302a";
     txt.textContent = `${s.page}\np50 ${s.p50} · p95 ${s.p95} ms (${s.n} frames, ${s.secs} s)\n` +
       `long >${LONG_MS}ms: ${s.long} (since reset ${s.longAll})\nDPR ${s.dpr} · canvas ${s.mp} MP (${s.canvases}, max ${s.biggest})\n${s.browser} · drawer ${s.drawer}`;
