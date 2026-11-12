@@ -22,23 +22,28 @@ Rect = tuple[int, int, int, int]  # x0, y0, x1, y1 (global px, exclusive end)
 
 
 def covered_rect(wins: list[Rect]) -> Rect:
-    """Largest-area axis-aligned rectangle inside the union of windows (brute force on window edges)."""
+    """Largest-area axis-aligned rectangle inside the union of windows, on the grid of window edges.
+    #20: histogram stack per row band (the old brute force was O(n^6): hours for ~40 squares)."""
     xs = sorted({v for w in wins for v in (w[0], w[2])})
     ys = sorted({v for w in wins for v in (w[1], w[3])})
-
-    def cell_in(x: int, y: int) -> bool:  # cell [xs[i], xs[i+1]) x [ys[j], ys[j+1]) covered?
-        return any(w[0] <= x < w[2] and w[1] <= y < w[3] for w in wins)
-
-    cov = [[cell_in(xs[i], ys[j]) for j in range(len(ys) - 1)] for i in range(len(xs) - 1)]
+    nx = len(xs) - 1
+    hgt = [0] * nx  # px height of the covered run of cells ending at the current row band, per column cell
     best, area = (0, 0, 0, 0), -1
-    for i0 in range(len(xs) - 1):
-        for i1 in range(i0, len(xs) - 1):
-            for j0 in range(len(ys) - 1):
-                for j1 in range(j0, len(ys) - 1):
-                    if all(cov[i][j] for i in range(i0, i1 + 1) for j in range(j0, j1 + 1)):
-                        a = (xs[i1 + 1] - xs[i0]) * (ys[j1 + 1] - ys[j0])
-                        if a > area:
-                            best, area = (xs[i0], ys[j0], xs[i1 + 1], ys[j1 + 1]), a
+    for j in range(len(ys) - 1):
+        y = ys[j]
+        for i in range(nx):
+            covered = any(w[0] <= xs[i] < w[2] and w[1] <= y < w[3] for w in wins)
+            hgt[i] = hgt[i] + ys[j + 1] - y if covered else 0
+        stack: list[tuple[int, int]] = []  # (first column cell, height)
+        for i in range(nx + 1):
+            h = hgt[i] if i < nx else 0
+            start = i
+            while stack and stack[-1][1] >= h:
+                s, sh = stack.pop()
+                if sh > 0 and (xs[i] - xs[s]) * sh > area:
+                    best, area = (xs[s], ys[j + 1] - sh, xs[i], ys[j + 1]), (xs[i] - xs[s]) * sh
+                start = s
+            stack.append((start, h))
     return best
 
 

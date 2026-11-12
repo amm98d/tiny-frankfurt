@@ -84,7 +84,10 @@ Order agreed with owner 2026-11-02 (claim-first plan): launch + tiny-world listi
     - f) Phone: life + lines off by default (labels on), all toggleable; life button eye-catching. Measure A34 with all on.
     - g) Life loads without the jerk: measure, toggle visible at once (spinner), fade in, move slow setup into pipeline.
 - #19 `todo` AI — Time mode (day-night) + weather: whole-day sun cycle (sunrise, sun moving across the day, sunset = #26 `?sunset=1`, dusk), night with moonlight (same per-surface relight as the sun, cool), tower lights at night; then snow (roof mask) / rain. Plan all phases with owner first.
-- #20 `todo` AI — City centre (~45 squares): data, render, Google, Z4b, AI redraw on Modal, AIC3, stitch, tile.
+- #20 `doing` AI — City centre (~45 squares): data, render, Google, Z4b, AI redraw on Modal, AIC3, stitch, tile.
+  - Progress 2026-11-12: district `centre` (41 squares, cols 18-24 x rows 13-19 minus squares that add nothing to the crop; mosaic 12873x6745, holds test + lora_test). 01, 02, 03 (B) done for all 41; Google + Z4b done for 28. Google day 1: 19,460 tiles (stopped at the 20k/day quota) -> 13 squares left for day 2 (x24_y16, x18_y17, x19_y17, x23_y17, x24_y17, x19_y18, x20_y18, x23_y18, x24_y18, x19_y19..x22_y19), then Z4b for those.
+  - Code: 05_stitch covered_rect = histogram stack (old brute force took hours for 41 squares; same result on pilot/test/lora_test). 05b `ai_base` may be a list (test, lora_test; base of a base replayed first), `ai_base_seam_px` band redrawn at the test/lora_test join, district `measure_seams: false`. Modal estimate: 126 of 144 windows drawn, ~$1.6 (hard stop 3600 s = max $2.46).
+  - Disk: C: was full -> data/google, out/google, out/render moved to E:/tiny-frankfurt-work/moved/ (directory junctions, paths unchanged).
 - #21 `todo` AI — Seam check sheet for the whole area (was T53).
 - #22 `todo` AI — "In view" list: landmarks visible in the current view.
 - #23 `todo` AI — History layer: year built / history notes per building or landmark (OSM start_date, Hessen Denkmal list, Wikipedia), e.g. Altstadt rebuilt 2018, war damage 1944.

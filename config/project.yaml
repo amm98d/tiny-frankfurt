@@ -469,6 +469,22 @@ districts:
     squares: [x21_y17, x22_y17, x21_y18, x22_y18]
     landmark: [477172, 5551722]                # Eschenheimer Turm
     modal_serve_timeout_s: 900   # 05b --modal hard stop for this district (L40S ~$2.46/h incl. cpu+mem -> <= $0.62 per run)
+  centre:                 # #20: inner city + both Main banks (Messe/Westend towers, Bahnhofsviertel, Altstadt, Zeil,
+                          # Ostend/EZB, Sachsenhausen, Nordend edge). Cols 18-24 x rows 13-19, minus squares that add
+                          # nothing to 05_stitch's crop rectangle (12873 x 6745 px). Contains test + lora_test.
+    squares: [x20_y13, x21_y13, x22_y13, x23_y13,
+              x18_y14, x19_y14, x20_y14, x21_y14, x22_y14, x23_y14,
+              x18_y15, x19_y15, x20_y15, x21_y15, x22_y15, x23_y15, x24_y15,
+              x18_y16, x19_y16, x20_y16, x21_y16, x22_y16, x23_y16, x24_y16,
+              x18_y17, x19_y17, x20_y17, x21_y17, x22_y17, x23_y17, x24_y17,
+              x19_y18, x20_y18, x21_y18, x22_y18, x23_y18, x24_y18,
+              x19_y19, x20_y19, x21_y19, x22_y19]
+    landmark: [477269, 5550976]                # Römer
+    ai_base: [test, lora_test]   # 05b: their finished AI windows = fixed context (in this order; a later base only
+                                 # fills px the earlier ones left, minus ai_base_seam_px next to them -> redrawn)
+    ai_base_seam_px: 96          # lora_test was drawn without test as context: this band at the join is redrawn
+    measure_seams: false         # 05b: skip the "alone" redraws (only a seam metric; would ~double the GPU time)
+    modal_serve_timeout_s: 3600  # 05b --modal hard stop (L40S ~$2.46/h -> <= $2.46 per run)
 
 # T1 + docs/DATA_SOURCES.md: Hessen open data download.
 fetch:

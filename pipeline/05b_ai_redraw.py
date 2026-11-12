@@ -16,7 +16,9 @@ Method (config ai_map):
 Work files (big for a city) in ai_map.workdir/<district>/. Skips finished windows unless --force.
 District key `ai_base` (#1): the base district's finished windows (its work dir) are replayed onto the canvas as
 fixed context at its place in this mosaic; only windows that reach outside it are drawn (checkerboard as usual),
-so the base map's AI pixels stay as they are and the new area joins them without a seam.
+so the base map's AI pixels stay as they are and the new area joins them without a seam. #20: ai_base may be a list
+(later bases only fill px the earlier ones left, minus district ai_base_seam_px next to them, which is redrawn);
+district measure_seams overrides ai_map.measure_seams.
 --lora (#16): same run with the trained style LoRA (lora_train.name, from the Modal weights volume / local loras) on top
 of Lightning, trigger words before the prompt, no ai_base (all windows drawn), own work dir <district>_<style> and
 output out/mosaic/<district>_<lora_train.redraw.styles.AI>.tif (AI stays untouched).
@@ -360,7 +362,8 @@ def naive_blend(wins: list[Win], tiles: dict[str, np.ndarray], h: int, w: int, f
 
 def base_canvas(cfg: dict[str, Any], base: str) -> tuple[np.ndarray, np.ndarray, list[int]]:
     """Replay the base district's AI windows (same pastes as its run) -> canvas before the water pass, known mask,
-    and its mosaic origin_px (global image)."""
+    and its mosaic origin_px (global image). #20: a base that has its own ai_base gets that replayed first (its
+    meta lists those windows with base=True and they have no tiles of their own)."""
     m = cfg["ai_map"]
     n, blend = m["window_px"], m["blend_px"]
     mos = path(cfg, "mosaic")
@@ -369,14 +372,43 @@ def base_canvas(cfg: dict[str, Any], base: str) -> tuple[np.ndarray, np.ndarray,
     bwins = json.loads((work / "meta.json").read_text("utf-8"))["windows"]
     h, w = src.shape[:2]
     canvas, known = src.copy(), np.zeros((h, w), bool)
+    origin = json.loads((mos / f"{base}_{m['source_style']}.json").read_text("utf-8"))["origin_px"]
+    place_bases(cfg, canvas, known, origin, base_list(cfg, base))
     for wi in bwins:
+        if wi.get("base"):
+            continue
         x0, y0 = wi["x0"], wi["y0"]
         k = known[y0:y0 + n, x0:x0 + n]
         regen = ~(box(k, blend) >= 0.999) if k.any() else np.ones((n, n), bool)
         out = np.asarray(Image.open(work / "tiles" / f"{wi['id']}.png").convert("RGB"))
         paste(canvas, known, wi, out, regen, blend)
-    origin = json.loads((mos / f"{base}_{m['source_style']}.json").read_text("utf-8"))["origin_px"]
     return canvas, known, origin
+
+
+def base_list(cfg: dict[str, Any], district: str) -> list[str]:
+    """District key ai_base as a list (#20: one name or a list of names)."""
+    b = cfg["districts"][district].get("ai_base") or []
+    return [b] if isinstance(b, str) else list(b)
+
+
+def place_bases(cfg: dict[str, Any], canvas: np.ndarray, known: np.ndarray, origin: list[int], bases: list[str],
+                seam_px: int = 0) -> None:
+    """Put the bases' finished AI px onto this canvas (origin_px = its place in the global image), in order.
+    A later base only fills px no earlier base has, and not within seam_px of them (that band is redrawn with
+    both sides as context: #20 lora_test was drawn without test)."""
+    h, w = known.shape
+    for b in bases:
+        bc, bk, bo = base_canvas(cfg, b)
+        bx, by = bo[0] - origin[0], bo[1] - origin[1]
+        bh, bw = bc.shape[:2]
+        assert bx >= 0 and by >= 0 and bx + bw <= w and by + bh <= h, f"base mosaic {b} must lie inside this one"
+        old = known[by:by + bh, bx:bx + bw]
+        take = bk & ~old
+        if seam_px and old.any():
+            take &= ~(box(old, seam_px) > 0)
+        canvas[by:by + bh, bx:bx + bw][take] = bc[take]
+        known[by:by + bh, bx:bx + bw] |= take
+        print(f"ai_base {b}: at ({bx}, {by}), {int(take.sum())} px taken", flush=True)
 
 
 def main() -> int:
@@ -442,19 +474,15 @@ def run(cfg: dict[str, Any], args: Any) -> int:
     # #1 ai_base: base district's finished AI pixels = fixed context; windows fully inside it are not drawn
     canvas = src.copy()
     known = np.zeros((h, w), bool)
-    base = None if cfg.get("_lora") else cfg["districts"][args.district].get("ai_base")
+    dcfg = cfg["districts"][args.district]
+    base = [] if cfg.get("_lora") else base_list(cfg, args.district)
     if base:
-        bc, bk, bo = base_canvas(cfg, base)
         so = json.loads((mos / f"{args.district}_{m['source_style']}.json").read_text("utf-8"))["origin_px"]
-        bx, by = bo[0] - so[0], bo[1] - so[1]
-        bh, bw = bc.shape[:2]
-        assert bx >= 0 and by >= 0 and bx + bw <= w and by + bh <= h, "base mosaic must lie inside this one"
-        canvas[by:by + bh, bx:bx + bw][bk] = bc[bk]
-        known[by:by + bh, bx:bx + bw] |= bk
+        place_bases(cfg, canvas, known, so, base, dcfg.get("ai_base_seam_px", 0))
         for wi in wins:
             k = known[wi["y0"]:wi["y0"] + n, wi["x0"]:wi["x0"] + n]
             wi["base"] = bool((box(k, blend) >= 0.999).all())
-        print(f"ai_base {base}: at ({bx}, {by}), {sum(wi['base'] for wi in wins)} of {len(wins)} windows taken from it")
+        print(f"ai_base {base}: {sum(wi['base'] for wi in wins)} of {len(wins)} windows taken from them")
     draw = [wi for wi in wins if not wi.get("base")]
     ost = m["out_style"]
     work = Path(m["workdir"]) / (args.district if ost == "AI" else f"{args.district}_{ost}")
@@ -570,7 +598,7 @@ def run(cfg: dict[str, Any], args: Any) -> int:
             paste(canvas, known, wi, np.asarray(Image.open(tp).convert("RGB")), regen, blend)
 
         # "before": rounds 2-4 windows drawn alone (no context), for the seam numbers + naive mosaic
-        if m["measure_seams"]:
+        if dcfg.get("measure_seams", m["measure_seams"]):  # #20: district may switch it off (GPU cost)
             for wi in draw:
                 ip = work / "indep" / f"{wi['id']}.png"
                 if wi["round"] == 0 or ip.exists():
