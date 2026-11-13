@@ -458,6 +458,8 @@ viewer:
     max_mp: 9                    # canvas backing size budget (device megapixels): above it the canvas uses fewer px than devicePixelRatio
     tile_cache_mb: 192           # GPU memory for map tile textures (LRU; the tiles on screen are never evicted)
     tile_cache_mb_phone: 96
+    tile_cache_mb_hidpi: 80      # devicePixelRatio >= tile_cache_hidpi_dpr (Retina): keeps all WebGL textures well under qa_perf.rules.gpu_mb
+    tile_cache_hidpi_dpr: 2
     parallel_loads: 6            # tile downloads at once (centre first)
     uploads_per_frame: 4         # decoded tiles turned into textures per frame (decode itself is off the main thread) ...
     upload_ms: 2                 # ... and no more than this many ms of uploads per frame (at least one tile)
