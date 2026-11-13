@@ -523,12 +523,24 @@ addEventListener("DOMContentLoaded", async () => {
              fail: () => { btn.hidden = true; } };
   };
   const labelsB = layerBtn("labelsBtn", "labels", "tf_labels", (params.get("labels") ?? localStorage.getItem("tf_labels") ?? "1") !== "0");
-  (OFF.has("labels") ? Promise.reject("off") : TF.ready).then(() => getJSON(`${uiBase}/poi.json${uiQ}`)).then(d => {
+  const labelsP = (OFF.has("labels") ? Promise.reject("off") : TF.ready).then(() => getJSON(`${uiBase}/poi.json${uiQ}`)).then(d => {
     const labels = window.tinyLabels = TinyLabels.init(d, map, { layout: UL, isPhone: TF.isPhone });
     watchCard($id("card"));
     labelsB.ready(v => labels.set(v));
     initDice(labels);
-  }).catch(e => { console.warn("no labels:", e); labelsB.fail(); $id("dice").hidden = true; });
+    return labels;
+  }).catch(e => { console.warn("no labels:", e); labelsB.fail(); $id("dice").hidden = true; return null; });
+  // #23 MOCKUP history layer (web/history.js, data from pipeline/19_history.py): only with ?history=a|b|c; loads after the
+  // sharp view (never competes with map tiles)
+  const histV = params.get("history");
+  if (/^[abc]$/.test(histV || "")) {
+    const hb = `tiles/${cfg.district}_history`, hq = ver(hb), sc = document.createElement("script");
+    sc.src = "history.js" + hq;
+    sc.onload = () => Promise.all([TF.sharp.then(() => getJSON(`${hb}/history.json${hq}`)), labelsP])
+      .then(([d, labels]) => { window.tinyHistory = TinyHistory.init(d, map, { mode: histV, base: hb, q: hq, labels, tools: $id("tools") }); })
+      .catch(e => console.warn("no history:", e));
+    document.head.append(sc);
+  }
   // #14 transit lines (web/lines.js, data from pipeline/14_lines.py): OFF by default (lines.ui.default_on); ?lines=1|0;
   // the choice is remembered. Data (~45 KB) loads after the sharp view (TF.sharp), never competes with map tiles.
   const linesB = layerBtn("linesBtn", "lines", "tf_lines", (params.get("lines") ?? localStorage.getItem("tf_lines") ?? (cfg.lines_default_on ? "1" : "0")) !== "0");

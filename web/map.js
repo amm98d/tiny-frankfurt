@@ -27,11 +27,23 @@ precision highp float;
 in vec2 v_uv; in vec2 v_m;
 uniform sampler2D u_t; uniform vec4 u_c; uniform vec4 u_c2; uniform vec4 u_g; uniform vec4 u_fade; uniform float u_a;
 uniform int u_mode; uniform float u_ch;
+uniform vec4 u_era[8]; uniform vec4 u_hp;
 out vec4 o;
 void main() {
   vec4 c;
   if (u_mode == 0) c = texture(u_t, v_uv);
   else if (u_mode == 1) c = u_c;
+  else if (u_mode == 4) {   // #23 history code texture (R8): 0 none, 1 unknown age, 2.. year bucket; u_hp = (view, year, a, ghost a)
+    float v = floor(texture(u_t, v_uv).r * 255.0 + 0.5);
+    if (v < 0.5) discard;
+    float y = u_c2.x + (v - 2.0) * u_c2.y + u_c2.y * 0.5;
+    vec3 e = u_era[7].rgb;
+    for (int i = 7; i >= 0; i--) if (y <= u_era[i].w) e = u_era[i].rgb;
+    if (u_hp.x < 0.5) c = v < 1.5 ? vec4(u_c.rgb, u_hp.w * 0.5) : vec4(e, u_hp.z);    // era tint; unknown age = light ghost (dated pop)
+    else if (v < 1.5) c = vec4(u_c.rgb, u_hp.w * 0.6);                                 // slider: unknown age = light ghost
+    else if (y > u_hp.y) c = vec4(u_c.rgb, u_hp.w);                                     // not built yet = ghost
+    else c = vec4(e, u_hp.z * 0.45);                                                    // standing: soft era tint
+  }
   else {
     vec2 d = vec2(gl_FragCoord.x, u_ch - gl_FragCoord.y);
     float t = u_mode == 2 ? dot(d, u_g.xy) * u_g.z : length(d - u_g.xy) * u_g.z;
@@ -139,7 +151,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     };
     function setup() {
       maxTex = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096, RC.max_texture_px || 4096);
-      P.q = compile(VQ, FQ, ["u_xf", "u_t", "u_c", "u_c2", "u_g", "u_fade", "u_a", "u_mode", "u_ch"]);
+      P.q = compile(VQ, FQ, ["u_xf", "u_t", "u_c", "u_c2", "u_g", "u_fade", "u_a", "u_mode", "u_ch", "u_era", "u_hp"]);
       P.s = compile(VS, FS, ["u_g", "u_cv", "u_at", "u_f", "u_a"]);
       P.m = compile(VQ, FM, ["u_xf", "u_t", "u_g", "u_box", "u_ch"]);
       P.d = compile(VD, FD, ["u_v", "u_cv", "u_w", "u_c", "u_dash"]);
@@ -500,6 +512,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         if (!list.length) return;
         qUpload();
         R.quadState(opt.dev ? R.xfDev : R.xf, opt);
+        if (opt.uni) opt.uni(gl, P.q);   // extra uniforms for a mode (#23 history)
         for (const [p, i] of list) { gl.bindTexture(gl.TEXTURE_2D, p.t); gl.drawArrays(gl.TRIANGLES, i * 6, 6); }
         R.blend();
       },

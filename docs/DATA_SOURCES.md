@@ -59,6 +59,14 @@ Verified 2026-10-31. No login, no captcha, free.
 - Gotchas: Main riverbank = `natural=water` multipolygon (relation 3893485); German signal crossings are mostly
   `crossing:markings=dashes` (drawn as zebra for the look, config `osm_ground.markings.zebra`).
 
+## History (#23, checked 2026-11-13)
+- **LfDH Hessen Baudenkmal** (listed monuments): WFS `https://geodienste.denkx.de/geoserver/denkx/wfs`, layer
+  `denkx:baudenkmal`, GeoJSON in EPSG:25832, polygons + German description (`legalFoundationDocument`) + DenkXweb link.
+  License **dl-de/by-2.0**, attribution "Landesamt für Denkmalpflege Hessen" (geoportal.hessen.de metadata). Centre: 1579 features, one paged request.
+- **Wikidata** (CC0): SPARQL bbox (inception / opening) + entity claims for the poi.json landmarks.
+- **OSM** building tags (start_date etc., ODbL): reused from the cached `buildings_*` file, no new query.
+- Credit line (when it goes live): "History: OpenStreetMap (ODbL), Landesamt für Denkmalpflege Hessen (dl-de/by-2.0), Wikidata (CC0)".
+
 ## License
 - §18 HVGG (since 30.09.2021): any use allowed, no conditions
   ([Nutzungsbedingungen](https://gds.hessen.de/INTERSHOP/web/WFS/HLBG-Geodaten-Site/de_DE/-/EUR/ViewTemplate-View?Template=content%2Fmain_agb&SelectedMenuItem=Nutzungsbedingungen)).

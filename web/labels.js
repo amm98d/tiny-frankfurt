@@ -66,8 +66,15 @@ window.TinyLabels = (() => {
     });
     const lms = items.filter(i => i.l.k === "l"), dss = items.filter(i => i.l.k === "d");
     let on = true, phone = null, sel = null, raf = 0;
+    // #23 history mockup hooks: chip(l) -> DOM node appended to the chip, card(l) -> DOM node before the card buttons
+    const hooks = {};
+    function decorate(h) {
+      Object.assign(hooks, h);
+      if (h.chip) for (const it of lms) { const x = h.chip(it.l); if (x) it.el.firstChild.append(x); }
+      phone = null; ui = null; req();   // chips changed width: measure again
+    }
     // #18 every UI box labels keep clear of (the landmark card is added per layout: it moves with its label)
-    const UI_IDS = ["title", "prog", "tools", "dice", "zoom", "credits", "linecard"];
+    const UI_IDS = ["title", "prog", "tools", "dice", "zoom", "credits", "linecard", "hlegend", "hslider"];
     const LY = opts.layout || {}, PK = LY.card || {}, SH = LY.sheet || {};
     const isPhone = opts.isPhone || (() => innerWidth < U.phone_px);
     let ui = null;
@@ -208,6 +215,7 @@ window.TinyLabels = (() => {
       card.innerHTML = `<button class="x" aria-label="${K.close}" title="${K.close}">×</button><h3></h3>${l.d ? "<p></p>" : ""}<div class="row"><button class="act">${K.zoom}</button>${l.w ? `<a target="_blank" rel="noopener">${K.wiki} ↗</a>` : ""}</div>`;
       card.querySelector("h3").textContent = l.n;
       if (l.d) card.querySelector("p").textContent = l.d;
+      if (hooks.card) { const x = hooks.card(l); if (x) card.querySelector(".row").before(x); }   // #23 history (mockup)
       if (l.w) { const a = card.querySelector("a"); a.href = K.wiki_base + encodeURIComponent(l.w.replace(/ /g, "_"));
         a.addEventListener("click", () => TF.track("wiki", { poi: l.n })); }
       card.querySelector(".x").onclick = close;
@@ -239,7 +247,7 @@ window.TinyLabels = (() => {
     const F = document.fonts;  // re-measure once the pixel fonts are in (widths change)
     if (F) Promise.all([F.load(`14px "${U.fonts.label}"`), F.load(`16px "${U.fonts.district}"`)]).catch(() => 0).then(() => { phone = null; req(); });
     req();
-    return { set, get on() { return on; }, open: (i, quiet) => open(lms[i], quiet), close, lms, layout, items, uiChanged };   // lms / close: #11 dice
+    return { set, get on() { return on; }, open: (i, quiet) => open(lms[i], quiet), close, lms, layout, items, uiChanged, decorate };   // lms / close: #11 dice
   }
   return { init };
 })();
