@@ -324,16 +324,20 @@ window.TinyLife = (() => {
     // sprite cache (zoom step x variant x direction). Missing + the zoom still moving (or this frame's build time used
     // up) -> the last sprite of that variant / direction from another zoom step, scaled (made later, `owed`)
     const Q = v => Math.round(Math.log2(v) * 16);   // ~4 % zoom steps
-    let steady = true, buildT = 0, owed = false;
+    let steady = true, buildT = 0, owed = false, mkMs = 0, dry = false;   // mkMs: sprite making time in this build
     const BUILD_MS = opts.buildMs || 6;
     function get(key, fb, make) {
       let s = cache.get(key);
       if (s) return s;
       const f = latest.get(fb);
       if (f && (!steady || performance.now() - buildT > BUILD_MS)) { owed = true; return f; }
+      // #27 phone hitch: a kind seen for the first time (e.g. cars once the zoom crosses life.min_scale) has no fallback;
+      // making all of its sprites in one build cost ~50 ms on a 4x slower CPU (centre). So a sprite without a fallback
+      // is made only while the build is inside BUILD_MS (at least one per build); the rest are skipped (owed -> next builds)
+      if (!f && !dry && mkMs > 0 && performance.now() - buildT > BUILD_MS) { owed = true; return null; }
       if (cache.size > SP.cache) resetAtlas();
       const t0 = performance.now();
-      s = pack(make()); TF.frame.time("life:sprite", performance.now() - t0);
+      s = pack(make()); mkMs += performance.now() - t0; TF.frame.time("life:sprite", performance.now() - t0);
       if (!s) return f || null;
       cache.set(key, s); latest.set(fb, s);
       return s;
@@ -382,6 +386,7 @@ window.TinyLife = (() => {
             gl.deleteTexture(x.t); bytes -= x.bytes; tex.delete(k2);
           }
       }
+      function anyLevel(cx, cy) { for (let l = 1; l >= 1 / 64; l /= 2) { const x = tex.get(`${cx}_${cy}|${l}`); if (x && x.t) return x; } return null; }
       // chunks over the map rect [x0, y0, x1, y1] for life px per map px kk -> [{t, box}] (other levels while loading)
       function visible(x0, y0, x1, y1, kk) {
         const out = [], L = lvOf(kk);
@@ -390,10 +395,11 @@ window.TinyLife = (() => {
           const c = chunks.get(cx + "_" + cy);
           if (!c) continue;
           let e = tex.get(`${cx}_${cy}|${L}`);
-          const any = () => { for (let l = 1; l >= 1 / 64; l /= 2) { const x = tex.get(`${cx}_${cy}|${l}`); if (x && x.t) return x; } return null; };
-          if (!e && (steady || !any())) make(c, L);
-          e = tex.get(`${cx}_${cy}|${L}`);
-          if (!e || !e.t) e = any();
+          if (!e || !e.t) {   // this level not there (yet): any level that is (#27: looked up once, no closure per chunk)
+            const a = anyLevel(cx, cy);
+            if (!e && (steady || !a)) make(c, L);
+            e = a;
+          }
           if (!e || !e.t) continue;
           e.used = use;
           out.push({ t: e.t, box: [cx * MC, cy * MC, Math.min(MC, W - cx * MC), Math.min(MC, H - cy * MC)] });
@@ -429,13 +435,21 @@ window.TinyLife = (() => {
     }
     const fade = (p, d) => Math.max(0, Math.min(1, d / V.fade_m, (p.len - d) / V.fade_m));
 
-    const shown = { walk: true, crowd: true, bike: true }, owedT = { walk: 0, crowd: 0, bike: 0 };
+    let SKIP = new Set();   // kinds a build leaves out (bench, prep's dry run)
+    const shown = { walk: true, crowd: true, bike: true }, LAZY = ["walk", "crowd", "bike"], clk = { walk: 0, crowd: 0, bike: 0 };
+    function lazy(a, kind) {   // advance a walker / crowd / bike to its kind's clock
+      const t = clk[kind] - (a.t || 0);
+      if (!t) return;
+      a.t = clk[kind]; a.d += a.v0 * t;
+      if (a.d >= a.p.len || a.d < 0) a.d = ((a.d % a.p.len) + a.p.len) % a.p.len;
+    }
     let simT = 0;
+    const busy = {};   // paths that carry agents (most lanes of a big district carry none)
     function step(dt) {
       simT += dt;
       for (const kind of ["car", "tram", "boat"]) {
         const gL = GN[kind][0];
-        for (const p of paths[kind]) {
+        for (const p of busy[kind] || (busy[kind] = paths[kind].filter(q => q.agents.length))) {
           const ag = p.agents, n = ag.length;
           for (let i = 0; i < n; i++) {
             const a = ag[i];
@@ -453,15 +467,9 @@ window.TinyLife = (() => {
           }
         }
       }
-      for (const kind of ["walk", "crowd", "bike"]) {
-        if (!shown[kind]) { owedT[kind] += dt; continue; }   // #6 v2: hidden kind (e.g. walkers at the default view): catch up later
-        const t = dt + owedT[kind];
-        owedT[kind] = 0;
-        for (const a of T[kind]) {
-          a.d += a.v0 * t;
-          if (a.d >= a.p.len || a.d < 0) a.d = ((a.d % a.p.len) + a.p.len) % a.p.len;
-        }
-      }
+      // walkers, crowds, bikes move on their own (no gaps): only their clock ticks here; each agent catches up when a
+      // build looks at it (lazy(), #27: per-build work scales with the view, not the district; #6 v2 hidden kinds the same)
+      for (const kind of LAZY) clk[kind] += dt;
       for (const a of T.glint) { a.age += dt; a.d += a.v0 * dt; if (a.age >= a.life || a.d >= a.p.len) reGlint(a, false); }
       for (const a of T.shimmer) { a.age += dt; a.d += a.v0 * dt; if (a.age >= a.life || a.d >= a.p.len) reShim(a, false); }
     }
@@ -556,6 +564,8 @@ window.TinyLife = (() => {
     function groupSprite(a, dir, m, s) {
       const key = `${dir}|${m}|${Q(k * s)}`;
       if (a.gg === AT.gen && (a.gk === key || (!steady && a.gs))) { if (a.gk !== key) owed = true; return a.gs; }
+      if (!dry && mkMs > 0 && performance.now() - buildT > BUILD_MS) { owed = true; return a.gg === AT.gen ? a.gs : null; }   // same budget as get()
+      const t0 = performance.now();
       const ph = dir * 2 * Math.PI / ND, c = Math.cos(ph), sn = Math.sin(ph), f = s * k;
       const tx = A[0] * c + A[1] * sn, ty = A[2] * c + A[3] * sn, nx = A[0] * -sn + A[1] * c, ny = A[2] * -sn + A[3] * c;
       const pts = a.m.map(q => [Math.round((tx * q.da + nx * q.dn) * f), Math.round((ty * q.da + ny * q.dn) * f), personGrid(q, true, m)[1]]).sort((u, v) => u[1] - v[1]);
@@ -573,6 +583,7 @@ window.TinyLife = (() => {
       }
       if (cache.size > SP.cache) resetAtlas();
       a.gs = pack({ buf, w, h, ax: -x0, ay: -y0 }); a.gk = key; a.gg = AT.gen;
+      mkMs += performance.now() - t0;
       return a.gs;
     }
     const drawers = {
@@ -618,17 +629,30 @@ window.TinyLife = (() => {
     const glintRGB = [rgb(gl_.colour), rgb(gl_.colour2 || gl_.colour)], shimRGB = sh ? rgb(sh.colour) : null;
     const VS = [];
     // the life grid for the current view: S device (backing) px per life px (integer), k life px per map px
-    function grid0() {
-      const sCss = map.s, bs = map.bs, sDev = sCss * bs;
+    function grid0(sCss = map.s) {
+      const bs = map.bs, sDev = sCss * bs;
       const SS = sCss < (V.grid_css_below ?? 0) ? Math.max(1, Math.round(bs)) : Math.max(1, Math.round(sDev));
       return { sCss, SS, kk: sDev / SS, sDev };
     }
+    // #27 centre: a grid of the paths that carry agents (PG map px cells), so a build only visits paths near the view
+    // (looping over every path of a city-size district each build was the biggest part of its cost)
+    const PG = 512, grids = {};
+    function pathGrid(kind) {
+      if (grids[kind]) return grids[kind];
+      const nx = Math.max(1, Math.ceil(W / PG)), ny = Math.max(1, Math.ceil(H / PG)), cells = Array.from({ length: nx * ny }, () => []);
+      const cl = (v, n) => Math.max(0, Math.min(n - 1, Math.floor(v / PG)));
+      for (const p of paths[kind]) {
+        if (!p.agents.length) continue;
+        for (let r = cl(p.box[1], ny); r <= cl(p.box[3], ny); r++) for (let c = cl(p.box[0], nx); c <= cl(p.box[2], nx); c++) cells[r * nx + c].push(p);
+      }
+      return (grids[kind] = { nx, ny, cells, stamp: 0 });
+    }
     // build every instance for the current state (water + street), culled to the view + half a view each side
     let built = null;
-    function build() {
+    function build(sAt) {   // sAt: build as if at this zoom (prep's dry run), else the map's
       const t0 = performance.now();
-      const g = grid0(), sCss = g.sCss;
-      k = g.kk; S = g.SS; buildT = t0; owed = false;
+      const g = grid0(sAt), sCss = g.sCss;
+      k = g.kk; S = g.SS; buildT = t0; owed = false; mkMs = 0;
       stats.scale = sCss; stats.S = S; stats.gain = setGain(sCss);
       const vw = map.vw / sCss, vh = map.vh / sCss, mx0 = map.cx - vw / 2, my0 = map.cy - vh / 2;
       ox = Math.max(0, mx0 - vw / 2); oy = Math.max(0, my0 - vh / 2); ex = Math.min(W, mx0 + vw * 1.5); ey = Math.min(H, my0 + vh * 1.5);
@@ -672,11 +696,17 @@ window.TinyLife = (() => {
       const collect = kind => {   // paths whose box is off screen are skipped whole
         if (!(fr[kind] > 0)) return;
         const f = fr[kind], m = kind === "boat" ? M : 40 * GN[kind][0];
-        for (const p of paths[kind]) {
+        const G = pathGrid(kind), st = ++G.stamp, lz = kind in clk;
+        const c0 = Math.max(0, Math.floor((ox - m) / PG)), c1 = Math.min(G.nx - 1, Math.floor((ex + m) / PG));
+        const r0 = Math.max(0, Math.floor((oy - m) / PG)), r1 = Math.min(G.ny - 1, Math.floor((ey + m) / PG));
+        for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) for (const p of G.cells[r * G.nx + c]) {
+          if (p.gst === st) continue;
+          p.gst = st;
           const bx = p.box;
           if (bx[2] < ox - m || bx[0] > ex + m || bx[3] < oy - m || bx[1] > ey + m) continue;
           for (const a of p.agents) {
             if (a.rank >= f) continue;
+            if (lz) lazy(a, kind);
             headXY(a);
             if (inView(PX, PY, m)) { a.y = PY; a.kq = Math.round(PY * k); a.kind = kind; vs.push(a); }
           }
@@ -700,7 +730,7 @@ window.TinyLife = (() => {
         if (Math.min(f, tail) > 0.5) drawers[a.kind](a);
       }
       vs.length = 0;
-      if (gen !== AT.gen && !build.again) { build.again = true; build(); build.again = false; return; }   // atlas refilled meanwhile: once more
+      if (gen !== AT.gen && !build.again) { build.again = true; build(sAt); build.again = false; return; }   // atlas refilled meanwhile: once more
       built = { s: sCss, x0: ox, y0: oy, x1: ex, y1: ey, kb: k };
       stats.frames++;
       stats.ms += (performance.now() - t0 - stats.ms) * (stats.frames < 20 ? 0.3 : 0.05);
@@ -786,7 +816,16 @@ window.TinyLife = (() => {
     // zoom step
     async function prep(slice = 6, stillMs = 3000) {
       const idle = () => new Promise(r => setTimeout(r, 0));
+      for (const kd of KINDS) { pathGrid(kd); await idle(); }   // #27: one-time path grids here, not in the first build
       while (!warm(slice)) await idle();
+      // #27: segment hints of every agent (the first build otherwise searches each path from its start: ~10 ms on a slow
+      // phone the first time a big district's life comes into view)
+      let t1 = performance.now();
+      for (const kd of ["car", "tram", "boat", "bike", "walk", "crowd"]) for (const a of T[kd]) {
+        if (kd in clk) lazy(a, kd);
+        headXY(a);
+        if (performance.now() - t1 > slice) { await idle(); t1 = performance.now(); }
+      }
       const t0 = performance.now();
       while (map.animating && performance.now() - t0 < stillMs) await idle();
       const g = grid0(); k = g.kk; S = g.SS; setGain(g.sCss);
@@ -794,15 +833,31 @@ window.TinyLife = (() => {
       occl.visible(map.cx - vw / 2, map.cy - vh / 2, map.cx + vw / 2, map.cy + vh / 2, k);
       decks.visible(map.cx - vw / 2, map.cy - vh / 2, map.cx + vw / 2, map.cy + vh / 2, k);
       let t = performance.now();
-      for (const kind of ["car", "tram", "boat"]) if (frac(kind, g.sCss) > 0)
+      // sprites of this zoom step; #27: kinds hidden at this zoom get theirs at the zoom they first show at (life
+      // min_scale), so their first build finds fallbacks instead of making every sprite at once
+      for (const kind of ["car", "tram", "boat"]) {
+        const sk = frac(kind, g.sCss) > 0 ? g.sCss : V.min_scale[kind];
         for (let v = 0; v < MODELS[kind].length; v++) for (let d = 0; d < ND; d++) {
-          steady = true; buildT = performance.now();
+          steady = true; buildT = performance.now(); mkMs = 0; k = grid0(sk).kk; setGain(sk);
           sprite(kind, v, d, GN[kind][0], GN[kind][1]);
           if (performance.now() - t > slice) { await idle(); t = performance.now(); }
         }
+      }
+      // #27: life hidden at this zoom (big district, phone): one dry build per kind at the zoom life first shows at, in
+      // slices, then thrown away. Its sprites (bikes, crowds) become fallbacks and its code is warm, so the first real
+      // build is not a long frame (was ~30 ms on a 4x slower CPU)
+      if (grid0().sCss < MINS) {
+        for (const grp of [["glint", "shimmer", "boat"], ["tram"], ["car"], ["bike"], ["crowd"]]) {
+          if (map.animating || grid0().sCss >= MINS) break;   // the user moved: real builds take over
+          SKIP = new Set(KINDS.filter(kd => !grp.includes(kd))); steady = dry = true;
+          try { build(MINS); } finally { SKIP = new Set(); dry = false; }
+          wat.clear(); street.clear(); built = null;
+          await idle();
+        }
+      }
+      const g2 = grid0(); k = g2.kk; S = g2.SS; setGain(g2.sCss);
     }
     // headless perf check (?life=stats): time n simulation steps + instance builds of the current view
-    let SKIP = new Set();
     function bench(n = 60, skip = []) {
       SKIP = new Set(skip); warm(Infinity);
       const t0 = performance.now();
@@ -815,6 +870,7 @@ window.TinyLife = (() => {
     function probe(x, y, r = 40) {   // debugging: agents whose head is within r map px of (x, y)
       const out = [];
       for (const kd of KINDS) for (const a of T[kd]) {
+        if (kd in clk) lazy(a, kd);
         headXY(a);
         if (Math.hypot(PX - x, PY - y) < r) out.push([kd, Math.round(PX), Math.round(PY), Math.round(a.p.xs[0]), Math.round(a.p.ys[0]), Math.round(a.p.len)]);
       }
