@@ -81,8 +81,18 @@ def map_check(ev: Any, wait: Any, shot: Any, R: dict[str, Any]) -> dict[str, Any
                 break
         wait(500)
         out["dark"].append(dark_share(shot()))
+        # #27 fix 2026-11-13: at rest, life sprites must be made for this zoom (no huge scaled blocks). Polled: adaptive
+        # quality may step the backing size up at rest (sprites of the old step stand in until life holds steady again)
+        t, sc = 0, 99.0
+        while t < R["life_rest_ms"]:
+            wait(250); t += 250
+            sc = round(ev("window.tinyLife ? tinyLife.stats.maxScale : 1") or 1, 2)
+            if sc <= R["life_max_scale"] and t >= 1000:
+                break
+        out.setdefault("life_scale", []).append(sc)
     out["gpu_mb"] = round((ev("window.__tex||0") or 0) / 1048576)
-    out["bad"] = [k for k, v in (("dark", max(out["dark"]) > R["max_dark_share"]), ("gpu_mb", out["gpu_mb"] > R["gpu_mb"])) if v]
+    out["bad"] = [k for k, v in (("dark", max(out["dark"]) > R["max_dark_share"]), ("gpu_mb", out["gpu_mb"] > R["gpu_mb"]),
+                                 ("life_scale", max(out["life_scale"]) > R["life_max_scale"])) if v]
     return out
 
 
@@ -269,7 +279,7 @@ def other_engines(Q: dict[str, Any], url: str, long_ms: float) -> tuple[dict[str
                 print(f"{name:8s} pinch   canvases {rules['canvases']} css {len(rules['bad'])} " + (f"p50 {r['p50_ms']:5.1f}  p95 {r['p95_ms']:5.1f}  long {r['long_frames']:3d}  fps {r['fps']:5.1f}  "
                       if "p50_ms" in r else "smoke only  ") + ("FAIL " + ",".join(over) if over else "ok"), flush=True)
                 if "map" in r:
-                    print(f"   map zoomed in: dark share {r['map']['dark']}, GPU textures {r['map']['gpu_mb']} MB")
+                    print(f"   map zoomed in: dark share {r['map']['dark']}, GPU textures {r['map']['gpu_mb']} MB, life sprite scale {r['map']['life_scale']}")
                 if errs or missing:
                     print("  ", {"errors": errs, "missing_buttons": missing})
             finally:
@@ -288,9 +298,13 @@ def main() -> int:
     ap.add_argument("--cases", help="comma list of case names (default: all in qa_perf.cases)")
     ap.add_argument("--url", help="measure this viewer URL instead of starting 07_serve (e.g. another port)")
     ap.add_argument("--engines", action="store_true", help="also run the Firefox / WebKit checks when --cases is given")
+    ap.add_argument("--port", type=int, help="override qa_perf.port (several checks at once, e.g. git worktrees)")
+    ap.add_argument("--cdp-port", type=int, help="override qa_perf.cdp_port")
     args = ap.parse_args()
     cfg = load_config()
     Q = cfg["qa_perf"]
+    Q["port"] = args.port or Q["port"]
+    Q["cdp_port"] = args.cdp_port or Q["cdp_port"]
     if not args.district:
         print("qa_perf needs --district (the served map)")
         return 1
@@ -341,7 +355,7 @@ def main() -> int:
                     fails.append(f"{name}/rules")
                     print(f"  rules: {rules['canvases']} canvases (want {Q['rules']['canvases']}), CSS effects on map layers: {rules['bad']}")
                 print(f"  map zoomed in: dark share {mc['dark']} (max {Q['rules']['max_dark_share']}), GPU textures {mc['gpu_mb']} MB "
-                      f"(max {Q['rules']['gpu_mb']}) {'FAIL ' + ','.join(mc['bad']) if mc['bad'] else 'ok'}")
+                      f"(max {Q['rules']['gpu_mb']}), life sprite scale {mc['life_scale']} (max {Q['rules']['life_max_scale']}) {'FAIL ' + ','.join(mc['bad']) if mc['bad'] else 'ok'}")
                 if mc["bad"]:
                     fails.append(f"{name}/map")
                 cb = {**bud, **c.get("budget", {})}
