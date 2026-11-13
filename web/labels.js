@@ -67,7 +67,7 @@ window.TinyLabels = (() => {
     const lms = items.filter(i => i.l.k === "l"), dss = items.filter(i => i.l.k === "d");
     let on = true, phone = null, sel = null, raf = 0;
     // #18 every UI box labels keep clear of (the landmark card is added per layout: it moves with its label)
-    const UI_IDS = ["title", "prog", "tools", "dice", "zoom", "credits", "linecard"];
+    const UI_IDS = ["title", "prog", "tools", "dice", "zoom", "credits", "linecard", "lstack", "mm", "ivpop"];   // lstack/mm/ivpop: #13/#22 mockups
     const LY = opts.layout || {}, PK = LY.card || {}, SH = LY.sheet || {};
     const isPhone = opts.isPhone || (() => innerWidth < U.phone_px);
     let ui = null;
