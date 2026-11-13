@@ -2150,6 +2150,7 @@ light:
   open_px: 2                    # morphological opening of the tower mask (drops stray px from blended building ids)
   part_min_px: 300              # smaller tower parts are skipped
   tower_min_px: 2000            # smaller towers are skipped
+  google_agree: {tol_m: 8, min_share: 0.5}   # #27 hotfix: a tower part is kept only if the Google depth (what the style shows) is at most tol_m below LoD2 on >= min_share of its px (centre: real towers 0.59-1.0, a bogus 113 m part over a church 0.35)
   name_max_px: 170              # part top this close to a landmark label (poi.json) = that tower; or label inside the part's x range ...
   name_above_px: 260            # ... and at most this far above its top
   lit_s: 0.45                   # sun share (render light pass, 0 shade .. 1 full sun) above this = sunlit face
@@ -2563,3 +2564,18 @@ qa_perf:
     long_frames: 3
     js_ms_per_frame: 3
     job_max_ms: 30
+qa_towers:                      # #27 hotfix 2026-11-13 (pipeline/qa_towers.py): tower overlays at deep zoom on screen == the files (tiles + overlay PNGs)
+  port: 8031                    # 07_serve --port for the check (started + stopped if nothing listens)
+  query: "off=life,lines,labels"   # nothing else moving on the map
+  look: mix3                    # default tower look (web/index.html ?towers default): light layer towers_<look> + its sprites
+  engines:                      # Playwright; headed = real GPU (a window opens briefly)
+    firefox: {w: 2000, h: 1100, dpr: 2}
+    msedge:  {w: 2000, h: 1100, dpr: 2, channel: msedge}
+  max_towers: 12                # sprite towers first, then light.json towers
+  crop: [600, 800]              # CSS px around the screen centre (= map px: the check zooms to 1 CSS px per map px)
+  warm_s: 10                    # after the page is ready (overlays in)
+  load_s: 15                    # max wait for the tiles per tower
+  settle_s: 1.5
+  diff_rgb: 60                  # a px differs if its RGB differs by more than this (sum of 3 channels)
+  max_share: 0.05               # fail above this share of differing px among the overlay px (a missing / half-transparent tower is >> this)
+  min_px: 2000                  # fewer overlay px in the crop = the tower is not on screen (fail)
