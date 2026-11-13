@@ -518,6 +518,177 @@ districts:
     ai_base_seam_px: 96          # lora_test was drawn without test as context: this band at the join is redrawn
     measure_seams: false         # 05b: skip the "alone" redraws (only a seam metric; would ~double the GPU time)
     modal_serve_timeout_s: 3600  # 05b --modal hard stop (L40S ~$2.46/h -> <= $2.46 per run)
+  # #24 rest of Frankfurt: 14 batches (one district each), order = fetch_batch.order. Rects are cols x rows (inclusive)
+  # before earlier batches took their squares; 584 city squares = centre 41 + these 543.
+  north:      # Nordend, Westend-Nord, Holzhausen, Campus Westend, Dornbusch-Sued, Guenthersburgpark; rect cols 18-25 x rows 19-22; 28 squares
+    squares: [x18_y19, x23_y19, x24_y19, x25_y19,
+              x18_y20, x19_y20, x20_y20, x21_y20, x22_y20, x23_y20, x24_y20, x25_y20,
+              x18_y21, x19_y21, x20_y21, x21_y21, x22_y21, x23_y21, x24_y21, x25_y21,
+              x18_y22, x19_y22, x20_y22, x21_y22, x22_y22, x23_y22, x24_y22, x25_y22]
+    landmark: [479150, 5553150]   # centre of its densest square (x24_y19)
+    ai_base: [centre]   # finished neighbours = fixed AI context
+    measure_seams: false
+    modal_serve_timeout_s: 3600   # 05b --modal hard stop (~80 s/square x 1.5; L40S ~$2.46/h -> <= $2.46)
+  west:       # Gallus, Europaviertel, Messe-West, Bockenheim, Kuhwald, Rebstock; rect cols 14-18 x rows 14-19; 25 squares
+    squares: [x14_y14, x15_y14, x16_y14, x17_y14,
+              x14_y15, x15_y15, x16_y15, x17_y15,
+              x14_y16, x15_y16, x16_y16, x17_y16,
+              x14_y17, x15_y17, x16_y17, x17_y17,
+              x14_y18, x15_y18, x16_y18, x17_y18, x18_y18,
+              x14_y19, x15_y19, x16_y19, x17_y19]
+    landmark: [474250, 5551050]   # centre of its densest square (x17_y16)
+    ai_base: [centre, north]   # finished neighbours = fixed AI context
+    ai_base_seam_px: 96
+    measure_seams: false
+    modal_serve_timeout_s: 3000   # 05b --modal hard stop (~80 s/square x 1.5; L40S ~$2.46/h -> <= $2.05)
+  east:       # Bornheim, Ostend, Osthafen, Hanauer Landstr., Riederwald, Fechenheim; rect cols 24-33 x rows 13-18; 34 squares, 1 nearly empty
+    squares: [x24_y13, x25_y13, x26_y13, x27_y13, x28_y13,
+              x24_y14, x25_y14, x26_y14, x27_y14, x28_y14,
+              x25_y15, x26_y15, x27_y15, x30_y15,
+              x25_y16, x26_y16, x27_y16, x29_y16, x30_y16, x31_y16,
+              x25_y17, x26_y17, x27_y17, x28_y17, x29_y17, x30_y17, x31_y17,
+              x25_y18, x26_y18, x27_y18, x28_y18, x29_y18, x30_y18, x31_y18]
+    landmark: [479850, 5551050]   # centre of its densest square (x25_y16)
+    ai_base: [centre, north]   # finished neighbours = fixed AI context
+    ai_base_seam_px: 96
+    measure_seams: false
+    modal_serve_timeout_s: 4200   # 05b --modal hard stop (~80 s/square x 1.5; L40S ~$2.46/h -> <= $2.87)
+  south:      # Sachsenhausen-Sued, Suedfriedhof, Niederrad, Buerostadt, Oberrad; rect cols 13-27 x rows 11-13; 37 squares, 10 nearly empty
+    squares: [x13_y11, x14_y11, x15_y11, x16_y11, x17_y11, x18_y11, x19_y11, x20_y11, x21_y11, x22_y11, x23_y11, x24_y11, x25_y11, x26_y11, x27_y11,
+              x13_y12, x14_y12, x15_y12, x16_y12, x17_y12, x18_y12, x19_y12, x20_y12, x21_y12, x22_y12, x23_y12, x24_y12, x25_y12, x26_y12, x27_y12,
+              x13_y13, x14_y13, x15_y13, x16_y13, x17_y13, x18_y13, x19_y13]
+    landmark: [474250, 5548250]   # centre of its densest square (x17_y12)
+    ai_base: [centre, west, east]   # finished neighbours = fixed AI context
+    ai_base_seam_px: 96
+    measure_seams: false
+    modal_serve_timeout_s: 4500   # 05b --modal hard stop (~80 s/square x 1.5; L40S ~$2.46/h -> <= $3.08)
+  northwest:  # Ginnheim, Hausen, Praunheim, Roedelheim-Nord; rect cols 11-17 x rows 20-24; 29 squares, 1 nearly empty
+    squares: [x11_y20, x12_y20, x13_y20, x14_y20, x15_y20, x16_y20, x17_y20,
+              x12_y21, x13_y21, x14_y21, x15_y21, x16_y21, x17_y21,
+              x13_y22, x14_y22, x15_y22, x16_y22, x17_y22,
+              x13_y23, x14_y23, x15_y23, x16_y23, x17_y23,
+              x12_y24, x13_y24, x14_y24, x15_y24, x16_y24, x17_y24]
+    landmark: [474250, 5553850]   # centre of its densest square (x17_y20)
+    ai_base: [north, west]   # finished neighbours = fixed AI context
+    ai_base_seam_px: 96
+    measure_seams: false
+    modal_serve_timeout_s: 3600   # 05b --modal hard stop (~80 s/square x 1.5; L40S ~$2.46/h -> <= $2.46)
+  north2:     # Eschersheim, Eckenheim, Preungesheim, Dornbusch-Nord; rect cols 18-26 x rows 23-26; 33 squares, 3 nearly empty
+    squares: [x18_y23, x19_y23, x20_y23, x21_y23, x22_y23, x23_y23, x24_y23, x25_y23, x26_y23,
+              x18_y24, x19_y24, x20_y24, x21_y24, x22_y24, x23_y24, x24_y24, x25_y24, x26_y24,
+              x18_y25, x19_y25, x20_y25, x21_y25, x22_y25, x23_y25, x24_y25, x25_y25,
+              x18_y26, x19_y26, x20_y26, x21_y26, x22_y26, x23_y26, x24_y26]
+    landmark: [476350, 5555950]   # centre of its densest square (x20_y23)
+    ai_base: [north, northwest]   # finished neighbours = fixed AI context
+    ai_base_seam_px: 96
+    measure_seams: false
+    modal_serve_timeout_s: 4200   # 05b --modal hard stop (~80 s/square x 1.5; L40S ~$2.46/h -> <= $2.87)
+  northeast:  # Seckbach, Bergen-Enkheim, Fechenheim-Nord; rect cols 26-33 x rows 19-27; 52 squares, 3 nearly empty
+    squares: [x26_y19, x27_y19, x28_y19, x29_y19, x30_y19,
+              x26_y20, x27_y20, x28_y20, x29_y20, x30_y20, x31_y20, x32_y20,
+              x26_y21, x27_y21, x28_y21, x29_y21, x30_y21, x31_y21, x32_y21,
+              x26_y22, x27_y22, x28_y22, x29_y22, x30_y22, x31_y22, x32_y22,
+              x27_y23, x28_y23, x29_y23, x30_y23, x31_y23, x32_y23,
+              x27_y24, x28_y24, x29_y24, x30_y24, x31_y24, x32_y24, x33_y24,
+              x28_y25, x29_y25, x30_y25, x31_y25, x32_y25, x33_y25,
+              x29_y26, x30_y26, x31_y26, x32_y26, x33_y26,
+              x30_y27, x31_y27]
+    landmark: [481250, 5553850]   # centre of its densest square (x27_y20)
+    ai_base: [north, east, north2]   # finished neighbours = fixed AI context
+    ai_base_seam_px: 96
+    measure_seams: false
+    modal_serve_timeout_s: 6300   # 05b --modal hard stop (~80 s/square x 1.5; L40S ~$2.46/h -> <= $4.30)
+  west2:      # Roedelheim, Griesheim, Nied, Hoechst, Sossenheim; rect cols 6-13 x rows 13-19; 50 squares, 4 nearly empty
+    squares: [x6_y13, x7_y13, x8_y13, x9_y13, x10_y13, x11_y13, x12_y13,
+              x6_y14, x7_y14, x8_y14, x9_y14, x10_y14, x11_y14, x12_y14, x13_y14,
+              x6_y15, x7_y15, x8_y15, x9_y15, x10_y15, x11_y15, x12_y15, x13_y15,
+              x6_y16, x7_y16, x8_y16, x9_y16, x10_y16, x11_y16, x12_y16, x13_y16,
+              x6_y17, x7_y17, x8_y17, x9_y17, x10_y17, x11_y17, x12_y17, x13_y17,
+              x8_y18, x9_y18, x10_y18, x11_y18, x12_y18, x13_y18,
+              x9_y19, x10_y19, x11_y19, x12_y19, x13_y19]
+    landmark: [467250, 5548950]   # centre of its densest square (x7_y13)
+    ai_base: [west, south, northwest]   # finished neighbours = fixed AI context
+    ai_base_seam_px: 96
+    measure_seams: false
+    modal_serve_timeout_s: 6000   # 05b --modal hard stop (~80 s/square x 1.5; L40S ~$2.46/h -> <= $4.10)
+  southwest:  # Schwanheim, Goldstein, Hoechst-Sued; rect cols 0-12 x rows 9-12; 30 squares, 12 nearly empty
+    squares: [x4_y9, x5_y9, x8_y9, x9_y9, x10_y9, x11_y9, x12_y9,
+              x3_y10, x4_y10, x5_y10, x7_y10, x8_y10, x9_y10, x10_y10, x11_y10, x12_y10,
+              x6_y11, x7_y11, x8_y11, x9_y11, x10_y11, x11_y11, x12_y11,
+              x6_y12, x7_y12, x8_y12, x9_y12, x10_y12, x11_y12, x12_y12]
+    landmark: [470050, 5548250]   # centre of its densest square (x11_y12)
+    ai_base: [south, west2]   # finished neighbours = fixed AI context
+    ai_base_seam_px: 96
+    measure_seams: false
+    modal_serve_timeout_s: 3600   # 05b --modal hard stop (~80 s/square x 1.5; L40S ~$2.46/h -> <= $2.46)
+  farnorth_w: # Niederursel, Heddernheim, Kalbach, Riedberg; rect cols 12-20 x rows 25-34; 39 squares
+    squares: [x12_y25, x13_y25, x14_y25, x15_y25, x16_y25, x17_y25,
+              x13_y26, x14_y26, x15_y26, x16_y26, x17_y26,
+              x14_y27, x15_y27, x16_y27, x17_y27, x18_y27, x19_y27, x20_y27,
+              x15_y28, x16_y28, x17_y28, x18_y28, x19_y28, x20_y28,
+              x16_y29, x17_y29, x18_y29, x19_y29, x20_y29,
+              x17_y30, x18_y30, x19_y30, x20_y30,
+              x18_y31, x19_y31, x20_y31,
+              x19_y32, x20_y32,
+              x20_y33]
+    landmark: [470750, 5557350]   # centre of its densest square (x12_y25)
+    ai_base: [northwest, north2]   # finished neighbours = fixed AI context
+    ai_base_seam_px: 96
+    measure_seams: false
+    modal_serve_timeout_s: 4800   # 05b --modal hard stop (~80 s/square x 1.5; L40S ~$2.46/h -> <= $3.28)
+  farnorth_e: # Bonames, Berkersheim, Harheim, Nieder-Eschbach, Nieder-Erlenbach; rect cols 21-27 x rows 25-34; 40 squares
+    squares: [x21_y27, x22_y27, x23_y27, x24_y27,
+              x21_y28, x22_y28, x23_y28, x24_y28,
+              x21_y29, x22_y29, x23_y29, x24_y29, x25_y29,
+              x21_y30, x22_y30, x23_y30, x24_y30, x25_y30, x26_y30,
+              x21_y31, x22_y31, x23_y31, x24_y31, x25_y31, x26_y31,
+              x21_y32, x22_y32, x23_y32, x24_y32, x25_y32, x26_y32, x27_y32,
+              x21_y33, x22_y33, x23_y33, x24_y33, x25_y33, x26_y33,
+              x24_y34, x25_y34]
+    landmark: [477050, 5558750]   # centre of its densest square (x21_y27)
+    ai_base: [north2, farnorth_w]   # finished neighbours = fixed AI context
+    ai_base_seam_px: 96
+    measure_seams: false
+    modal_serve_timeout_s: 4800   # 05b --modal hard stop (~80 s/square x 1.5; L40S ~$2.46/h -> <= $3.28)
+  farwest:    # Unterliederbach, Zeilsheim, Sindlingen; rect cols 0-5 x rows 11-19; 35 squares, 1 nearly empty
+    squares: [x3_y11, x4_y11, x5_y11,
+              x1_y12, x2_y12, x3_y12, x4_y12, x5_y12,
+              x1_y13, x2_y13, x3_y13, x4_y13, x5_y13,
+              x0_y14, x1_y14, x2_y14, x3_y14, x4_y14, x5_y14,
+              x0_y15, x1_y15, x2_y15, x3_y15, x4_y15, x5_y15,
+              x0_y16, x1_y16, x3_y16, x4_y16, x5_y16,
+              x3_y17, x4_y17, x5_y17,
+              x4_y18, x5_y18]
+    landmark: [465850, 5548250]   # centre of its densest square (x5_y12)
+    ai_base: [west2, southwest]   # finished neighbours = fixed AI context
+    ai_base_seam_px: 96
+    measure_seams: false
+    modal_serve_timeout_s: 4200   # 05b --modal hard stop (~80 s/square x 1.5; L40S ~$2.46/h -> <= $2.87)
+  stadtwald:  # Stadtwald, Stadion, Sachsenhausen-Wald; rect cols 10-33 x rows 6-10; 64 squares, 49 nearly empty
+    squares: [x10_y6, x11_y6, x12_y6, x13_y6, x14_y6, x15_y6,
+              x10_y7, x11_y7, x12_y7, x13_y7, x14_y7, x15_y7, x16_y7, x17_y7, x18_y7, x19_y7, x20_y7, x21_y7,
+              x10_y8, x11_y8, x12_y8, x13_y8, x14_y8, x15_y8, x16_y8, x17_y8, x18_y8, x19_y8, x20_y8, x21_y8, x22_y8, x23_y8, x24_y8, x25_y8, x26_y8,
+              x13_y9, x14_y9, x15_y9, x16_y9, x17_y9, x18_y9, x19_y9, x20_y9, x21_y9, x22_y9, x23_y9, x24_y9, x25_y9, x26_y9,
+              x13_y10, x14_y10, x15_y10, x16_y10, x17_y10, x18_y10, x19_y10, x20_y10, x21_y10, x22_y10, x23_y10, x24_y10, x25_y10, x26_y10, x27_y10]
+    landmark: [474250, 5546150]   # centre of its densest square (x17_y9)
+    ai_base: [south, southwest]   # finished neighbours = fixed AI context
+    ai_base_seam_px: 96
+    measure_seams: false
+    modal_serve_timeout_s: 7800   # 05b --modal hard stop (~80 s/square x 1.5; L40S ~$2.46/h -> <= $5.33)
+  airport:    # Flughafen; rect cols 0-15 x rows 0-8; 47 squares, 4 nearly empty
+    squares: [x10_y1, x11_y1, x12_y1,
+              x4_y2, x5_y2, x6_y2, x7_y2, x8_y2, x10_y2, x11_y2, x12_y2,
+              x4_y3, x5_y3, x6_y3, x7_y3, x8_y3, x9_y3, x10_y3, x11_y3, x12_y3,
+              x4_y4, x5_y4, x6_y4, x7_y4, x8_y4, x9_y4, x10_y4, x11_y4, x12_y4,
+              x5_y5, x6_y5, x7_y5, x8_y5, x9_y5, x10_y5, x11_y5, x12_y5, x13_y5, x14_y5,
+              x7_y6, x8_y6, x9_y6,
+              x8_y7, x9_y7,
+              x5_y8, x8_y8, x9_y8]
+    landmark: [468650, 5545450]   # centre of its densest square (x9_y8)
+    ai_base: [southwest, stadtwald]   # finished neighbours = fixed AI context
+    ai_base_seam_px: 96
+    measure_seams: false
+    modal_serve_timeout_s: 5700   # 05b --modal hard stop (~80 s/square x 1.5; L40S ~$2.46/h -> <= $3.89)
 
 # T1 + docs/DATA_SOURCES.md: Hessen open data download.
 fetch:
@@ -1219,6 +1390,20 @@ google:
     min_peak: 0.02
     preview_crop: [1850, 750, 300, 200]   # Paulskirche
     preview_scale: 2
+
+# #24: daily download-only runner (pipeline/19_fetch_batch.py). Per square: Hessen data (01, once per batch) ->
+# terrain -> Google tile selection -> .glb download into google.cache_dir. No mesh, no Blender (03 / google_tiles
+# render later). Stops cleanly at the quota, low disk or too far ahead of rendering; re-runs resume.
+fetch_batch:
+  order: [north, west, east, south, northwest, north2, northeast, west2, southwest, farnorth_w, farnorth_e, farwest]
+  optional: [stadtwald, airport]   # mostly forest / runway: fetched only with --optional (owner decides)
+  tile_per_run: 450000          # own cap per run (google.limits.tile_per_day still applies, minus day_reserve)
+  est_tiles_per_square: 1100    # #20 actual: 32,454 requests for ~30 new squares (dry-run estimate only)
+  est_gb_per_square: 0.09       # #20 actual: 3.57 GB .glb cache for 41 squares (dry-run estimate only)
+  min_free_gb: 20               # stop when the drive holding google.cache_dir has less free space
+  max_ahead: 2                  # stop when this many fetched batches still wait for rendering (out/google/<id>.png)
+  max_errors: 20                # failed downloads in one run -> stop
+  log: "data/google/fetch_batch.jsonl"   # one JSON line per run (date, counts, stop reason)
 
 # T5C: local AI redraw test (pipeline/qa_t5c_redraw.py). Qwen-Image-Edit-2509 GGUF + 4-step Lightning LoRA.
 ai_redraw:
