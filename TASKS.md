@@ -88,6 +88,7 @@ Order agreed with owner 2026-11-02 (claim-first plan): launch + tiny-world listi
   - Note: district `centre` = 41 squares (cols 18-24 x rows 13-19 minus squares that add nothing to the crop), mosaic 12873x6745, holds test + lora_test (their AI reused via `ai_base: [test, lora_test]`, 18 of 144 windows). Chain as live, no LoRA; tiles `centre_AIC3roads5` (+ `centre_Z4b`). View: `07_serve.py --district centre --styles AIC3roads5 --port 8015`. QA: `qa_district_sheet.py --district centre` -> `out/qa/centre/{home,spots,seams}.png` (no visible seams).
   - Cost: Modal 2387 s L40S ≈ $1.63 (estimate $1.6, hard stop 3600 s); Google 2 root + 32,454 tiles (2026-11-12). Code: fast 05_stitch crop, 05b multi `ai_base` + `ai_base_seam_px` + district `measure_seams`, 05b skips encode for finished windows.
   - Gotchas: float32 integral-image box filters broke on the 87 M px mosaic (rainbow noise on the Römerberg after roads v5) -> `common.box_sum` (float64 strips) in 05b/05c/17_roads. Disk: data/google, out/google, out/render live on E: (junctions); Google `mesh/` dirs (~1.1 GB/square) deleted after rendering (rebuilt from the cache if needed).
+  - Released 2026-11-13 (release 4) with #27: data for centre made with 09_life (fix: skip bike-mask JSONs), 11, 12, 10, 14, 13, 16, 15. `centre_light` is 76 MB (lazy).
 - #21 `todo` AI — Seam check sheet for the whole area (was T53).
 - #22 `todo` AI — "In view" list: landmarks visible in the current view.
 - #23 `todo` AI — History layer: year built / history notes per building or landmark (OSM start_date, Hessen Denkmal list, Wikipedia), e.g. Altstadt rebuilt 2018, war damage 1944.
@@ -108,6 +109,7 @@ Order agreed with owner 2026-11-02 (claim-first plan): launch + tiny-world listi
   - `web/map.js` replaces OpenSeadragon (DECISIONS T29): 1 canvas; tiles, background, life, towers/light, lines, sunset are GL layers; labels/cards DOM. Adaptive quality + budgets: config `viewer.render`; gestures `viewer.gestures`. Old viewer: `?viewer=old` (`web/old/`, delete later).
   - Test district, 1920x900 @2x, same input run: Edge p95 91 -> 18 ms (long 34 -> 0); Firefox p95 123 -> 31 ms (long 131 -> 0; 17 ms with life off / centre). Stills vs old: 0.6-0.7 % px differ zoomed, 5 % at default @2x (tower overlay edges, background picture timing).
   - `qa_perf` = new API + rule checks (1 canvas, no CSS mask/filter/blend on map layers): all ok. Gotcha: Firefox paces rAF to paints, so layers wake the map by timer, never empty frames. Visitor speed stats: proposal only (`docs/SPEED_METRICS.md`).
+  - Centre phone hitch fixed (DECISIONS T30): life work scales with the view (path grid, lazy walkers, sprite budget, prep dry build); phone_cpu4 max job 57 -> ~17 ms. Released 2026-11-13 (release 4).
 
 ---
 # Done (2026-11-02, old numbers)
