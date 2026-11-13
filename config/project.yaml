@@ -458,6 +458,8 @@ viewer:
     max_mp: 9                    # canvas backing size budget (device megapixels): above it the canvas uses fewer px than devicePixelRatio
     tile_cache_mb: 192           # GPU memory for map tile textures (LRU; the tiles on screen are never evicted)
     tile_cache_mb_phone: 96
+    tile_cache_mb_hidpi: 80      # devicePixelRatio >= tile_cache_hidpi_dpr (Retina): keeps all WebGL textures well under qa_perf.rules.gpu_mb
+    tile_cache_hidpi_dpr: 2
     parallel_loads: 6            # tile downloads at once (centre first)
     uploads_per_frame: 4         # decoded tiles turned into textures per frame (decode itself is off the main thread) ...
     upload_ms: 2                 # ... and no more than this many ms of uploads per frame (at least one tile)
@@ -2803,6 +2805,8 @@ qa_perf:
     big_share: 0.25             # no CSS mask / filter / mix-blend-mode on elements bigger than this share of the screen (or on map layers)
     zoom_s: [0.5, 1.5]          # hotfix 2026-11-13: zoom in to these CSS px per map px (screen centre), wait for the tiles, then:
     max_dark_share: 0.1         # ... at most this share of near-black screen px (missing tiles draw black: live bug on Firefox / Mac)
+    life_rest_ms: 5000          # ... then held still (up to this long): drawn life sprites must get to scale <= life_max_scale
+    life_max_scale: 1.25        #     (sprites of another zoom step stand in only while the zoom moves; pixel people never scaled)
     gpu_mb: 400                 # ... all WebGL textures together (tile cache 192 + overlays); centre had 681 MB when Firefox on a Mac ran out
   budget:                       # per phase: p95 frame ms, long frames (count), our JS per frame (ms, mean of TF.frame jobs), slowest single job (ms); a case may override (budget: {...})
     p95_ms: 20                  # headless frames are ~18.2 ms (55 Hz): p95 above this = frames are being dropped

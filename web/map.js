@@ -284,7 +284,8 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     const cache = new Map(), loading = new Set(), failed = new Map(), decoded = [];
     let bytes = 0, pin = null, pinBase = null, blendMs = 0, holes = false, complete = false, lastLevel = -1;
     const isPhone = !!o.phone;
-    let budget = ((isPhone ? RC.tile_cache_mb_phone : RC.tile_cache_mb) || 192) * 1048576, drawNo = 0;   // drawNo: drawTiles calls
+    const hidpi = (window.devicePixelRatio || 1) >= (RC.tile_cache_hidpi_dpr || 2);   // GPU headroom: overlays are bigger there too
+    let budget = ((isPhone ? RC.tile_cache_mb_phone : hidpi ? RC.tile_cache_mb_hidpi : RC.tile_cache_mb) || 192) * 1048576, drawNo = 0;   // drawNo: drawTiles calls
     const unchecked = [];   // tiles made since the last GPU out-of-memory check (oomAt)
     let oomAt = 0, ooms = 0;
     const levelFor = sDev => pin ?? Math.max(0, Math.min(MAXL, Math.floor(MAXL + Math.log2(sDev / MPR) + 1e-9)));
