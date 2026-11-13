@@ -21,11 +21,12 @@ in vec2 a_p; in vec2 a_uv;
 uniform vec4 u_xf;
 out vec2 v_uv; out vec2 v_m;
 void main() { v_uv = a_uv; v_m = a_p; gl_Position = vec4(a_p * u_xf.xy + u_xf.zw, 0.0, 1.0); }`;
-  // textured / solid / gradient quad; u_fade = (W, H, CSS px per map px / halo, 0): soft map edge (x ramp * y ramp)
+  // textured / solid / gradient quad; u_fade = (W, H, CSS px per map px / halo, 0): soft map edge (x ramp * y ramp) of the
+  // content box whose top left is u_fo (#24 city mode: the box may start at negative map px; sub-maps shift it)
   const FQ = `#version 300 es
 precision highp float;
 in vec2 v_uv; in vec2 v_m;
-uniform sampler2D u_t; uniform vec4 u_c; uniform vec4 u_c2; uniform vec4 u_g; uniform vec4 u_fade; uniform float u_a;
+uniform sampler2D u_t; uniform vec4 u_c; uniform vec4 u_c2; uniform vec4 u_g; uniform vec4 u_fade; uniform vec2 u_fo; uniform float u_a;
 uniform int u_mode; uniform float u_ch;
 out vec4 o;
 void main() {
@@ -38,7 +39,7 @@ void main() {
     c = mix(u_c, u_c2, clamp(t, 0.0, 1.0));
   }
   float a = u_a;
-  if (u_fade.z > 0.0) { vec2 e = clamp(min(v_m, u_fade.xy - v_m) * u_fade.z, 0.0, 1.0); a *= e.x * e.y; }
+  if (u_fade.z > 0.0) { vec2 m = v_m - u_fo; vec2 e = clamp(min(m, u_fade.xy - m) * u_fade.z, 0.0, 1.0); a *= e.x * e.y; }
   o = vec4(c.rgb * c.a, c.a) * a;
 }`;
   // instanced sprites / rects on an integer pixel grid (street life, light dots). Per instance: a_m = map px anchor
@@ -59,14 +60,14 @@ void main() {
   const FS = `#version 300 es
 precision highp float; precision highp sampler2DArray;
 in vec3 v_uv; in vec4 v_c; in vec2 v_l;
-uniform sampler2DArray u_at; uniform vec4 u_g; uniform vec4 u_f; uniform float u_a;
+uniform sampler2DArray u_at; uniform vec4 u_g; uniform vec4 u_f; uniform vec2 u_fo; uniform float u_a;
 out vec4 o;
 void main() {
   vec4 c = v_c;
   if (c.a <= 0.0) { c = texelFetch(u_at, ivec3(floor(v_uv.xy), int(v_uv.z + 0.5)), 0); if (c.a < 0.5) discard; }
   float a = u_a;
   if (u_f.z > 0.0) {
-    vec2 m = (floor(v_l) + 0.5) / u_g.w;
+    vec2 m = (floor(v_l) + 0.5) / u_g.w - u_fo;
     if (m.x < 0.0 || m.y < 0.0 || m.x > u_f.x || m.y > u_f.y) discard;
     vec2 e = clamp(min(m, u_f.xy - m) * u_f.z, 0.0, 1.0); a *= e.x * e.y;
   }
@@ -107,8 +108,13 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
 
   function create(el, o) {
     const cfg = o.cfg, G = cfg.gestures || {}, RC = cfg.render || {}, QC = RC.quality || {};
-    const W = o.w, H = o.h, TS = o.tile, OV = o.overlap || 0, FMT = o.fmt, BASE = o.base;
-    const MAXL = Math.ceil(Math.log2(Math.max(W, H))), MPR = cfg.min_pixel_ratio || 0.5;
+    // #24 city mode: content box (map px) = what home / bounds / soft edge use; the pyramid may be bigger (whole city
+    // frame, o.pyr = {w, h, ox, oy}: its px (0, 0) is map px (ox, oy)), sparse (o.has(l, x, y): tile exists) and
+    // versioned (o.url(l, x, y)). Without them: one district, pyramid = box = (0, 0, w, h) as before.
+    const BX = o.box || [0, 0, o.w, o.h], BX0 = BX[0], BY0 = BX[1], W = BX[2] - BX[0], H = BX[3] - BX[1];
+    const PY = o.pyr || { w: o.w, h: o.h, ox: 0, oy: 0 }, PW = PY.w, PH = PY.h, POX = PY.ox, POY = PY.oy;
+    const TS = o.tile, OV = o.overlap || 0, FMT = o.fmt, BASE = o.base, HAS = o.has || null;
+    const MAXL = Math.ceil(Math.log2(Math.max(PW, PH))), MPR = cfg.min_pixel_ratio || 0.5;
     const FR = (window.TF && TF.frame) || { request: f => requestAnimationFrame(f), cancel() {}, time() {} };
     const cv = document.createElement("canvas");
     cv.id = "gl";
@@ -139,8 +145,8 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     };
     function setup() {
       maxTex = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096, RC.max_texture_px || 4096);
-      P.q = compile(VQ, FQ, ["u_xf", "u_t", "u_c", "u_c2", "u_g", "u_fade", "u_a", "u_mode", "u_ch"]);
-      P.s = compile(VS, FS, ["u_g", "u_cv", "u_at", "u_f", "u_a"]);
+      P.q = compile(VQ, FQ, ["u_xf", "u_t", "u_c", "u_c2", "u_g", "u_fade", "u_fo", "u_a", "u_mode", "u_ch"]);
+      P.s = compile(VS, FS, ["u_g", "u_cv", "u_at", "u_f", "u_fo", "u_a"]);
       P.m = compile(VQ, FM, ["u_xf", "u_t", "u_g", "u_box", "u_ch"]);
       P.d = compile(VD, FD, ["u_v", "u_cv", "u_w", "u_c", "u_dash"]);
       // quads: one stream buffer per frame (x, y, u, v per vertex, 6 vertices per quad)
@@ -168,7 +174,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
 
     // ---- view ----------------------------------------------------------------------------------------------------
     let vw = 1, vh = 1, dpr = 1, full = 1, bs = 1, cw = 1, ch = 1, qScale = 1;
-    let s = 1, cx = W / 2, cy = H / 2, anim = null, changed = true, dirty = true, frameNo = 0, lastMove = -1e9;
+    let s = 1, cx = BX0 + W / 2, cy = BY0 + H / 2, anim = null, changed = true, dirty = true, frameNo = 0, lastMove = -1e9;
     const homeS = () => Math.min(vw / W, vh / H);
     const minS = () => (G.min_zoom_ratio ?? 0.55) * homeS();
     const maxS = () => o.maxS || 4;
@@ -176,9 +182,9 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     // OSD's visibility_ratio rule: at least that share of the view stays over the map (or the map is centred)
     function constrain(sv, x, y) {
       const r = G.visibility_ratio ?? 0.5, out = [x, y];
-      for (const [i, Wd, bw] of [[0, W, vw / sv], [1, H, vh / sv]]) {
+      for (const [i, B0, Wd, bw] of [[0, BX0, W, vw / sv], [1, BY0, H, vh / sv]]) {
         let a = out[i] - bw / 2; const th = r * bw;
-        const rightDx = Wd - a - th, leftDx = th - (a + bw);
+        const rightDx = B0 + Wd - a - th, leftDx = B0 + th - (a + bw);
         if (th > Wd) a += (leftDx + rightDx) / 2; else if (rightDx < 0) a += rightDx; else if (leftDx > 0) a += leftDx;
         out[i] = a + bw / 2;
       }
@@ -290,12 +296,13 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     let oomAt = 0, ooms = 0;
     const levelFor = sDev => pin ?? Math.max(0, Math.min(MAXL, Math.floor(MAXL + Math.log2(sDev / MPR) + 1e-9)));
     function range(l, margin = 0) {   // visible tile range of level l (current view)
-      const f = 2 ** (MAXL - l), lw = Math.ceil(W / f), lh = Math.ceil(H / f), m = margin / s;
-      const x0 = cx - vw / 2 / s - m, x1 = cx + vw / 2 / s + m, y0 = cy - vh / 2 / s - m, y1 = cy + vh / 2 / s + m;
+      const f = 2 ** (MAXL - l), lw = Math.ceil(PW / f), lh = Math.ceil(PH / f), m = margin / s;
+      const x0 = cx - POX - vw / 2 / s - m, x1 = cx - POX + vw / 2 / s + m, y0 = cy - POY - vh / 2 / s - m, y1 = cy - POY + vh / 2 / s + m;
       return { l, f, a: Math.max(0, Math.floor(x0 / f / TS)), b: Math.min(Math.ceil(lw / TS) - 1, Math.floor(x1 / f / TS)),
                c: Math.max(0, Math.floor(y0 / f / TS)), d: Math.min(Math.ceil(lh / TS) - 1, Math.floor(y1 / f / TS)) };
     }
-    const url = (l, x, y) => `${BASE}${l}/${x}_${y}.${FMT}`;
+    const url = o.url || ((l, x, y) => `${BASE}${l}/${x}_${y}.${FMT}`);
+    const has = HAS || (() => true);
     const fetchOpts = o.crossOrigin ? { mode: "cors", credentials: "omit" } : {};
     async function blobOf(u) {
       const pre = window.TF && TF.pre && TF.pre.get(u);   // started by TF in <head> (first view, preview)
@@ -358,9 +365,9 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       const add = (r, first) => {
         const list = [];
         for (let y = r.c; y <= r.d; y++) for (let x = r.a; x <= r.b; x++) {
-          const k = `${r.l}/${x}_${y}`; if (cache.has(k) || loading.has(k)) continue;
+          const k = `${r.l}/${x}_${y}`; if (cache.has(k) || loading.has(k) || !has(r.l, x, y)) continue;
           const fl = failed.get(k); if (fl && (fl.n > (RC.retry_max ?? 4) || fl.at > performance.now())) continue;
-          const mx = ((x + 0.5) * TS) * r.f - cx, my = ((y + 0.5) * TS) * r.f - cy;
+          const mx = ((x + 0.5) * TS) * r.f + POX - cx, my = ((y + 0.5) * TS) * r.f + POY - cy;
           list.push([mx * mx + my * my, k, r.l, x, y]);
         }
         list.sort((p, q) => p[0] - q[0]);
@@ -388,7 +395,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       let hole = false;
       for (let y = r.c; y <= r.d; y++) for (let x = r.a; x <= r.b; x++) {
         const e = cache.get(`${l}/${x}_${y}`);
-        if (!e) { hole = true; continue; }
+        if (!e) { if (has(l, x, y)) hole = true; continue; }   // #24: no tile there (outside every district) = no hole
         if (e.born === 0) e.born = now;
         const a = e.born > 0 && blendMs ? Math.min(1, (now - e.born) / blendMs) : 1;
         if (a < 1) { hole = true; dirty = true; request(); }   // fading in: draw again next frame
@@ -408,7 +415,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       const all = under.concat(draws);
       for (const [e] of all) {
         const f = 2 ** (MAXL - e.l), px = (e.x * TS - (e.x ? OV : 0)) * f, py = (e.y * TS - (e.y ? OV : 0)) * f;
-        e.q = qPush(px, py, Math.min(W, px + e.w * f), Math.min(H, py + e.h * f));
+        e.q = qPush(px + POX, py + POY, Math.min(PW, px + e.w * f) + POX, Math.min(PH, py + e.h * f) + POY);
         e.used = drawNo; cache.delete(`${e.l}/${e.x}_${e.y}`); cache.set(`${e.l}/${e.x}_${e.y}`, e);   // LRU order
       }
       if (!qn) return;
@@ -478,7 +485,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       quadState(xf, opt = {}) {
         gl.useProgram(P.q.p); gl.bindVertexArray(P.q.vao); gl.activeTexture(gl.TEXTURE0); gl.uniform1i(P.q.u_t, 0);
         gl.uniform4fv(P.q.u_xf, xf);
-        gl.uniform4f(P.q.u_fade, W, H, opt.fade && o.halo ? s / o.halo : 0, 0);
+        gl.uniform4f(P.q.u_fade, W, H, opt.fade && o.halo ? s / o.halo : 0, 0); gl.uniform2f(P.q.u_fo, ...(opt.fo || [BX0, BY0]));
         gl.uniform1i(P.q.u_mode, opt.mode || 0); gl.uniform1f(P.q.u_a, opt.alpha ?? 1); gl.uniform1f(P.q.u_ch, ch);
         R.blend(opt.blend);
       },
@@ -506,7 +513,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       // solid / gradient fill of a map-px box; opt.mode 1 = u_c, 2 = linear (g = [gx, gy, 1 / len^2]), 3 = radial (g = [x, y, 1 / r])
       fill(box, c, opt = {}) {
         qn = 0; const i = qPush(...box); qUpload();
-        R.quadState(opt.dev ? R.xfDev : R.xf, { mode: opt.mode || 1, alpha: opt.alpha, blend: opt.blend, fade: opt.fade });
+        R.quadState(opt.dev ? R.xfDev : R.xf, { mode: opt.mode || 1, alpha: opt.alpha, blend: opt.blend, fade: opt.fade, fo: opt.fo });
         gl.uniform4fv(P.q.u_c, c); gl.uniform4fv(P.q.u_c2, opt.c2 || c); gl.uniform4fv(P.q.u_g, opt.g || [0, 0, 0, 0]);
         gl.drawArrays(gl.TRIANGLES, i * 6, 6); R.blend();
       },
@@ -526,7 +533,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
           gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST); }
         gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D_ARRAY, atlas || P.dummy); gl.uniform1i(P.s.u_at, 1);
         gl.uniform4fv(P.s.u_g, g); gl.uniform2f(P.s.u_cv, cw, ch);
-        gl.uniform4f(P.s.u_f, W, H, opt.fade ? (o.halo ? s / o.halo : 1e6) : 0, 0);
+        gl.uniform4f(P.s.u_f, W, H, opt.fade ? (o.halo ? s / o.halo : 1e6) : 0, 0); gl.uniform2f(P.s.u_fo, ...(opt.fo || [BX0, BY0]));
         gl.uniform1f(P.s.u_a, opt.alpha ?? 1);
         R.blend();
         gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, b.n);
@@ -549,13 +556,13 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         return b;
       },
       // stencil masks: chunks = [{t, box: [x0, y0, w, h] map px}] -> stencil |= bit where the mask is set (life grid g)
-      stencilMask(chunks, bit, g) {
+      stencilMask(chunks, bit, g, xf = R.xf) {
         if (!chunks.length) return;
         gl.enable(gl.STENCIL_TEST); gl.stencilMask(bit); gl.stencilFunc(gl.ALWAYS, bit, bit); gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
         gl.colorMask(false, false, false, false);
         qn = 0; const list = chunks.map(c => [c, qPush(c.box[0], c.box[1], c.box[0] + c.box[2], c.box[1] + c.box[3])]); qUpload();
         gl.useProgram(P.m.p); gl.bindVertexArray(P.m.vao); gl.activeTexture(gl.TEXTURE0); gl.uniform1i(P.m.u_t, 0);
-        gl.uniform4fv(P.m.u_xf, R.xf); gl.uniform4fv(P.m.u_g, g); gl.uniform1f(P.m.u_ch, ch);
+        gl.uniform4fv(P.m.u_xf, xf); gl.uniform4fv(P.m.u_g, g); gl.uniform1f(P.m.u_ch, ch);
         for (const [c, i] of list) { gl.uniform4fv(P.m.u_box, c.box); gl.bindTexture(gl.TEXTURE_2D, c.t); gl.drawArrays(gl.TRIANGLES, i * 6, 6); }
         gl.colorMask(true, true, true, true); gl.disable(gl.STENCIL_TEST);
       },
@@ -777,7 +784,8 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       get bs() { return bs; }, get dpr() { return dpr; }, get quality() { return qLevel; }, get qstep() { return QS[qLevel]; },
       get moving() { return !!anim || performance.now() - lastMove < 120; }, get animating() { return !!anim; },
       homeS, minS, maxS, toMap, toScreen, target, set, animTo, zoomAt, moveBy, settle, constrain,
-      home(immediate) { if (immediate) set(homeS(), W / 2, H / 2); else animTo(homeS(), W / 2, H / 2); },
+      home(immediate) { if (immediate) set(homeS(), BX0 + W / 2, BY0 + H / 2); else animTo(homeS(), BX0 + W / 2, BY0 + H / 2); },
+      box: [BX0, BY0, BX0 + W, BY0 + H],   // #24 content box (map px)
       // first view: only this level (prefetched by TF in <head>); base = always kept (drawn under holes)
       pin(l, base) { pin = l; pinBase = base ?? pinBase; mark(); },
       unpin(blend) { pin = null; blendMs = blend || 0; mark(); },
@@ -787,6 +795,48 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       next(fn) { pre.add(fn); request(); }, cancelNext(fn) { pre.delete(fn); },
       level: () => levelFor(s * bs), MAXL,
       frameMs: () => performance.now() - frameT0,   // ms this map frame has used so far (a heavy layer step can wait a frame)
+    };
+    // #24 city mode: a district's overlay (life, light, towers, lines) works in its own mosaic px. sub(dx, dy, w, h) = the
+    // same map API seen from there (its px + (dx, dy) = map px): view, xf, toScreen, set, ..., layers and the drawing kit
+    // are shifted, so the overlay code stays as it was. destroy() takes its layers out again.
+    api.sub = (dx, dy, w, h) => {
+      const fo = [BX0 - dx, BY0 - dy], sh = b => [b[0] + dx, b[1] + dy, b[2] + dx, b[3] + dy];
+      let vSrc = null, xSrc = null, xS = null;
+      const view = {};
+      const sview = v => { const c = Object.assign({}, v); c.mx0 = v.mx0 - dx; c.my0 = v.my0 - dy; c.cx = v.cx - dx; c.cy = v.cy - dy; return c; };
+      const RS = Object.create(R, {
+        view: { get() { if (vSrc !== R.xf) { vSrc = R.xf; Object.assign(view, sview(R.view)); } return view; } },
+        xf: { get() { if (xSrc !== R.xf) { const x = xSrc = R.xf; xS = [x[0], x[1], x[2] + dx * x[0], x[3] + dy * x[1]]; } return xS; } },
+        W: { value: w }, H: { value: h },
+      });
+      RS.image = (pic, box, opt = {}) => R.image(pic, opt.dev ? box : sh(box), opt);
+      RS.fill = (box, c, opt = {}) => R.fill(opt.dev ? box : sh(box), c, opt);
+      RS.sprites = (b, atlas, g, opt = {}) => R.sprites(b, atlas, g, { ...opt, fo });
+      RS.stencilMask = (chunks, bit, g) => R.stencilMask(chunks, bit, g, RS.xf);
+      RS.quadState = (xf, opt = {}) => R.quadState(xf, { ...opt, fo: opt.fo || fo });
+      const wraps = new Map(), ons = [];
+      const m = Object.create(api, {
+        W: { value: w }, H: { value: h }, R: { value: RS }, box: { value: [BX0 - dx, BY0 - dy, BX0 + W - dx, BY0 + H - dy] },
+        cx: { get: () => cx - dx }, cy: { get: () => cy - dy },
+      });
+      Object.assign(m, {
+        toMap: (x, y) => { const p = toMap(x, y); return [p[0] - dx, p[1] - dy]; },
+        toScreen: (mx, my) => toScreen(mx + dx, my + dy),
+        target: () => { const t = target(); return { s: t.s, cx: t.cx - dx, cy: t.cy - dy }; },
+        set: (sv, x, y, free) => set(sv, x + dx, y + dy, free),
+        animTo: (s1, x1, y1, a) => animTo(s1, x1 + dx, y1 + dy, a),
+        constrain: (sv, x, y) => { const c = constrain(sv, x + dx, y + dy); return [c[0] - dx, c[1] - dy]; },
+        on: (n, f) => { const g = n === "change" ? v => f(sview(v)) : f; ons.push([n, g]); on(n, g); },
+        add: L => {
+          const w2 = { z: L.z, name: L.name, get on() { return L.on; }, draw: (_, now) => L.draw(RS, now),
+                       update: L.update ? now => L.update(now, RS) : undefined };
+          wraps.set(L, w2); add(w2); return L;
+        },
+        remove: L => { const w2 = wraps.get(L); if (w2) { wraps.delete(L); remove(w2); } },
+        destroy: () => { for (const w2 of wraps.values()) remove(w2); wraps.clear(); for (const [n, g] of ons) off(n, g); ons.length = 0; },
+        offset: [dx, dy],
+      });
+      return m;
     };
     return api;
   }

@@ -56,19 +56,23 @@ def main() -> int:
         print("11_progress needs --district (the served district = done squares)")
         return 1
     cfg = load_config()
-    pg, g = cfg["progress"], cfg["grid"]
     resolve_squares(cfg, args)
-    crop = poi.mosaic_crop(cfg, args.district)
+    done_ids = set(district_squares(cfg, args.district))
+    for d in cfg["progress"]["done_districts"]:
+        done_ids |= set(district_squares(cfg, d))
+    return write_progress(cfg, args.district, done_ids, path(cfg, "tiles") / f"{args.district}_ui" / "progress.json", args.force)
+
+
+def write_progress(cfg: dict[str, Any], district: str, done_ids: set[str], out_json: Path, force: bool = False) -> int:
+    """progress.json in the MOSAIC px of `district` (#24 city mode: the anchor = map px) with these done squares."""
+    pg, g = cfg["progress"], cfg["grid"]
+    crop = poi.mosaic_crop(cfg, district)
     if not crop:
-        print(f"need {args.district} mosaics with one common crop (05_stitch.py)")
+        print(f"need {district} mosaics with one common crop (05_stitch.py)")
         return 1
     origin, size = crop
-    out_json = path(cfg, "tiles") / f"{args.district}_ui" / "progress.json"
-    done_ids = set(district_squares(cfg, args.district))
-    for d in pg["done_districts"]:
-        done_ids |= set(district_squares(cfg, d))
     key = hashlib.sha1(json.dumps([pg, g, cfg["ui"], origin, size, sorted(done_ids)], sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:12]
-    if out_json.exists() and not args.force and json.loads(out_json.read_text("utf-8")).get("key") == key \
+    if out_json.exists() and not force and json.loads(out_json.read_text("utf-8")).get("key") == key \
             and out_json.stat().st_mtime > Path(__file__).stat().st_mtime:
         print(f"skip {out_json} (up to date)")
         return 0
@@ -102,7 +106,7 @@ def main() -> int:
         q = np.array([[ox + c * S, oy + r * S], [ox + (c + 1) * S, oy + r * S], [ox + (c + 1) * S, oy + (r + 1) * S], [ox + c * S, oy + (r + 1) * S]], float)
         soon.append(np.round(pr.img(q)).astype(int).ravel().tolist())
     city_px = [np.round(pr.img(ring)).astype(int).ravel().tolist() for ring in rings]
-    data = {"v": 1, "key": key, "district": args.district, "size": size, "done": done, "total": total, "pct": pct_s,
+    data = {"v": 1, "key": key, "district": district, "size": size, "done": done, "total": total, "pct": pct_s,
             "done_cells": sorted(f"x{c}_y{r}" for c, r in done_in),
             "mini": {"cols": nc, "rows": nr, "bitmap": bitmap, "rings": mini_rings},
             "soon": soon, "city": city_px,
@@ -111,7 +115,7 @@ def main() -> int:
     txt = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
     out_json.write_text(txt, "utf-8")
     bad = [s for s in done_ids if SQUARE_RE.match(s) and (int(SQUARE_RE.match(s)[1]), int(SQUARE_RE.match(s)[2])) not in cells]
-    print(f"{args.district}: {done} of {total} squares ({pct_s} %), city {city.area / 1e6:.0f} km2, grid {nc}x{nr}"
+    print(f"{district}: {done} of {total} squares ({pct_s} %), city {city.area / 1e6:.0f} km2, grid {nc}x{nr}"
           f"{f', {len(bad)} done squares outside the city' if bad else ''} -> {out_json} ({len(txt) / 1024:.0f} KB)")
     return 0
 

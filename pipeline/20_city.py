@@ -283,14 +283,91 @@ class City:
             '<?xml version="1.0" encoding="UTF-8"?>\n<Image xmlns="http://schemas.microsoft.com/deepzoom/2008"\n'
             f'  Format="{t["format"]}"\n  Overlap="0"\n  TileSize="{self.T}"\n  >\n  <Size \n    Height="{self.H}"\n'
             f'    Width="{self.W}"\n  />\n</Image>\n', "utf-8")
+        man = self.manifest()
+        (self.out / f"{self.key}.json").write_text(json.dumps(man, indent=1), "utf-8")
+        self.ui(man)
+
+    def manifest(self) -> dict[str, Any]:
+        """Map px (= global px - anchor origin) for the viewer: frame, content box, districts (cover, offset, gen)."""
+        t = self.cfg["tiles"]
         ax, ay = self.state["anchor"]["origin"]
-        man = {"name": self.name, "style": self.style, "anchor": self.state["anchor"]["name"],
+        cov = [r for st in self.state["districts"].values() for r in st["cover"]]
+        box = [min(r[0] for r in cov) - ax, min(r[1] for r in cov) - ay, max(r[2] for r in cov) - ax, max(r[3] for r in cov) - ay]             if cov else [0, 0, 1, 1]
+        return {"name": self.name, "style": self.style, "anchor": self.state["anchor"]["name"], "box": box,
                "frame": self.state["frame"], "tile": self.T, "fmt": t["format"], "levels": self.L + 1,
                "districts": [{"name": d, "gen": st["gen"], "squares": st["squares"],
                               "origin": [st["origin"][0] - ax, st["origin"][1] - ay], "size": st["size"],
                               "cover": [[a - ax, b - ay, c - ax, e - ay] for a, b, c, e in st["cover"]]}
                              for d in self.order() for st in [self.state["districts"][d]]]}
-        (self.out / f"{self.key}.json").write_text(json.dumps(man, indent=1), "utf-8")
+
+    # ---- city UI data (labels, lines, progress of every merged district) -> out/tiles/<name>_ui/ ----
+    def ui(self, man: dict[str, Any]) -> None:
+        tiles, c = path(self.cfg, "tiles"), self.c
+        out = tiles / f"{self.name}_ui"
+        out.mkdir(parents=True, exist_ok=True)
+        ds = {d["name"]: d for d in man["districts"]}
+        bx, by = man["box"][0], man["box"][1]
+
+        def load(d: str, f: str) -> dict[str, Any] | None:
+            p = tiles / f"{d}_ui" / f
+            return json.loads(p.read_text("utf-8")) if p.exists() else None
+
+        def put(f: str, data: dict[str, Any]) -> None:
+            txt = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+            p = out / f
+            if not p.exists() or p.read_text("utf-8") != txt:
+                p.write_text(txt, "utf-8")
+        # labels: map px; one label per name within dedupe_px (districts overlap)
+        poi: dict[str, Any] | None = None
+        for d in self.order():
+            src = load(d, "poi.json")
+            if not src:
+                continue
+            ox, oy = ds[d]["origin"]
+            if poi is None:
+                poi = {**src, "labels": [], "district": self.name}
+            for lb in src["labels"]:
+                x, y = lb["x"] + ox, lb["y"] + oy
+                if any(o["n"] == lb["n"] and abs(o["x"] - x) + abs(o["y"] - y) < c["dedupe_px"] for o in poi["labels"]):
+                    continue
+                poi["labels"].append({**lb, "x": round(x, 1), "y": round(y, 1)})
+        if poi:
+            poi["size"] = [man["box"][2], man["box"][3]]
+            put("poi.json", poi)
+        # transit lines: content-box px (lines.js grids start at 0; the viewer draws them on a sub-map at the box's top left)
+        lines: dict[str, Any] | None = None
+        by_ref: dict[str, dict[str, Any]] = {}
+        for d in self.order():
+            src = load(d, "lines.json")
+            if not src:
+                continue
+            dx, dy = ds[d]["origin"][0] - bx, ds[d]["origin"][1] - by
+            if lines is None:
+                lines = {**src, "lines": [], "stations": [], "groups": [], "district": self.name}
+            g0 = len(lines["groups"])
+            lines["groups"] += src.get("groups", [])
+            for l in src["lines"]:
+                ch = [{**k, "p": [round(v + (dx if i % 2 == 0 else dy), 1) for i, v in enumerate(k["p"])],
+                       **({"g": [g + g0 for g in k["g"]]} if "g" in k else {})} for k in l["chains"]]
+                if l["ref"] in by_ref:
+                    by_ref[l["ref"]]["chains"] += ch
+                else:
+                    by_ref[l["ref"]] = {**l, "chains": ch}
+                    lines["lines"].append(by_ref[l["ref"]])
+            for st in src["stations"]:
+                x, y = st["x"] + dx, st["y"] + dy
+                o = next((o for o in lines["stations"] if o["n"] == st["n"] and abs(o["x"] - x) + abs(o["y"] - y) < c["dedupe_px"]), None)
+                if o:
+                    o["l"] = sorted(set(o["l"]) | set(st["l"]))
+                else:
+                    lines["stations"].append({**st, "x": round(x, 1), "y": round(y, 1)})
+        if lines:
+            lines["size"] = [man["box"][2] - bx, man["box"][3] - by]
+            put("lines.json", lines)
+        # progress: done = squares of every merged district, in the anchor's px (= map px)
+        prog = __import__("importlib").import_module("11_progress")
+        done = {s for d in man["districts"] for s in d["squares"]}
+        prog.write_progress(self.cfg, self.state["anchor"]["name"], done, out / "progress.json")
 
 
 def main() -> int:

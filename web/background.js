@@ -120,7 +120,7 @@ window.TinyBackground = (() => {
       }
       const bw = pool.bw, bh = pool.bh, cw = map.vw, ch = map.vh, placed = [];
       if (s >= U.soon_min_scale) {
-        const [ox, oy] = map.toScreen(0, 0), ex = ox + W * s, ey = oy + H * s;
+        const B0 = map.box || [0, 0], [ox, oy] = map.toScreen(B0[0], B0[1]), ex = ox + W * s, ey = oy + H * s;   // #24: content box
         const X = x => ox + x * s, Y = y => oy + y * s, labels = [];
         for (const q of prog.soon) {
           const xs = [X(q[0]), X(q[2]), X(q[4]), X(q[6])], ys = [Y(q[1]), Y(q[3]), Y(q[5]), Y(q[7])];

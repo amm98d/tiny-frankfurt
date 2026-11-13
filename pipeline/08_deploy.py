@@ -9,6 +9,9 @@ always loaded with ?v=<content hash> (pages.py, config.json "v") -> cached forev
 deploy.tiles_host: pages = everything on Cloudflare Pages; r2 = pyramids go to the R2 bucket
 (Pages free limit: 20,000 files), site/ keeps the rest. --dry-run builds + prints, uploads nothing.
 Login is the owner's job (docs/DEPLOY.md): this script never logs in, it only checks.
+#24 city mode (deploy.city or --city, DECISIONS T33): one sparse pyramid for every district merged so far (20_city.py,
+tiles/<city>_<style>/, 512 px, URLs ?v=<gen> -> cached forever), per-district data dirs (deploy.city_data kinds), the
+anchor's ui (background, og) + tiles/<city>_ui (merged labels, lines, progress). --district = the anchor.
 """
 from __future__ import annotations
 
@@ -23,7 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from common import ROOT, base_args, district_squares, load_config, path, resolve_squares, viewer_page_config
+from common import ROOT, base_args, dir_hash, district_squares, load_config, path, resolve_squares, viewer_page_config
 from pages import PAGES, render_page
 
 MIME = {".dzi": "application/xml", ".webp": "image/webp", ".js": "text/javascript", ".json": "application/json",
@@ -98,11 +101,38 @@ def owner_help(dep: dict[str, Any], what: str) -> None:
 
 # ---------- build ----------
 
-def build(cfg: dict[str, Any], district: str, host: str, force: bool) -> dict[str, Any]:
+def city_config(cfg: dict[str, Any], name: str, style: str) -> tuple[dict[str, Any], Path, list[Path], int]:
+    """#24: config.json "city" block (map px) + the pyramid dir + the data dirs of every merged district + squares."""
+    tiles, C = path(cfg, "tiles"), cfg["city"]
+    key = f"{name}_{style}"
+    man_f = tiles / key / f"{key}.json"
+    if not man_f.exists():
+        raise SystemExit(f"no city pyramid {key}: run 20_city.py --district all")
+    man = json.loads(man_f.read_text("utf-8"))
+    anchor = json.loads((path(cfg, "mosaic") / f"{man['anchor']}_{style}.json").read_text("utf-8"))["origin_px"]
+    fx, fy, fw, fh = man["frame"]
+    dirs: list[Path] = [tiles / f"{name}_ui", tiles / f"{man['anchor']}_ui"]
+    ds = []
+    for d in man["districts"]:
+        has = {k: (tiles / f"{d['name']}_{k}").is_dir() for k in cfg["deploy"]["city_data"]}
+        dirs += [tiles / f"{d['name']}_{k}" for k, v in has.items() if v]
+        cov = d["cover"]
+        ds.append({"name": d["name"], "gen": d["gen"], "offset": d["origin"], "size": d["size"], "cover": cov, "data": has,
+                   "box": [min(c[0] for c in cov), min(c[1] for c in cov), max(c[2] for c in cov), max(c[3] for c in cov)]})
+    city = {"name": name, "style": style, "tile": man["tile"], "fmt": man["fmt"], "levels": man["levels"],
+            "base": f"tiles/{key}/{key}_files/", "box": man["box"],
+            "pyr": {"w": fw, "h": fh, "ox": fx - anchor[0], "oy": fy - anchor[1]}, "districts": ds, "view": C["view"]}
+    squares = len({s for d in man["districts"] for s in d["squares"]})
+    return city, tiles / key, sorted(set(dirs)), squares
+
+
+def build(cfg: dict[str, Any], district: str, host: str, force: bool, city_name: str | None = None) -> dict[str, Any]:
     dep, v = cfg["deploy"], cfg["viewer"]
     tiles, web, site = path(cfg, "tiles"), path(cfg, "web"), ROOT / dep["site"]
     skip = set(dep["skip_files"])
     styles = list(dep["styles"])
+    if city_name:
+        return build_city(cfg, district, host, force, city_name)
     pyramids: dict[str, tuple[Path, list[Path], str]] = {}   # style -> (src dir, files, hashed dir name)
     for s in styles:
         src = tiles / f"{district}_{s}"
@@ -145,24 +175,65 @@ def build(cfg: dict[str, Any], district: str, host: str, force: bool) -> dict[st
     headers += "".join(f"{u}\n  Cache-Control: {dep['cache_html']}\n" for u in no_cache)
     headers += "".join(f"{u}\n  Cache-Control: {dep['cache_versioned']}\n" for u in forever)
 
+    write_site(site, plan, pages, page_cfg, headers, force)
+    return {"site": site, "plan": plan, "r2": r2, "pyramids": pyramids, "data_dirs": data_dirs, "cfg": page_cfg}
+
+
+def write_site(site: Path, plan: list[tuple[Path, str]], pages: dict[str, str], page_cfg: dict[str, Any], headers: str,
+               force: bool) -> None:
     stamp_src = json.dumps([page_cfg, headers, pages, [(k, p.stat().st_size, p.stat().st_mtime_ns) for p, k in plan]])
     stamp = hashlib.sha1(stamp_src.encode()).hexdigest()
     stamp_file = site / ".build_stamp"
     if not force and stamp_file.exists() and stamp_file.read_text() == stamp:
-        print(f"site up to date: {site.relative_to(ROOT).as_posix()}")
-    else:
-        if site.exists():
-            shutil.rmtree(site)
-        for p, k in plan:
-            place(p, site / k)
-        for pg, txt in pages.items():
-            (site / pg).write_text(txt, encoding="utf-8")
-        (site / "config.json").write_text(json.dumps(page_cfg, ensure_ascii=False, indent=1), encoding="utf-8")
-        if headers:
-            (site / "_headers").write_text(headers, encoding="utf-8")
-        stamp_file.write_text(stamp)
-        print(f"built {site.relative_to(ROOT).as_posix()}")
-    return {"site": site, "plan": plan, "r2": r2, "pyramids": pyramids, "data_dirs": data_dirs, "cfg": page_cfg}
+        print(f"site up to date: {site.as_posix()}")
+        return
+    if site.exists():
+        shutil.rmtree(site)
+    for p, k in plan:
+        place(p, site / k)
+    for pg, txt in pages.items():
+        (site / pg).write_text(txt, encoding="utf-8")
+    (site / "config.json").write_text(json.dumps(page_cfg, ensure_ascii=False, indent=1), encoding="utf-8")
+    if headers:
+        (site / "_headers").write_text(headers, encoding="utf-8")
+    stamp_file.write_text(stamp)
+    print(f"built {site.as_posix()}")
+
+
+def build_city(cfg: dict[str, Any], anchor: str, host: str, force: bool, name: str) -> dict[str, Any]:
+    """#24 city mode: one sparse city pyramid (Pages only: ~7.4k tile files for all 584 squares, DECISIONS T33)."""
+    dep = cfg["deploy"]
+    web, site = path(cfg, "web"), ROOT / dep["site"]
+    skip = set(dep["skip_files"])
+    style = dep["styles"][0]
+    if host != "pages":
+        raise SystemExit("city mode serves its tiles from Pages (DECISIONS T33): tiles_host must be pages")
+    city, pyr_dir, data_dirs, n_sq = city_config(cfg, name, style)
+    if anchor != cfg["city"]["anchor"]:
+        raise SystemExit(f"city mode: --district must be the anchor ({cfg['city']['anchor']})")
+    pfiles = files_of(pyr_dir, skip | {f"{pyr_dir.name}.json"})
+    vers = {f"tiles/{d.name}": dir_hash(d, dep["hash_len"]) for d in data_dirs}
+    page_cfg = viewer_page_config(cfg, anchor, style, allowed=[style], city=city, v=vers,
+                                  dzi={style: f"tiles/{pyr_dir.name}/{pyr_dir.name}.dzi"}, dzi_info={})
+    plan: list[tuple[Path, str]] = [(p, p.relative_to(web).as_posix()) for p in files_of(web, skip)
+                                    if (p.name not in PAGES or p.parent != web)
+                                    and p.relative_to(web).parts[0] not in dep.get("skip_dirs", [])]
+    pages = {pg: render_page(cfg, anchor, pg, progress_ui=name) for pg in PAGES}
+    bg = cfg["ui"]["background"]
+    img = bg["styles"][bg["style"]].get("image", "")
+    keep = {f"bg_{img}.{cfg['sketch']['format']}", f"bg_{img}_lo.webp"}   # only the public background picture
+    for d in data_dirs:
+        plan += [(p, f"tiles/{d.name}/{p.relative_to(d).as_posix()}") for p in files_of(d, skip)
+                 if not (p.name.startswith("bg_") and p.suffix in (".png", ".webp") and p.name not in keep)]
+    plan += [(p, f"tiles/{pyr_dir.name}/{p.relative_to(pyr_dir).as_posix()}") for p in pfiles]
+    no_cache = ["/", "/config.json"] + [f"/{pg}" for pg in PAGES] + [f"/{pg[:-5]}" for pg in PAGES if pg != "index.html"]
+    forever = sorted({f"/{k}" for _, k in plan if "/" not in k and k.endswith((".js", ".css"))}) + ["/vendor/*"] + \
+        [f"/tiles/{d.name}/*" for d in data_dirs] + [f"/tiles/{pyr_dir.name}/*"]   # tiles: ?v=<gen> in every URL
+    headers = "".join(f"{u}\n  Cache-Control: {dep['cache_html']}\n" for u in no_cache)
+    headers += "".join(f"{u}\n  Cache-Control: {dep['cache_versioned']}\n" for u in forever)
+    write_site(site, plan, pages, page_cfg, headers, force)
+    return {"site": site, "plan": plan, "r2": [], "pyramids": {style: (pyr_dir, pfiles, pyr_dir.name)}, "data_dirs": data_dirs,
+            "cfg": page_cfg, "squares": n_sq}
 
 
 def report(cfg: dict[str, Any], district: str, host: str, b: dict[str, Any]) -> bool:
@@ -181,10 +252,15 @@ def report(cfg: dict[str, Any], district: str, host: str, b: dict[str, Any]) -> 
     if b["r2"]:
         print(f"R2 bucket {dep['r2_bucket']}: {len(b['r2'])} files, {mib(sum(p.stat().st_size for p, _ in b['r2']))}")
     tile_files = sum(len(fs) for _, fs, _ in b["pyramids"].values())
-    per_sq = tile_files / len(district_squares(cfg, district))
+    per_sq = tile_files / (b.get("squares") or len(district_squares(cfg, district)))
     room = dep["pages_max_files"] - (len(site_files) - (0 if host == "r2" else tile_files))   # minus app + data files
-    print(f"limit check: {per_sq:.0f} tile files per square (all public styles) -> Pages holds ~{room / per_sq:.0f} "
-          f"squares (limit {dep['pages_max_files']} files); Frankfurt ~500 squares -> use tiles_host: r2 for the city")
+    if b.get("squares"):   # #24 city: measured here; the whole-city projection is in DECISIONS T33
+        print(f"limit check (city): {tile_files} tile files for {b['squares']} squares ({per_sq:.1f}/square), "
+              f"{len(site_files) - tile_files} other files; limit {dep['pages_max_files']} "
+              f"(all 584 squares: ~{dep['city_projection_files']} files, DECISIONS T33)")
+    else:
+        print(f"limit check: {per_sq:.0f} tile files per square (all public styles) -> Pages holds ~{room / per_sq:.0f} "
+              f"squares (limit {dep['pages_max_files']} files); Frankfurt ~500 squares -> use tiles_host: r2 for the city")
     ok = True
     if big.stat().st_size > dep["pages_max_file_mib"] * 2**20:
         print(f"ERROR: {big.name} is over {dep['pages_max_file_mib']} MiB (Pages limit)")
@@ -257,6 +333,9 @@ def main() -> int:
     ap = base_args(__doc__.splitlines()[0])
     ap.add_argument("--dry-run", action="store_true", help="build site/ + print what would be uploaded, no upload")
     ap.add_argument("--tiles-host", choices=["pages", "r2"], help="override deploy.tiles_host")
+    ap.add_argument("--city", nargs="?", const="", default=None,
+                    help="#24 city mode (default: deploy.city); value = city name (default city.name; citytest = test build)")
+    ap.add_argument("--no-city", action="store_true", help="one district only (the old layout)")
     args = ap.parse_args()
     if not args.district:
         print("08_deploy needs --district (the site shows one district)")
@@ -270,7 +349,8 @@ def main() -> int:
         print(f"WARNING: no link-preview image {og.name}: run 13_share.py --district {args.district}")
     if "TODO" in (cfg["ui"]["about"]["author"], cfg["ui"]["about"].get("link")):
         print("WARNING: ui.about author/link still TODO")
-    b = build(cfg, args.district, host, args.force)
+    use_city = not args.no_city and (args.city is not None or dep.get("city"))
+    b = build(cfg, args.district, host, args.force, (args.city or cfg["city"]["name"]) if use_city else None)
     ok = report(cfg, args.district, host, b)
     w, env = wrangler_cmd(dep)
     print(f"\nwrangler: {' '.join(w) if w else 'NOT FOUND'}")

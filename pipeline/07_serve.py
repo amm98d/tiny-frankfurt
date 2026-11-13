@@ -77,11 +77,42 @@ class Handler(SimpleHTTPRequestHandler):
             super().log_message(fmt, *a)
 
 
+class SiteHandler(SimpleHTTPRequestHandler):
+    """A built site (out/site) as Pages would serve it: files only, ?v= URLs cached, the rest no-cache."""
+    extensions_map = Handler.extensions_map
+
+    def end_headers(self) -> None:
+        q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        self.send_header("Cache-Control", "public, max-age=31536000, immutable" if "v" in q else "no-cache")
+        super().end_headers()
+
+    def log_message(self, fmt: str, *a: Any) -> None:
+        if a and str(a[1])[:1] in "45":
+            super().log_message(fmt, *a)
+
+
+def serve_site(site: Path, port: int, cfg: dict[str, Any]) -> int:
+    if not (site / "index.html").exists():
+        print(f"no site in {site}: run 08_deploy.py --dry-run first")
+        return 1
+    ThreadingHTTPServer.request_queue_size = cfg["viewer"].get("listen_backlog", 128)
+    srv = ThreadingHTTPServer((cfg["viewer"]["host"], port), partial(SiteHandler, directory=str(site.resolve())))
+    print(f"site {site}: http://{cfg['viewer']['host']}:{port}/", flush=True)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
 def main() -> int:
     ap = base_args(__doc__.splitlines()[0])
     ap.add_argument("--styles", help="comma list of styles to serve (default: all in viewer.ports)")
     ap.add_argument("--port", type=int, help="serve the first style on this port instead (tests next to a running server)")
+    ap.add_argument("--site", help="#24: serve this built static site folder as it is (08_deploy --dry-run output) on --port")
     args = ap.parse_args()
+    if args.site:
+        return serve_site(Path(args.site), args.port or 8131, load_config())
     if not args.district:
         print("07_serve needs --district (tiles are per district)")
         return 1

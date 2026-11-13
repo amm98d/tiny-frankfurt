@@ -186,7 +186,29 @@ window.TF = (() => {
   T.cfg = fetch("config.json").then(r => r.json()).then(cfg => {
     const style = T.style = cfg.styles.includes(q.get("style")) ? q.get("style") : cfg.style;
     const url = (cfg.dzi || {})[style] || `tiles/${cfg.district}_${style}/${cfg.district}_${style}.dzi`;
-    const D = (cfg.dzi_info || {})[style], IN = cfg.ui_intro, LD = cfg.ui_loader;
+    let D = (cfg.dzi_info || {})[style];
+    const IN = cfg.ui_intro, LD = cfg.ui_loader;
+    // #24 city mode (DECISIONS T33): one sparse pyramid for the whole city (frame cfg.city.pyr; its px (0, 0) = map px
+    // (ox, oy)); the map = content box cfg.city.box (all districts there so far). A tile exists where a district's cover
+    // meets it; its URL carries ?v=<newest gen of those districts> (unchanged tiles keep their URL, cached forever).
+    const CY = T.city = cfg.city && style === cfg.city.style ? cfg.city : null;
+    if (CY) {
+      const P = CY.pyr, B = CY.box, info = new Map(), maxL = CY.levels - 1;
+      D = { w: B[2] - B[0], h: B[3] - B[1], tile: CY.tile, overlap: 0, fmt: CY.fmt, maxL, box: B };
+      T.tileGen = (l, x, y) => {   // 0 = no tile
+        const k = l + "/" + x + "_" + y; let g = info.get(k);
+        if (g == null) {
+          const f = 2 ** (maxL - l), x0 = P.ox + x * CY.tile * f, y0 = P.oy + y * CY.tile * f;
+          const x1 = Math.min(x0 + CY.tile * f, P.ox + P.w), y1 = Math.min(y0 + CY.tile * f, P.oy + P.h);
+          g = 0;
+          for (const d of CY.districts) if (d.gen > g && d.box[0] < x1 && x0 < d.box[2] && d.box[1] < y1 && y0 < d.box[3]
+              && d.cover.some(c => c[0] < x1 && x0 < c[2] && c[1] < y1 && y0 < c[3])) g = d.gen;
+          info.set(k, g);
+        }
+        return g;
+      };
+      T.tileUrl = (l, x, y) => `${CY.base}${l}/${x}_${y}.${CY.fmt}?v=${T.tileGen(l, x, y)}`;
+    }
     T.mark("config");
     // #18 layout (config ui.layout): phone or desktop sizes as CSS vars + html.ph; again on every resize / rotate
     const UL = T.layout = cfg.ui_layout || {};
@@ -213,7 +235,7 @@ window.TF = (() => {
     }
     if (T.off.has("edge")) cfg.halo_px = 0;   // ?off=edge: no soft map edge
     if (!D) return cfg;
-    const base = url.replace(/\.dzi$/, "_files/");
+    const base = CY ? CY.base : url.replace(/\.dzi$/, "_files/");
     T.source = { base, fmt: D.fmt, overlap: D.overlap, tile: D.tile, w: D.w, h: D.h };
     const get = u => {   // tile download (Blob), taken over by the viewer
       if (!T.pre.has(u)) { const p = fetch(u, { priority: "high", ...(cfg.cross_origin ? { mode: "cors", credentials: "omit" } : {}) })
@@ -234,12 +256,21 @@ window.TF = (() => {
     const glide = IN.enabled && !matchMedia("(prefers-reduced-motion: reduce)").matches && q.get("intro") !== "0";
     const cw = innerWidth, ch = innerHeight, asp = D.w / D.h, dpr = devicePixelRatio || 1;
     const zw = (asp > cw / ch ? cw : ch * asp) * (glide ? IN.start_zoom : 1);   // CSS px of the first view
-    const maxL = Math.ceil(Math.log2(Math.max(D.w, D.h)));
+    const maxL = CY ? D.maxL : Math.ceil(Math.log2(Math.max(D.w, D.h)));
     const level = r => Math.max(0, Math.min(maxL, Math.floor(Math.log2(zw * dpr * 2 ** maxL / D.w / r) + 1e-9)));
     const mpr = cfg.min_pixel_ratio || 0.5, lv = T.level = level(Math.max(mpr, LD.first_view_ratio || mpr));
-    const grid = l => { const f = 2 ** (maxL - l), w = Math.ceil(D.w / f), h = Math.ceil(D.h / f);
-                        return { cols: Math.ceil(w / D.tile), rows: Math.ceil(h / D.tile) }; };
-    const tile = (l, x, y) => `${base}${l}/${x}_${y}.${D.fmt}`;
+    // tiles of level l over the whole map: [[x, y], ...] (city: those over the content box that exist)
+    const grid = l => {
+      const f = 2 ** (maxL - l), T_ = D.tile * f, out = [];
+      if (CY) { const P = CY.pyr, B = D.box;
+        for (let y = Math.floor((B[1] - P.oy) / T_); y * T_ < B[3] - P.oy; y++) for (let x = Math.floor((B[0] - P.ox) / T_); x * T_ < B[2] - P.ox; x++)
+          if (T.tileGen(l, x, y)) out.push([x, y]);
+        return out; }
+      const cols = Math.ceil(Math.ceil(D.w / f) / D.tile), rows = Math.ceil(Math.ceil(D.h / f) / D.tile);
+      for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) out.push([x, y]);
+      return out;
+    };
+    const tile = CY ? T.tileUrl : (l, x, y) => `${base}${l}/${x}_${y}.${D.fmt}`;
     // (1) preview: the whole map at a low level (1-2 tiles, ~10-40 KB): drawn under the map wherever tiles are missing
     let need = 0, shown = false;
     const show = () => { if (shown) return; shown = true; T.mark("first_dl"); if (T.startTiles) T.startTiles(); };
@@ -247,20 +278,19 @@ window.TF = (() => {
     if (T.lo) { need++; T.lo.ready.then(part); }
     const pl = lv - (LD.preview_drop ?? 2);
     if (LD.preview && pl >= 0 && pl < lv) {
-      const g = grid(pl); T.pvLevel = pl; T.pvTiles = g.cols * g.rows;
+      const g = grid(pl); T.pvLevel = pl; T.pvTiles = g.length;
       need++;
-      const all = [];
-      for (let y = 0; y < g.rows; y++) for (let x = 0; x < g.cols; x++) all.push(get(tile(pl, x, y)).catch(() => 0));
+      const all = g.map(([x, y]) => get(tile(pl, x, y)).catch(() => 0));
       Promise.all(all).then(() => { setTimeout(show, LD.bg_lo_wait_ms ?? 1500); part(); });   // never wait long for the background picture
     }
     if (!need) show();
     // (2) first view: every tile of level lv. They start once the first-frame files are in (or the bg_lo_wait_ms cap),
     // so on slow links the small first-frame files come first.
     const g = grid(lv);
-    T.tiles = g.cols * g.rows;
+    T.tiles = g.length;
     let started = false;
     T.startTiles = () => { if (started) return; started = true;
-      for (let y = 0; y < g.rows; y++) for (let x = 0; x < g.cols; x++)
+      for (const [x, y] of g)
         get(tile(lv, x, y)).catch(() => {}).finally(() => { if (++T.got === T.tiles) T.mark("tiles"); }); };   // failed: the map fetches it again
     if (shown) T.startTiles(); else setTimeout(T.startTiles, LD.bg_lo_wait_ms ?? 1500);
     return cfg;
@@ -302,6 +332,7 @@ window.TF = (() => {
 <script defer src="life.js"></script>
 <script defer src="lines.js"></script>
 <script defer src="inview.js"></script>
+<script defer src="city.js"></script>
 <script>
 // config.json comes from pipeline/07_serve.py (style, district, credits, gestures, background) or is a static file
 // written by pipeline/08_deploy.py (public site: cfg.dzi = per-style DZI URL, cfg.cross_origin = tiles on another host).
@@ -337,10 +368,11 @@ addEventListener("DOMContentLoaded", async () => {
   const map = window.tinyMap = TinyMap.create(document.getElementById("map"), {
     cfg: { gestures: G, render: cfg.render || {}, min_pixel_ratio: cfg.min_pixel_ratio },
     w: SRC.w, h: SRC.h, tile: SRC.tile, overlap: SRC.overlap, fmt: SRC.fmt, base: SRC.base, crossOrigin: !!cfg.cross_origin,
+    ...(TF.city ? { box: TF.city.box, pyr: TF.city.pyr, has: (l, x, y) => TF.tileGen(l, x, y) > 0, url: TF.tileUrl } : {}),
     maxS: cfg.max_zoom_pixel_ratio, halo: cfg.halo_px || 0, clear, phone: TF.phone });
   if (!map) { location.replace("old/" + location.search); return; }   // no WebGL2: the old viewer
   window.TFHUD_drawer = "own webgl2";
-  const W = map.W, H = map.H;
+  const W = map.W, H = map.H, BX0 = map.box[0], BY0 = map.box[1];   // #24: content box (city mode: may start at negative map px)
   const centre = () => [map.vw / 2, map.vh / 2];
   // +/- buttons and keys (not while typing; ctrl/cmd + key stays browser zoom)
   document.getElementById("zin").onclick = () => map.zoomAt(G.zoom_per_click, ...centre(), false);
@@ -415,7 +447,7 @@ addEventListener("DOMContentLoaded", async () => {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let glide = IN.enabled && !reduced && !hasAt && params.get("intro") !== "0", fly = null, hidden = false, after = null;
   if (hasAt) map.set(at[2], at[0], at[1]);
-  else if (glide) map.set(map.homeS() * IN.start_zoom, W / 2, H / 2);
+  else if (glide) map.set(map.homeS() * IN.start_zoom, BX0 + W / 2, BY0 + H / 2);
   else map.home(true);
   const stopGlide = () => { glide = false; if (fly) { map.cancelNext(fly); fly = null; } const a = after; after = null; if (a) a(); };
   for (const t of ["pointerdown", "wheel", "touchstart", "keydown", "gesturestart"]) addEventListener(t, stopGlide, { capture: true, passive: true });
@@ -436,7 +468,7 @@ addEventListener("DOMContentLoaded", async () => {
     };
     fly = step; map.next(step);
   };
-  const flyHome = (ms, done) => flyTo(map.homeS(), [W / 2, H / 2], ms, () => { map.home(true); if (done) done(); });
+  const flyHome = (ms, done) => flyTo(map.homeS(), [BX0 + W / 2, BY0 + H / 2], ms, () => { map.home(true); if (done) done(); });
   const startGlide = () => { if (glide) flyHome(IN.duration_ms, () => { glide = false; document.body.dataset.intro = "done"; }); };
   window.tinyHome = () => { glide = false; after = null; flyHome(reduced ? 1 : cfg.ui_recenter.duration_ms); };
   const sharp = () => { TF.mark("sharp"); TF.markSharp(); };
@@ -496,11 +528,14 @@ addEventListener("DOMContentLoaded", async () => {
   const getJSON = (u, n = 4) => fetch(u).then(r => r.ok ? r.json() : Promise.reject(r.status))
     .catch(e => n > 1 ? new Promise(res => setTimeout(res, 1500)).then(() => getJSON(u, n - 1)) : Promise.reject(e));
   const uiBase = `tiles/${cfg.district}_ui`, uiQ = ver(uiBase);
+  // #24 city mode: labels, lines + progress of every district so far, merged by 08_deploy (tiles/<city>_ui/); the
+  // background picture stays the anchor district's
+  const cityUi = TF.city ? `tiles/${TF.city.name}_ui` : uiBase, cityQ = ver(cityUi);
   // background (GL layer): low-res picture at once, the big one after the sharp view (TF.sharp); grid + city line +
   // "coming soon" once progress.json is in
   const bg = OFF.has("bg") || !BS ? null : window.tinyBackground = TinyBackground.init(map, B, TF.bgName, uiBase, uiQ, { after: TF.sharp, lo: TF.lo, bgInfo: cfg.bg_info });
   // loader v2: labels + progress data wait for the handoff (TF.ready), so the first view gets the whole connection
-  TF.ready.then(() => getJSON(`${uiBase}/progress.json${uiQ}`)).then(d => {
+  TF.ready.then(() => getJSON(`${cityUi}/progress.json${cityQ}`)).then(d => {
     window.tinyProgress = TinyProgress.init(d); TF.progress = d;   // TF.progress: #13 minimap mock (parked)
     if (bg) bg.progress(d);
   }).catch(e => console.warn("no progress:", e));
@@ -524,7 +559,7 @@ addEventListener("DOMContentLoaded", async () => {
              fail: () => { btn.hidden = true; } };
   };
   const labelsB = layerBtn("labelsBtn", "labels", "tf_labels", (params.get("labels") ?? localStorage.getItem("tf_labels") ?? "1") !== "0");
-  (OFF.has("labels") ? Promise.reject("off") : TF.ready).then(() => getJSON(`${uiBase}/poi.json${uiQ}`)).then(d => {
+  (OFF.has("labels") ? Promise.reject("off") : TF.ready).then(() => getJSON(`${cityUi}/poi.json${cityQ}`)).then(d => {
     const labels = window.tinyLabels = TinyLabels.init(d, map, { layout: UL, isPhone: TF.isPhone });
     watchCard($id("card"));
     labelsB.ready(v => labels.set(v));
@@ -534,8 +569,10 @@ addEventListener("DOMContentLoaded", async () => {
   // #14 transit lines (web/lines.js, data from pipeline/14_lines.py): OFF by default (lines.ui.default_on); ?lines=1|0;
   // the choice is remembered. Data (~45 KB) loads after the sharp view (TF.sharp), never competes with map tiles.
   const linesB = layerBtn("linesBtn", "lines", "tf_lines", (params.get("lines") ?? localStorage.getItem("tf_lines") ?? (cfg.lines_default_on ? "1" : "0")) !== "0");
-  (OFF.has("lines") ? Promise.reject("off") : TF.sharp).then(() => getJSON(`${uiBase}/lines.json${uiQ}`)).then(d => {
-    const lines = window.tinyLines = TinyLines.init(d, map, { halo: cfg.halo_px || 0, phonePx: UL.phone_px });
+  (OFF.has("lines") ? Promise.reject("off") : TF.sharp).then(() => getJSON(`${cityUi}/lines.json${cityQ}`)).then(d => {
+    // city: merged lines are in content-box px (lines.js grids start at 0) -> a sub-map at the box's top left
+    const lm = TF.city && (BX0 || BY0) ? map.sub(BX0, BY0, W, H) : map;
+    const lines = window.tinyLines = TinyLines.init(d, lm, { halo: cfg.halo_px || 0, phonePx: UL.phone_px });
     watchCard($id("linecard"));
     linesB.ready(v => lines.set(v));
   }).catch(e => { console.warn("no lines:", e); linesB.fail(); });
@@ -619,14 +656,13 @@ addEventListener("DOMContentLoaded", async () => {
   const lifeBtn = document.getElementById("life");
   if (OFF.has("life")) lifeBtn.hidden = true;
   let lifeWant = !OFF.has("life") && (params.get("life") ?? localStorage.getItem("tf_life") ?? (TF.phone && !PF.life_phone_default ? "0" : "1")) !== "0";
-  let life = null, lifeLoad = null;
-  const lifeShow = () => toggle(lifeBtn, lifeWant, "life", !(life && life.on));
-  const lifeGo = () => (lifeLoad = lifeLoad || (async () => {
-    const base = `tiles/${cfg.district}_life`, q = ver(base);
+  // one district's street life on map m (the map itself, or a #24 city sub-map in that district's px)
+  const makeLife = async (district, m) => {
+    const base = `tiles/${district}_life`, q = ver(base);
     const res = await fetch(`${base}/life.json${q}`, { priority: "low" });
     if (!res.ok) throw new Error(res.status);
     const data = await res.json();
-    const L = TinyLife.init(data, map, { base, q, stats: params.get("life") === "stats",
+    const L = TinyLife.init(data, m, { base, q, stats: params.get("life") === "stats",
       halo: cfg.halo_px || 0, fps: TF.phone ? PF.life_fps_phone || 0 : 0,
       redrawPx: PF.life_redraw_px || 0, fpsMin: PF.life_fps_min || 15, atlas: PF.life_atlas_px || 1024, atlasPages: PF.life_atlas_pages || 4,
       fadeMs: PF.life_fade_ms ?? 300, maskMb: (cfg.render || {}).life_mask_mb || 48, zoomFps: PF.life_zoom_fps || 20, frameBusyMs: PF.life_frame_busy_ms || 6 });
@@ -638,21 +674,12 @@ addEventListener("DOMContentLoaded", async () => {
     }, +(params.get("bench_ms") || 5000));
     await L.prep(PF.life_slice_ms || 6, PF.life_still_wait_ms ?? 3000);
     await TF.ready;   // under the loader there is nothing to see: first frame + fade-in at the handoff
-    life = window.tinyLife = L;  // debugging / headless checks
-  })());
-  const lifeSync = () => lifeGo().then(() => { if (life.on !== lifeWant) life.set(lifeWant); lifeShow(); })
-    .catch(e => { console.warn("no street life:", e); lifeBtn.hidden = true; });
-  lifeBtn.onclick = () => {
-    lifeWant = !lifeWant; localStorage.setItem("tf_life", lifeWant ? "1" : "0"); TF.track("life", { state: lifeWant ? "on" : "off" });
-    if (life) life.set(lifeWant); else if (lifeWant) lifeSync();
-    lifeShow();
+    return L;
   };
-  lifeShow();
-  if (lifeWant) lifeSync();
   // #26 ?sunset=1 (implies ?towers=mix): living sun2 (web/sunset.js): real time + "sunset" toggle (plays 60 s, holds at
   // dusk; tap again = back). Mast lights wait for it (TF.towerLights: dusk / night only). ?now=HH:MM | s-30 = test clock.
   // towers=mix3 is the default look (owner 2026-11-12: + IG Metall sprite; mix = checkpoint). Mast lights only with sunset (dusk/night).
-  const sunsetOn = !OFF.has("sunset") && params.get("sunset") === "1", tv = OFF.has("light") ? null : params.get("towers") || "mix3";
+  const sunsetOn = !OFF.has("sunset") && params.get("sunset") === "1" && !TF.city, tv = OFF.has("light") ? null : params.get("towers") || "mix3";
   const golden = OFF.has("light") ? null : params.get("golden");
   if (!sunsetOn) TF.towerLights = () => false;
   if (sunsetOn) {
@@ -668,28 +695,57 @@ addEventListener("DOMContentLoaded", async () => {
   }
   // #26 towers / golden light (web/light.js, data from pipeline/15_light.py) and landmark tower sprites (web/towers.js,
   // pipeline/16_towers.py): ?towers=a|b|c|sprite|mix|mix2|mix3 (default mix3), ?golden=gentle|strong|sun|sun2.
-  if (tv || golden) {
-    const base = `tiles/${cfg.district}_light`, q = ver(base);
-    const sc = document.createElement("script"); sc.src = "light.js" + q;
-    sc.onload = () => getJSON(`${base}/light.json${q}`).then(d => d.style === ovStyle ? TinyLight.init(d, map, { base, q, towers: tv, golden })
-      .then(L => {
-        window.tinyLight = L;
-        if (!sunsetOn || !d.sunset) return;
-        const s2 = document.createElement("script"); s2.src = "sunset.js" + q;
-        s2.onload = () => TF.sunset(TinySunset.init(d, map, { base, q, now: params.get("now") }));
-        document.head.append(s2);
-      }) : null).catch(e => console.warn("no light:", e));
-    document.head.append(sc);
-  }
+  // The scripts load once; makeExtras(district, m) makes one district's layers on map m (#24: a city sub-map).
   const mixV = tv === "mix" || tv === "mix2" || tv === "mix3";
-  if (tv === "sprite" || mixV) {
-    const base = `tiles/${cfg.district}_towers`, q = ver(base), lb = `tiles/${cfg.district}_light`;
-    const only = mixV ? getJSON(`${lb}/light.json${ver(lb)}`).then(d => (d.towers_cfg[tv] || {}).sprites || []) : Promise.resolve(null);
-    const sc = document.createElement("script"); sc.src = "towers.js" + q;
-    sc.onload = () => Promise.all([getJSON(`${base}/towers.json${q}`), only])
-      .then(([d, o]) => d.style === ovStyle ? TinyTowers.init(d, map, { base, q, only: o }) : null)
-      .then(T => { window.tinyTowers = T; }).catch(e => console.warn("no towers:", e));
-    document.head.append(sc);
+  const script = (() => { const got = {}; return src => got[src] || (got[src] = new Promise((res, rej) => {
+    const sc = document.createElement("script"); sc.src = src; sc.onload = res; sc.onerror = rej; document.head.append(sc); })); })();
+  const makeExtras = async (district, m) => {
+    const out = { light: null, towers: null }, lb = `tiles/${district}_light`, lq = ver(lb);
+    const lightJ = (tv || golden) ? script("light.js" + ver(lb)).then(() => getJSON(`${lb}/light.json${lq}`)) : Promise.resolve(null);
+    const jobs = [];
+    if (tv || golden) jobs.push(lightJ.then(d => d && d.style === ovStyle ? TinyLight.init(d, m, { base: lb, q: lq, towers: tv, golden }).then(L => {
+      out.light = L;
+      if (!sunsetOn || !d.sunset) return;
+      script("sunset.js" + lq).then(() => TF.sunset(TinySunset.init(d, m, { base: lb, q: lq, now: params.get("now") })));
+    }) : null));
+    if (tv === "sprite" || mixV) {
+      const base = `tiles/${district}_towers`, q = ver(base);
+      const only = mixV ? lightJ.then(d => d ? (d.towers_cfg[tv] || {}).sprites || [] : []) : Promise.resolve(null);
+      jobs.push(script("towers.js" + q).then(() => Promise.all([getJSON(`${base}/towers.json${q}`), only]))
+        .then(([d, o]) => d.style === ovStyle ? TinyTowers.init(d, m, { base, q, only: o }) : null).then(T => { out.towers = T; }));
+    }
+    await Promise.all(jobs.map(j => j.catch(e => console.warn("no light / towers:", district, e))));
+    return out;
+  };
+  // #9 street life (web/life.js, data from pipeline/09_life.py): a GL layer of the map. ?life=0|1 overrides; a click is
+  // remembered. #18 g: the button shows at once (pixel dots while life loads); setup runs in idle slices (life.prep), then
+  // life fades in. #18 h: life starts at page load, in parallel with the map tiles (low fetch priority); it shows at the
+  // handoff (or as soon as it is ready). #18 f: phones start with life off (ui.perf.life_phone_default) and load nothing
+  // until it is turned on.
+  if (TF.city) {
+    // #24 city mode: life + towers / light per district, by view (web/city.js)
+    const city = window.tinyCity = TinyCity.init(map, TF.city, { life: (d, m) => makeLife(d.name, m),
+      extras: (d, m) => makeExtras(d.name, m), onChange: () => lifeShow() });
+    const lifeShow = () => toggle(lifeBtn, lifeWant, "life", lifeWant && !city.lifeReady);
+    lifeBtn.onclick = () => {
+      lifeWant = !lifeWant; localStorage.setItem("tf_life", lifeWant ? "1" : "0"); TF.track("life", { state: lifeWant ? "on" : "off" });
+      city.setLife(lifeWant); lifeShow();
+    };
+    city.setLife(lifeWant); lifeShow();
+  } else {
+    let life = null, lifeLoad = null;
+    const lifeShow = () => toggle(lifeBtn, lifeWant, "life", !(life && life.on));
+    const lifeGo = () => (lifeLoad = lifeLoad || makeLife(cfg.district, map).then(L => { life = window.tinyLife = L; }));   // debugging / headless checks
+    const lifeSync = () => lifeGo().then(() => { if (life.on !== lifeWant) life.set(lifeWant); lifeShow(); })
+      .catch(e => { console.warn("no street life:", e); lifeBtn.hidden = true; });
+    lifeBtn.onclick = () => {
+      lifeWant = !lifeWant; localStorage.setItem("tf_life", lifeWant ? "1" : "0"); TF.track("life", { state: lifeWant ? "on" : "off" });
+      if (life) life.set(lifeWant); else if (lifeWant) lifeSync();
+      lifeShow();
+    };
+    lifeShow();
+    if (lifeWant) lifeSync();
+    if (tv || golden) makeExtras(cfg.district, map).then(r => { window.tinyLight = r.light; window.tinyTowers = r.towers; });
   }
   // #13 minimap (PARKED, owner liked b best): mock only with ?minimap=b|c (web/minimap_mock.js; nothing loads without it)
   if (/^[bc]$/.test(params.get("minimap") || "")) {
