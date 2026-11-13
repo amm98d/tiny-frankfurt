@@ -144,6 +144,8 @@ window.TF = (() => {
   // #6 mobile perf: phone = touch-first small screen (config ui.perf)
   T.phone = matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) < 600;
   T.mark = k => { if (T.marks[k] == null) T.marks[k] = Math.round(performance.now()); };
+  // #10 analytics: TF.track(name, props) queues events until web/stats.js has loaded Umami (or drops them: off)
+  T.ev = []; T.track = (n, p) => { if (T.ev && T.ev.length < 50) T.ev.push([n, p]); };
   // perf rule (DECISIONS T28/T29): ONE frame loop. Modules call TF.frame.request(fn, name), never requestAnimationFrame:
   // a job runs at most once per frame (repeat requests merge), only when something asked for it. The map (web/map.js)
   // is one job ("map"): camera, "change" listeners (DOM labels) and every GL layer run inside it. Per-job time in
@@ -515,7 +517,7 @@ addEventListener("DOMContentLoaded", async () => {
   const layerBtn = (id, kind, key, want) => {
     const btn = $id(id); let apply = null;
     const show = () => toggle(btn, want, kind, !apply);
-    btn.onclick = () => { want = !want; localStorage.setItem(key, want ? "1" : "0"); if (apply) apply(want); else show(); };
+    btn.onclick = () => { want = !want; localStorage.setItem(key, want ? "1" : "0"); if (apply) apply(want); else show(); TF.track(kind, { state: want ? "on" : "off" }); };
     show();
     return { ready: a => { apply = v => { want = v; a(v); toggle(btn, v, kind, false); }; apply(want); },
              fail: () => { btn.hidden = true; } };
@@ -583,6 +585,7 @@ addEventListener("DOMContentLoaded", async () => {
     window.tinyDice = () => {
       roll();
       const s = next(), l = s.l;
+      TF.track("dice", { spot: l.n });   // #10 analytics
       labels.open(s.i, true);   // quiet: measure the card it will open (opened again on arrival; no paint in between)
       const cardEl = $id("card"), card = cardEl.hidden ? null : cardEl.getBoundingClientRect();
       labels.close();
@@ -638,7 +641,7 @@ addEventListener("DOMContentLoaded", async () => {
   const lifeSync = () => lifeGo().then(() => { if (life.on !== lifeWant) life.set(lifeWant); lifeShow(); })
     .catch(e => { console.warn("no street life:", e); lifeBtn.hidden = true; });
   lifeBtn.onclick = () => {
-    lifeWant = !lifeWant; localStorage.setItem("tf_life", lifeWant ? "1" : "0");
+    lifeWant = !lifeWant; localStorage.setItem("tf_life", lifeWant ? "1" : "0"); TF.track("life", { state: lifeWant ? "on" : "off" });
     if (life) life.set(lifeWant); else if (lifeWant) lifeSync();
     lifeShow();
   };
@@ -687,6 +690,17 @@ addEventListener("DOMContentLoaded", async () => {
     document.head.append(sc);
   }
   $id("ctrl").classList.add("ready");   // #18 fix: all buttons filled -> the column shows at once
+  // #10 analytics (config analytics, web/stats.js, docs/ANALYTICS.md): only on the deployed hosts or with ?umami=1
+  // (?umami=0 = off), never with Do-Not-Track / Global Privacy Control. Loads after the handoff + an idle moment.
+  { const A = cfg.analytics || {}, U = A.umami || {}, n = navigator, u = params.get("umami");
+    const dnt = n.doNotTrack === "1" || window.doNotTrack === "1" || n.msDoNotTrack === "1" || n.globalPrivacyControl === true;
+    if (U.website_id && U.src && !dnt && u !== "0" && (u === "1" || (U.hosts || []).includes(location.hostname))) {
+      addEventListener("fullscreenchange", () => TF.track("fullscreen", { state: document.fullscreenElement ? "on" : "off" }));
+      TF.ready.then(() => new Promise(r => window.requestIdleCallback ? requestIdleCallback(r, { timeout: U.idle_ms ?? 2000 }) : setTimeout(r, U.idle_ms ?? 2000)))
+        .then(() => { const s = document.createElement("script"); s.src = "stats.js?v=" + (A.js_v || "0");
+                      s.onload = () => { window.tinyStats = TinyStats.init(cfg, map); }; document.head.append(s); });
+    } else TF.ev = null;
+  }
 });
 </script>
 </body>

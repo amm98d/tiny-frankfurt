@@ -1,4 +1,7 @@
-# Real-visitor speed numbers (proposal only, not built)
+# Real-visitor speed numbers (built in #10, see docs/ANALYTICS.md)
+
+Built version (2026-11-13): Umami Cloud event `perf` with numbers as properties (not GoatCounter buckets), sample = config
+`analytics.perf.sample` (default all visits), sent after 10 s of moving frames or on page hide. Original proposal below.
 
 Goal: know if the map is smooth on visitors' real devices, not only on our test PCs. No money, no new sign-ups beyond #10.
 

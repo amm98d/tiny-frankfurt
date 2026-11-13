@@ -1699,6 +1699,22 @@ life:
     glint: {kmh: 3.0, len_m: [1.2, 4.0], wid_m: 0.5, life_s: [2.5, 6.0], colour: "#ffffff", colour2: "#bcd6e6", show: [0.72, 0.4]}   # #16 solid 2-tone: core colour while sin(age) > show[0], colour2 > show[1], else off
     shimmer: {kmh: 2.0, len_m: [40, 130], wid_m: 1.6, life_s: [9, 18], alpha: 0.12, colour: "#d6e2ec"}
 
+# #10 visitor analytics: Umami Cloud (cookieless, events with properties; DECISIONS T32, docs/ANALYTICS.md). index.html
+# loads web/stats.js after the handoff + idle, only on the hosts below (or with ?umami=1; ?umami=0 = off), never when the
+# browser sends Do-Not-Track or Global Privacy Control. stats.js then loads the Umami script (pageview) and sends events.
+analytics:
+  umami:
+    src: "https://cloud.umami.is/script.js"
+    website_id: "af045e9d-32f8-4ccc-9caf-c1d4e82d9cea"   # public (it is in the page anyway)
+    hosts: ["tinyfrankfurt.de", "www.tinyfrankfurt.de", "tinyfrankfurt.pages.dev"]   # exact: preview *.pages.dev + tunnels = off
+    idle_ms: 2000               # after the handoff: wait for an idle moment (requestIdleCallback timeout) before loading
+  perf:                         # real-visitor speed (docs/SPEED_METRICS.md): one "perf" event per visit
+    sample: 1.0                 # share of visits that send it (0..1)
+    after_s: 10                 # seconds of moving-map frames before it is sent (else on page hide, if min_frames)
+    min_frames: 30              # fewer measured frames = nothing sent
+    active_ms: 1000             # a frame counts while the last map input is at most this old (same rule as web/hud.js)
+    long_ms: 50                 # long frame (same as web/hud.js)
+
 # #4: public static site on Cloudflare (pipeline/08_deploy.py, docs/DEPLOY.md, DECISIONS T24).
 # site/ = web/ + static config.json + public style pyramids + data dirs out/tiles/<district>_<x> (x not a style).
 deploy:
@@ -1911,12 +1927,13 @@ ui:
   # #7 Impressum + Datenschutzerklärung (German). pipeline/pages.py renders web/impressum.html + web/datenschutz.html from
   # here (07 live, 08 as files). Owner details live ONLY here. Address changed -> edit here -> run 08_deploy.py.
   # Placeholders in texts: {name}, {address} (one line per row), {email} (mailto link). when: <flag> = section only if that
-  # flag below is true. Must match what the site really does (checked 2026-11-02: no cookies, no third-party requests).
+  # flag below is true. Must match what the site really does (checked 2026-11-13: no cookies; only third-party request = Umami, #10).
   legal:
     name: "Ahmed Mustafa Malik"
     address: ["Siolistraße 7, WNr. 3202", "60323 Frankfurt am Main", "Deutschland"]
     email: "hello@tinyfrankfurt.de"   # Cloudflare Email Routing -> owner's mailbox (owner sets it up)
     analytics: true             # Cloudflare Web Analytics on (Pages dashboard) -> privacy section shown; false = removed
+    umami: true                 # #10 Umami Cloud (config analytics.umami) -> privacy section shown; false = removed
     noindex: true               # legal pages get <meta name="robots" content="noindex, follow"> (address not in search results)
     links: ["impressum", "datenschutz"]   # link texts: map title card, about + legal page footers
     stand: "Stand: November 2026"
@@ -1952,8 +1969,8 @@ ui:
           - h: "Kurz gesagt"
             list:
               - "Keine Cookies, keine Werbung, keine Nutzerkonten, keine Tracking-Profile."
-              - "Schriften, Skripte und Kartenbilder kommen alle von dieser Website selbst. Beim Besuch werden keine Daten an Google übertragen."
-              - "Einziger Dienstleister ist Cloudflare (Hosting und Auslieferung der Seite)."
+              - "Schriften, Skripte und Kartenbilder kommen von dieser Website selbst (einzige Ausnahme: das Statistik-Skript von Umami). Beim Besuch werden keine Daten an Google übertragen."
+              - "Dienstleister: Cloudflare (Hosting und Auslieferung der Seite) und Umami (anonyme Besucherstatistik ohne Cookies)."
           - h: "Hosting und Auslieferung (Cloudflare)"
             p:
               - "Diese Website liegt bei Cloudflare Pages und wird über das Netz von Cloudflare ausgeliefert. Anbieter: Cloudflare, Inc., 101 Townsend St., San Francisco, CA 94107, USA."
@@ -1964,12 +1981,18 @@ ui:
             p:
               - "Um zu sehen, wie viele Menschen die Karte besuchen, nutze ich Cloudflare Web Analytics. Dafür lädt die Seite ein kleines Skript von Cloudflare (static.cloudflareinsights.com), das anonyme Messwerte an Cloudflare sendet: aufgerufene Seite, Referrer, Ladezeiten, Browser, Gerätetyp und Land."
               - "Dabei werden keine Cookies gesetzt, keine Daten in Ihrem Browser gespeichert und keine Nutzerprofile gebildet; Besucher werden nicht über andere Websites hinweg verfolgt. Ich sehe nur zusammengefasste Zahlen. Rechtsgrundlage: Art. 6 Abs. 1 lit. f DSGVO (berechtigtes Interesse an einer einfachen Reichweitenmessung). Anbieter und USA-Übertragung wie oben unter „Hosting“."
+          - h: "Besucherstatistik und Ladegeschwindigkeit (Umami)"
+            when: umami
+            p:
+              - "Um zu sehen, wie die Karte genutzt wird und ob sie auf echten Geräten flüssig läuft, nutze ich Umami Cloud. Die Seite lädt dafür ein Skript von cloud.umami.is, das anonyme Messwerte an Umami sendet: aufgerufene Seite, Referrer, Browser, Betriebssystem, Gerätetyp, Bildschirmgröße, Sprache und ungefähres Land; dazu Klicks auf Bedienelemente (z. B. Würfel, Beschriftungen, Ebenen an/aus, Wikipedia-Link, mit Name des Orts oder der Linie) und einmal pro Besuch Werte zur Ladegeschwindigkeit (Bildzeiten beim Bewegen der Karte, Pixeldichte, Maus oder Touch, Grafikchip, Qualitätsstufe)."
+              - "Es werden keine Cookies gesetzt und nichts in Ihrem Browser gespeichert, es entstehen keine Profile über Websites hinweg. Laut Umami wird die IP-Adresse nicht in den Statistikdaten gespeichert, sondern nur kurz verarbeitet (Auslieferung, anonyme Besucherkennung, ungefähres Land). Ich sehe nur zusammengefasste Zahlen. Senden Sie „Do Not Track“ oder „Global Privacy Control“, wird das Skript gar nicht geladen."
+              - "Anbieter: Umami Software, Inc., 28 Geary St, Suite 650 #243, San Francisco, CA, USA, als Auftragsverarbeiter (Data Processing Agreement von Umami). Daten können in die USA übertragen werden; Grundlage sind die EU-Standardvertragsklauseln (Art. 46 DSGVO). Rechtsgrundlage: Art. 6 Abs. 1 lit. f DSGVO (berechtigtes Interesse an einer einfachen Reichweiten- und Geschwindigkeitsmessung). Mehr: [Datenschutz bei Umami](https://umami.is/privacy)."
           - h: "Cookies und lokaler Speicher"
             p:
               - "Diese Website setzt **keine Cookies**."
               - "Sie speichert nur Ihre eigenen Einstellungen in Ihrem Browser: ob „life“ (Straßenleben) und „labels“ (Beschriftungen) an oder aus sind (localStorage) und, falls per Link gewählt, die Schrift für die laufende Sitzung (sessionStorage). Diese Werte bleiben in Ihrem Browser und werden weder an mich noch an andere übertragen. Rechtsgrundlage: § 25 Abs. 2 Nr. 2 TDDDG (unbedingt erforderlich für eine von Ihnen gewünschte Funktion). Löschen können Sie sie jederzeit in den Browser-Einstellungen („Websitedaten löschen“)."
           - h: "Schriften, Skripte und Kartenbilder"
-            p: ["Alle Schriften, Skripte und Bilder liegen auf dieser Website selbst; es werden keine Google Fonts und keine fremden CDNs geladen. Die Farben der Gebäude stammen aus Google Photorealistic 3D Tiles, sind aber fest in die eigenen Kartenbilder eingerechnet: Beim Besuch der Karte wird nichts von Google geladen und nichts an Google gesendet."]
+            p: ["Alle Schriften, Skripte und Bilder liegen auf dieser Website selbst (Ausnahme: das Statistik-Skript von Umami, siehe oben); es werden keine Google Fonts und keine fremden CDNs geladen. Die Farben der Gebäude stammen aus Google Photorealistic 3D Tiles, sind aber fest in die eigenen Kartenbilder eingerechnet: Beim Besuch der Karte wird nichts von Google geladen und nichts an Google gesendet."]
           - h: "Links zu anderen Websites"
             p: ["Links zu Wikipedia, OpenStreetMap, GitHub, Hugging Face und anderen Seiten öffnen sich erst, wenn Sie sie anklicken. Vorher wird nichts an diese Anbieter übertragen; danach gilt deren Datenschutzerklärung."]
           - h: "Kontakt per E-Mail"

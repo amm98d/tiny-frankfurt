@@ -201,7 +201,10 @@ def viewer_page_config(cfg: dict[str, Any], district: str, style: str,
             "dzi_info": {s: dzi_info(path(cfg, "tiles") / f"{district}_{s}" / f"{district}_{s}.dzi") for s in styles},
             "halo_px": u["progress"]["halo_px"], "bg_info": bg_info(path(cfg, "tiles") / f"{district}_ui" / "bg.json"),
             "v": data_dir_versions(cfg, district),
-            "style_base": {s: b for s, b in v.get("style_base", {}).items() if s in styles}, **extra}
+            "style_base": {s: b for s, b in v.get("style_base", {}).items() if s in styles},
+            # #10 Umami analytics; stats.js URL gets ?v= here (loaded by script, so pages.py cannot version it)
+            "analytics": {**cfg.get("analytics", {}), "js_v": file_hash(path(cfg, "web") / "stats.js", cfg["deploy"]["hash_len"])}
+            if (path(cfg, "web") / "stats.js").exists() else {}, **extra}
 
 
 def bg_info(f: Path) -> dict[str, Any] | None:

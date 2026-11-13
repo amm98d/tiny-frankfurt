@@ -131,7 +131,7 @@ window.TinyLines = (() => {
         const e = document.createElement("span");
         e.className = "bd"; e.textContent = l.ref; e.style.cssText = chipCss(l) + ";display:none";
         const at = () => { const r = e.getBoundingClientRect(), o = map.el.getBoundingClientRect(); return [(r.left + r.right) / 2 - o.left, r.top - o.top]; };
-        e.onclick = ev => { ev.stopPropagation(); pin(badgeHit(l), ...at()); };
+        e.onclick = ev => { ev.stopPropagation(); pin(badgeHit(l), ...at()); TF.track("line", { ref: l.ref }); };   // #10
         e.onmouseenter = () => { if (!pinned) showTip(badgeHit(l), ...at(), false); };
         e.onmouseleave = () => { if (!pinned) clearTip(); };
         bl.appendChild(e); els.push(e);
@@ -511,9 +511,9 @@ window.TinyLines = (() => {
     map.on("click", e => {
       if (!on || !e.quick) return;
       const x = e.x, y = e.y, s = hitStation(x, y, U.tap_px);
-      if (s) return openStation(s);
+      if (s) { TF.track("station", { name: s.n }); return openStation(s); }   // #10 analytics
       const H = hitLines(x, y, U.tap_px);
-      if (H) pin(H, x, y); else { clearTip(); closeCard(); }
+      if (H) { pin(H, x, y); TF.track("line", { ref: resolve(H).refs.map(l => l.ref).join(",") }); } else { clearTip(); closeCard(); }
     });
     addEventListener("keydown", e => { if (e.key === "Escape") { clearTip(); closeCard(); } });
     document.addEventListener("click", e => { if (e.target.closest && e.target.closest("#labels .lm")) { clearTip(); closeCard(); } }, true);

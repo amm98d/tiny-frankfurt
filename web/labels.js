@@ -58,7 +58,7 @@ window.TinyLabels = (() => {
       else {
         el.innerHTML = `<span class="chip"></span>${TAIL}`;
         el.firstChild.textContent = l.n;
-        el.onclick = ev => { ev.stopPropagation(); open(it); };
+        el.onclick = ev => { ev.stopPropagation(); open(it); TF.track("label", { poi: l.n }); };   // #10 analytics
       }
       root.appendChild(el);
       const it = { l, el, w: 0, h: 0, shown: false, x: -1e9, y: -1e9 };
@@ -208,7 +208,8 @@ window.TinyLabels = (() => {
       card.innerHTML = `<button class="x" aria-label="${K.close}" title="${K.close}">×</button><h3></h3>${l.d ? "<p></p>" : ""}<div class="row"><button class="act">${K.zoom}</button>${l.w ? `<a target="_blank" rel="noopener">${K.wiki} ↗</a>` : ""}</div>`;
       card.querySelector("h3").textContent = l.n;
       if (l.d) card.querySelector("p").textContent = l.d;
-      if (l.w) card.querySelector("a").href = K.wiki_base + encodeURIComponent(l.w.replace(/ /g, "_"));
+      if (l.w) { const a = card.querySelector("a"); a.href = K.wiki_base + encodeURIComponent(l.w.replace(/ /g, "_"));
+        a.addEventListener("click", () => TF.track("wiki", { poi: l.n })); }
       card.querySelector(".x").onclick = close;
       card.querySelector(".act").onclick = () => {
         map.animTo(Math.max(map.target().s, K.zoom_to), l.x, l.y);
