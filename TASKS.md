@@ -91,7 +91,9 @@ Order agreed with owner 2026-11-02 (claim-first plan): launch + tiny-world listi
   - Released 2026-11-13 (release 4) with #27: data for centre made with 09_life (fix: skip bike-mask JSONs), 11, 12, 10, 14, 13, 16, 15. `centre_light` is 76 MB (lazy).
 - #21 `todo` AI — Seam check sheet for the whole area (was T53).
 - #22 `todo` AI — "In view" list: landmarks visible in the current view.
-- #23 `todo` AI — History layer: year built / history notes per building or landmark (OSM start_date, Hessen Denkmal list, Wikipedia), e.g. Altstadt rebuilt 2018, war damage 1944.
+- #23 `doing` AI — History layer: year built / history notes per building or landmark (OSM start_date, Hessen Denkmal list, Wikipedia), e.g. Altstadt rebuilt 2018, war damage 1944.
+  - Phase 1 (2026-11-13, owner picks the look): `pipeline/19_history.py --district centre` -> `out/tiles/centre_history/` (history.json + history.png = 1-byte year code per 2x2 map px; config `history`). Sources: OSM tags, LfDH Baudenkmal WFS (dl-de/by-2.0), Wikidata (CC0), curated notes for 16 landmarks. Coverage centre: 1,535 of 21,621 buildings dated (7 %; 1,308 LfDH + 227 OSM), 16 % of building px; landmarks 48/57 with a year, 49/57 with a note.
+  - Mockups `web/history.js`, `?history=a` (year chips + card), `b` (era tint + legend, GL), `c` (time slider, GL; map.js FQ mode 4). Sheet `out/qa/history/sheet.png`. Perf: layer 0.06 ms/frame; codes = 28 R8 textures (~29 MB real; qa_perf counts R8 as RGBA). Gotcha: LfDH texts often name war years first -> 1939-1955 next to "zerstört/Wiederaufbau" skipped.
 - #24 `todo` AI — Rest of Frankfurt.
 - #25 `todo` AI — Cleanup at the end: remove old preview/test deploys on Pages (keep tinyfrankfurt.pages.dev, it serves tinyfrankfurt.de), other leftovers.
 - #26 `parked` AI+H — Towers + golden hour: towers (Commerzbank first) more distinct (repainted glass highlights, maybe aviation lights); golden-hour light layer (warm grade, tower glints, river shimmer), auto at real Frankfurt golden hour + toggle. Mockups first, owner picks.

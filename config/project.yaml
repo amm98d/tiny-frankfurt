@@ -2563,3 +2563,67 @@ qa_perf:
     long_frames: 3
     js_ms_per_frame: 3
     job_max_ms: 30
+
+# #23 history layer (pipeline/19_history.py -> out/tiles/<district>_history/: history.json + history.png).
+# Sources (all open): OSM building tags (cached buildings_* Overpass file, ODbL), LfDH Hessen Baudenkmal WFS
+# (dl-de/by-2.0, "Landesamt für Denkmalpflege Hessen"), Wikidata (CC0: bbox SPARQL + the poi.json landmarks).
+# Viewer mockups: ?history=a (card + year chips) | b (era tint + legend) | c (time slider), web/history.js.
+history:
+  user_agent_note: "uses osm.user_agent for every request"
+  lfdh_wfs: "https://geodienste.denkx.de/geoserver/denkx/wfs"
+  lfdh_layer: "denkx:baudenkmal"
+  lfdh_page: 5000               # features per WFS request (paged with startIndex)
+  lfdh_skip_types: ["gruenflaecheHE"]   # designationLegalDefinition values that are not buildings (parks, quays)
+  wikidata_sparql: "https://query.wikidata.org/sparql"
+  wikidata_api: "https://www.wikidata.org/w/api.php"
+  timeout_s: 120
+  year_range: [800, 2026]       # a 4-digit number outside this is not a year
+  century_mid: 50               # "15. Jh." / "C15" -> 1450 (approx)
+  match_share: 0.5              # an LfDH polygon dates an OSM building when it covers this share of its area
+  footprint_buffer_m: 0.8       # walls: depth px back-projected land on the footprint edge
+  min_z_m: 2.5                  # px lower than this = ground, never tinted
+  default_height_m: 80          # search height for buildings without a height tag
+  raster_scale: 2               # history.png = mosaic / this (1 px = 2x2 map px)
+  block_px: 2048                # upload blocks (full mosaic px) that hold building px; few big R8 textures (first-draw cost per texture) (map.js picture occ, DECISIONS T31)
+  code_from: 800               # history.png year code: 2 + (year - code_from) // code_step (0 = no building, 1 = unknown age)
+  code_step: 5
+  note_chars: 170               # LfDH text: first sentence, cut here
+  event_words: [destr, bomb, fire, burn, reconstr, rebuil, construct, renovat, demoli, open, air raid, inaugur, complet]   # Wikidata P793 events kept for notes
+  eras:                         # [to year (inclusive), label, colour]; viewer B tint + C slider
+    - [1799, "before 1800", "#b5452b"]
+    - [1913, "1800-1913", "#e0a43a"]
+    - [1945, "1914-1945", "#7f8f3a"]
+    - [1979, "1946-1979", "#3f8f8a"]
+    - [1999, "1980-1999", "#3d6fb6"]
+    - [2100, "2000-today", "#9a4fb0"]
+  ui:
+    tint_alpha: 0.7             # B: era colour over dated buildings (undated: ghost_alpha / 2)
+    ghost_alpha: 0.8            # C: buildings not yet built at the slider year fade to paper
+    ghost_hex: "#efe6d2"
+    slider: [1200, 2026]        # C: year range
+    events:                     # C: timeline captions (year, text)
+      - [1405, "The city buys the Römer as its town hall"]
+      - [1562, "First emperor crowned in the Dom"]
+      - [1848, "First German parliament meets in the Paulskirche"]
+      - [1944, "Air raids burn out the old town (March 1944)"]
+      - [1974, "Technisches Rathaus built where the old town stood"]
+      - [2018, "New old town between Dom and Römer opens"]
+  curated:                      # landmark QID -> short English history note (+ optional year): wins over Wikidata
+    Q195146: {y: 1405, note: "Burnt out in the March 1944 air raids, rebuilt after the war."}
+    Q57341: {note: "Emperors were crowned here from 1562 to 1792. Tower built 1415-1514; burnt 1867, damaged 1944, rebuilt."}
+    Q198106: {y: 1833, note: "Built 1789-1833. In 1848 the first freely elected German parliament met here. Burnt out 1944, rebuilt 1948."}
+    Q1313525: {y: 1869, note: "Iron footbridge of 1869. Blown up in 1945, rebuilt in 1946."}
+    Q435406: {note: "A bridge has stood here since the Middle Ages. Blown up in 1945 and rebuilt."}
+    Q436079: {y: 1880, note: "Opera house of 1880. Burnt out in 1944, a ruin for decades, reopened as a concert hall in 1981."}
+    Q195116: {y: 1730, note: "Baroque guardhouse of 1730. Burnt out in 1944; taken down and rebuilt in 1968 for the U-Bahn."}
+    Q896039: {y: 1755, note: "Goethe was born here in 1749; his father rebuilt the house in 1755. Destroyed in 1944, rebuilt 1947-1951."}
+    Q198347: {y: 2017, note: "Museum founded in 1878; its new building on the Römerberg opened in 2017."}
+    Q165368: {y: 1888, note: "Opened in 1888, then one of the largest stations in Europe."}
+    Q883643: {y: 1428, note: "Gate tower of the medieval city wall, finished in 1428."}
+    Q151765: {y: 1997, note: "Finished in 1997; the tallest building in Europe for some years."}
+    Q156198: {y: 1991, note: "Built 1988-1991; the tallest building in Europe until 1997."}
+    Q126362911: {note: "ECB seat since 2015, built onto the old Grossmarkthalle (1928)."}
+    Q1423050: {note: "Gothic church of the 14th-15th century. Burnt out in 1944, rebuilt after the war."}
+    Q195176: {y: 1681, note: "Baroque church of 1678-1681. Goethe was baptised here."}
+  quarters:                     # quarter label -> note (C caption / B legend hint)
+    Altstadt: "Most of the old town burnt in March 1944. The new old town between Dom and Römer opened in 2018."
