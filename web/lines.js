@@ -445,7 +445,7 @@ window.TinyLines = (() => {
       pinned = !!pin_;
       placeTip(v);
       setHl(set);
-      map.canvas.style.cursor = "pointer";
+      map.canvas.style.cursor = "pointer"; map.canvas.classList.add("tf-hot");   // tf-hot: #12 ?cursor= styles
     }
     function placeTip(v) {
       if (tip.hidden || !tipAt) return;
@@ -461,7 +461,7 @@ window.TinyLines = (() => {
     function clearTip() {
       pinned = false; tipAt = null; tipKey = "";
       if (!tip.hidden) tip.hidden = true;
-      map.canvas.style.cursor = "";
+      map.canvas.style.cursor = ""; map.canvas.classList.remove("tf-hot");
       setHl(null);
     }
     function setHl(set) {

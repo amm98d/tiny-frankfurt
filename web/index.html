@@ -266,6 +266,19 @@ window.TF = (() => {
   return T;
 })();
 </script>
+<script>
+// #12 preview: ?cursor=a|b|c|d = pixel cursors (web/cursors/cursors.css from pipeline/qa_cursor.py). CSS only; html.tf-drag
+// is set on mouse down on the map and cleared on release (event-driven, nothing per frame). Touch: never shown.
+(function () {
+  const c = new URLSearchParams(location.search).get("cursor"), h = document.documentElement;
+  if (!/^[abcd]$/.test(c || "")) return;
+  h.classList.add("cur-" + c);
+  const l = document.createElement("link"); l.rel = "stylesheet"; l.href = "cursors/cursors.css"; document.head.appendChild(l);
+  addEventListener("pointerdown", e => { if (e.pointerType === "mouse" && e.button === 0 && e.target.closest && e.target.closest("#map")) h.classList.add("tf-drag"); }, true);
+  const up = () => h.classList.remove("tf-drag");
+  addEventListener("pointerup", up, true); addEventListener("pointercancel", up, true); addEventListener("blur", up);
+})();
+</script>
 </head>
 <body>
 <div id="loader" role="status" aria-live="polite"><div class="card"><span class="nm"><!--tf:title-->tiny frankfurt<!--/tf--></span><span class="scene"><svg width="120" height="32" viewBox="0 0 60 16" aria-hidden="true"><g fill="#cdc3ab"><rect x="3" y="7" width="5" height="7"/><rect x="9" y="3" width="3" height="11"/><rect x="10" y="1" width="1" height="2"/><rect x="13" y="10" width="7" height="4"/><rect x="21" y="6" width="3" height="8"/><rect x="22" y="3" width="1" height="3"/><rect x="25" y="9" width="8" height="5"/><rect x="34" y="5" width="4" height="9"/><rect x="39" y="1" width="4" height="13"/><rect x="40" y="0" width="2" height="1"/><rect x="44" y="8" width="6" height="6"/><rect x="51" y="4" width="3" height="10"/><rect x="55" y="10" width="5" height="4"/></g><rect y="14" width="60" height="1" fill="#20232b"/><path d="M1 15h1v1h-1zM5 15h1v1h-1zM9 15h1v1h-1zM13 15h1v1h-1zM17 15h1v1h-1zM21 15h1v1h-1zM25 15h1v1h-1zM29 15h1v1h-1zM33 15h1v1h-1zM37 15h1v1h-1zM41 15h1v1h-1zM45 15h1v1h-1zM49 15h1v1h-1zM53 15h1v1h-1zM57 15h1v1h-1z" fill="#9d937b"/></svg><svg class="tram" style="animation-duration:<!--tf:loader_pass-->1300<!--/tf-->ms" width="32" height="14" viewBox="0 0 16 7" aria-hidden="true"><rect x="7" y="0" width="3" height="1" fill="#20232b"/><rect x="0" y="1" width="16" height="5" fill="#20232b"/><rect x="1" y="2" width="14" height="3" fill="#d8452f"/><path d="M2 2h2v1h-2zM5 2h2v1h-2zM9 2h2v1h-2zM12 2h2v1h-2z" fill="#f6f0df"/><rect x="7" y="2" width="1" height="3" fill="#20232b"/><path d="M2 6h2v1h-2zM12 6h2v1h-2z" fill="#20232b"/></svg></span><span class="tx"><!--tf:loader_text-->drawing frankfurt<!--/tf--><span class="dots">...</span></span></div></div>
