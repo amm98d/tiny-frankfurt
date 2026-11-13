@@ -50,7 +50,7 @@ window.TinyCity = (() => {
         else if (d.loaded) { if (!d.out) d.out = now; else if (now - d.out > unloadMs) unload(d); }
       }
       // street life: the max_life in-range districts nearest the view centre (others stop at once: GPU memory)
-      const lifeOn = lifeWant ? want.sort((a, b) => near(a) - near(b)).slice(0, maxLife) : [];
+      const lifeOn = lifeWant ? want.filter(d => d.data.life).sort((a, b) => near(a) - near(b)).slice(0, maxLife) : [];
       for (const d of ds) if (!lifeOn.includes(d) && (d.life || d.lifeP)) stopLife(d);
       for (const d of lifeOn) startLife(d);
       const main = lifeOn[0];
