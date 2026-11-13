@@ -266,14 +266,12 @@ window.TF = (() => {
   return T;
 })();
 </script>
+<link rel="stylesheet" href="cursors/cursors.css">
 <script>
-// #12 preview: ?cursor=a|b|c|d = pixel cursors (web/cursors/cursors.css from pipeline/qa_cursor.py). CSS only; html.tf-drag
-// is set on mouse down on the map and cleared on release (event-driven, nothing per frame). Touch: never shown.
+// #12 pixel cursor (cursors/cursors.css from pipeline/qa_cursor.py, mouse only). html.tf-drag = fist while dragging the
+// map: set on mouse down on the map, cleared on release (event-driven, nothing per frame). Touch: never shown.
 (function () {
-  const c = new URLSearchParams(location.search).get("cursor"), h = document.documentElement;
-  if (!/^[abcd]$/.test(c || "")) return;
-  h.classList.add("cur-" + c);
-  const l = document.createElement("link"); l.rel = "stylesheet"; l.href = "cursors/cursors.css"; document.head.appendChild(l);
+  const h = document.documentElement;
   addEventListener("pointerdown", e => { if (e.pointerType === "mouse" && e.button === 0 && e.target.closest && e.target.closest("#map")) h.classList.add("tf-drag"); }, true);
   const up = () => h.classList.remove("tf-drag");
   addEventListener("pointerup", up, true); addEventListener("pointercancel", up, true); addEventListener("blur", up);

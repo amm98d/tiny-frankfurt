@@ -1591,14 +1591,13 @@ progress:
   done_districts: []            # extra finished districts (besides the served one) counted as done
 
 # #2 + #3 viewer UI (web/labels.js, web/progress.js). All shown text lives here (copied into poi.json / progress.json).
-# #12 pixel cursors (preview only: ?cursor=a|b|c|d, owner picks). pipeline/qa_cursor.py --district centre draws
-# web/cursors/<option>_<state>.png (+ @2x) + cursors.css and the sheet out/qa/cursor/sheet.png. Art grids live in the script.
+# #12 pixel cursor (owner picked "button style", live for everyone). pipeline/qa_cursor.py --district centre draws
+# web/cursors/<state>.png (+ @2x) + cursors.css and the sheet out/qa/cursor/sheet.png. Art grids live in the script.
 cursor:
   scale: 2                      # CSS px per art px (same as the UI icons: 9-px art drawn at 18 px)
   max_px: 32                    # biggest 1x cursor side (bigger cursors get dropped / clipped by some OSes)
-  shadow_alpha: 0.55            # option d: hard drop shadow like the buttons (2px 2px 0 rgba(20,22,28,.55))
-  colors: {k: "#20232b", w: "#f6f0df", m: "#6b6a66", r: "#d8452f", g: "#a9aeb8", d: "#6c7281", n: "#5c9a7e", p: "#8b6aa6", y: "#e8a33d", b: "#bfe0ea", S: "#20232b99"}   # k ink, w paper, r label red (UI); g/d/n/p/y pigeon; b lens; S shadow
-  options: {a: "classic / arrow + hands", b: "pigeon / standing, waving, flying", c: "pin + magnifier / pin lifts while dragging", d: "button style / arrow with shadow / red hand"}
+  shadow_alpha: 0.55            # hard drop shadow like the buttons (2px 2px 0 rgba(20,22,28,.55))
+  colors: {k: "#20232b", w: "#f6f0df", r: "#d8452f"}   # k ink, w paper, r label red (same as the UI)
   sheet:
     style: AIC3roads5
     spot: [477269, 5550976]     # Roemer (EPSG:25832)
