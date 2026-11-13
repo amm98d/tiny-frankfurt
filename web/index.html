@@ -487,7 +487,7 @@ addEventListener("DOMContentLoaded", async () => {
   const bg = OFF.has("bg") || !BS ? null : window.tinyBackground = TinyBackground.init(map, B, TF.bgName, uiBase, uiQ, { after: TF.sharp, lo: TF.lo, bgInfo: cfg.bg_info });
   // loader v2: labels + progress data wait for the handoff (TF.ready), so the first view gets the whole connection
   TF.ready.then(() => getJSON(`${uiBase}/progress.json${uiQ}`)).then(d => {
-    window.tinyProgress = TinyProgress.init(d);
+    window.tinyProgress = TinyProgress.init(d); TF.progress = d;   // TF.progress: #13 minimap mockups
     if (bg) bg.progress(d);
   }).catch(e => console.warn("no progress:", e));
   // #18 layer toggles (life, labels, lines): dot (red = on, muted = off) + name (ui.toggles.names); same on phone and desktop
@@ -674,6 +674,10 @@ addEventListener("DOMContentLoaded", async () => {
       .then(([d, o]) => d.style === ovStyle ? TinyTowers.init(d, map, { base, q, only: o }) : null)
       .then(T => { window.tinyTowers = T; }).catch(e => console.warn("no towers:", e));
     document.head.append(sc);
+  }
+  // #13 / #22 mockups (owner picks the look): ?minimap=a|b|c, ?inview=a|b|c load web/mock_mm_iv.js (nothing loads without them)
+  if (/^[abc]$/.test(params.get("minimap") || "") || /^[abc]$/.test(params.get("inview") || "")) {
+    const sc = document.createElement("script"); sc.src = "mock_mm_iv.js?t=" + Date.now(); document.head.append(sc);
   }
   $id("ctrl").classList.add("ready");   // #18 fix: all buttons filled -> the column shows at once
 });
