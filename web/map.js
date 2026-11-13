@@ -27,22 +27,39 @@ precision highp float;
 in vec2 v_uv; in vec2 v_m;
 uniform sampler2D u_t; uniform vec4 u_c; uniform vec4 u_c2; uniform vec4 u_g; uniform vec4 u_fade; uniform float u_a;
 uniform int u_mode; uniform float u_ch;
-uniform vec4 u_era[8]; uniform vec4 u_hp;
+uniform vec4 u_lut[64]; uniform vec4 u_hp; uniform vec4 u_h2; uniform sampler2D u_t2;
 out vec4 o;
 void main() {
   vec4 c;
   if (u_mode == 0) c = texture(u_t, v_uv);
   else if (u_mode == 1) c = u_c;
-  else if (u_mode == 4) {   // #23 history code texture (R8): 0 none, 1 unknown age, 2.. year bucket; u_hp = (view, year, a, ghost a)
+  else if (u_mode == 4) {   // #23 history slider: code texture (R8) 0 none, 1 unknown age, 2.. year bucket (see web/history.js)
+    // u_lut = slider position per code; u_hp = (1 paper+outline | 2 ground, slider t, fade_t, pop_t); u_h2 = (ground cell px,
+    // outline from this many screen px per code px); u_c = paper + veil a; u_c2 = ink + outline a; u_g = pin + glow a
     float v = floor(texture(u_t, v_uv).r * 255.0 + 0.5);
+    vec2 dx = dFdx(v_uv), dy = dFdy(v_uv);
+    float tpx = 1.0 / max(length(dx * vec2(textureSize(u_t, 0))), 1e-4);   // screen px per code px
     if (v < 0.5) discard;
-    float y = u_c2.x + (v - 2.0) * u_c2.y + u_c2.y * 0.5;
-    vec3 e = u_era[7].rgb;
-    for (int i = 7; i >= 0; i--) if (y <= u_era[i].w) e = u_era[i].rgb;
-    if (u_hp.x < 0.5) c = v < 1.5 ? vec4(u_c.rgb, u_hp.w * 0.5) : vec4(e, u_hp.z);    // era tint; unknown age = light ghost (dated pop)
-    else if (v < 1.5) c = vec4(u_c.rgb, u_hp.w * 0.6);                                 // slider: unknown age = light ghost
-    else if (y > u_hp.y) c = vec4(u_c.rgb, u_hp.w);                                     // not built yet = ghost
-    else c = vec4(e, u_hp.z * 0.45);                                                    // standing: soft era tint
+    if (v < 1.5) c = u_c;                                           // year unknown: light paper veil
+    else {
+      int i = int(v);
+      float ty = u_lut[i >> 2][i & 3];
+      float a = 1.0 - smoothstep(ty - u_hp.z, ty, u_hp.y);           // not built yet -> gone (fades in up to its year)
+      vec3 g = u_c.rgb;
+      if (u_hp.x > 1.5) g = texture(u_t2, v_m / (vec2(textureSize(u_t2, 0)) * u_h2.x)).rgb;
+      else if (a > 0.004 && tpx > u_h2.y * 0.6) {                   // ghost outline: a neighbour u_h2.z screen px away has another code
+        float w = u_h2.z, n = 0.0;
+        n += float(floor(texture(u_t, v_uv + dx * w).r * 255.0 + 0.5) != v);
+        n += float(floor(texture(u_t, v_uv - dx * w).r * 255.0 + 0.5) != v);
+        n += float(floor(texture(u_t, v_uv + dy * w).r * 255.0 + 0.5) != v);
+        n += float(floor(texture(u_t, v_uv - dy * w).r * 255.0 + 0.5) != v);
+        g = mix(g, u_c2.rgb, min(1.0, n) * u_c2.a * smoothstep(u_h2.y * 0.6, u_h2.y, tpx));
+      }
+      float pop = u_hp.y >= ty ? 1.0 - smoothstep(ty, ty + u_hp.w, u_hp.y) : 0.0;   // just built: short pin glow
+      if (pop * u_g.a > a) { g = u_g.rgb; a = pop * u_g.a; }
+      if (a < 0.004) discard;
+      c = vec4(g, a);
+    }
   }
   else {
     vec2 d = vec2(gl_FragCoord.x, u_ch - gl_FragCoord.y);
@@ -151,7 +168,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     };
     function setup() {
       maxTex = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096, RC.max_texture_px || 4096);
-      P.q = compile(VQ, FQ, ["u_xf", "u_t", "u_c", "u_c2", "u_g", "u_fade", "u_a", "u_mode", "u_ch", "u_era", "u_hp"]);
+      P.q = compile(VQ, FQ, ["u_xf", "u_t", "u_c", "u_c2", "u_g", "u_fade", "u_a", "u_mode", "u_ch", "u_lut", "u_hp", "u_h2", "u_t2"]);
       P.s = compile(VS, FS, ["u_g", "u_cv", "u_at", "u_f", "u_a"]);
       P.m = compile(VQ, FM, ["u_xf", "u_t", "u_g", "u_box", "u_ch"]);
       P.d = compile(VD, FD, ["u_v", "u_cv", "u_w", "u_c", "u_dash"]);

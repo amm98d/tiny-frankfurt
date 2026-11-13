@@ -1921,6 +1921,7 @@ ui:
           - "Geobasisdaten © [Hessische Verwaltung für Bodenmanagement und Geoinformation (HVBG)](https://gds.hessen.de): 3D buildings and aerial photos."
           - "Trees: Baumkataster, [Stadt Frankfurt am Main, Grünflächenamt](https://offenedaten.frankfurt.de/#app/dcat/1819) ([dl-de/by-2.0](https://www.govdata.de/dl-de/by-2-0))."
           - "© [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL 1.0): streets, water, parks."
+          - "Building years and monument texts: [Landesamt für Denkmalpflege Hessen](https://denkxweb.denkmalpflege-hessen.de) ([dl-de/by-2.0](https://www.govdata.de/dl-de/by-2-0)); [Wikidata](https://www.wikidata.org) (CC0); OpenStreetMap. Landmark histories checked against Wikipedia."
       - h: "Thanks"
         p:
           - "[tiny.london](https://tiny.london), [isometric.nyc](https://isometric.nyc) and [Pixel Berlin](https://pixelberlin.com) showed the way. More tiny cities: [tiny-world](https://github.com/PennyroyalTea/tiny-world)."
@@ -2852,66 +2853,171 @@ qa_perf:
     js_ms_per_frame: 3
     job_max_ms: 30
 
-# #23 history layer (pipeline/19_history.py -> out/tiles/<district>_history/: history.json + history.png).
+# #23 history layer (pipeline/19_history.py -> out/tiles/<district>_history/: history.json + history.png + ground.png).
 # Sources (all open): OSM building tags (cached buildings_* Overpass file, ODbL), LfDH Hessen Baudenkmal WFS
 # (dl-de/by-2.0, "Landesamt für Denkmalpflege Hessen"), Wikidata (CC0: bbox SPARQL + the poi.json landmarks).
-# Viewer mockups: ?history=a (card + year chips) | b (era tint + legend) | c (time slider), web/history.js.
+# Years (v2): b = year the STANDING building dates from (slider), o = first built, r = rebuilt. Audit: docs/HISTORY_AUDIT.md.
+# Viewer (web/history.js): landmark card history block always; ?history=c1 | c2 = time slider (c1 fade to paper +
+# ghost outline, c2 fade to the ground around = gone); ?history=off = nothing.
 history:
   user_agent_note: "uses osm.user_agent for every request"
   lfdh_wfs: "https://geodienste.denkx.de/geoserver/denkx/wfs"
   lfdh_layer: "denkx:baudenkmal"
   lfdh_page: 5000               # features per WFS request (paged with startIndex)
   lfdh_skip_types: ["gruenflaecheHE"]   # designationLegalDefinition values that are not buildings (parks, quays)
+  lfdh_skip_text: '^(Gemarkung \S+ )?(Fundamente|Mauerreste)'  # archaeological remains (Bendergasse 1 dated the Neue Altstadt houses over it "1550")
   wikidata_sparql: "https://query.wikidata.org/sparql"
   wikidata_api: "https://www.wikidata.org/w/api.php"
   timeout_s: 120
   year_range: [800, 2026]       # a 4-digit number outside this is not a year
   century_mid: 50               # "15. Jh." / "C15" -> 1450 (approx)
+  rebuild:                      # LfDH texts (parse_lfdh): "nach Zerstörung 1951/52 wiederaufgebaut" -> b 1952, o = first year
+    war_from: 1945              # rebuild years start here; a monument first built from here on is post-war (no rebuild)
+    unknown_year: 1955          # "nach Kriegszerstörung wiederaufgebaut" without a year -> this (approx)
+    year_near_chars: 80         # a rebuild year must be this close to the rebuild word
   match_share: 0.5              # an LfDH polygon dates an OSM building when it covers this share of its area
   footprint_buffer_m: 0.8       # walls: depth px back-projected land on the footprint edge
   min_z_m: 2.5                  # px lower than this = ground, never tinted
   default_height_m: 80          # search height for buildings without a height tag
   raster_scale: 2               # history.png = mosaic / this (1 px = 2x2 map px)
   block_px: 2048                # upload blocks (full mosaic px) that hold building px; few big R8 textures (first-draw cost per texture) (map.js picture occ, DECISIONS T31)
-  code_from: 800               # history.png year code: 2 + (year - code_from) // code_step (0 = no building, 1 = unknown age)
-  code_step: 5
+  code_steps: [[800, 20], [1700, 5], [1860, 1], [2031, 0]]   # history.png year codes 2..: [from year, bucket years] (0 = no building, 1 = unknown age; <= 254 buckets)
   note_chars: 170               # LfDH text: first sentence, cut here
-  event_words: [destr, bomb, fire, burn, reconstr, rebuil, construct, renovat, demoli, open, air raid, inaugur, complet]   # Wikidata P793 events kept for notes
-  eras:                         # [to year (inclusive), label, colour]; viewer B tint + C slider
-    - [1799, "before 1800", "#b5452b"]
-    - [1913, "1800-1913", "#e0a43a"]
-    - [1945, "1914-1945", "#7f8f3a"]
-    - [1979, "1946-1979", "#3f8f8a"]
-    - [1999, "1980-1999", "#3d6fb6"]
-    - [2100, "2000-today", "#9a4fb0"]
+  ground_style: AIC3roads5      # ground.png colours come from this style's tile pyramid
+  ground_cell: 16               # ground.png px = this many mosaic px
+  ground_blur_cells: 2          # box blur radius (cells, 3 passes)
+  ground_min_share: 0.08        # less ground than this share in the blur window -> the 4x wider blur
+  ground_green_margin: 8        # px whose green beats red by this (and blue by half) = tree canopy, not ground
+  ground_min_luma: 60           # darker px = deep shadow, not ground
+  credits: "History: Landesamt für Denkmalpflege Hessen (dl-de/by-2.0), OpenStreetMap (ODbL), Wikidata (CC0), checked against Wikipedia"
   ui:
-    tint_alpha: 0.7             # B: era colour over dated buildings (undated: ghost_alpha / 2)
-    ghost_alpha: 0.8            # C: buildings not yet built at the slider year fade to paper
-    ghost_hex: "#efe6d2"
-    slider: [1200, 2026]        # C: year range
-    events:                     # C: timeline captions (year, text)
+    paper_hex: "#efe6d2"        # c1: not-yet-built buildings fade to this
+    line_alpha: 0.7             # c1: ghost outline (ink) of a not-yet-built building
+    line_px: 1.5                # c1: outline width (CSS px)
+    line_texel_px: 1.4          # c1: outline only when one code px is at least this many screen px (else it would be noise)
+    veil_alpha: 0.32            # undated buildings (age unknown) while the slider is not at "today": paper veil
+    fade_t: 0.035               # a building fades in over this share of the slider, ending at its year
+    pop_t: 0.05                 # ... then glows in the pin colour for this share of the slider (just built)
+    pop_alpha: 0.35
+    quantile_mix: 0.72          # slider scale: this share by building count (each stretch shows ~ as many new buildings), rest linear in years
+    slider: [1150, 2026]        # year range
+    play_s: 26                  # play button: start -> today (even speed along the slider)
+    ticks: [1200, 1400, 1600, 1800, 1850, 1900, 1925, 1950, 1975, 2000]
+    tick_min_px: 34             # ticks closer than this (px) are dropped
+    events:                     # slider captions (year, text); checked in docs/HISTORY_AUDIT.md
       - [1405, "The city buys the Römer as its town hall"]
       - [1562, "First emperor crowned in the Dom"]
       - [1848, "First German parliament meets in the Paulskirche"]
       - [1944, "Air raids burn out the old town (March 1944)"]
+      - [1948, "Paulskirche rebuilt, first big rebuild"]
       - [1974, "Technisches Rathaus built where the old town stood"]
+      - [1983, "Römerberg east row rebuilt as it was"]
       - [2018, "New old town between Dom and Römer opens"]
-  curated:                      # landmark QID -> short English history note (+ optional year): wins over Wikidata
-    Q195146: {y: 1405, note: "Burnt out in the March 1944 air raids, rebuilt after the war."}
-    Q57341: {note: "Emperors were crowned here from 1562 to 1792. Tower built 1415-1514; burnt 1867, damaged 1944, rebuilt."}
-    Q198106: {y: 1833, note: "Built 1789-1833. In 1848 the first freely elected German parliament met here. Burnt out 1944, rebuilt 1948."}
-    Q1313525: {y: 1869, note: "Iron footbridge of 1869. Blown up in 1945, rebuilt in 1946."}
-    Q435406: {note: "A bridge has stood here since the Middle Ages. Blown up in 1945 and rebuilt."}
-    Q436079: {y: 1880, note: "Opera house of 1880. Burnt out in 1944, a ruin for decades, reopened as a concert hall in 1981."}
-    Q195116: {y: 1730, note: "Baroque guardhouse of 1730. Burnt out in 1944; taken down and rebuilt in 1968 for the U-Bahn."}
-    Q896039: {y: 1755, note: "Goethe was born here in 1749; his father rebuilt the house in 1755. Destroyed in 1944, rebuilt 1947-1951."}
-    Q198347: {y: 2017, note: "Museum founded in 1878; its new building on the Römerberg opened in 2017."}
-    Q165368: {y: 1888, note: "Opened in 1888, then one of the largest stations in Europe."}
-    Q883643: {y: 1428, note: "Gate tower of the medieval city wall, finished in 1428."}
-    Q151765: {y: 1997, note: "Finished in 1997; the tallest building in Europe for some years."}
-    Q156198: {y: 1991, note: "Built 1988-1991; the tallest building in Europe until 1997."}
-    Q126362911: {note: "ECB seat since 2015, built onto the old Grossmarkthalle (1928)."}
-    Q1423050: {note: "Gothic church of the 14th-15th century. Burnt out in 1944, rebuilt after the war."}
-    Q195176: {y: 1681, note: "Baroque church of 1678-1681. Goethe was baptised here."}
-  quarters:                     # quarter label -> note (C caption / B legend hint)
-    Altstadt: "Most of the old town burnt in March 1944. The new old town between Dom and Römer opened in 2018."
+  # Rule (owner 2026-11-13): slider year b = year the STANDING structure dates from. Burnt out / destroyed and rebuilt
+  # (only a shell or nothing left) -> b = end of the rebuild, o = first built. Damaged and repaired (roof, interior)
+  # -> b = original, r says "restored". Sources per line: docs/HISTORY_AUDIT.md.
+  fixes:                        # single buildings: {osm: <OSM name> | lfdh: <LfDH address>, b, o, r, ap}
+    - {osm: "Haus zum Römer", b: 1955, o: 1405, r: "1951-55 after the 1944 fire"}
+    - {osm: "Haus zum Goldenen Schwan", b: 1955, r: "1951-55 after the 1944 fire"}
+    - {osm: "Haus Löwenstein", b: 1955, r: "1951-55 after the 1944 fire"}
+    - {osm: "Haus Frauenstein", b: 1955, r: "1951-55 after the 1944 fire"}
+    - {osm: "Salzhaus", b: 1955, r: "1951-55 after the 1944 fire (new facade)"}
+    - {osm: "Haus Wanebach", b: 1955, r: "1951-55 after the 1944 fire"}
+    - {osm: "Alt-Limpurg / Laderam", b: 1955, r: "1951-55 after the 1944 fire"}
+    - {osm: "Haus Silberberg", b: 1955, r: "1951-55 after the 1944 fire"}
+    - {osm: "Großer Engel", b: 1984, o: 1562, r: "1981-84 reconstruction (Ostzeile)"}
+    - {osm: "Goldener Greif", b: 1984, r: "1981-84 reconstruction (Ostzeile)"}
+    - {osm: "Wilder Mann", b: 1984, r: "1981-84 reconstruction (Ostzeile)"}
+    - {osm: "Kleiner Dachsberg", b: 1984, r: "1981-84 reconstruction (Ostzeile)"}
+    - {osm: "Großer Laubenberg", b: 1984, r: "1981-84 reconstruction (Ostzeile)"}
+    - {osm: "Kleiner Laubenberg", b: 1984, r: "1981-84 reconstruction (Ostzeile)"}
+    - {osm: "Schwarzer Stern", b: 1984, o: 1610, r: "1981-84 reconstruction"}
+    - {osm: "Steinernes Haus", b: 1962, o: 1464, r: "1959-62 reconstruction"}
+    - {osm: "Leinwandhaus", b: 1984, o: 1399, r: "reconstructed, reopened 1984"}
+    - {osm: "Burnitzbau", b: 1953, o: 1842, r: "early 1950s", ap: true}
+    - {osm: "Bernusbau", b: 1953, o: 1717, r: "early 1950s", ap: true}
+    - {osm: "Dominikanerkloster", b: 1957, o: 1245, r: "1955-57 after total destruction 1944"}
+    - {lfdh: "Karmelitergasse 3", b: 1957, o: 1246, r: "north wing + cloister 1955-57"}
+    - {osm: "Saalhof", b: 1953, o: 1160, r: "early 1950s after the 1944 fire, restored 2012", ap: true}
+    - {osm: "Zollhaus", b: 1840}       # LfDH Fahrtor 2: customs house of 1840 (the Saalhof polygon dated it 1160)
+    - {lfdh: "Fahrtor 2", b: 1840}
+    - {lfdh: "St. Bartholomäus Dom", b: 1514, r: "restored 1948-53"}
+    - {lfdh: "Fahrgasse 27", b: 1938}   # relief of about 1750 over the door of a house of 1938
+    - {lfdh: "Weckmarkt 17", b: 1984, o: 1399, r: "reconstructed, reopened 1984"}
+    - {lfdh: "Saalgasse 2", b: 1986, ap: true}
+    - {lfdh: "Saalgasse 6", b: 1986, ap: true}
+    - {lfdh: "Saalgasse 8", b: 1986, ap: true}
+    - {lfdh: "Saalgasse 10", b: 1986, ap: true}
+    - {lfdh: "Saalgasse 12", b: 1986, ap: true}
+    - {lfdh: "Saalgasse 14", b: 1986, ap: true}
+    - {lfdh: "Saalgasse 16", b: 1986, ap: true}
+    - {lfdh: "Saalgasse 18", b: 1986, ap: true}
+    - {lfdh: "Saalgasse 22", b: 1986, ap: true}
+    - {lfdh: "Saalgasse 24", b: 1986, ap: true}
+    - {lfdh: "Saalgasse 26", b: 1986, ap: true}
+    - {lfdh: "Saalgasse 28", b: 1986, ap: true}
+  areas:                        # {name, poly: [[x, y] EPSG:25832], b, o, r, only_undated}: undated buildings in the polygon
+    - name: "Neue Altstadt (Dom-Römer project)"   # between Braubachstraße, Domplatz, Schirn and the Steinernes Haus; opened 2018
+      poly: [[477338, 5551030], [477346, 5551040], [477380, 5551055], [477410, 5551063], [477433, 5551064], [477433, 5550996],
+             [477460, 5550996], [477460, 5550962], [477400, 5550958], [477400, 5550972], [477334, 5550972], [477334, 5551030]]
+      b: 2018
+      r: "2012-18 Dom-Römer project (new houses + reconstructions)"
+      only_undated: true
+  landmarks:                    # QID -> {b, o, r, ap, note, osm: [OSM names it also dates]}: hand-checked; only these show a card block
+    Q195146: {b: 1955, o: 1405, r: "1951-55 after the 1944 fire", note: "Town hall since 1405. Burnt out in March 1944; rebuilt behind the old facades, reopened 1955.", osm: ["Haus zum Römer"]}
+    Q57341: {b: 1514, r: "restored 1948-53", note: "Gothic cathedral built about 1250-1514; tower finished 1877 after the 1867 fire. Burnt out in 1944, restored by 1953.", osm: ["Kaiserdom St. Bartholomäus", "St. Bartholomäus Dom"]}
+    Q198106: {b: 1948, o: 1833, r: "1947-48 after the 1944 fire", note: "Built 1789-1833; seat of the 1848 parliament. Burnt out in 1944, rebuilt with a new roof, reopened 1948.", osm: ["Paulskirche"]}
+    Q1313525: {b: 1946, o: 1868, r: "1946 (blown up 1945)", note: "Footbridge since 1868, rebuilt bigger in 1912. Blown up in March 1945, rebuilt in 1946.", osm: ["Eiserner Steg"]}
+    Q435406: {b: 1926, r: "middle span 1965", note: "A bridge here since at least 1222. Today's stone bridge opened in 1926; partly blown up in 1945, steel middle span 1965."}
+    Q321291: {b: 1999, note: "Helaba skyscraper built 1996-1999, opened January 2000."}
+    Q151765: {b: 1997, note: "Commerzbank headquarters, built 1994-1997; Europe's tallest building until 2003."}
+    Q163804: {b: 1963, o: 1878, r: "by 1963 after war damage", note: "Museum building on the Main of 1878. Badly damaged in the war, rebuilt by 1963; underground wing 2012.", osm: ["Hauptgebäude Städel Museum (Mainflügel)"]}
+    Q165368: {b: 1888, note: "Opened in 1888, then one of Europe's largest stations. Hit hard by bombs in 1944 and repaired."}
+    Q436079: {b: 1981, o: 1880, r: "1976-81 as a concert hall", note: "Opera house of 1880. Burnt out in 1944, a ruin for decades, rebuilt as a concert hall and reopened in 1981.", osm: ["Alte Oper"]}
+    Q126362911: {b: 2014, note: "ECB tower finished 2014 (seat since 2015), built around the Grossmarkthalle market hall of 1928."}
+    Q195116: {b: 1968, o: 1730, r: "1954, re-erected 1968", note: "Baroque guardhouse of 1730. Burnt out in 1944, rebuilt 1954; taken down and put up again in 1968 over the U-Bahn.", osm: ["Hauptwache"]}
+    Q198347: {b: 2017, note: "Museum founded 1878. Its new exhibition building next to the medieval Saalhof opened in 2017."}
+    Q176293: {b: 1986, note: "Art hall opened in 1986 on land left empty since the 1944 air raids."}
+    Q436054: {b: 1290, ap: true, r: "roof rebuilt 1947-48", note: "Gothic church finished about 1290, remodelled 1466-67. Its roof burnt in 1944 and was rebuilt in 1947-48."}
+    Q1746954: {b: 1954, note: "Market hall of 1954; the old hall, destroyed in 1944, stood about 200 m away."}
+    Q896039: {b: 1951, o: 1756, r: "1947-51 reconstruction", note: "Goethe's birthplace, rebuilt by his father in 1755-56. Destroyed in 1944, faithfully reconstructed 1947-51.", osm: ["Goethe-Haus"]}
+    Q1624281: {b: 1990, note: "Footbridge for walkers and cyclists over the Main, built in 1990."}
+    Q1823966: {b: 1896, note: "Villa built in 1896 for Baron von Liebieg; a sculpture museum since 1909."}
+    Q28738558: {b: 1985, note: "Richard Meier's museum building opened in 1985, joined to the Villa Metzler of 1804."}
+    Q1954640: {b: 1990, note: "Glass building by Günter Behnisch, opened 1990; the museum dates from 1958."}
+    Q885179: {b: 1984, note: "A villa of 1912, rebuilt inside as the German Architecture Museum (O. M. Ungers), opened 1984."}
+    Q278571: {b: 1820, note: "Classicist palais of 1820, later a Rothschild home. Museum since 1988; new wing opened 2020."}
+    Q1257217: {b: 1990, o: 1874, r: "1949 and again 1989-90", note: "First built 1872-74. Blown up in 1945, rebuilt in 1949, and rebuilt down to its piers in 1989-90."}
+    Q1185719: {b: 1880, note: "Neo-Gothic church built 1875-1880. Only light war damage, repaired by 1954."}
+    Q883643: {b: 1428, note: "Gate tower of the city wall, built 1426-1428 by Madern Gerthener; it has survived almost unchanged."}
+    Q116515155: {b: 1879, note: "Stock exchange building opened in 1879. Heavily damaged in 1944 and repaired; trading restarted in 1945."}
+    Q247531: {b: 1978, note: "Former Dresdner Bank tower, built 1975-1978; Germany's tallest building until 1990."}
+    Q156198: {b: 1990, note: "Trade fair tower built 1988-1990; Europe's tallest building until 1997."}
+    Q657979: {b: 1993, note: "DZ Bank tower with its crown, finished in 1993."}
+    Q708060: {b: 2011, note: "Office tower near the fair, built 2008-2011."}
+    Q15107362: {b: 2019, note: "Office and flats tower with a twist ('hip swing') in the middle, built 2016-2019."}
+    Q42000797: {b: 2022, note: "Hotel and office tower, built 2017-2022."}
+    Q195166: {b: 1993, note: "Office tower finished in 1993."}
+    Q42000794: {b: 2020, note: "Germany's tallest residential tower, built 2016-2020."}
+    Q686644: {b: 2009, note: "Office tower built 2007-2009 where the Zürich-Haus of 1962 stood."}
+    Q830533: {b: 2014, note: "Office tower built 2011-2014."}
+    Q2411083: {b: 2003, note: "Theatre founded in 1979; since 2003 in the Gallileo tower, built 2000-2003."}
+    Q686587: {b: 1976, note: "Hotel and office tower of 1976, then Germany's tallest building."}
+    Q1738921: {b: 2019, note: "Office tower built 2015-2019 in the banking district."}
+    Q166893: {b: 2004, note: "Tower finished in 2004, joined by a glass hall to a villa of 1915."}
+    Q198046: {b: 1977, note: "Built 1971-1977 for a bank; seat of the European Central Bank 1998-2015."}
+    Q42000799: {b: 2020, note: "Hotel and flats tower on the old AfE tower site, built 2017-2020."}
+    Q195138: {b: 1974, note: "Office tower built 1971-1974."}
+    Q555113: {b: 1981, note: "Office tower left as a shell in the 1970s oil crisis, finished in 1981."}
+    Q195176: {b: 1954, o: 1681, r: "1950-54 after the 1944 fire", note: "Baroque church of 1678-81 where Goethe was baptised. Burnt out in 1944, rebuilt 1950-54.", osm: ["Katharinenkirche"]}
+    Q59149414: {b: 2017, note: "Flats tower of 2017, shaped like the brewery silo tower of 1961 that was pulled down in 2013."}
+    Q471326: {b: 1997, note: "Twin office towers Kastor and Pollux, built 1994-1997."}
+    Q20962714: {b: 2011, note: "Office tower of the PalaisQuartier, beside a copy of the Thurn und Taxis palace; finished 2011."}
+    Q42172924: {b: 2023, note: "Hotel and office tower with a twisted top, built 2018-2023."}
+    Q1206439: {b: 1965, o: 1309, r: "1963-65 after war damage", note: "Gothic church of 1309, baroque front 1751. Badly damaged in 1943, rebuilt 1963-65.", osm: ["Deutschordenskirche"]}
+    Q471336: {b: 1976, note: "Built 1973-76 as a bank headquarters; renovated 2003-05 as Garden Tower."}
+    Q1423050: {b: 1956, o: 1321, ap: false, r: "1955-56 after the 1944 fire", note: "Gothic church finished by about 1321. Burnt out in 1944, rebuilt 1955-56.", osm: ["Liebfrauenkirche"]}
+    Q1973187: {b: 1810, note: "Classicist garden pavilion of 1810; it came through the war undamaged."}
+    Q456994: {b: 1991, note: "Hans Hollein's 'slice of cake' museum building, opened 1991."}
+    Q1151086: {b: 1219, note: "Begun in 1219 as a Romanesque church, later made Gothic. It came through the war almost unharmed."}
+    Q1205629: {b: 1984, building: false, note: "Film museum opened in 1984 in a converted old villa; remodelled 2009-2011."}

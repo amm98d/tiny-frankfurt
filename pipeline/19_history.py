@@ -7,13 +7,22 @@ Sources (all open, cached in data/raw/history/, one request set per district are
     (or century) in the text dates the monument. dl-de/by-2.0, "Landesamt für Denkmalpflege Hessen".
   Wikidata (CC0): items with coordinates + inception / opening in the area (one SPARQL bbox query), and the
     landmarks of poi.json (10_poi) by QID: inception, opening, significant events with dates.
-  Curated English notes for the main landmarks: config history.curated (win over Wikidata).
+  Landmarks: config history.landmarks (hand-checked against Wikipedia de/en + Wikidata + LfDH, docs/HISTORY_AUDIT.md):
+    built / original / rebuilt / note; win over everything else.
+Years (v2, owner 2026-11-13): every building has b = year the STANDING structure dates from, o = first built (if it
+  differs) and r = rebuilt (year / range). A house burnt out in 1944 and rebuilt in 1953 has b 1953, o 1405.
+  LfDH texts: rebuild sentences (Wiederaufbau / rekonstruiert / weitgehend Kopie ...) give b; damage to a roof, a gable
+  or the interior only keeps the original year (r says "repaired"). Then config history.fixes (single buildings: OSM
+  name or LfDH address) and history.areas (Neue Altstadt 2012-2018 ...: undated buildings in a polygon).
 Output:
-  history.json  eras, landmark notes (by poi label name), dated buildings (year, source, name, mosaic px), coverage.
+  history.json  code_years (bucket per code), hist (dated buildings per code: slider scale), landmark history (by poi
+                label name), dated buildings (built, original, rebuilt, source, name, mosaic px), coverage.
   history.png   mosaic / raster_scale, 8-bit grey code per px: 0 = no building, 1 = building of unknown age, 2.. = year
-                bucket (config code_from / code_step). Building px = visible depth px (>= min_z_m) whose back-projected
+                bucket (config code_steps). Building px = visible depth px (>= min_z_m) whose back-projected
                 ground point lies in an OSM footprint (or a dated LfDH monument polygon).
                 blocks = full-mosaic block_px blocks with dated px (viewer uploads only those, DECISIONS T31).
+  ground.png    mosaic / ground_cell px, RGB: blurred colour of the ground (no building px) around each spot; the slider
+                variant c2 fades buildings that are not built yet to this ("gone").
 """
 from __future__ import annotations
 
@@ -41,8 +50,77 @@ poi = importlib.import_module("10_poi")
 YEAR_RE = re.compile(r"(?<!\d)(\d{4})(?!\d)")
 WAR_RE = re.compile(r"zerst|Krieg|Bomb|Luftangriff|Wiederaufbau|wiederaufgebaut|Brand", re.I)
 CENT_RE = re.compile(r"(?<!\d)(\d{1,2})\.\s*(?:Jh|Jahrhundert)|\bC(\d{1,2})\b")
-EVENT_RE = re.compile(r"(zerstört|Zerstörung|Wiederaufbau|wiederaufgebaut|rekonstruiert|Rekonstruktion)[^.;]{0,60}?(\d{4})"
-                      r"|(\d{4})[^.;]{0,40}?(zerstört|Zerstörung|Wiederaufbau|wiederaufgebaut|rekonstruiert)")
+
+REB_RE = re.compile(r"Wiederaufbau|wiederaufgebaut|wieder aufgebaut|wiederhergestellt|Wiederherstellung|rekonstru|Rekonstru|Rekostru"
+                    r"|Kopie\b|kopiert|neu errichtet|erneuert", re.I)
+DMG_RE = re.compile(r"zerst|Krieg|Bomb|Luftangriff|ausgebrannt|abgetragen|spreng", re.I)
+# a rebuild of the whole house (wins over PART_RE)
+FULL_RE = re.compile(r"vollständig|Grundmauern|völlig|Obergeschosse|abgetragen|neu errichtet|Rekon?struktion (?:von [\d\s/-]+)?des"
+                     r"|zerstörten Original|weitgehende?r? (?:Kopie|kopiert|rekonstruiert)|nach (?:schwerer |starker )?(?:Kriegs)?zerstörung"
+                     r"|Wiederaufbau der Ruine", re.I)
+PAREN_FULL_RE = re.compile(r"\((?:1944 zerstört, )?weitgehend (?:Kopie|kopiert|rekonstruiert)\)", re.I)   # "(weitgehend rekonstruiert)"
+# only a part was rebuilt / damaged lightly: the year stays the original one
+PART_RE = re.compile(r"Dach|Inner|Interieur|Treppe|Erdgeschoss|Giebel|Farbigkeit|Sgraffit|Attika|Balkon|Brunnen|Becken|Figur|Statue|Relief"
+                     r"|Fenster|Portal|Erker|Turmhelm|Laden|Raumschale|Ausstattung|Fassung|Bauplastik|Dekor|Gitter|Wandbild|Glas|gruppe"
+                     r"|teilw|leicht|partiell", re.I)
+NEIGH_RE = re.compile(r"Nachbar|benachbart|seitlich|gegenüber|Nr\. ?\d", re.I)   # the sentence is about another house
+SURVIVED_RE = re.compile(r"kaum zerstört|unbeschadet|unbeschädigt|überstand|überdauert|überstanden", re.I)
+YTOK_RE = re.compile(r"(?<!\d)(\d{4})(?:\s*(?:-|–|/|bis|und)\s*(\d{2,4}))?(?!\d)")
+
+
+def year_tokens(s: str) -> list[tuple[int, int, int]]:
+    """4-digit years and ranges ("1946-51", "1955/56", "1959 bis 1962") -> [(pos, start, end)]."""
+    out = []
+    for m in YTOK_RE.finditer(s):
+        a, b = int(m[1]), m[2]
+        e = a if not b else int(b) if len(b) == 4 else a // 100 * 100 + int(b) if len(b) == 2 else a
+        out.append((m.start(), a, e if a <= e <= a + 30 else a))
+    return out
+
+
+def parse_lfdh(txt: str, hc: dict[str, Any]) -> dict[str, Any]:
+    """LfDH description -> {o: original year, ap, b: year the standing building dates from, r: rebuilt text, kind}.
+    kind: "" (no rebuild), "rebuilt" (standing building = post-war rebuild / reconstruction) or "repaired" (war damage
+    to roof / gable / interior only, or "partly": the year stays the original one). Rules checked by hand against all
+    centre texts (docs/HISTORY_AUDIT.md)."""
+    rc = hc["rebuild"]
+    t = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", txt or "")))
+    sents = [p for p in re.split(r"(?<=[a-zäöüß)\]0-9])\.\s|;\s|\s-\s", t) if p.strip()]
+    rb = [p for p in sents if REB_RE.search(p)]
+    orig_txt = " ".join(p for p in sents if p not in rb) or t
+    yo = parse_year(orig_txt, hc) or parse_year(t, hc)
+    res: dict[str, Any] = {"o": yo[0] if yo else None, "ap": bool(yo and yo[1]), "b": None, "r": "", "kind": ""}
+    if not yo or yo[0] >= rc["war_from"]:
+        res["b"] = res["o"]
+        return res   # post-war building: "Wiederaufbau" names the era, not a rebuild of this house
+    full, part, years = False, False, []
+    for p in rb:
+        if NEIGH_RE.search(p):
+            continue
+        paren = PAREN_FULL_RE.search(p)
+        late = [a for _, a, _ in year_tokens(p) if rc["war_from"] <= a <= hc["year_range"][1]]
+        if not (DMG_RE.search(p) or paren or FULL_RE.search(p) and late):
+            continue   # "in rekonstruierter Farbigkeit", "Kopie" of a statue, "Wiederaufbau" as an era name ...
+        if not paren and (PART_RE.search(p) and not FULL_RE.search(p) or SURVIVED_RE.search(t)):
+            part = True
+            continue
+        full = True
+        m = REB_RE.search(p)
+        toks = [(abs(pos - m.start()), a, e) for pos, a, e in year_tokens(p)
+                if rc["war_from"] <= a <= hc["year_range"][1] and abs(pos - m.start()) <= rc["year_near_chars"]]
+        if toks:
+            years.append(min(toks)[1:])
+    if full:
+        if years:
+            a, e = years[0]
+            res.update(b=e, r=f"{a}" if a == e else f"{a}-{e}", kind="rebuilt")
+        else:
+            res.update(b=rc["unknown_year"], r="after the war", kind="rebuilt", bap=True)
+    else:
+        res["b"] = res["o"]
+        if part:
+            res.update(r="war damage repaired", kind="repaired")
+    return res
 
 
 def parse_year(v: str, hc: dict[str, Any]) -> tuple[int, bool] | None:
@@ -202,17 +280,20 @@ def main() -> int:
     els = [e for e in poi.load_elements(bsrc, cfg["crs"]) if "building" in e["tags"] and e["geom"].geom_type in ("Polygon", "MultiPolygon")]
     geoms = [e["geom"] for e in els]
     tree = shapely.STRtree(geoms)
-    B: list[dict[str, Any]] = [{"t": e["tags"]} for e in els]   # per OSM building: y, approx, src, listed, note
+    # per OSM building: y = year the standing building dates from (raster + slider), o = first built, r = rebuilt text,
+    # ap = approx, src, listed, de / url = LfDH text + link, site = LfDH address
+    B: list[dict[str, Any]] = [{"t": e["tags"]} for e in els]
     for b in B:
         t = b["t"]
         for k in ("start_date", "building:year", "year_of_construction", "construction_date"):
             if t.get(k) and (r := parse_year(t[k], hc)):
-                b.update(y=r[0], ap=r[1], src="osm")
+                b.update(y=r[0], o=r[0], ap=r[1], src="osm")
                 break
         if t.get("heritage"):
             b["listed"] = True
     # LfDH polygons -> buildings they cover (match_share of the building area)
-    lf_polys = []
+    lf_polys: list[dict[str, Any]] = []
+    n_kind = {"rebuilt": 0, "repaired": 0}
     for f in lfdh:
         pr = f.get("properties", {})
         if pr.get("designationLegalDefinition") in hc["lfdh_skip_types"] or not f.get("geometry"):
@@ -222,11 +303,17 @@ def main() -> int:
         except Exception:
             continue
         txt = pr.get("legalFoundationDocument") or ""
-        yr = parse_year(re.sub(r"<[^>]+>", " ", html.unescape(txt)), hc)
-        ev = sorted({int(mm[2] or mm[3]) for mm in EVENT_RE.finditer(html.unescape(txt))})
-        lf_polys.append((g, yr, first_sentence(txt, hc["note_chars"]), pr.get("publicationSource", ""), ev))
+        if re.search(hc["lfdh_skip_text"], re.sub(r"<[^>]+>", " ", html.unescape(txt)).strip()):
+            continue
+        lf_polys.append({"g": g, "p": parse_lfdh(txt, hc), "note": first_sentence(txt, hc["note_chars"]),
+                         "url": pr.get("publicationSource", ""), "site": (pr.get("siteName") or "").rsplit("_", 1)[-1].strip()})
+    for fx in hc["fixes"]:   # LfDH-address fixes also date the polygon itself (raster fallback below)
+        for lp in lf_polys:
+            if fx.get("lfdh") and lp["site"] == fx["lfdh"]:
+                lp["p"].update(b=fx["b"], o=fx.get("o"), r=fx.get("r", ""), kind="rebuilt" if fx.get("r") else "", ap=bool(fx.get("ap")))
     n_lf_matched = 0
-    for g, yr, note, url, ev in lf_polys:
+    for lp in lf_polys:
+        g, L = lp["g"], lp["p"]
         hit = False
         for i in tree.query(g):
             gi = geoms[i]
@@ -235,13 +322,18 @@ def main() -> int:
             hit = True
             b = B[i]
             b["listed"] = True
-            b.setdefault("de", note)
-            b.setdefault("url", url)
-            if ev:
-                b["ev"] = ev
-            if yr and "y" not in b:
-                b.update(y=yr[0], ap=yr[1], src="lfdh")
+            b.setdefault("de", lp["note"])
+            b.setdefault("url", lp["url"])
+            b.setdefault("site", lp["site"])
+            if L["kind"] == "rebuilt":   # a rebuild beats an OSM year (that one is the first-built year)
+                b.update(y=L["b"], o=b.get("o") or L["o"], r=L["r"], ap=bool(L.get("bap")), src="lfdh")
+            elif "y" not in b and L["b"]:
+                b.update(y=L["b"], o=L["o"], ap=L["ap"], src="lfdh", r=L["r"])
+            elif L["kind"] == "repaired":
+                b.setdefault("r", L["r"])
         n_lf_matched += hit
+        if hit and L["kind"]:
+            n_kind[L["kind"]] += 1
     # Wikidata points -> building containing them
     tr = Transformer.from_crs("EPSG:4326", cfg["crs"], always_xy=True)
     n_wd = 0
@@ -259,38 +351,57 @@ def main() -> int:
         b = B[min(cand, key=lambda i: geoms[i].area)]
         b.setdefault("q", it["item"].rsplit("/", 1)[-1])
         if "y" not in b and hc["year_range"][0] <= yv <= hc["year_range"][1]:
-            b.update(y=yv, ap=False, src="wikidata")
+            b.update(y=yv, o=yv, ap=False, src="wikidata")
             n_wd += 1
-    by_q = {}
+    by_q: dict[str, list[int]] = {}
     for i, b in enumerate(B):
         q = b["t"].get("wikidata") or b.get("q")
         if q:
-            by_q.setdefault(q, i)
+            by_q.setdefault(q, []).append(i)
+
+    # ---- hand fixes: single buildings (OSM name / LfDH address), areas, landmarks (docs/HISTORY_AUDIT.md) --------------
+    def fix(b: dict[str, Any], f: dict[str, Any], src: str) -> None:
+        o = f.get("o") or (b.get("o") if b.get("o") and b.get("o") != f["b"] and f.get("r") else None)   # keep the OSM / LfDH first year of a rebuilt house
+        b.update(y=f["b"], o=o, r=f.get("r", ""), ap=bool(f.get("ap")), src=src)
+        if f.get("note"):
+            b["note"] = f["note"]
+    n_fix = 0
+    for fx in hc["fixes"]:
+        idx = [i for i, b in enumerate(B) if ("osm" in fx and b["t"].get("name") == fx["osm"]) or ("lfdh" in fx and b.get("site") == fx["lfdh"])]
+        if not idx:
+            print(f"  WARN fix matched no building: {fx.get('osm') or fx.get('lfdh')}")
+        for i in idx:
+            fix(B[i], fx, "fix")
+        n_fix += len(idx)
+    n_area = {}
+    for ar in hc["areas"]:
+        poly = shapely.Polygon(ar["poly"])
+        n = 0
+        for i in tree.query(poly):
+            if poly.contains(geoms[i].representative_point()) and not (ar.get("only_undated", True) and "y" in B[i]):
+                fix(B[i], ar, "area")
+                n += 1
+        n_area[ar["name"]] = n
+    LMC = hc["landmarks"]
+    for q, f in LMC.items():
+        if f.get("b") and f.get("building", True):
+            for i in set(by_q.get(q, [])) | {i for i, b in enumerate(B) if b["t"].get("name") in f.get("osm", [])}:
+                fix(B[i], f, "landmark")
 
     # ---- landmarks (poi.json labels) -----------------------------------------------------------------------------------
-    evl = ents.get("_event_labels", {})
+    # only hand-checked landmarks get a history block (owner 2026-11-13: no unchecked years on cards)
     marks: dict[str, Any] = {}
     for l in labels:
         if l["k"] != "l":
             continue
-        q, cur, en = l.get("q", ""), hc["curated"].get(l.get("q", ""), {}), ents.get(l.get("q", ""), {})
-        bi = by_q.get(q)
-        b = B[bi] if bi is not None else {}
-        # building year first (OSM / LfDH): Wikidata inception of a museum is often the institution, not the house
-        wy = next((wd_year(t) for t in en.get("inception", []) + en.get("opening", []) if wd_year(t)), None)
-        y = cur.get("y") or b.get("y") or wy
-        src = "curated" if cur.get("y") else b.get("src", "") if b.get("y") else "wikidata" if y else ""
-        kw = re.compile("|".join(hc["event_words"]), re.I)
-        events = sorted({(wd_year(t), evl.get(v, "")) for t, v in en.get("events", []) if wd_year(t) and kw.search(evl.get(v, ""))})
-        note = cur.get("note", "")
-        if not note and y:
-            note = f"Built {'around ' if b.get('ap') and src == b.get('src') else ''}{y}." if not events else ""
-        if not note and events:
-            note = " ".join(f"{e[1][:1].upper()}{e[1][1:]} {e[0]}." for e in events[:3])
-        if not (y or note or b.get("de")):
+        f = LMC.get(l.get("q", ""))
+        if not f:
+            print(f"  WARN landmark not in history.landmarks (no card block): {l['n']} {l.get('q')}")
             continue
-        marks[l["n"]] = {"y": y, "ap": bool(b.get("ap")) if src == b.get("src") else False, "src": src, "note": note,
-                         "ev": [list(e) for e in events[:4]], "listed": bool(b.get("listed")), "de": b.get("de", ""), "url": b.get("url", "")}
+        bl = [B[i] for i in by_q.get(l.get("q", ""), [])]
+        marks[l["n"]] = {"b": f.get("b"), "o": f.get("o"), "r": f.get("r", ""), "ap": bool(f.get("ap")), "note": f.get("note", ""),
+                         "listed": any(x.get("listed") for x in bl) or bool(f.get("listed")),
+                         "url": next((x["url"] for x in bl if x.get("url")), "")}
 
     # ---- raster: dated building px -------------------------------------------------------------------------------------
     pr = life.Proj(cfg, origin)
@@ -306,10 +417,16 @@ def main() -> int:
         del hm
         np.save(hm_p, hs)
     Hs, Ws = hs.shape
-    # code per px (1 byte, history.png = grey PNG): 0 = no building, 1 = building of unknown age,
-    # 2.. = dated: 2 + (year - code_from) // code_step (viewer decodes to the bucket middle)
-    c0, cs = hc["code_from"], hc["code_step"]
-    code_of = lambda y: int(np.clip(2 + (y - c0) // cs, 2, 255))  # noqa: E731
+    # code per px (1 byte, history.png = grey PNG): 0 = no building, 1 = building of unknown age, 2.. = year bucket
+    # (config code_steps: [from year, bucket years]; 1-year buckets in the busy recent past). code_years -> viewer.
+    starts: list[int] = []
+    for (ya, st_), (yb, _) in zip(hc["code_steps"], hc["code_steps"][1:]):
+        starts += list(range(ya, yb, st_))
+    if len(starts) > 254:
+        raise SystemExit(f"history.code_steps make {len(starts)} buckets (max 254)")
+    starts_a = np.array(starts)
+    code_years = [None, None] + [[a, b - 1] for a, b in zip(starts, starts[1:] + [hc["code_steps"][-1][0]])]
+    code_of = lambda y: int(2 + max(0, np.searchsorted(starts_a, y, side="right") - 1))  # noqa: E731
     code = np.zeros((Hs, Ws), np.uint8)
     yy, xx = np.nonzero(np.isfinite(hs) & (hs >= hc["min_z_m"]))
     z = hs[yy, xx]
@@ -331,7 +448,7 @@ def main() -> int:
         hit[pi] = bcode[bi]
         best[pi] = area[bi]
     # LfDH monuments with a year: their polygon dates building px that have no OSM year yet
-    lt = [(g.buffer(buf), code_of(yr[0])) for g, yr, *_ in lf_polys if yr]
+    lt = [(lp["g"].buffer(buf), code_of(lp["p"]["b"])) for lp in lf_polys if lp["p"]["b"]]
     if lt:
         ltree = shapely.STRtree([g for g, _ in lt])
         for i in range(0, len(xx), step):
@@ -348,34 +465,99 @@ def main() -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     Image.fromarray(code, "L").save(out_dir / "history.png", optimize=True)
 
+    # ---- ground colour (c2 "gone"): blurred colour of the non-building px around every spot -----------------------------
+    gsrc = path(cfg, "tiles") / f"{args.district}_{hc['ground_style']}"
+    ground_png(gsrc / f"{args.district}_{hc['ground_style']}_files", code, k, size, hc, out_dir / "ground.png")
+
     # ---- json + coverage ----------------------------------------------------------------------------------------------
-    dated = [i for i, b in enumerate(B) if "y" in b]
+    def inside(i: int) -> bool:
+        c = geoms[i].representative_point()
+        pt = pr.img(np.array([[c.x, c.y]]), 0.0)[0]
+        return bool(0 <= pt[0] < W and 0 <= pt[1] < H)
+    inview = [i for i in range(len(B)) if inside(i)]
     blds = []
-    for i in dated:
+    for i in inview:
         b, c = B[i], geoms[i].representative_point()
+        if "y" not in b:
+            continue
         p = pr.img(np.array([[c.x, c.y]]), 0.0)[0]
-        if 0 <= p[0] < W and 0 <= p[1] < H:
-            blds.append({"y": b["y"], "s": b["src"][0], "n": b["t"].get("name", ""), "x": round(float(p[0])), "yy": round(float(p[1]))})
-    inview = [i for i in range(len(B)) if (lambda pt: 0 <= pt[0] < W and 0 <= pt[1] < H)(pr.img(np.array([[geoms[i].representative_point().x, geoms[i].representative_point().y]]), 0.0)[0])]
-    dated_in = sum(1 for i in inview if "y" in B[i])
-    src_n = {s: sum(1 for i in inview if B[i].get("src") == s) for s in ("osm", "lfdh", "wikidata")}
-    n_land = sum(1 for l in labels if l["k"] == "l")
+        blds.append({k2: v for k2, v in {"y": b["y"], "o": b.get("o") if b.get("o") != b["y"] else None, "r": b.get("r") or None, "s": b["src"][0],
+                                        "n": b["t"].get("name", "") or b.get("site", ""), "x": round(float(p[0])), "yy": round(float(p[1]))}.items() if v is not None})
+    # buildings per year code (dated, in view): the viewer's slider scale (equal building counts per stretch, config ui.quantile_mix)
+    hist = [0] * 256
+    for x in blds:
+        hist[code_of(x["y"])] += 1
+    dated_in = len(blds)
+    src_n = {s_: sum(1 for i in inview if B[i].get("src") == s_) for s_ in ("osm", "lfdh", "wikidata", "fix", "area", "landmark")}
     cov = {"osm_buildings_in_view": len(inview), "dated_buildings": dated_in, "dated_share": round(dated_in / max(1, len(inview)), 4),
-           "by_source": src_n, "listed_in_view": sum(1 for i in inview if B[i].get("listed")),
-           "lfdh_monuments": len(lfdh), "lfdh_matched_to_buildings": n_lf_matched, "wikidata_dated_items": len(wd_area), "wikidata_new_years": n_wd,
+           "by_source": src_n, "rebuilt_in_view": sum(1 for i in inview if B[i].get("r") and B[i].get("o") and B[i]["o"] != B[i].get("y")),
+           "listed_in_view": sum(1 for i in inview if B[i].get("listed")), "lfdh_monuments": len(lfdh), "lfdh_matched_to_buildings": n_lf_matched,
+           "lfdh_rebuild_texts_matched": n_kind, "fixes_applied": n_fix, "areas": n_area,
+           "wikidata_dated_items": len(wd_area), "wikidata_new_years": n_wd,
            "building_px": int(occ.sum()), "dated_px_share_of_buildings": round(float((code > 1).sum()) / max(1, float(occ.sum())), 4),
-           "landmarks": n_land, "landmarks_with_year": sum(1 for v in marks.values() if v["y"]),
-           "landmarks_with_note": sum(1 for v in marks.values() if v["note"]), "landmarks_curated": sum(1 for v in marks.values() if v["src"] == "curated" or v["note"] in [c.get("note") for c in hc["curated"].values()])}
-    data = {"v": 1, "key": key, "district": args.district, "size": size, "scale": k, "block_px": bk, "code_from": c0, "code_step": cs, "blocks": [list(b) for b in blocks],
-            "eras": [{"to": e[0], "label": e[1], "hex": e[2]} for e in hc["eras"]], "ui": {**hc["ui"], "colours": cfg["ui"]["colours"], "fonts": cfg["ui"]["fonts"]}, "quarters": hc["quarters"],
-            "landmarks": marks, "buildings": blds, "coverage": cov,
-            "credits": "History: OpenStreetMap (ODbL), Landesamt für Denkmalpflege Hessen (dl-de/by-2.0), Wikidata (CC0)"}
+           "landmarks": sum(1 for l in labels if l["k"] == "l"), "landmarks_checked": len(marks)}
+    data = {"v": 2, "key": key, "district": args.district, "size": size, "scale": k, "block_px": bk, "code_years": code_years,
+            "blocks": [list(b) for b in blocks], "hist": hist, "ground_cell": hc["ground_cell"],
+            "ui": {**hc["ui"], "colours": cfg["ui"]["colours"], "fonts": cfg["ui"]["fonts"]},
+            "landmarks": marks, "buildings": blds, "coverage": cov, "credits": hc["credits"]}
     out_json.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), "utf-8")
-    print(f"  -> {out_json} + history.png ({Ws}x{Hs}, {len(blocks)} blocks)")
+    # audit list for docs/HISTORY_AUDIT.md (not deployed): every dated building with its years + source
+    qa = path(cfg, "qa") / "history"
+    qa.mkdir(parents=True, exist_ok=True)
+    with open(qa / f"buildings_{args.district}.tsv", "w", encoding="utf-8") as fh:
+        fh.write("built\toriginal\trebuilt\tsource\tname / LfDH address\tx\ty\n")
+        for x in sorted(blds, key=lambda x: (x["yy"] // 200, x["x"])):
+            fh.write(f"{x['y']}\t{x.get('o', '')}\t{x.get('r', '')}\t{x['s']}\t{x['n']}\t{x['x']}\t{x['yy']}\n")
+    print(f"  -> {out_json} + history.png ({Ws}x{Hs}, {len(blocks)} blocks) + ground.png")
     print("  coverage:", json.dumps(cov, ensure_ascii=False))
-    for n, v in list(marks.items())[:30]:
-        print(f"   {n[:28]:28s} {v['y'] or '':>5} {v['src']:9s} {v['note'][:70]}")
     return 0
+
+
+def ground_png(files: Path, code: np.ndarray, k: int, size: tuple[int, int], hc: dict[str, Any], out: Path) -> None:
+    """ground.png = mosaic / ground_cell, RGB: mean colour of the ground px (code 0) near each cell, blurred
+    (normalised box blur, 3 passes ~ gaussian), so a building fades to the street / square / grass around it."""
+    W, H = size
+    cell = hc["ground_cell"]
+    lv = max(int(p.name) for p in files.iterdir() if p.is_dir() and p.name.isdigit())
+    f = 4   # read the pyramid level with 1 px = 4 mosaic px
+    lv -= 2
+    tile = 256
+    w, h = -(-W // f), -(-H // f)
+    img = np.zeros((h, w, 3), np.float32)
+    for ty in range(-(-h // tile)):
+        for tx in range(-(-w // tile)):
+            tp = next((files / str(lv) / f"{tx}_{ty}.{e}" for e in ("webp", "png", "jpg") if (files / str(lv) / f"{tx}_{ty}.{e}").exists()), None)
+            if tp is None:
+                continue
+            t = np.asarray(Image.open(tp).convert("RGBA"), np.float32)
+            a = t[..., 3:4] / 255
+            img[ty * tile:ty * tile + t.shape[0], tx * tile:tx * tile + t.shape[1]] = t[..., :3] * a + 255 * (1 - a)
+    # ground mask at this level: no building px in the 2x2 code px (code = mosaic / k)
+    r = f // k
+    cm = code[:h * r, :w * r]
+    cm = np.pad(cm, ((0, h * r - cm.shape[0]), (0, w * r - cm.shape[1])))
+    bld = cm.reshape(h, r, w, r).max(axis=(1, 3)) > 0
+    # streets / squares only: no tree canopy (green wins clearly), no deep shadow
+    R_, G_, B_ = img[..., 0], img[..., 1], img[..., 2]
+    tree_px = (G_ > R_ + hc["ground_green_margin"]) & (G_ > B_ + hc["ground_green_margin"] * 0.5)
+    m = (~bld & ~tree_px & (img.mean(axis=2) > hc["ground_min_luma"])).astype(np.float32)
+    c = cell // f
+    gh, gw = -(-h // c), -(-w // c)
+    pad = ((0, gh * c - h), (0, gw * c - w))
+    ms = np.pad(m, pad).reshape(gh, c, gw, c).sum(axis=(1, 3))
+    cs = np.stack([np.pad(img[..., i] * m, pad).reshape(gh, c, gw, c).sum(axis=(1, 3)) for i in range(3)], -1)
+
+    def blur(a: np.ndarray, rad: int) -> np.ndarray:
+        for ax in (0, 1):
+            for _ in range(3):
+                cp = np.cumsum(np.pad(a, [(rad + 1, rad) if i == ax else (0, 0) for i in range(a.ndim)], mode="edge"), axis=ax)
+                a = (np.take(cp, range(2 * rad + 1, cp.shape[ax]), axis=ax) - np.take(cp, range(0, cp.shape[ax] - 2 * rad - 1), axis=ax)) / (2 * rad + 1)
+        return a
+    rad = hc["ground_blur_cells"]
+    mb, cb = blur(ms, rad), blur(cs, rad)
+    mb2, cb2 = blur(ms, rad * 4), blur(cs, rad * 4)   # big blocks without ground nearby: wider average
+    col = np.where(mb[..., None] > hc["ground_min_share"] * c * c, cb / np.maximum(mb, 1e-6)[..., None], cb2 / np.maximum(mb2, 1e-6)[..., None])
+    Image.fromarray(np.clip(col, 0, 255).astype(np.uint8), "RGB").save(out, optimize=True)
 
 
 if __name__ == "__main__":

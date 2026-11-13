@@ -530,14 +530,14 @@ addEventListener("DOMContentLoaded", async () => {
     initDice(labels);
     return labels;
   }).catch(e => { console.warn("no labels:", e); labelsB.fail(); $id("dice").hidden = true; return null; });
-  // #23 MOCKUP history layer (web/history.js, data from pipeline/19_history.py): only with ?history=a|b|c; loads after the
-  // sharp view (never competes with map tiles)
-  const histV = params.get("history");
-  if (/^[abc]$/.test(histV || "")) {
+  // #23 history layer v2 (web/history.js, data from pipeline/19_history.py): landmark cards get a checked history block;
+  // ?history=c1 | c2 = time slider (preview); ?history=off = nothing. Loads after the sharp view (never competes with tiles).
+  const histV = params.get("history") || "card";
+  if (histV !== "off" && cfg.v && cfg.v[`tiles/${cfg.district}_history`]) {
     const hb = `tiles/${cfg.district}_history`, hq = ver(hb), sc = document.createElement("script");
     sc.src = "history.js" + hq;
     sc.onload = () => Promise.all([TF.sharp.then(() => getJSON(`${hb}/history.json${hq}`)), labelsP])
-      .then(([d, labels]) => { window.tinyHistory = TinyHistory.init(d, map, { mode: histV, base: hb, q: hq, labels, tools: $id("tools") }); })
+      .then(([d, labels]) => { window.tinyHistory = TinyHistory.init(d, map, { mode: histV, base: hb, q: hq, labels }); })
       .catch(e => console.warn("no history:", e));
     document.head.append(sc);
   }
