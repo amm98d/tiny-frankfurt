@@ -330,7 +330,7 @@ window.TinyLife = (() => {
       let s = cache.get(key);
       if (s) return s;
       const f = latest.get(fb);
-      if (f && (!steady || performance.now() - buildT > BUILD_MS)) { owed = true; return f; }
+      if (f && (!steady || mkMs > BUILD_MS)) { owed = true; return f; }   // making time, not build time: a slow build still makes some
       // #27 phone hitch: a kind seen for the first time (e.g. cars once the zoom crosses life.min_scale) has no fallback;
       // making all of its sprites in one build cost ~50 ms on a 4x slower CPU (centre). So a sprite without a fallback
       // is made only while the build is inside BUILD_MS (at least one per build); the rest are skipped (owed -> next builds)
@@ -444,29 +444,41 @@ window.TinyLife = (() => {
       if (a.d >= a.p.len || a.d < 0) a.d = ((a.d % a.p.len) + a.p.len) % a.p.len;
     }
     let simT = 0;
-    const busy = {};   // paths that carry agents (most lanes of a big district carry none)
+    // cars, trams, boats keep their gaps on their path: each path has its own clock and catches up to simT when a build
+    // looks at it (catchUp; #27 centre caps: per-frame work scales with the view, not with how many agents the district has)
+    function advance(p, kind, dt, t) {   // one step of dt ending at sim time t
+      const gL = GN[kind][0], ag = p.agents, n = ag.length;
+      for (let i = 0; i < n; i++) {
+        const a = ag[i];
+        let v = a.v0;
+        if (kind === "car") v *= 0.8 + 0.2 * Math.sin(t * 0.35 + a.ph) + 0.08 * Math.sin(t * 1.3 + 2 * a.ph);
+        let mv = v * dt;
+        if (n > 1) {
+          const b = ag[(i + 1) % n];
+          let gap = b.d - a.d;
+          if (gap < 0) gap += p.len;
+          mv = Math.min(mv, Math.max(0, gap - b.len * gL - V.gap_m));
+        }
+        a.d += mv;
+        if (a.d >= p.len) a.d -= p.len;
+      }
+    }
+    const CU = V.catchup || { step_s: 0.25, max_s: 2 };
+    function catchUp(p, kind) {
+      let d = simT - (p.t || 0);
+      if (d <= 1e-6) return;
+      p.t = simT;
+      if (d > CU.max_s) {   // long out of view: the whole queue moves on as one (keeps every gap), then normal steps
+        let v = 0; for (const a of p.agents) v += a.v0 * (kind === "car" ? 0.8 : 1);
+        const sh = v / p.agents.length * (d - CU.max_s);
+        for (const a of p.agents) a.d = ((a.d + sh) % p.len + p.len) % p.len;
+        d = CU.max_s;
+      }
+      const n = Math.ceil(d / CU.step_s), h = d / n;
+      for (let i = 1; i <= n; i++) advance(p, kind, h, simT - d + i * h);
+    }
     function step(dt) {
       simT += dt;
-      for (const kind of ["car", "tram", "boat"]) {
-        const gL = GN[kind][0];
-        for (const p of busy[kind] || (busy[kind] = paths[kind].filter(q => q.agents.length))) {
-          const ag = p.agents, n = ag.length;
-          for (let i = 0; i < n; i++) {
-            const a = ag[i];
-            let v = a.v0;
-            if (kind === "car") v *= 0.8 + 0.2 * Math.sin(simT * 0.35 + a.ph) + 0.08 * Math.sin(simT * 1.3 + 2 * a.ph);
-            let mv = v * dt;
-            if (n > 1) {
-              const b = ag[(i + 1) % n];
-              let gap = b.d - a.d;
-              if (gap < 0) gap += p.len;
-              mv = Math.min(mv, Math.max(0, gap - b.len * gL - V.gap_m));
-            }
-            a.d += mv;
-            if (a.d >= p.len) a.d -= p.len;
-          }
-        }
-      }
       // walkers, crowds, bikes move on their own (no gaps): only their clock ticks here; each agent catches up when a
       // build looks at it (lazy(), #27: per-build work scales with the view, not the district; #6 v2 hidden kinds the same)
       for (const kind of LAZY) clk[kind] += dt;
@@ -700,17 +712,29 @@ window.TinyLife = (() => {
         }
       }
       const vs = VS; vs.length = 0;
+      const near = [];
       const collect = kind => {   // paths whose box is off screen are skipped whole
         if (!(fr[kind] > 0)) return;
-        const f = fr[kind], m = kind === "boat" ? M : 40 * GN[kind][0];
-        const G = pathGrid(kind), st = ++G.stamp, lz = kind in clk;
+        const m = kind === "boat" ? M : 40 * GN[kind][0];
+        const G = pathGrid(kind), st = ++G.stamp, lz = kind in clk, gapK = kind === "car" || kind === "tram" || kind === "boat";
         const c0 = Math.max(0, Math.floor((ox - m) / PG)), c1 = Math.min(G.nx - 1, Math.floor((ex + m) / PG));
         const r0 = Math.max(0, Math.floor((oy - m) / PG)), r1 = Math.min(G.ny - 1, Math.floor((ey + m) / PG));
+        near.length = 0;
+        let n = 0;
         for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) for (const p of G.cells[r * G.nx + c]) {
           if (p.gst === st) continue;
           p.gst = st;
           const bx = p.box;
           if (bx[2] < ox - m || bx[0] > ex + m || bx[3] < oy - m || bx[1] > ey + m) continue;
+          near.push(p); n += p.agents.length;
+        }
+        // #27 centre: the district is as busy per area as test, but a view draws at most caps_view of a kind (zoomed
+        // out over a whole big district: thinned by the agents' fixed rank, so the same ones stay)
+        const cv = (V.caps_view || {})[kind], f = cv ? fr[kind] * Math.min(1, cv / Math.max(1, n)) : fr[kind];   // like a district of cv agents
+        for (const p of near) {
+          if (p.minRank === undefined) p.minRank = p.agents.reduce((q, a) => Math.min(q, a.rank), 1);
+          if (p.minRank >= f) continue;   // nothing of it drawn: not even stepped (catches up when it is)
+          if (gapK) catchUp(p, kind);
           for (const a of p.agents) {
             if (a.rank >= f) continue;
             if (lz) lazy(a, kind);
@@ -832,7 +856,7 @@ window.TinyLife = (() => {
       // phone the first time a big district's life comes into view)
       let t1 = performance.now();
       for (const kd of ["car", "tram", "boat", "bike", "walk", "crowd"]) for (const a of T[kd]) {
-        if (kd in clk) lazy(a, kd);
+        if (kd in clk) lazy(a, kd); else catchUp(a.p, kd);   // gap kinds: their paths catch up here, not in the first build
         headXY(a);
         if (performance.now() - t1 > slice) { await idle(); t1 = performance.now(); }
       }
@@ -880,7 +904,7 @@ window.TinyLife = (() => {
     function probe(x, y, r = 40) {   // debugging: agents whose head is within r map px of (x, y)
       const out = [];
       for (const kd of KINDS) for (const a of T[kd]) {
-        if (kd in clk) lazy(a, kd);
+        if (kd in clk) lazy(a, kd); else if (a.p && a.p.agents.includes(a)) catchUp(a.p, kd);
         headXY(a);
         if (Math.hypot(PX - x, PY - y) < r) out.push([kd, Math.round(PX), Math.round(PY), Math.round(a.p.xs[0]), Math.round(a.p.ys[0]), Math.round(a.p.len)]);
       }

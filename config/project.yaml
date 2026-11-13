@@ -1423,7 +1423,11 @@ life:
     # #15: must read at the DEFAULT view (whole pilot: desktop ~0.3, phone ~0.09 screen px per map px), so nothing is hidden there
     min_scale: {car: 0.05, tram: 0.05, walk: 0.35, crowd: 0.05, bike: 0.05, boat: 0.05, glint: 0.05, shimmer: 0.05}   # screen px per map px below which a kind is hidden
     full_scale: {car: 0.14, tram: 0.06, walk: 1.5, crowd: 0.12, bike: 0.12, boat: 0.06, glint: 0.5, shimmer: 0.06}  # ... and from which all are drawn (thinned out between)
-    caps: {car: 700, tram: 30, walk: 2000, crowd: 190, bike: 260, boat: 16, glint: 1200, shimmer: 40}
+    caps: {car: 700, tram: 30, walk: 2000, crowd: 190, bike: 260, boat: 16, glint: 1200, shimmer: 40}   # for caps_ref_squares squares
+    caps_view: {car: 700, tram: 30, walk: 2000, crowd: 190, bike: 260, boat: 16}   # #27: drawn per view at most (view + half a view around; thinned by rank)
+    caps_ref_squares: 7         # #27 centre: 09_life scales caps by the district's squares / this (test = 7), so a big district is as busy per area
+    caps_fixed: [glint, shimmer]   # ... except these (every build walks all of them; river sparkle needs no more)
+    catchup: {step_s: 0.25, max_s: 0.5}   # cars/trams/boats step only on paths a build looks at: catch up in steps of step_s; out of view longer than max_s -> the queue moves on as one
     spawn_vis: 0.15             # density x (spawn_vis + (1 - spawn_vis) x share of the path not hidden by buildings): life goes where it is seen
     # game scale: sprites grow when zoomed out. G = clamp((ref_scale / screen px per map px) ^ power, 1, max); G = 1 = true size.
     game: {ref_scale: 1.2, power: 0.8, max: 4}

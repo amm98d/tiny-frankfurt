@@ -595,6 +595,14 @@ def qa_png(cfg: dict[str, Any], data: dict[str, Any], mosaic_tif: Path, out_dir:
 
 
 # --- main --------------------------------------------------------------------------------------------------------
+def scaled_view(v: dict[str, Any], n_squares: int) -> dict[str, Any]:
+    """#27 centre: agent caps are per caps_ref_squares squares -> scaled to this district (same density per area);
+    caps_fixed kinds keep their number."""
+    f = n_squares / v["caps_ref_squares"]
+    caps = {k: c if k in v["caps_fixed"] else max(c, round(c * f)) for k, c in v["caps"].items()}
+    return {**v, "caps": caps}
+
+
 def main() -> int:
     ap = base_args(__doc__.splitlines()[0])
     ap.add_argument("--qa", action="store_true", help="also write out/qa/life_align.png (paths on the stitched map)")
@@ -647,7 +655,7 @@ def main() -> int:
         "walk_cfg": {k: lc["walk"][k] for k in ("per_km", "crowd")},
         "river_cfg": {k: lc["river"][k] for k in ("boats_per_km", "glints_per_km", "shimmer_per_km")},
         "bikes_cfg": {"classes": lc["bikes"]["classes"]},
-        "view": lc["view"],
+        "view": scaled_view(lc["view"], len(squares)),
         "roads": roads(b, osm), "trams": trams(b, osm), "walks": walk_paths, "walk_flags": walk_flags,
         "bikes": bikes(b, osm, proms),
         "boats": rv.get("boats", []), "glints": rv.get("glints", []), "water": rv.get("water", []),
