@@ -60,7 +60,8 @@ Order agreed with owner 2026-11-02 (claim-first plan): launch + tiny-world listi
   - Gotcha: `10_poi.py` now marks curated labels `"c": 1` -> poi.json must be rebuilt for the live site (done for test). No life-only spots (bridges with boats are already landmarks). QA: out/qa/dice/ (48/48 spots OK on 412 + 1440, layout 320-480 OK).
 - #12 `done` AI — Cute pixel cursor.
   - Note: owner picked "button style" for everyone (mouse only, touch unaffected): arrow with button shadow on page + map, fist while dragging the map (html.tf-drag on mouse down/up), red hand on clickables. `pipeline/qa_cursor.py` (config `cursor`) -> `web/cursors/<state>.png` (+@2x, image-set + plain url fallback) + `cursors.css`, linked in index.html head. QA: Firefox 159 + Edge, DPR 2, all 4 states, no JS errors; Safari untested.
-- #13 `todo` AI — Minimap (overview with current view box).
+- #13 `parked` AI — Minimap (overview with current view box).
+  - Parked 2026-11-13: owner liked b best (iso thumbnail instead of the progress chip), c not bad, not convinced. Mock b + c kept in `web/minimap_mock.js`, loads only with `?minimap=b|c` (nothing for normal visitors). Option a + the original mockup: commit 3bfd740 (`web/mock_mm_iv.js`).
 - #14 `done` AI — Lines on the map: toggleable U-Bahn/S-Bahn/tram lines in their colours (OSM route relations).
   - `pipeline/14_lines.py --district test` -> `out/tiles/test_ui/lines.json` (27 lines, 31 stations, 45 KB); viewer `web/lines.js`, "lines" toggle (off by default), config `lines:`. Pixel strokes, lines sharing a track sit side by side, tunnels dashed, parts behind buildings checkered, tap = card. Trams have no OSM colour (all red). Run 14_lines before 08_deploy. QA: `out/qa/lines/`.
 - #15 `done` H — Owner approves LoRA example pairs. (Parked 2026-11-03, unparked 2026-11-07: after #18, before #20.)
@@ -96,7 +97,8 @@ Order agreed with owner 2026-11-02 (claim-first plan): launch + tiny-world listi
 - #21 `done` AI — Seam check sheet for the whole area (was T53).
   - Note: `pipeline/qa_seams_all.py --district centre` (config `qa.seams_all`; env `TF_DATA_ROOT` = checkout with out/) -> `out/qa/seams_all/centre/`: `overview.png`, `contact_01..11.png`, `worst10.png`, `seams.csv`, `worst10.md` (links `?at=x,y,2`). Seams = owner boundaries of the 05b windows replayed in draw order (incl. ai_base test/lora_test/pilot) + square frame edges: 481 seams (196 ai, 145 base, 140 square). Score = colour step / hard edge vs control lines, divided by the same on Z4b (else bridges/roads on the line win).
   - Verdict (2026-11-13): nothing visible at default or one zoom step in. Zoomed in (1:1, 2x) a few small cuts: pond + trees in the north-west park (3480,1429 / 2156,1429), lawn patch (1836,1659), bridge smear (12082,3308), faint tone lines in the river (11058,3436). No redraw needed for launch. Owner 2026-11-13: fix these few windows together with #24 (one Modal run).
-- #22 `todo` AI — "In view" list: landmarks visible in the current view.
+- #22 `done` AI — "In view" list: landmarks visible in the current view.
+  - Option a for everyone: `web/inview.js` (box top left, phone = closed pill; row tap = label tap + Umami `inview` {poi}), config `ui.inview`. List checked on view change (throttled), DOM only when the set changes. Mock b/c dropped (commit 3bfd740).
 - #23 `todo` AI — History layer: year built / history notes per building or landmark (OSM start_date, Hessen Denkmal list, Wikipedia), e.g. Altstadt rebuilt 2018, war damage 1944.
 - #24 `todo` AI — Rest of Frankfurt.
   - Plan (2026-11-13): `docs/REST_OF_CITY.md` (14 batches = districts `north` … `airport`, config `fetch_batch`). Downloads: `pipeline/19_fetch_batch.py` (daily, download-only, stops at quota / disk / render backlog). Blocked on owner: disk (~190 GB), Modal cap (~$25), city mode for the viewer.
