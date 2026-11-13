@@ -59,7 +59,7 @@ window.TinySunset = (() => {
     let L = null, loading = null;
     const ensure = () => loading || (loading = Promise.all(names.map(async n => {
       const D = data.layers[n], im = await TinyLight.load(`${o.base}/${D.file}${o.q}`);
-      return [n, { ...D, lv: await TinyLight.pictures(map, im), alpha: 0 }];
+      return [n, { ...D, lv: await TinyLight.pictures(map, im, D.blocks), alpha: 0 }];
     })).then(e => { L = Object.fromEntries(e); setAlphas(); map.redraw(); }));
     const base = () => [S.cool, ...S.shadows, S.warm, S.water].filter(n => L[n]).map(n => L[n]);
     const spr = () => [...S.spr_cool, ...S.spr_warm].filter(n => L[n]).map(n => L[n]);

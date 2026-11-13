@@ -8,7 +8,8 @@ Starts 07_serve on qa_perf.port if nothing listens there (stopped at the end), o
 Per phase: rAF frame p50 / p95 / long frames (> qa_perf.long_ms), our JS per frame (TF.frame.stats jobs + map-canvas
 layers), slowest job. -> out/qa/perf/qa_perf.json + a table. Idempotent: just measures (no --force needed).
 #27 (DECISIONS T29) rule checks on every page: exactly ONE canvas, no CSS mask / filter / mix-blend-mode on map-sized or
-map-moving elements (config qa_perf.rules). Viewer = web/map.js (window.tinyMap); ?viewer=old pages are not measured.
+map-moving elements (config qa_perf.rules). Hotfix 2026-11-13: zoomed in (rules.zoom_s) the screen must not be black
+(rules.max_dark_share: lost tiles) and all WebGL textures together stay under rules.gpu_mb. Viewer = web/map.js (window.tinyMap); ?viewer=old pages are not measured.
 """
 from __future__ import annotations
 
@@ -47,6 +48,42 @@ if(!(m||f||b))continue;const r=e.getBoundingClientRect();if(r.width*r.height>A*_
 bad.push((e.id||e.tagName)+':'+(m?'mask ':'')+(f?'filter ':'')+(b?'blend':''))}
 return {canvases:document.querySelectorAll('canvas').length,bad}})()"""
 FRAMES = "window.__f=[];(function l(t){__f.push(t);requestAnimationFrame(l)})(0);"
+# hotfix 2026-11-13 (live tiles went black on a Mac: GPU out of memory): bytes of all WebGL textures the page holds
+TEXMEM = """(()=>{const P=WebGL2RenderingContext.prototype,tb=new WeakMap();let cur=null;window.__tex=0;
+const ob=P.bindTexture;P.bindTexture=function(t,x){cur=x;return ob.call(this,t,x)};
+const add=b=>{__tex+=b;if(cur)tb.set(cur,(tb.get(cur)||0)+b)};
+const dt=P.deleteTexture;P.deleteTexture=function(t){__tex-=tb.get(t)||0;tb.delete(t);return dt.call(this,t)};
+const t2=P.texImage2D;P.texImage2D=function(...a){if(a[1]===0)add(a.length>=9?a[3]*a[4]*4:a[5].width*a[5].height*4);return t2.apply(this,a)};
+const s3=P.texStorage3D;P.texStorage3D=function(t,l,f,w,h,d){add(w*h*d*4);return s3.apply(this,arguments)};
+const s2=P.texStorage2D;P.texStorage2D=function(t,l,f,w,h){add(w*h*4);return s2.apply(this,arguments)}})();"""
+# zoomed-in look: zoom to s at the screen centre, wait until the tiles are in (or 15 s), then the screenshot is checked
+ZOOM_TO = "tinyMap.zoomAt(__S__/tinyMap.s, tinyMap.vw/2, tinyMap.vh/2, true)"
+
+
+def dark_share(png: bytes) -> float:
+    """Share of near-black px (sum of RGB < 30): missing map tiles draw black on a lost / out-of-memory texture."""
+    import io
+    import numpy as np
+    from PIL import Image
+    a = np.asarray(Image.open(io.BytesIO(png)).convert("RGB").reduce(4), dtype=np.int32)
+    return round(float((a.sum(axis=2) < 30).mean()), 3)
+
+
+def map_check(ev: Any, wait: Any, shot: Any, R: dict[str, Any]) -> dict[str, Any]:
+    """Zoom in at the screen centre to each R['zoom_s'] (CSS px per map px); after the tiles are in: dark share of the
+    screen + MB of GPU textures. ev(js) -> value, wait(ms), shot() -> png bytes."""
+    out: dict[str, Any] = {"dark": []}
+    for zs in R["zoom_s"]:
+        ev(ZOOM_TO.replace("__S__", str(zs)))
+        for _ in range(60):
+            wait(250)
+            if ev("tinyMap.fullyLoaded"):
+                break
+        wait(500)
+        out["dark"].append(dark_share(shot()))
+    out["gpu_mb"] = round((ev("window.__tex||0") or 0) / 1048576)
+    out["bad"] = [k for k, v in (("dark", max(out["dark"]) > R["max_dark_share"]), ("gpu_mb", out["gpu_mb"] > R["gpu_mb"])) if v]
+    return out
 
 
 class Browser:
@@ -204,7 +241,7 @@ def other_engines(Q: dict[str, Any], url: str, long_ms: float) -> tuple[dict[str
                 pg, errs = ctx.new_page(), []
                 pg.on("pageerror", lambda x: errs.append(str(x)[:160]))
                 pg.on("console", lambda m: errs.append(m.text[:160]) if m.type == "error" else None)
-                pg.add_init_script(FRAMES)
+                pg.add_init_script(FRAMES + TEXMEM)
                 pg.goto(url + e.get("q", ""))
                 pg.wait_for_function(READY, timeout=60000)
                 pg.wait_for_timeout(int(Q["warm_s"] * 1000))
@@ -221,6 +258,9 @@ def other_engines(Q: dict[str, Any], url: str, long_ms: float) -> tuple[dict[str
                     over = [k for k, v in e["budget"].items() if r[k] > v]
                 else:
                     over = []
+                if not e.get("smoke_only_map"):
+                    r["map"] = map_check(pg.evaluate, pg.wait_for_timeout, pg.screenshot, Q["rules"])
+                    if r["map"]["bad"]: over.append("map")
                 if missing: over.append("buttons")
                 if rules["canvases"] != Q["rules"]["canvases"] or rules["bad"]: over.append("rules")
                 if errs: over.append("errors")
@@ -228,6 +268,8 @@ def other_engines(Q: dict[str, Any], url: str, long_ms: float) -> tuple[dict[str
                 out[name] = r
                 print(f"{name:8s} pinch   canvases {rules['canvases']} css {len(rules['bad'])} " + (f"p50 {r['p50_ms']:5.1f}  p95 {r['p95_ms']:5.1f}  long {r['long_frames']:3d}  fps {r['fps']:5.1f}  "
                       if "p50_ms" in r else "smoke only  ") + ("FAIL " + ",".join(over) if over else "ok"), flush=True)
+                if "map" in r:
+                    print(f"   map zoomed in: dark share {r['map']['dark']}, GPU textures {r['map']['gpu_mb']} MB")
                 if errs or missing:
                     print("  ", {"errors": errs, "missing_buttons": missing})
             finally:
@@ -273,7 +315,7 @@ def main() -> int:
             b = Browser(Q["browser"], c["w"], c["h"], c["dpr"], Q["cdp_port"])
             try:
                 b.call("Page.enable"); b.call("Runtime.enable")
-                b.call("Page.addScriptToEvaluateOnNewDocument", {"source": FRAMES})
+                b.call("Page.addScriptToEvaluateOnNewDocument", {"source": FRAMES + TEXMEM})
                 b.call("Page.navigate", {"url": url + c.get("q", "")})
                 t0 = time.time()
                 while time.time() - t0 < 60:
@@ -290,10 +332,18 @@ def main() -> int:
                 errs = [e["params"]["exceptionDetails"].get("exception", {}).get("description", "")[:200]
                         for e in b.events if e["method"] == "Runtime.exceptionThrown"]
                 rules = b.ev(RULES.replace("__SHARE__", str(Q["rules"]["big_share"])))
-                out[name] = {"case": c, **res, "errors": errs, "rules": rules}
+                if c.get("cpu", 1) != 1:
+                    b.call("Emulation.setCPUThrottlingRate", {"rate": 1})
+                mc = map_check(b.ev, lambda ms: b.pump(ms / 1000),
+                               lambda: base64.b64decode(b.call("Page.captureScreenshot", {"format": "png"})["result"]["data"]), Q["rules"])
+                out[name] = {"case": c, **res, "errors": errs, "rules": rules, "map": mc}
                 if rules["canvases"] != Q["rules"]["canvases"] or rules["bad"]:
                     fails.append(f"{name}/rules")
                     print(f"  rules: {rules['canvases']} canvases (want {Q['rules']['canvases']}), CSS effects on map layers: {rules['bad']}")
+                print(f"  map zoomed in: dark share {mc['dark']} (max {Q['rules']['max_dark_share']}), GPU textures {mc['gpu_mb']} MB "
+                      f"(max {Q['rules']['gpu_mb']}) {'FAIL ' + ','.join(mc['bad']) if mc['bad'] else 'ok'}")
+                if mc["bad"]:
+                    fails.append(f"{name}/map")
                 cb = {**bud, **c.get("budget", {})}
                 for ph, r in res.items():
                     over = [k for k in ("p95_ms", "long_frames", "js_ms_per_frame", "job_max_ms") if k in cb and r[k] > cb[k]]

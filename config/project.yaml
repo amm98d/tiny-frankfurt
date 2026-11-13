@@ -400,6 +400,7 @@ tiles:
 viewer:
   host: "127.0.0.1"
   ports: {AIC3: 8012}   # owner 2026-11-02: only the final style AIC3 stays; all others hidden (files kept)
+  listen_backlog: 128           # 07_serve: queued connections (Python's default 5 refused a first view's burst of tile requests)
   styles:                        # label shown in the corner; tap it to switch style in place
     B0: "Before: photo ground"   # frozen pre-T36 PNGs (out/styled/B0)
     B1: "Before: no roof detail (T36)"   # frozen pre-T37 PNGs (out/styled/B1)
@@ -1790,6 +1791,7 @@ ui:
     life_redraw_px: 0.33
     life_fps_min: 15            # ... but at least this often (walk/pedal cycles, glints, shimmer)
     life_zoom_fps: 20           # #27: while the zoom moves, life is rebuilt at most this often (the GPU scales the sprites in between)
+    life_frame_busy_ms: 6       # hotfix 2026-11-13: map frame already this busy (e.g. canvas resized) -> life builds next frame (once)
     life_atlas_px: 1024         # all sprites in one atlas canvas of this size (one texture -> batched draws on the GPU)
     life_atlas_pages: 4         # up to this many atlas pages (other zoom steps) before it is cleared and refilled
     life_margin_phone_px: 160   # phones: life canvas reaches this far (CSS px) past each screen edge, so a pan only moves it
@@ -2143,6 +2145,7 @@ lines:
 # drawn by web/light.js only with ?towers=a|b|c and/or ?golden=gentle|strong (default page unchanged). Oklab deltas (L 0..1).
 light:
   style: AIC3                   # overlays repaint this style's pixels (other styles: not drawn)
+  block_px: 512                 # hotfix 2026-11-13: light.json lists the blocks of this size with visible px; only those become GPU textures
   tower_min_m: 100              # LoD2 part top above this = tower
   open_px: 2                    # morphological opening of the tower mask (drops stray px from blended building ids)
   part_min_px: 300              # smaller tower parts are skipped
@@ -2552,6 +2555,9 @@ qa_perf:
   rules:                        # #27 (DECISIONS T29), checked on every page: must hold before a deploy
     canvases: 1                 # exactly one canvas (the map's WebGL2 canvas)
     big_share: 0.25             # no CSS mask / filter / mix-blend-mode on elements bigger than this share of the screen (or on map layers)
+    zoom_s: [0.5, 1.5]          # hotfix 2026-11-13: zoom in to these CSS px per map px (screen centre), wait for the tiles, then:
+    max_dark_share: 0.1         # ... at most this share of near-black screen px (missing tiles draw black: live bug on Firefox / Mac)
+    gpu_mb: 400                 # ... all WebGL textures together (tile cache 192 + overlays); centre had 681 MB when Firefox on a Mac ran out
   budget:                       # per phase: p95 frame ms, long frames (count), our JS per frame (ms, mean of TF.frame jobs), slowest single job (ms); a case may override (budget: {...})
     p95_ms: 20                  # headless frames are ~18.2 ms (55 Hz): p95 above this = frames are being dropped
     long_frames: 3

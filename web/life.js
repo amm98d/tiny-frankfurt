@@ -740,7 +740,7 @@ window.TinyLife = (() => {
     const steadyPaint = opts.paintEveryFrame ?? true;
     const fpsCap = opts.fps || 0, fadeMs = opts.fadeMs ?? 300;
     const MINS = Math.min(...Object.values(V.min_scale));
-    let on = false, alpha = 0, fadeFrom = 0, fadeAt = 0, last = 0, kPrev = 0, kAt = 0;
+    let on = false, alpha = 0, fadeFrom = 0, fadeAt = 0, last = 0, kPrev = 0, kAt = 0, deferred = false;
     function update(now) {
       if (!on && alpha <= 0) return false;
       if (fadeAt) {   // #18 g: fade in / out
@@ -773,6 +773,9 @@ window.TinyLife = (() => {
         if (steadyPaint) { map.redraw(); return true; }
         return fadeAt ? true : last + gap - 4;
       }
+      // the frame already did heavy work (e.g. the canvas was resized by adaptive quality): build next frame, once
+      if (!deferred && map.frameMs && map.frameMs() > (opts.frameBusyMs || 6)) { deferred = true; map.redraw(); return true; }
+      deferred = false;
       const dt = Math.min(0.25, last ? (now - last) / 1000 : 0);
       last = now;
       step(dt); build();

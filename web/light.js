@@ -25,9 +25,13 @@ window.TinyLight = (() => {
     return out;
   }
   // a layer's mips as GL pictures (big ones cut into pieces by the map)
-  async function pictures(map, im) {
+  // blocks (light.json, 15_light): only image blocks with visible px become textures, in every mip
+  async function pictures(map, im, blocks) {
     const lv = mips(im), out = [];
-    for (const m of lv) { out.push(await map.R.picture(m)); if (m !== im && m.close) m.close(); }
+    for (let i = 0; i < lv.length; i++) {
+      const m = lv[i];
+      out.push(await map.R.picture(m, undefined, blocks ? { ...blocks, m: i } : null)); if (m !== im && m.close) m.close();
+    }
     return out;
   }
 
@@ -56,7 +60,7 @@ window.TinyLight = (() => {
     names.push(...spr.filter(n => data.layers[n]));
     const loadAll = () => Promise.all(names.map(async n => {
       const L = data.layers[n], im = await load(`${o.base}/${L.file}${o.q}`);
-      return { ...L, lv: await pictures(map, im) };
+      return { ...L, lv: await pictures(map, im, L.blocks) };
     }));
     let layers = await loadAll();
     map.onRestore(() => { layers.forEach(L => { L.lv = null; }); loadAll().then(ls => { layers.splice(0, layers.length, ...ls); map.redraw(); }); });

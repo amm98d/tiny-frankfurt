@@ -283,7 +283,10 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     // ---- tiles ---------------------------------------------------------------------------------------------------
     const cache = new Map(), loading = new Set(), failed = new Map(), decoded = [];
     let bytes = 0, pin = null, pinBase = null, blendMs = 0, holes = false, complete = false, lastLevel = -1;
-    const isPhone = !!o.phone, budget = ((isPhone ? RC.tile_cache_mb_phone : RC.tile_cache_mb) || 192) * 1048576;
+    const isPhone = !!o.phone;
+    let budget = ((isPhone ? RC.tile_cache_mb_phone : RC.tile_cache_mb) || 192) * 1048576, drawNo = 0;   // drawNo: drawTiles calls
+    const unchecked = [];   // tiles made since the last GPU out-of-memory check (oomAt)
+    let oomAt = 0, ooms = 0;
     const levelFor = sDev => pin ?? Math.max(0, Math.min(MAXL, Math.floor(MAXL + Math.log2(sDev / MPR) + 1e-9)));
     function range(l, margin = 0) {   // visible tile range of level l (current view)
       const f = 2 ** (MAXL - l), lw = Math.ceil(W / f), lh = Math.ceil(H / f), m = margin / s;
@@ -317,21 +320,35 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     function upload(now) {   // a few decoded tiles per frame -> textures
       let n = RC.uploads_per_frame || 4;
       const t0 = performance.now(), ms = RC.upload_ms || 2;   // and at most upload_ms (slow phones), but >= 1 per frame
+      const made = [];
       while (decoded.length && n-- > 0 && (n === (RC.uploads_per_frame || 4) - 1 || performance.now() - t0 < ms)) {
         const d = decoded.shift();
         if (lost) { if (d.bm.close) d.bm.close(); continue; }
         const t = texture(d.bm, gl.NEAREST);
-        const e = { t, w: d.bm.width, h: d.bm.height, l: d.l, x: d.x, y: d.y, born: blendMs ? 0 : -1, used: frameNo };
+        const e = { t, w: d.bm.width, h: d.bm.height, l: d.l, x: d.x, y: d.y, born: blendMs ? 0 : -1, used: drawNo };
         if (d.bm.close) d.bm.close();
         const old = cache.get(d.key); if (old) { gl.deleteTexture(old.t); bytes -= old.w * old.h * 4; }
-        cache.set(d.key, e); bytes += e.w * e.h * 4; dirty = true;
+        cache.set(d.key, e); bytes += e.w * e.h * 4; dirty = true; made.push(d.key);
         emit("tile", d.l);
       }
+      // hotfix 2026-11-13: GPU out of memory (Firefox on a Mac) -> a failed texture samples black. Checked at rest only
+      // (getError waits for the GPU: a stall per frame in Firefox): the tiles made since the last check are dropped
+      // (fetched again; coarser levels draw meanwhile) and the cache budget shrinks to what fits
+      unchecked.push(...made);
+      const rest = !anim && now - lastMove > 500, check = unchecked.length && rest && now - oomAt > 2000 && ooms < 3;   // every 2 s, 3 times max (never a drop loop)
+      if (check) oomAt = now;
+      if (check && gl.getError() === gl.OUT_OF_MEMORY) {
+        for (const k of unchecked) { const e = cache.get(k); if (e) { gl.deleteTexture(e.t); bytes -= e.w * e.h * 4; cache.delete(k); } }
+        budget = Math.max(16 * 1048576, Math.min(budget, bytes) * 0.75); ooms++;
+        console.warn("map: GPU out of memory, tile cache now", Math.round(budget / 1048576), "MB");
+        schedule();
+      }
+      if (check) unchecked.length = 0;
       if (decoded.length) request();
-      // evict least recently used (never what was drawn in the last frame, never the pinned base level)
+      // evict least recently used (never what the last two tile draws used, never the pinned base level)
       if (bytes > budget) for (const [k, e] of cache) {
         if (bytes <= budget) break;
-        if (e.used >= frameNo - 1 || e.l === pinBase) continue;
+        if (e.used >= drawNo - 1 || e.l === pinBase) continue;
         gl.deleteTexture(e.t); bytes -= e.w * e.h * 4; cache.delete(k);
       }
     }
@@ -364,6 +381,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     const qUpload = () => { gl.bindBuffer(gl.ARRAY_BUFFER, VB); gl.bufferData(gl.ARRAY_BUFFER, qf.subarray(0, qn * 24), gl.STREAM_DRAW); };
     function drawTiles(R, now) {
       const l = levelFor(s * bs);
+      drawNo++;
       if (l !== lastLevel) { lastLevel = l; complete = false; }
       const r = range(l), draws = [];   // [entry, alpha]
       let hole = false;
@@ -390,7 +408,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       for (const [e] of all) {
         const f = 2 ** (MAXL - e.l), px = (e.x * TS - (e.x ? OV : 0)) * f, py = (e.y * TS - (e.y ? OV : 0)) * f;
         e.q = qPush(px, py, Math.min(W, px + e.w * f), Math.min(H, py + e.h * f));
-        e.used = frameNo; cache.delete(`${e.l}/${e.x}_${e.y}`); cache.set(`${e.l}/${e.x}_${e.y}`, e);   // LRU order
+        e.used = drawNo; cache.delete(`${e.l}/${e.x}_${e.y}`); cache.set(`${e.l}/${e.x}_${e.y}`, e);   // LRU order
       }
       if (!qn) return;
       qUpload();
@@ -410,8 +428,24 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       return t;
     }
     // a picture of any size as GL textures: cut into pieces of <= maxTex px. Returns { w, h, pieces: [{t, x, y, w, h}] }.
-    async function picture(src, filter = gl.NEAREST) {
+    // occ (optional) = {size, on: [[bx, by]], m}: only blocks of size x size px (of the full-size image, this is its mip m)
+    // that have visible px become textures (hotfix 2026-11-13: a mostly transparent city-wide overlay cost 260 MB of GPU
+    // memory and pushed Firefox on a Mac out of memory -> later map tiles drew black)
+    async function picture(src, filter = gl.NEAREST, occ = null) {
       const w = src.width, h = src.height, pieces = [];
+      if (occ) {
+        const f = 2 ** (occ.m || 0), b = occ.size, on = new Set(occ.on.map(([x, y]) => Math.floor(x / f) + "_" + Math.floor(y / f)));
+        for (const key of on) {
+          const [bx, by] = key.split("_").map(Number), x = bx * b, y = by * b, pw = Math.min(b, w - x), ph = Math.min(b, h - y);
+          if (pw <= 0 || ph <= 0) continue;
+          // cut with the 2D scratch canvas (TF.bake, like the light mips): Firefox's createImageBitmap crop of a big
+          // image gave striped garbage
+          const bm = window.TF && TF.bake ? TF.bake(pw, ph, g => g.drawImage(src, x, y, pw, ph, 0, 0, pw, ph))
+            : await createImageBitmap(src, x, y, pw, ph, { premultiplyAlpha: "none" });
+          pieces.push({ t: texture(bm, filter), x, y, w: pw, h: ph }); if (bm.close) bm.close();
+        }
+        return { w, h, pieces, free() { for (const p of pieces) gl.deleteTexture(p.t); pieces.length = 0; } };
+      }
       if (w <= maxTex && h <= maxTex) pieces.push({ t: texture(src, filter), x: 0, y: 0, w, h });
       else for (let y = 0; y < h; y += maxTex) for (let x = 0; x < w; x += maxTex) {
         const pw = Math.min(maxTex, w - x), ph = Math.min(maxTex, h - y);
@@ -570,7 +604,9 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     const pre = new Set();
     function request() { if (!req) { req = true; FR.request(frame, "map"); } }
     const stats = { level: 0, tiles: 0, mb: 0, draws: 0, quality: 0, bs: 1 };
+    let frameT0 = 0;   // performance.now() at the start of this map frame (layers: map.frameMs())
     function frame(now) {
+      frameT0 = performance.now();
       req = false;
       if (lost) return;
       frameNo++;
@@ -749,6 +785,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       // fn(now) runs once at the start of the next map frame, before the view is drawn (camera flights: same frame)
       next(fn) { pre.add(fn); request(); }, cancelNext(fn) { pre.delete(fn); },
       level: () => levelFor(s * bs), MAXL,
+      frameMs: () => performance.now() - frameT0,   // ms this map frame has used so far (a heavy layer step can wait a frame)
     };
     return api;
   }

@@ -35,6 +35,18 @@ Image.MAX_IMAGE_PIXELS = None
 
 
 # --- render passes -> mosaic px ---------------------------------------------------------------------------------
+def occupied_blocks(f: Path, b: int) -> dict[str, Any]:
+    """Blocks (b x b image px) with any visible px -> {"size": b, "on": [[bx, by], ...]}: the viewer uploads only these
+    as textures (a city-wide tower overlay is mostly transparent: 260 MB of GPU memory for the full box on centre)."""
+    a = np.asarray(Image.open(f).convert("RGBA"))[..., 3] > 0
+    h, w = a.shape
+    ny, nx = -(-h // b), -(-w // b)
+    p = np.zeros((ny * b, nx * b), bool)
+    p[:h, :w] = a
+    on = p.reshape(ny, b, nx, b).any(axis=(1, 3))
+    return {"size": b, "on": [[int(x), int(y)] for y, x in zip(*np.nonzero(on))]}
+
+
 def stitch(cfg: dict[str, Any], squares: list[str], origin: list[int], size: list[int], cache: Path) -> dict[str, np.ndarray]:
     """Per mosaic px (wall + roof px only, window centre wins like 09_life.height_map): building index g (-1 none),
     mat, world z (m), sun share s (0 shade .. 1 full sun), normal xyz, facade coordinate u (m along the wall)."""
@@ -815,6 +827,8 @@ def main() -> int:
             "spr_warm": [k for k in data["layers"] if k.startswith(f"spr_warm_{b}_")]}
     data["lights"] = [l[:2] for l in lights]
     data["towers"] = [{k: t[k] for k in ("name", "z", "top")} for t in towers if not t["name"].startswith("part")]
+    for L in data["layers"].values():   # hotfix 2026-11-13: GPU memory scales with what is drawn, not with the box
+        L["blocks"] = occupied_blocks(out_dir / L["file"], lc["block_px"])
     out_json.write_text(json.dumps(data, separators=(",", ":"), ensure_ascii=False), "utf-8")
     tot = sum(p.stat().st_size for p in out_dir.iterdir())
     print(f"  wrote {out_dir} ({tot / 1024:.0f} KB), {len(data['lights'])} aviation lights")

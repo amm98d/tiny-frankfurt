@@ -102,6 +102,7 @@ def main() -> int:
         h = partial(Handler, web=path(cfg, "web"), tiles=tiles, style=s, district=args.district, allowed=[s, *extra],
                     cache=(cfg["deploy"]["cache_versioned"], cfg["deploy"]["cache_dev_other"]))
         port = args.port if args.port and s == styles[0] else v["ports"][s]
+        ThreadingHTTPServer.request_queue_size = v.get("listen_backlog", 128)   # default 5: a first view's burst of tile requests got refused (QA flake)
         srv = ThreadingHTTPServer((v["host"], port), h)
         servers.append(srv)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
