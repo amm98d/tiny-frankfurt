@@ -9,7 +9,7 @@ always loaded with ?v=<content hash> (pages.py, config.json "v") -> cached forev
 deploy.tiles_host: pages = everything on Cloudflare Pages; r2 = pyramids go to the R2 bucket
 (Pages free limit: 20,000 files), site/ keeps the rest. --dry-run builds + prints, uploads nothing.
 Login is the owner's job (docs/DEPLOY.md): this script never logs in, it only checks.
-#24 city mode (deploy.city or --city, DECISIONS T33): one sparse pyramid for every district merged so far (20_city.py,
+#24 city mode (deploy.city or --city, DECISIONS T34): one sparse pyramid for every district merged so far (20_city.py,
 tiles/<city>_<style>/, 512 px, URLs ?v=<gen> -> cached forever), per-district data dirs (deploy.city_data kinds), the
 anchor's ui (background, og) + tiles/<city>_ui (merged labels, lines, progress). --district = the anchor.
 """
@@ -201,13 +201,13 @@ def write_site(site: Path, plan: list[tuple[Path, str]], pages: dict[str, str], 
 
 
 def build_city(cfg: dict[str, Any], anchor: str, host: str, force: bool, name: str) -> dict[str, Any]:
-    """#24 city mode: one sparse city pyramid (Pages only: ~7.4k tile files for all 584 squares, DECISIONS T33)."""
+    """#24 city mode: one sparse city pyramid (Pages only: ~7.4k tile files for all 584 squares, DECISIONS T34)."""
     dep = cfg["deploy"]
     web, site = path(cfg, "web"), ROOT / dep["site"]
     skip = set(dep["skip_files"])
     style = dep["styles"][0]
     if host != "pages":
-        raise SystemExit("city mode serves its tiles from Pages (DECISIONS T33): tiles_host must be pages")
+        raise SystemExit("city mode serves its tiles from Pages (DECISIONS T34): tiles_host must be pages")
     city, pyr_dir, data_dirs, n_sq = city_config(cfg, name, style)
     if anchor != cfg["city"]["anchor"]:
         raise SystemExit(f"city mode: --district must be the anchor ({cfg['city']['anchor']})")
@@ -254,10 +254,10 @@ def report(cfg: dict[str, Any], district: str, host: str, b: dict[str, Any]) -> 
     tile_files = sum(len(fs) for _, fs, _ in b["pyramids"].values())
     per_sq = tile_files / (b.get("squares") or len(district_squares(cfg, district)))
     room = dep["pages_max_files"] - (len(site_files) - (0 if host == "r2" else tile_files))   # minus app + data files
-    if b.get("squares"):   # #24 city: measured here; the whole-city projection is in DECISIONS T33
+    if b.get("squares"):   # #24 city: measured here; the whole-city projection is in DECISIONS T34
         print(f"limit check (city): {tile_files} tile files for {b['squares']} squares ({per_sq:.1f}/square), "
               f"{len(site_files) - tile_files} other files; limit {dep['pages_max_files']} "
-              f"(all 584 squares: ~{dep['city_projection_files']} files, DECISIONS T33)")
+              f"(all 584 squares: ~{dep['city_projection_files']} files, DECISIONS T34)")
     else:
         print(f"limit check: {per_sq:.0f} tile files per square (all public styles) -> Pages holds ~{room / per_sq:.0f} "
               f"squares (limit {dep['pages_max_files']} files); Frankfurt ~500 squares -> use tiles_host: r2 for the city")

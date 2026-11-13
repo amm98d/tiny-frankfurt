@@ -1,4 +1,4 @@
-"""City mode (#24, DECISIONS T33): merge district mosaics into ONE tile pyramid for the whole city, per district.
+"""City mode (#24, DECISIONS T34): merge district mosaics into ONE tile pyramid for the whole city, per district.
 
 Reads out/mosaic/<d>_<style>.tif + .json (origin_px = place in the global image, cover_px = real px for union-cropped
 batches, else the whole rectangle). Frame = bbox of every city square (common.city_frame: fixed, so adding a district

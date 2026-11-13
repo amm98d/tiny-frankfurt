@@ -188,7 +188,7 @@ window.TF = (() => {
     const url = (cfg.dzi || {})[style] || `tiles/${cfg.district}_${style}/${cfg.district}_${style}.dzi`;
     let D = (cfg.dzi_info || {})[style];
     const IN = cfg.ui_intro, LD = cfg.ui_loader;
-    // #24 city mode (DECISIONS T33): one sparse pyramid for the whole city (frame cfg.city.pyr; its px (0, 0) = map px
+    // #24 city mode (DECISIONS T34): one sparse pyramid for the whole city (frame cfg.city.pyr; its px (0, 0) = map px
     // (ox, oy)); the map = content box cfg.city.box (all districts there so far). A tile exists where a district's cover
     // meets it; its URL carries ?v=<newest gen of those districts> (unchanged tiles keep their URL, cached forever).
     const CY = T.city = cfg.city && style === cfg.city.style ? cfg.city : null;

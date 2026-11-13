@@ -269,7 +269,7 @@ def lora_styles(cfg: dict[str, Any]) -> dict[str, str]:
     return cfg["lora_train"]["redraw"]["styles"]
 
 
-# ---------- #24 city mode (DECISIONS T33) ----------
+# ---------- #24 city mode (DECISIONS T34) ----------
 Rect = tuple[int, int, int, int]  # x0, y0, x1, y1 (global image px, exclusive end)
 
 

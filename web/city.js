@@ -1,4 +1,4 @@
-// #24 city mode (DECISIONS T33): the overlays of each district (street life, towers / light) are loaded by what is on
+// #24 city mode (DECISIONS T34): the overlays of each district (street life, towers / light) are loaded by what is on
 // screen. config.json city.districts = [{name, box (map px), offset (its px -> map px), size, data: {life, light,
 // towers}}]. A district's data load when its box comes within view.load_margin screens of the view and are freed
 // (GPU memory) after view.unload_after_s out of that range; street life for at most view.max_life districts at once

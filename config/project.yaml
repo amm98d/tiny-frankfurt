@@ -693,7 +693,7 @@ districts:
     modal_serve_timeout_s: 5700   # 05b --modal hard stop (~80 s/square x 1.5; L40S ~$2.46/h -> <= $3.89)
 
 
-# #24 city mode (DECISIONS T33): many districts = ONE map. Global image px (common.render_frame) -> one tile pyramid
+# #24 city mode (DECISIONS T34): many districts = ONE map. Global image px (common.render_frame) -> one tile pyramid
 # for the whole city (pipeline/20_city.py, incremental per district), viewer map px = global px - anchor origin
 # (anchor = centre: centre-only looks + links exactly as before). Districts' overlay data stay per district, loaded by view.
 city:
@@ -704,7 +704,7 @@ city:
   name: city                    # tiles at out/tiles/<name>_<style>/, cache at out/city/<style>/
   frame_districts: all          # pyramid frame = bbox of every square of these districts (fixed, so adding one never moves tiles)
   align_px: 4096                # frame origin = anchor origin - k * align_px: each level's 2x2 groups match the anchor's own pyramid
-  tile_size: 512                # T33: 512 px (Pages 20k files; ~7.4k tile files for 584 squares vs ~28.7k at 256)
+  tile_size: 512                # T34: 512 px (Pages 20k files; ~7.4k tile files for 584 squares vs ~28.7k at 256)
   feather_px: 512               # overlap of two districts: each fades in over this many px from its own cover edge
   workers: 6                    # threads for tile building (pyvips + numpy release the GIL)
   dedupe_px: 200                # merged labels / stations: same name within this many map px = one (districts overlap)
@@ -1753,9 +1753,9 @@ deploy:
   site_url: "https://tinyfrankfurt.de"   # #6 public address: absolute og:image / canonical URLs (no trailing slash)
   styles: [AIC3roads5]          # public styles, first = default; others stay local only (AIC3roads5 = AIC3 + roads v5, owner 2026-11-12)
   tiles_host: "pages"           # pages = tiles inside site/ | r2 = style pyramids in the R2 bucket (big areas)
-  city: true                    # #24 city mode (DECISIONS T33): the site = every district merged by 20_city.py (--no-city = old layout)
+  city: true                    # #24 city mode (DECISIONS T34): the site = every district merged by 20_city.py (--no-city = old layout)
   city_data: [life, light, towers]   # per-district data dirs a city site ships (loaded by view, web/city.js)
-  city_projection_files: 9700   # T33 projection for all 584 squares (tiles ~7.4k + data ~2.3k), printed by the limit check
+  city_projection_files: 9700   # T34 projection for all 584 squares (tiles ~7.4k + data ~2.3k), printed by the limit check
   pages_project: "tinyfrankfurt"   # <project>.pages.dev; custom domain tinyfrankfurt.de set in the dashboard
   pages_branch: "main"          # production branch
   pages_max_files: 20000        # Cloudflare Pages free: files per deployment
@@ -2480,6 +2480,7 @@ light:
   open_px: 2                    # morphological opening of the tower mask (drops stray px from blended building ids)
   part_min_px: 300              # smaller tower parts are skipped
   tower_min_px: 2000            # smaller towers are skipped
+  google_agree: {tol_m: 8, min_share: 0.5}   # #27 hotfix: a tower part is kept only if the Google depth (what the style shows) is at most tol_m below LoD2 on >= min_share of its px (centre: real towers 0.59-1.0, a bogus 113 m part over a church 0.35)
   name_max_px: 170              # part top this close to a landmark label (poi.json) = that tower; or label inside the part's x range ...
   name_above_px: 260            # ... and at most this far above its top
   lit_s: 0.45                   # sun share (render light pass, 0 shade .. 1 full sun) above this = sunlit face
@@ -2895,3 +2896,18 @@ qa_perf:
     long_frames: 3
     js_ms_per_frame: 3
     job_max_ms: 30
+qa_towers:                      # #27 hotfix 2026-11-13 (pipeline/qa_towers.py): tower overlays at deep zoom on screen == the files (tiles + overlay PNGs)
+  port: 8031                    # 07_serve --port for the check (started + stopped if nothing listens)
+  query: "off=life,lines,labels"   # nothing else moving on the map
+  look: mix3                    # default tower look (web/index.html ?towers default): light layer towers_<look> + its sprites
+  engines:                      # Playwright; headed = real GPU (a window opens briefly)
+    firefox: {w: 2000, h: 1100, dpr: 2}
+    msedge:  {w: 2000, h: 1100, dpr: 2, channel: msedge}
+  max_towers: 12                # sprite towers first, then light.json towers
+  crop: [600, 800]              # CSS px around the screen centre (= map px: the check zooms to 1 CSS px per map px)
+  warm_s: 10                    # after the page is ready (overlays in)
+  load_s: 15                    # max wait for the tiles per tower
+  settle_s: 1.5
+  diff_rgb: 60                  # a px differs if its RGB differs by more than this (sum of 3 channels)
+  max_share: 0.05               # fail above this share of differing px among the overlay px (a missing / half-transparent tower is >> this)
+  min_px: 2000                  # fewer overlay px in the crop = the tower is not on screen (fail)

@@ -21,6 +21,7 @@ from __future__ import annotations
 import hashlib
 import importlib
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -83,7 +84,19 @@ class Fetcher:
                 raise QuotaStop(f"{kind} request limit reached (run {self.run[kind]}, today {day[kind]})")
             self.run[kind] += 1
             day[kind] += 1
-            self.count_file.write_text(json.dumps(self.counts, indent=1), "utf-8")
+            self._save_counts()
+
+    def _save_counts(self) -> None:
+        """Atomic write with retries: on Windows another process (indexer, antivirus, a reader) can briefly hold the
+        file and a plain write fails with Errno 22. Counts stay correct in memory; a failed save is retried next time."""
+        tmp = self.count_file.with_suffix(".json.tmp")
+        for attempt in range(5):
+            try:
+                tmp.write_text(json.dumps(self.counts, indent=1), "utf-8")
+                os.replace(tmp, self.count_file)
+                return
+            except OSError:
+                time.sleep(0.2 * (attempt + 1))
 
     def _get(self, url: str, kind: str) -> bytes:
         self._count(kind)
