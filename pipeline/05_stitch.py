@@ -3,7 +3,8 @@
 Reads out/styled/<style>/<id>.png (03_render.py --style <style>) + out/render/<id>.json (frame.px_window
 = place in the global image). Each square gets a weight ramping 0 -> 1 over config stitch.feather_px from
 its window edges; mosaic = sum(w * img) / sum(w). Cropped to the largest rectangle fully covered by
-windows (cuts the stair-step edges). Writes out/mosaic/<district>_<style>.tif (+ .json: crop origin
+windows (cuts the stair-step edges); #24 city batches (config city.union_crop) keep the bbox of all windows instead
+(no gaps between batches), px outside every window black, cover_px = the windows as rects. Writes out/mosaic/<district>_<style>.tif (+ .json: crop origin
 in the global image, squares, overlap diffs).
 """
 from __future__ import annotations
@@ -16,7 +17,7 @@ from typing import Any
 
 import pyvips
 
-from common import base_args, load_config, path, resolve_squares
+from common import base_args, load_config, merge_rects, path, resolve_squares
 
 Rect = tuple[int, int, int, int]  # x0, y0, x1, y1 (global px, exclusive end)
 
@@ -89,7 +90,12 @@ def main() -> int:
     for s in squares:
         x0, y0, w, h = json.loads(jsons[s].read_text("utf-8"))["frame"]["px_window"]
         win[s] = (x0, y0, x0 + w, y0 + h)
-    cx0, cy0, cx1, cy1 = covered_rect(list(win.values()))
+    union = bool(args.district) and args.district in cfg.get("city", {}).get("union_crop", [])
+    if union:   # #24: bbox of all windows; wsum = 0 outside them -> black (cover_px says where real px are)
+        cx0, cy0 = min(w[0] for w in win.values()), min(w[1] for w in win.values())
+        cx1, cy1 = max(w[2] for w in win.values()), max(w[3] for w in win.values())
+    else:
+        cx0, cy0, cx1, cy1 = covered_rect(list(win.values()))
     cw, ch = cx1 - cx0, cy1 - cy0
 
     acc: pyvips.Image | None = None
@@ -110,6 +116,8 @@ def main() -> int:
         acc = part if acc is None else acc + part
         wsum = wpart if wsum is None else wsum + wpart
     assert acc is not None and wsum is not None
+    if union:
+        wsum = (wsum > 0).ifthenelse(wsum, 1.0)   # no window: 0 / 1 = black
     mosaic = (acc / wsum + 0.5).cast("uchar").copy(interpretation="srgb")
 
     # overlap diff per neighbour pair (seam sanity check, T53 does the full score)
@@ -129,6 +137,8 @@ def main() -> int:
     tmp.replace(tif)
     meta: dict[str, Any] = {"style": style, "squares": squares, "origin_px": [cx0, cy0], "size_px": [cw, ch],
                             "feather_px": feather, "overlap_mean_diff": diffs}
+    if union:
+        meta["cover_px"] = [[a - cx0, b - cy0, c - cx0, d - cy0] for a, b, c, d in merge_rects(list(win.values()))]
     meta_path.write_text(json.dumps(meta, indent=1), "utf-8")
     print(f"{tif.name}: {cw}x{ch} px, overlap mean diff /255: {diffs}")
     return 0

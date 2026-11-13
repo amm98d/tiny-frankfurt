@@ -692,6 +692,30 @@ districts:
     measure_seams: false
     modal_serve_timeout_s: 5700   # 05b --modal hard stop (~80 s/square x 1.5; L40S ~$2.46/h -> <= $3.89)
 
+
+# #24 city mode (DECISIONS T33): many districts = ONE map. Global image px (common.render_frame) -> one tile pyramid
+# for the whole city (pipeline/20_city.py, incremental per district), viewer map px = global px - anchor origin
+# (anchor = centre: centre-only looks + links exactly as before). Districts' overlay data stay per district, loaded by view.
+city:
+  anchor: centre                # its mosaic origin = map px (0, 0); its _ui (background, progress) is the city's
+  districts: [centre, north, west, east, south, northwest, north2, northeast, west2, southwest, farnorth_w, farnorth_e,
+              farwest, stadtwald, airport]   # merge order; only those with a finished <d>_<style> mosaic are used
+  style: AIC3roads5             # style that is merged (= deploy.styles[0])
+  name: city                    # tiles at out/tiles/<name>_<style>/, cache at out/city/<style>/
+  frame_districts: all          # pyramid frame = bbox of every square of these districts (fixed, so adding one never moves tiles)
+  align_px: 4096                # frame origin = anchor origin - k * align_px: each level's 2x2 groups match the anchor's own pyramid
+  tile_size: 512                # T33: 512 px (Pages 20k files; ~7.4k tile files for 584 squares vs ~28.7k at 256)
+  feather_px: 512               # overlap of two districts: each fades in over this many px from its own cover edge
+  workers: 6                    # threads for tile building (pyvips + numpy release the GIL)
+  cache_png_level: 1            # lossless tile cache (out/city/<style>/cache/): PNG compression (fast)
+  # union crop (05_stitch): city batches keep every px of their squares' windows (no rectangle crop -> no gaps between
+  # batches); px outside the windows stay black + are masked out by the cover (mosaic JSON cover_px).
+  union_crop: [north, west, east, south, northwest, north2, northeast, west2, southwest, farnorth_w, farnorth_e, farwest,
+               stadtwald, airport]
+  view:                         # viewer (web/city.js): per-district overlays load by view
+    load_margin: 0.5            # a district's data loads when its box is within this share of the screen of the view
+    unload_after_s: 30          # ... and is freed when it has been out of that range this long (GPU memory)
+    max_life: 2                 # street life of at most this many districts at once (nearest the view centre)
 # T1 + docs/DATA_SOURCES.md: Hessen open data download.
 fetch:
   api_url: "https://gds.hessen.de/INTERSHOP/rest/WFS/HLBG-Geodaten-Site/-/downloadcenter"
