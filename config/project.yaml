@@ -2104,6 +2104,16 @@ ui:
     dip_fill: 0.8               # far spot: zoom out on the way so start and spot both fit in this share of the screen
     roll_ms: 420                # die icon roll on tap: roll_faces faces in this time (none with prefers-reduced-motion)
     roll_faces: 3
+  inview:                       # #22 "in view" list (owner pick a): box top left, landmarks whose anchor is on screen (web/inview.js)
+    width_px: 210               # box width when open (capped so it never reaches the progress chip)
+    min_w_px: 120
+    max_rows: 8                 # rows shown (desktop); the rest = "+N more" line
+    max_rows_phone: 6
+    phone_open: false           # phones start closed: small "in view N" pill, tap to open
+    margin_px: 8                # anchor this far inside the screen edge counts as in view
+    throttle_ms: 150            # list check at most this often while the view moves (+ one check when it holds)
+    text: {title: "in view", more: "+{n} more · zoom in", none: "no landmark here · zoom out"}
+    colours: {ink: "#20232b", paper: *paper, pin: *label_red, mute: "#6b6a66", todo: "#cdc3ab"}
   intro:                        # opening glide: start zoomed out (some sketch around), glide into the default view
     enabled: true
     start_zoom: 0.72            # x the default (home) zoom (>= viewer.gestures.min_zoom_ratio)

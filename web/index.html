@@ -301,6 +301,7 @@ window.TF = (() => {
 <script defer src="background.js"></script>
 <script defer src="life.js"></script>
 <script defer src="lines.js"></script>
+<script defer src="inview.js"></script>
 <script>
 // config.json comes from pipeline/07_serve.py (style, district, credits, gestures, background) or is a static file
 // written by pipeline/08_deploy.py (public site: cfg.dzi = per-style DZI URL, cfg.cross_origin = tiles on another host).
@@ -500,7 +501,7 @@ addEventListener("DOMContentLoaded", async () => {
   const bg = OFF.has("bg") || !BS ? null : window.tinyBackground = TinyBackground.init(map, B, TF.bgName, uiBase, uiQ, { after: TF.sharp, lo: TF.lo, bgInfo: cfg.bg_info });
   // loader v2: labels + progress data wait for the handoff (TF.ready), so the first view gets the whole connection
   TF.ready.then(() => getJSON(`${uiBase}/progress.json${uiQ}`)).then(d => {
-    window.tinyProgress = TinyProgress.init(d);
+    window.tinyProgress = TinyProgress.init(d); TF.progress = d;   // TF.progress: #13 minimap mock (parked)
     if (bg) bg.progress(d);
   }).catch(e => console.warn("no progress:", e));
   // #18 layer toggles (life, labels, lines): dot (red = on, muted = off) + name (ui.toggles.names); same on phone and desktop
@@ -528,6 +529,7 @@ addEventListener("DOMContentLoaded", async () => {
     watchCard($id("card"));
     labelsB.ready(v => labels.set(v));
     initDice(labels);
+    window.tinyInview = TinyInview.init(labels, map, cfg.ui_inview);   // #22 in-view list (top left)
     return labels;
   }).catch(e => { console.warn("no labels:", e); labelsB.fail(); $id("dice").hidden = true; return null; });
   // #23 history layer v2 (web/history.js, data from pipeline/19_history.py): landmark cards get a checked history block;
@@ -588,8 +590,8 @@ addEventListener("DOMContentLoaded", async () => {
     const freeRect = card => {
       const L = TF.L(), edge = L.edge_px ?? 10, gap = L.gap_px ?? 6, r = i => { const e = $id(i); return e && !e.hidden && e.offsetWidth ? e.getBoundingClientRect() : null; };
       if (TF.isPhone()) {
-        const pg = r("prog"), cr = r("credits");
-        return { f: [0, (pg ? pg.bottom : 0) + gap, innerWidth, card ? card.top - gap : cr ? cr.top - gap : innerHeight], fx: 0 };
+        const pg = r("prog"), iv = r("lstack"), cr = r("credits");
+        return { f: [0, Math.max(pg ? pg.bottom : 0, iv ? iv.bottom : 0) + gap, innerWidth, card ? card.top - gap : cr ? cr.top - gap : innerHeight], fx: 0 };
       }
       const k = r("ctrl"), K = UL.card || {};
       return { f: [edge, edge, k ? k.left - gap : innerWidth - edge, innerHeight - edge], fx: card ? ((K.gap_px ?? 18) + card.width) / 2 : 0 };
@@ -700,6 +702,10 @@ addEventListener("DOMContentLoaded", async () => {
       .then(([d, o]) => d.style === ovStyle ? TinyTowers.init(d, map, { base, q, only: o }) : null)
       .then(T => { window.tinyTowers = T; }).catch(e => console.warn("no towers:", e));
     document.head.append(sc);
+  }
+  // #13 minimap (PARKED, owner liked b best): mock only with ?minimap=b|c (web/minimap_mock.js; nothing loads without it)
+  if (/^[bc]$/.test(params.get("minimap") || "")) {
+    const sc = document.createElement("script"); sc.src = "minimap_mock.js?t=" + Date.now(); document.head.append(sc);
   }
   $id("ctrl").classList.add("ready");   // #18 fix: all buttons filled -> the column shows at once
   // #10 analytics (config analytics, web/stats.js, docs/ANALYTICS.md): only on the deployed hosts or with ?umami=1
