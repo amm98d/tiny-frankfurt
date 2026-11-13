@@ -1053,6 +1053,31 @@ qa:
               eschenheimer_turm: [477172, 5551722]}   # EPSG:25832, ground (z = 0)
       seams: [test, lora_test]    # crops on the edges of these districts' mosaics (old AI <-> new AI)
       seam_points: 3              # crops per edge
+  seams_all:                    # #21 qa_seams_all.py --district <d> -> out/qa/seams_all/<d>/: every seam scored + sheets
+    data_root: ""                # where out/ lives ("" = this repo; env TF_DATA_ROOT wins, e.g. the main checkout)
+    out_dir: seams_all
+    final: AIC3roads5
+    input: Z4b                   # AI source: a jump that is already in the input (bridge, road edge on the line) is not a seam
+    squares: true                # also 05_stitch square frame edges (input feather 512 px, redrawn by the AI)
+    min_len_px: 32               # owner-boundary runs shorter than this are corners, not seams
+    piece_px: 128                # seams scored in pieces this long; seam score = worst piece
+    band_px: 12                  # line offsets checked either side (05b feather = blend_px 24 on one side)
+    step_w_px: 16                # colour step = band mean left vs right, this wide
+    ctrl_px: [48, 80, 112]       # control lines this far away, both sides
+    min_ctrl: 2
+    eps_step: 4.0                # RGB units added to control medians (flat areas: no huge ratios)
+    eps_edge: 4.0
+    crop_px: [160, 120]          # contact crops (map px), shown at zoom
+    zoom: 2
+    per_sheet: 48
+    sheet_cols: 8
+    worst_n: 10
+    worst_crop_px: [384, 256]
+    overview_px: [1800, 1000]
+    overview_dim: 0.55
+    colour_range: [1.0, 2.0]     # overview line colour: green at <= lo, red at >= hi
+    link: "https://tinyfrankfurt.de/?at={x},{y},{s}&intro=0"   # viewer ?at=x,y,s = map px + screen px per map px
+    link_scale: 2
   details_before_after:         # #3 qa_details_before_after.py: [before style, after style], spots = centre px in the pilot mosaic
     styles: [AIC3old, AIC3]
     crop_px: [210, 140]

@@ -89,7 +89,9 @@ Order agreed with owner 2026-11-02 (claim-first plan): launch + tiny-world listi
   - Cost: Modal 2387 s L40S ≈ $1.63 (estimate $1.6, hard stop 3600 s); Google 2 root + 32,454 tiles (2026-11-12). Code: fast 05_stitch crop, 05b multi `ai_base` + `ai_base_seam_px` + district `measure_seams`, 05b skips encode for finished windows.
   - Gotchas: float32 integral-image box filters broke on the 87 M px mosaic (rainbow noise on the Römerberg after roads v5) -> `common.box_sum` (float64 strips) in 05b/05c/17_roads. Disk: data/google, out/google, out/render live on E: (junctions); Google `mesh/` dirs (~1.1 GB/square) deleted after rendering (rebuilt from the cache if needed).
   - Released 2026-11-13 (release 4) with #27: data for centre made with 09_life (fix: skip bike-mask JSONs), 11, 12, 10, 14, 13, 16, 15. `centre_light` is 76 MB (lazy).
-- #21 `todo` AI — Seam check sheet for the whole area (was T53).
+- #21 `done` AI — Seam check sheet for the whole area (was T53).
+  - Note: `pipeline/qa_seams_all.py --district centre` (config `qa.seams_all`; env `TF_DATA_ROOT` = checkout with out/) -> `out/qa/seams_all/centre/`: `overview.png`, `contact_01..11.png`, `worst10.png`, `seams.csv`, `worst10.md` (links `?at=x,y,2`). Seams = owner boundaries of the 05b windows replayed in draw order (incl. ai_base test/lora_test/pilot) + square frame edges: 481 seams (196 ai, 145 base, 140 square). Score = colour step / hard edge vs control lines, divided by the same on Z4b (else bridges/roads on the line win).
+  - Verdict (2026-11-13): nothing visible at default or one zoom step in. Zoomed in (1:1, 2x) a few small cuts: pond + trees in the north-west park (3480,1429 / 2156,1429), lawn patch (1836,1659), bridge smear (12082,3308), faint tone lines in the river (11058,3436). No redraw needed for launch.
 - #22 `todo` AI — "In view" list: landmarks visible in the current view.
 - #23 `todo` AI — History layer: year built / history notes per building or landmark (OSM start_date, Hessen Denkmal list, Wikipedia), e.g. Altstadt rebuilt 2018, war damage 1944.
 - #24 `todo` AI — Rest of Frankfurt.
