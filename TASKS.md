@@ -56,7 +56,9 @@ Order agreed with owner 2026-11-02 (claim-first plan): launch + tiny-world listi
 - #11 `done` AI — Dice button: jump to a random interesting spot.
   - Note: die button above recenter (+ key `r`): shuffle bag of landmarks with text (25 curated first, then 23 OSM extras), eased glide (zooms out on the way when far), arrival zoom fits tall towers, then opens the card; die rolls 3 faces. Config `ui.dice`; code `web/index.html` (initDice, flyTo), `labels.js` exports lms/close.
   - Gotcha: `10_poi.py` now marks curated labels `"c": 1` -> poi.json must be rebuilt for the live site (done for test). No life-only spots (bridges with boats are already landmarks). QA: out/qa/dice/ (48/48 spots OK on 412 + 1440, layout 320-480 OK).
-- #12 `todo` AI — Cute pixel cursor.
+- #12 `doing` AI — Cute pixel cursor. (4 options built, waits for owner pick; not deployed)
+  - Note: `pipeline/qa_cursor.py --district centre` (config `cursor`, art grids in the script) -> `web/cursors/<o>_<state>.png` (+@2x) + `cursors.css`, sheet `out/qa/cursor/sheet.png`. Preview `?cursor=a|b|c|d` (a classic arrow+hands, b pigeon, c pin+magnifier, d button style). States page/map/drag/click; CSS only (html.tf-drag set on mouse down/up), mouse only (`hover: hover` + `pointer: fine`), lines.js adds `tf-hot` on line hover.
+  - Retina: plain 1x url first, then -webkit-image-set + image-set 1x/2x; Edge 157 + Firefox 159 parse both (checked), Safari untested here. After the pick: make it the default (drop the param) and delete the other options' PNGs.
 - #13 `todo` AI — Minimap (overview with current view box).
 - #14 `done` AI — Lines on the map: toggleable U-Bahn/S-Bahn/tram lines in their colours (OSM route relations).
   - `pipeline/14_lines.py --district test` -> `out/tiles/test_ui/lines.json` (27 lines, 31 stations, 45 KB); viewer `web/lines.js`, "lines" toggle (off by default), config `lines:`. Pixel strokes, lines sharing a track sit side by side, tunnels dashed, parts behind buildings checkered, tap = card. Trams have no OSM colour (all red). Run 14_lines before 08_deploy. QA: `out/qa/lines/`.
