@@ -388,6 +388,9 @@ def main() -> int:
             for i in set(by_q.get(q, [])) | {i for i, b in enumerate(B) if b["t"].get("name") in f.get("osm", [])}:
                 fix(B[i], f, "landmark")
 
+    # ---- estimates for undated buildings (v3, owner 2026-11-14; rules + sources: docs/HISTORY_AUDIT.md "Estimates") -----
+    n_est = estimate(B, geoms, tree, hc, cfg, area, raw)
+
     # ---- landmarks (poi.json labels) -----------------------------------------------------------------------------------
     # only hand-checked landmarks get a history block (owner 2026-11-13: no unchecked years on cards)
     marks: dict[str, Any] = {}
@@ -434,6 +437,11 @@ def main() -> int:
     del z
     buf = hc["footprint_buffer_m"]
     bcode = np.array([code_of(b["y"]) if "y" in b else 1 for b in B], np.uint8)
+    # G channel: predecessor code (1 + (year - code_from) // 10: an earlier building stood here from then until the war,
+    # history.estimate.destroyed) + 128 if the year is estimated
+    pc_of = lambda y: int(np.clip(1 + (y - hc["code_steps"][0][0]) // 10, 1, 127))  # noqa: E731
+    gcode = np.array([(pc_of(b["p"]) if b.get("p") else 0) + (128 if b.get("est") else 0) for b in B], np.uint8)
+    hit2 = np.zeros(len(xx), np.uint8)
     btree = shapely.STRtree([g.buffer(buf) for g in geoms])
     area = np.array([g.area for g in geoms])
     best = np.full(len(xx), np.inf)
@@ -446,6 +454,7 @@ def main() -> int:
         o = np.argsort(-area[bi])   # big first, small last: small wins shared walls
         pi, bi = pi[o], bi[o]
         hit[pi] = bcode[bi]
+        hit2[pi] = gcode[bi]
         best[pi] = area[bi]
     # LfDH monuments with a year: their polygon dates building px that have no OSM year yet
     lt = [(lp["g"].buffer(buf), code_of(lp["p"]["b"])) for lp in lf_polys if lp["p"]["b"]]
@@ -454,16 +463,20 @@ def main() -> int:
         for i in range(0, len(xx), step):
             pi, li = ltree.query(shapely.points(w[i:i + step]), predicate="intersects")
             pi += i
-            m = hit[pi] <= 1
+            m = (hit[pi] <= 1) | (hit2[pi] >= 128)   # undated or only estimated: the monument year wins
             hit[pi[m]] = np.array([lt[j][1] for j in li[m]], np.uint8)
+            hit2[pi[m]] = 0
     code[yy, xx] = hit
+    code2 = np.zeros_like(code)
+    code2[yy, xx] = hit2
     del w, best
     bp = hc["block_px"]
     bk = bp // k
     occ = code > 0
     blocks = sorted({(int(x) // bk, int(y) // bk) for y, x in zip(*np.nonzero(occ))})
     out_dir.mkdir(parents=True, exist_ok=True)
-    Image.fromarray(code, "L").save(out_dir / "history.png", optimize=True)
+    Image.fromarray(np.dstack([code, code2, np.zeros_like(code)]), "RGB").save(out_dir / "history.png", optimize=True)
+    del code2
 
     # ---- ground colour (c2 "gone"): blurred colour of the non-building px around every spot -----------------------------
     gsrc = path(cfg, "tiles") / f"{args.district}_{hc['ground_style']}"
@@ -475,42 +488,152 @@ def main() -> int:
         pt = pr.img(np.array([[c.x, c.y]]), 0.0)[0]
         return bool(0 <= pt[0] < W and 0 <= pt[1] < H)
     inview = [i for i in range(len(B)) if inside(i)]
-    blds = []
+    blds, rows = [], []
     for i in inview:
         b, c = B[i], geoms[i].representative_point()
         if "y" not in b:
             continue
+        rows.append(b)
         p = pr.img(np.array([[c.x, c.y]]), 0.0)[0]
         blds.append({k2: v for k2, v in {"y": b["y"], "o": b.get("o") if b.get("o") != b["y"] else None, "r": b.get("r") or None, "s": b["src"][0],
                                         "n": b["t"].get("name", "") or b.get("site", ""), "x": round(float(p[0])), "yy": round(float(p[1]))}.items() if v is not None})
     # buildings per year code (dated, in view): the viewer's slider scale (equal building counts per stretch, config ui.quantile_mix)
-    hist = [0] * 256
+    est_l = [x for x, b in zip(blds, rows) if b.get("est")]
+    for x, b in zip(blds, rows):
+        if b.get("est"):
+            x.update(e=1, z=b.get("zone", ""), k=b.get("ek", ""), p=b.get("p"))
+    tsv = blds
+    blds = [x for x in blds if not x.get("e")]
+    hist = [0] * 256   # slider scale: real dates only (estimates are spread over whole eras)
     for x in blds:
         hist[code_of(x["y"])] += 1
     dated_in = len(blds)
-    src_n = {s_: sum(1 for i in inview if B[i].get("src") == s_) for s_ in ("osm", "lfdh", "wikidata", "fix", "area", "landmark")}
+    src_n = {s_: sum(1 for i in inview if B[i].get("src") == s_) for s_ in ("osm", "lfdh", "wikidata", "fix", "area", "landmark", "est")}
     cov = {"osm_buildings_in_view": len(inview), "dated_buildings": dated_in, "dated_share": round(dated_in / max(1, len(inview)), 4),
            "by_source": src_n, "rebuilt_in_view": sum(1 for i in inview if B[i].get("r") and B[i].get("o") and B[i]["o"] != B[i].get("y")),
            "listed_in_view": sum(1 for i in inview if B[i].get("listed")), "lfdh_monuments": len(lfdh), "lfdh_matched_to_buildings": n_lf_matched,
            "lfdh_rebuild_texts_matched": n_kind, "fixes_applied": n_fix, "areas": n_area,
            "wikidata_dated_items": len(wd_area), "wikidata_new_years": n_wd,
            "building_px": int(occ.sum()), "dated_px_share_of_buildings": round(float((code > 1).sum()) / max(1, float(occ.sum())), 4),
-           "landmarks": sum(1 for l in labels if l["k"] == "l"), "landmarks_checked": len(marks)}
+           "landmarks": sum(1 for l in labels if l["k"] == "l"), "landmarks_checked": len(marks),
+           "estimated_in_view": len(est_l), "estimated_by_zone_kind": n_est}
     data = {"v": 2, "key": key, "district": args.district, "size": size, "scale": k, "block_px": bk, "code_years": code_years,
             "blocks": [list(b) for b in blocks], "hist": hist, "ground_cell": hc["ground_cell"],
-            "ui": {**hc["ui"], "colours": cfg["ui"]["colours"], "fonts": cfg["ui"]["fonts"]},
+            "ui": {**hc["ui"], "destroyed": hc["estimate"]["destroyed"], "colours": cfg["ui"]["colours"], "fonts": cfg["ui"]["fonts"]},
             "landmarks": marks, "buildings": blds, "coverage": cov, "credits": hc["credits"]}
     out_json.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), "utf-8")
     # audit list for docs/HISTORY_AUDIT.md (not deployed): every dated building with its years + source
     qa = path(cfg, "qa") / "history"
     qa.mkdir(parents=True, exist_ok=True)
     with open(qa / f"buildings_{args.district}.tsv", "w", encoding="utf-8") as fh:
-        fh.write("built\toriginal\trebuilt\tsource\tname / LfDH address\tx\ty\n")
-        for x in sorted(blds, key=lambda x: (x["yy"] // 200, x["x"])):
-            fh.write(f"{x['y']}\t{x.get('o', '')}\t{x.get('r', '')}\t{x['s']}\t{x['n']}\t{x['x']}\t{x['yy']}\n")
+        fh.write("built\toriginal\trebuilt\tsource\tname / LfDH address\tx\ty\tstadtteil\tkind\tpredecessor\n")
+        for x in sorted(tsv, key=lambda x: (x["yy"] // 200, x["x"])):
+            fh.write(f"{x['y']}\t{x.get('o', '')}\t{x.get('r', '')}\t{x['s']}\t{x['n']}\t{x['x']}\t{x['yy']}\t{x.get('z', '')}\t{x.get('k', '')}\t{x.get('p') or ''}\n")
     print(f"  -> {out_json} + history.png ({Ws}x{Hs}, {len(blocks)} blocks) + ground.png")
     print("  coverage:", json.dumps(cov, ensure_ascii=False))
     return 0
+
+
+def lod2_attrs(cfg: dict[str, Any], area: tuple[float, ...], raw: Path) -> np.ndarray:
+    """LoD2 (HVBG CityGML) per building: centre x, y, roof type (first bldg:roofType, ALKIS code: 1000 flat, 2100 shed,
+    3100 gable, 3200 hip, 3400 mansard ...), measured height (max). Regex scan like 02_prepare_scene; cached."""
+    tag = "{}_{}_{}_{}".format(*[int(v) for v in area])
+    cp = raw / f"lod2_attrs_{tag}.npy"
+    if cp.exists():
+        return np.load(cp)
+    import mmap
+    from common import intersects
+    lod_dir = path(cfg, "raw") / "lod2"
+    index = json.loads((lod_dir / "index.json").read_text("utf-8"))
+    b_re = re.compile(rb'<bldg:Building gml:id="[^"]+".*?</bldg:Building>', re.S)
+    rt_re = re.compile(rb"<bldg:roofType>(\d+)</bldg:roofType>")
+    h_re = re.compile(rb"<bldg:measuredHeight[^>]*>([\d.]+)</bldg:measuredHeight>")
+    pos_re = re.compile(rb"<gml:posList[^>]*>([^<]+)</gml:posList>")
+    rows = []
+    for n, e in index.items():
+        f = lod_dir / f"{n}.gml"
+        if not f.exists() or not intersects(tuple(e["bbox"]), tuple(area)):
+            continue
+        print(f"  LoD2 attrs {f.name}")
+        with f.open("rb") as fh, mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) as mm:
+            for bm in b_re.finditer(mm):
+                t = bm[0]
+                pm = pos_re.search(t)
+                if not pm:
+                    continue
+                v = [float(x) for x in pm[1].split()]
+                cx, cy = sum(v[0::3]) / len(v[0::3]), sum(v[1::3]) / len(v[1::3])
+                if not (area[0] <= cx < area[2] and area[1] <= cy < area[3]):
+                    continue
+                rt = rt_re.search(t)
+                hs_ = [float(h) for h in h_re.findall(t)]
+                rows.append((cx, cy, int(rt[1]) if rt else 0, max(hs_) if hs_ else 0.0))
+    a = np.array(rows, np.float64).reshape(-1, 4)
+    np.save(cp, a)
+    return a
+
+
+def estimate(B: list[dict[str, Any]], geoms: list[Any], tree: Any, hc: dict[str, Any], cfg: dict[str, Any], area: tuple[float, ...],
+             raw: Path) -> dict[str, int]:
+    """Estimated year for every undated building (est=True): the documented building era of its Stadtteil (OSM
+    admin_level 10 boundaries, config history.estimate.zones) for its kind: tall (LoD2 height >= tall_m), flat (LoD2 flat
+    roof = post-war modernism) or pitched (historic roof forms). The year is spread evenly over the era (deterministic
+    per building, from its position), never shown as exact. Zones with plots: also an earlier building (p) on the plot
+    from then until the war (destroyed). Dated rebuilt houses (o before the war, b after) get p = o."""
+    ec = hc["estimate"]
+    war = ec["destroyed"]
+    for b in B:   # dated rebuilds: the earlier house stood until the war
+        if "y" in b and b.get("o") and b["o"] < war <= b["y"]:
+            b["p"] = b["o"]
+    tr = Transformer.from_crs("EPSG:4326", cfg["crs"], always_xy=True)
+    js = json.loads((raw / ec["stadtteile_file"]).read_text("utf-8"))
+    zones: list[tuple[str, Any]] = []
+    for el in js["elements"]:
+        outer = [m["geometry"] for m in el.get("members", []) if m.get("role") == "outer" and m.get("geometry")]
+        lines = [shapely.LineString([tr.transform(p["lon"], p["lat"]) for p in g]) for g in outer]
+        polys = list(shapely.get_parts(shapely.polygonize(shapely.get_parts(shapely.line_merge(shapely.union_all(lines))))))
+        if polys:
+            zones.append((el["tags"]["name"], shapely.union_all(polys)))
+    for z in ec.get("areas", []):   # named parts of a Stadtteil (Europaviertel ...): checked first
+        zones.insert(0, (z["name"], shapely.Polygon(z["poly"])))
+    ztree = shapely.STRtree([g for _, g in zones])
+    lod = lod2_attrs(cfg, area, raw)
+    # LoD2 centre -> OSM footprint: tallest part wins (height), its roof type
+    roof = np.zeros(len(B), np.int32)
+    hgt = np.zeros(len(B))
+    if len(lod):
+        li, bi = tree.query(shapely.points(lod[:, :2]), predicate="intersects")
+        for j in np.argsort(lod[li, 3]):
+            if lod[li[j], 3] >= hgt[bi[j]]:
+                hgt[bi[j]] = lod[li[j], 3]
+                roof[bi[j]] = int(lod[li[j], 2])
+    n: dict[str, int] = {}
+    flat = set(ec["flat_roofs"])
+    for i, b in enumerate(B):
+        if "y" in b:
+            continue
+        c = geoms[i].representative_point()
+        zi = [j for j in ztree.query(c) if zones[j][1].contains(c)]
+        zone = zones[min(zi)][0] if zi else ""
+        rule = ec["zones"].get(zone, ec["default"])
+        h = hgt[i]
+        if not h:
+            try:
+                h = float(re.sub(r"[^\d.]", "", b["t"].get("height", "")) or 0)
+            except ValueError:
+                h = 0.0
+        kind = "tall" if h >= ec["tall_m"] else "flat" if roof[i] in flat else "pitched" if roof[i] else "unknown"
+        k2 = "pitched" if kind == "unknown" else kind   # no LoD2 match: the district's main era
+        rng = next(r for mh, r in ec["tall"] if h >= mh) if kind == "tall" else rule.get(k2) or ec["default"][k2]
+        frac = int(hashlib.sha1(f"{c.x:.1f},{c.y:.1f}".encode()).hexdigest()[:8], 16) / 0xFFFFFFFF
+        b.update(y=int(round(rng[0] + frac * (rng[1] - rng[0]))), est=True, src="est", zone=zone, ek=kind, ap=True)
+        if rule.get("plots") and kind != "tall":
+            pa, pb = rule["plots"]
+            frac2 = (frac * 7.31) % 1
+            b["p"] = int(round(pa + frac2 * (pb - pa)))
+        key = f"{zone or '-'}/{kind}"
+        n[key] = n.get(key, 0) + 1
+    return dict(sorted(n.items()))
 
 
 def ground_png(files: Path, code: np.ndarray, k: int, size: tuple[int, int], hc: dict[str, Any], out: Path) -> None:

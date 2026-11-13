@@ -589,19 +589,23 @@ addEventListener("DOMContentLoaded", async () => {
     // the control column; the card opens beside the label (popover), so the label + card block is centred there (fx).
     const freeRect = card => {
       const L = TF.L(), edge = L.edge_px ?? 10, gap = L.gap_px ?? 6, r = i => { const e = $id(i); return e && !e.hidden && e.offsetWidth ? e.getBoundingClientRect() : null; };
+      const hs = r("hslider"), hb = hs && hs.width ? hs.top - gap : innerHeight;   // #23 history slider panel: stay above it
       if (TF.isPhone()) {
         const pg = r("prog"), iv = r("lstack"), cr = r("credits");
-        return { f: [0, Math.max(pg ? pg.bottom : 0, iv ? iv.bottom : 0) + gap, innerWidth, card ? card.top - gap : cr ? cr.top - gap : innerHeight], fx: 0 };
+        return { f: [0, Math.max(pg ? pg.bottom : 0, iv ? iv.bottom : 0) + gap, innerWidth, Math.min(hb, card ? card.top - gap : cr ? cr.top - gap : innerHeight)], fx: 0 };
       }
       const k = r("ctrl"), K = UL.card || {};
-      return { f: [edge, edge, k ? k.left - gap : innerWidth - edge, innerHeight - edge], fx: card ? ((K.gap_px ?? 18) + card.width) / 2 : 0 };
+      return { f: [edge, edge, k ? k.left - gap : innerWidth - edge, Math.min(hb, innerHeight - edge)], fx: card ? ((K.gap_px ?? 18) + card.width) / 2 : 0 };
     };
-    window.tinyDice = () => {
-      roll();
-      const s = next(), l = s.l;
-      TF.track("dice", { spot: l.n });   // #10 analytics
-      labels.open(s.i, true);   // quiet: measure the card it will open (opened again on arrival; no paint in between)
-      const cardEl = $id("card"), card = cardEl.hidden ? null : cardEl.getBoundingClientRect();
+    // fly to landmark i (dice + #23 history key moments). openCard false: no card, the label lights up for a while
+    let lit = null, litT = 0;
+    const goTo = (i, openCard = true) => {
+      const s = { i, l: labels.lms[i].l }, l = s.l;
+      let card = null;
+      if (openCard) {
+        labels.open(s.i, true);   // quiet: measure the card it will open (opened again on arrival; no paint in between)
+        const cardEl = $id("card"); card = cardEl.hidden ? null : cardEl.getBoundingClientRect();
+      }
       labels.close();
       const { f, fx } = freeRect(card), fh = f[3] - f[1], hpx = (l.z || 0) * (D.px_per_m || 0);
       const chip = D.chip_px ?? 36, vw = map.vw, vh = map.vh;
@@ -614,10 +618,23 @@ addEventListener("DOMContentLoaded", async () => {
       const s0 = map.s, dx = c1[0] - map.cx, dy = c1[1] - map.cy;
       const sFit = Math.max(map.minS(), (D.dip_fill ?? 0.8) / Math.max(Math.abs(dx) / vw, Math.abs(dy) / vh, 1e-9));
       const dip = Math.max(0, Math.log(Math.sqrt(s0 * s1) / sFit));
-      const arrive = () => { after = null; labels.open(s.i); };
+      const arrive = () => {
+        after = null;
+        if (openCard) { labels.open(s.i); return; }
+        if (lit) lit.classList.remove("sel");
+        clearTimeout(litT); lit = labels.lms[s.i].el; lit.classList.add("sel");
+        litT = setTimeout(() => { lit.classList.remove("sel"); lit = null; }, D.highlight_ms ?? 3500);
+      };
       glide = false;
       flyTo(s1, c1, reduced ? 1 : D.duration_ms ?? 1600, () => { map.set(s1, c1[0], c1[1]); arrive(); }, reduced ? 0 : dip);
       after = arrive;   // an interrupted glide (drag, wheel, key) still opens the card
+    };
+    window.tinyGoTo = goTo;
+    window.tinyDice = () => {
+      roll();
+      const s = next();
+      TF.track("dice", { spot: s.l.n });   // #10 analytics
+      goTo(s.i, true);
     };
     btn.onclick = () => window.tinyDice();
     btn.classList.remove("wait"); btn.removeAttribute("aria-disabled");

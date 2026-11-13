@@ -158,9 +158,89 @@ Börse, Dreikönigskirche (light damage), Mainkai 40 ("kaum zerstört"), Neues R
 1906-1914 houses, roof-only damage in LfDH texts. Alte Brücke = the 1926 bridge (middle span 1965).
 
 ## Limits
-- 93 % of the centre's buildings have no year (no open building-age data for Frankfurt). The slider shows them under a
-  light veil, never hidden.
+- 93 % of the centre's buildings have no documented year (no open building-age data for Frankfurt): they get an
+  estimate (next section).
 - Rebuilds outside the old town are only caught when the LfDH text says so; OSM years elsewhere may still be
   first-built years of rebuilt houses.
 - Full list of every dated building with source: `out/qa/history/buildings_centre.tsv` (made by 19_history.py).
 
+## Estimates for undated buildings (v3, 2026-11-14)
+93 % of the centre's buildings have no documented year. They now get an **estimated** year so the city grows
+plausibly on the slider; estimates are never shown as exact (much wider fade, no "just built" glow, the slider note says
+"estimated"). Code: `estimate()` in `pipeline/19_history.py`, values: config `history.estimate`.
+
+**How one building is estimated**
+1. **Stadtteil**: the OSM Stadtteil boundary (admin_level 10, Overpass, cached `data/raw/history/stadtteile_osm.json`)
+   its footprint lies in. Europaviertel = OSM site relation 20230134 (checked first).
+2. **Kind** from the HVBG LoD2 model (same data the map is rendered from): measured height and roof type (ALKIS code).
+   - **tall**: >= 100 m -> 1972-2020, >= 50 m -> 1960-2010 (Frankfurt high-rises: Zürich-Haus 68 m 1960, >= 100 m only
+     from 1972; the Dom and the Henninger silo are the old exceptions and are dated anyway).
+   - **flat** (roof code 1000, Flachdach): post-war modernism in this city -> the district's post-war era.
+   - **pitched** (gable, hip, mansard ...): the district's main historic era.
+   - **unknown** (no LoD2 match, mostly sheds): treated as pitched.
+3. **Year** = start + f x (end - start) of that era, f = a fixed per-building number from its position (so every
+   building gets the same year on every run, and a district grows over its era instead of popping at once).
+4. **Plots** (Altstadt, Innenstadt only): today's buildings there are post-war (~90 % destroyed in 1943/44), but the
+   plots were built up since the Middle Ages. They show as **pale** (paper wash over today's picture = "an earlier house
+   stood here") from the plot era until March 1944, then gone until the post-war year. Dated rebuilt houses do the
+   same with their real first year (Römer pale from 1405, gone 1944-1955).
+
+**Eras used** (config `history.estimate.zones`; P = pitched, F = flat; plots in brackets)
+| Stadtteil | P | F | Plots | Basis |
+|---|---|---|---|---|
+| Altstadt | 1950-65 | 1950-70 | 1150-1350 | Staufenmauer ~1180; nearly total destruction 1944; rebuilt 1950s-60s |
+| Innenstadt | 1950-68 | 1950-72 | 1333-1700 | Neustadt 1333; ~90 % destroyed inside the ring; rebuilt to late 1960s |
+| Bahnhofsviertel | 1889-1915 | 1950-75 | | laid out after the 1888 station |
+| Westend Süd | 1850-1905 | 1955-80 | | villas from early 1800s, full ~1900; offices 1960s-70s |
+| Westend Nord | 1900-30 | 1950-75 | | sparse until ~1900; IG Farben 1928-30 |
+| Nordend West / Ost | 1870-1914 | 1950-70 | | Gründerzeit |
+| Ostend | 1870-1914 | 1950-75 | | Gründerzeit, Osthafen 1908+ |
+| Bornheim | 1875-1914 | 1950-75 | | village 1194, built up late 19th c. |
+| Sachsenhausen Nord | 1870-1912 | 1950-70 | | Gründerzeit (+ medieval core, not separated) |
+| Sachsenhausen Süd | 1920-60 | 1950-80 | | 1920s, 1950s, 1970s estates |
+| Gallus | 1888-1914 | 1950-80 | | industry after 1888 |
+| Europaviertel | 2005-20 | 2005-20 | | former freight yard |
+| Gutleutviertel | 1870-1914 | 1950-90 | | late 19th c.; Westhafen 1993-2008 |
+| Bockenheim | 1880-1914 | 1950-75 | | Gründerzeit after joining in 1895 |
+| Niederrad | 1900-50 | 1962-80 | | Bürostadt 1962-70s |
+| Oberrad | 1951-75 | 1951-75 | | ~90 % destroyed, rebuilt from 1951 |
+| others | 1900-60 | 1950-80 | | default |
+
+**Result on the slider** (checked in Edge + Firefox): 1300 = only the old town (pale medieval plots) + Dom, Leonhard,
+Nikolaikirche, Saalhof chapel; 1600 = old town + Neustadt; 1900 = Gründerzeit districts standing, inner city pale;
+1944 = inner city vanishes; 1950-1970 = post-war inner city and flat-roofed infill appear; 1972+ = towers.
+Examples: a pitched house in Nordend West -> somewhere 1870-1914; a flat-roofed office in Westend Süd -> 1955-1980; a
+70 m tower anywhere -> 1960-2010; an undated house by the Römer -> pale 1150-1350 until 1944, then 1950-1965.
+
+**Limits (said honestly)**: an estimate is a district-level average, not this house's year. Gründerzeit districts were
+also heavily bombed (parts > 70 %), so some pitched-roof houses there are post-war; flat roofs also exist on 1920s Ernst
+May estates (Bornheimer Hang, Hellerhof) and are then dated too late. Alt-Sachsenhausen's medieval core is not
+separated from Sachsenhausen Nord.
+
+**Sources** (key quotes per Stadtteil: `docs/HISTORY_ERAS_NOTES.md`):
+[Luftangriffe auf Frankfurt](https://de.wikipedia.org/wiki/Luftangriffe_auf_Frankfurt_am_Main),
+[Geschichte der Stadt Frankfurt](https://de.wikipedia.org/wiki/Geschichte_der_Stadt_Frankfurt_am_Main),
+[Altstadt de](https://de.wikipedia.org/wiki/Frankfurt-Altstadt) / [en](https://en.wikipedia.org/wiki/Altstadt_(Frankfurt_am_Main)),
+[Innenstadt de](https://de.wikipedia.org/wiki/Frankfurt-Innenstadt) / [en](https://en.wikipedia.org/wiki/Innenstadt_(Frankfurt_am_Main)),
+[Wallanlagen](https://de.wikipedia.org/wiki/Frankfurter_Wallanlagen),
+[Bahnhofsviertel](https://en.wikipedia.org/wiki/Bahnhofsviertel),
+[Westend](https://en.wikipedia.org/wiki/Westend_(Frankfurt_am_Main)), [Häuserkampf](https://de.wikipedia.org/wiki/Frankfurter_Häuserkampf),
+[Nordend](https://en.wikipedia.org/wiki/Nordend_(Frankfurt_am_Main)), [Ostend](https://de.wikipedia.org/wiki/Frankfurt-Ostend),
+[Bornheim](https://de.wikipedia.org/wiki/Frankfurt-Bornheim), [Sachsenhausen de](https://de.wikipedia.org/wiki/Frankfurt-Sachsenhausen) /
+[en](https://en.wikipedia.org/wiki/Sachsenhausen_(Frankfurt_am_Main)), [Gallus](https://de.wikipedia.org/wiki/Frankfurt-Gallus),
+[Hellerhofsiedlung](https://de.wikipedia.org/wiki/Hellerhofsiedlung), [Europaviertel](https://en.wikipedia.org/wiki/Europaviertel),
+[Gutleutviertel](https://en.wikipedia.org/wiki/Gutleutviertel), [Bockenheim](https://en.wikipedia.org/wiki/Bockenheim_(Frankfurt_am_Main)),
+[Niederrad](https://en.wikipedia.org/wiki/Niederrad), [Lyoner Quartier](https://de.wikipedia.org/wiki/Lyoner_Quartier),
+[Oberrad](https://de.wikipedia.org/wiki/Frankfurt-Oberrad), [Riederwald](https://de.wikipedia.org/wiki/Frankfurt-Riederwald),
+[Fechenheim](https://de.wikipedia.org/wiki/Frankfurt-Fechenheim), [Dornbusch](https://de.wikipedia.org/wiki/Frankfurt-Dornbusch),
+[Eckenheim](https://en.wikipedia.org/wiki/Eckenheim),
+high-rises: [Junior-Haus](https://de.wikipedia.org/wiki/Junior-Haus), [Liste der Hochhäuser](https://de.wikipedia.org/wiki/Liste_der_Hochhäuser_in_Frankfurt_am_Main),
+[Bankenviertel](https://de.wikipedia.org/wiki/Frankfurter_Bankenviertel); roofs: [Flachdach](https://de.wikipedia.org/wiki/Flachdach),
+[Nachkriegsmoderne](https://de.wikipedia.org/wiki/Nachkriegsmoderne).
+Gaps: frankfurt.de pages blocked automated reading; war damage is not documented for Bornheim, Gutleutviertel,
+Fechenheim, Dornbusch, Niederrad; Dornbusch and Sachsenhausen Süd have one source each.
+
+## Key moments (slider ◀ / ▶)
+Config `history.ui.events` ([year, text, landmark]): 1405 Römer bought, 1562 first coronation in the Dom, 1848
+Paulskirche parliament, March 1944 raids, 1948 Paulskirche rebuilt, 1955 Römer rebuilt, 1974 Technisches Rathaus,
+1984 Römerberg east row (was 1983; the reconstruction ran 1981-84, see the old-town table), 2018 Neue Altstadt.

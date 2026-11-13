@@ -16,8 +16,12 @@ window.TinyHistory = (() => {
   const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
   const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
   const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
+  // pixel icons (9x9 grid, crisp): previous key moment, play, pause, next key moment
+  const ICON = { prev: "M1 1h1v7h-1zM7 1h1v7h-1zM6 2h1v5h-1zM5 3h1v3h-1zM4 4h1v1h-1z", play: "M2 1h1v7h-1zM3 2h1v5h-1zM4 3h1v3h-1zM5 4h1v1h-1z",
+    pause: "M2 1h2v7h-2zM5 1h2v7h-2z", next: "M1 1h1v7h-1zM2 2h1v5h-1zM3 3h1v3h-1zM4 4h1v1h-1zM7 1h1v7h-1z" };
+  const icon = (b, k) => { b.innerHTML = `<svg viewBox="0 0 9 9" aria-hidden="true"><path fill="currentColor" d="${ICON[k]}"/></svg>`; };
 
-  // the code image -> R8 textures per block (one-time, in slices so no frame waits long)
+  // the code image (RGB PNG: r = year code, g = plot code + estimated flag) -> RG8 textures per block (one-time, in slices so no frame waits long)
   async function codeTextures(map, data, url) {
     const im = await map.R.load(url), B = data.block_px, gl = map.gl;
     const oc = window.OffscreenCanvas ? new OffscreenCanvas(B, B) : Object.assign(document.createElement("canvas"), { width: B, height: B });
@@ -27,9 +31,9 @@ window.TinyHistory = (() => {
       const x = bx * B, y = by * B, w = Math.min(B, im.width - x), h = Math.min(B, im.height - y);
       if (w <= 0 || h <= 0) continue;
       g.clearRect(0, 0, B, B); g.drawImage(im, x, y, w, h, 0, 0, w, h);
-      const d = g.getImageData(0, 0, w, h).data, r = new Uint8Array(w * h);
-      for (let i = 0; i < r.length; i++) r[i] = d[i * 4];
-      pieces.push({ t: map.R.texture(null, gl.NEAREST, w, h, r, gl.R8), x, y, w, h });
+      const d = g.getImageData(0, 0, w, h).data, r = new Uint8Array(w * h * 2);
+      for (let i = 0, n = w * h; i < n; i++) { r[2 * i] = d[i * 4]; r[2 * i + 1] = d[i * 4 + 1]; }
+      pieces.push({ t: map.R.texture(null, gl.NEAREST, w, h, r, gl.RG8), x, y, w, h });
       if (performance.now() - t0 > 3 || map.moving) {   // idle slices of <= 3 ms, never while the view moves (T30)
         do await new Promise(res => window.requestIdleCallback ? requestIdleCallback(res, { timeout: 500 }) : setTimeout(res, 16));
         while (map.moving);
@@ -47,8 +51,10 @@ window.TinyHistory = (() => {
     const yr = (y, ap) => (ap ? "around " : "") + y;
     const line = h.o && h.o !== h.b ? `originally ${h.o} · rebuilt ${h.r || h.b}`
       : h.r ? `built ${yr(h.b, h.ap)} · ${h.r}` : h.b ? `built ${yr(h.b, h.ap)}` : "history";
-    box.append(el("b", null, cap(line)));
-    if (h.listed) box.append(el("span", "tag", "listed monument"));
+    const hd = el("div", "hd");
+    hd.append(el("b", null, cap(line)));
+    if (h.listed) hd.append(el("span", "tag", "listed monument"));
+    box.append(hd);
     if (h.note) box.append(el("p", null, h.note));
     return box;
   }
@@ -83,19 +89,25 @@ window.TinyHistory = (() => {
     const css = el("style");
     css.textContent = `
       #card .hist { margin: 0 0 8px; padding: 5px 7px 6px; border-left: 4px solid ${C.pin}; background: rgba(32,35,43,.06); }
-      #card .hist b { font: 400 1.02em/1.25 "${F.label}", ui-monospace, monospace; }
-      #card .hist p { margin: 3px 0 0; }
-      #card .hist .tag { display: inline-block; margin-left: 6px; padding: 0 4px; border: 1px solid ${C.ink}; font-size: .8em; vertical-align: 1px; }
+      #card .hist .hd { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+      #card .hist b { font-weight: 700; line-height: 1.3; }   /* card body font (clear digits), not the pixel label font */
+      #card .hist p { margin: 4px 0 0; }
+      #card .hist .tag { flex: none; padding: 0 4px; border: 1px solid ${C.ink}; font-size: .78em; line-height: 1.4; white-space: nowrap; }
       #hslider { position: fixed; z-index: 5; box-sizing: border-box; background: ${C.paper}; color: ${C.ink}; border: 2px solid ${C.ink};
-        box-shadow: 2px 2px 0 rgba(20,22,28,.55); font: 12px/1.3 "${F.label}", ui-monospace, monospace; padding: 5px 8px 4px; visibility: hidden; }
+        box-shadow: 2px 2px 0 rgba(20,22,28,.55); font: 12px/1.3 var(--tf-body, ui-monospace, monospace); padding: 5px 8px 4px; visibility: hidden; }
       #hslider.on { visibility: visible; }
       html.ph.sheet #hslider { display: none; }
       #hslider .top { display: flex; align-items: center; gap: 8px; min-height: 26px; }
-      #hslider .yr { font: 400 22px/1 "${F.label}", ui-monospace, monospace; min-width: 2.6em; }
+      #hslider .yr { font: 700 20px/1 var(--tf-body, ui-monospace, monospace); min-width: 2.7em; font-variant-numeric: tabular-nums; }
       #hslider .ev { flex: 1; min-width: 0; font-size: 12px; line-height: 1.2; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-      #hslider button { flex: none; width: 30px; height: 26px; font: 13px/1 "${F.label}", monospace; border: 2px solid ${C.ink}; background: ${C.paper};
+      #hslider button { flex: none; width: 30px; height: 26px; font: 13px/1 var(--tf-body, ui-monospace, monospace); border: 2px solid ${C.ink}; background: ${C.paper};
         color: ${C.ink}; padding: 0; cursor: pointer; box-shadow: 2px 2px 0 rgba(20,22,28,.55); }
-      #hslider button:active { transform: translate(2px, 2px); box-shadow: none; }
+      #hslider button:active:not(:disabled) { transform: translate(2px, 2px); box-shadow: none; }
+      #hslider button:disabled { opacity: .35; cursor: default; }
+      #hslider .nav { display: flex; gap: 4px; flex: none; }
+      #hslider button svg { display: block; width: 14px; height: 14px; margin: auto; shape-rendering: crispEdges; }
+      html.ph #hslider button svg { width: 16px; height: 16px; }
+      html.ph #hslider button { width: 36px; height: 34px; font-size: 15px; }
       #hslider input { display: block; width: 100%; margin: 6px 0 0; accent-color: ${C.pin}; touch-action: none; }
       #hslider .ticks { position: relative; height: 13px; font-size: 10px; color: ${C.muted}; }
       #hslider .ticks span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
@@ -112,6 +124,10 @@ window.TinyHistory = (() => {
     const S = scale(data, U), K = data.scale, gl = map.gl;
     const paper = hex(U.paper_hex), ink = hex(C.ink), pin = hex(C.pin);
     const lut4 = new Float32Array(256); lut4.set(S.lut);
+    // plot codes (g & 127): 1 + (year - code_from) // 10 -> slider position of the plot year (earlier building)
+    const pf = data.code_years[2][0], lutP = new Float32Array(128);
+    for (let j = 1; j < 128; j++) lutP[j] = S.T(pf + (j - 1) * 10 + 5);
+    const tWar = S.T(U.destroyed + 0.5);
     const st = { t: S.T(1850), play: 0, playFrom: 0 };
     let pic = null, ground = null;
     const load = () => codeTextures(map, data, `${o.base}/history.png${o.q}`).then(p => { pic = p; map.redraw(); });
@@ -123,14 +139,22 @@ window.TinyHistory = (() => {
       const veil = U.veil_alpha * Math.min(1, (1 - st.t) / 0.03);
       g.uniform4fv(P.u_lut, lut4);
       g.uniform4f(P.u_hp, mode === "c2" ? 2 : 1, st.t, U.fade_t, U.pop_t);
-      g.uniform4f(P.u_h2, data.ground_cell, U.line_texel_px, U.line_px * (window.devicePixelRatio || 1), 0);
+      g.uniform4fv(P.u_lut2, lutP);
+      g.uniform4f(P.u_h2, data.ground_cell, U.line_texel_px, U.line_px * (window.devicePixelRatio || 1), tWar);
+      g.uniform4f(P.u_h3, U.fade_t_est, U.plot_wash, 0, 0);
       g.uniform4f(P.u_c, paper[0], paper[1], paper[2], veil);
       g.uniform4f(P.u_c2, ink[0], ink[1], ink[2], U.line_alpha);
       g.uniform4f(P.u_g, pin[0], pin[1], pin[2], U.pop_alpha);
       if (ground) { g.activeTexture(g.TEXTURE1); g.bindTexture(g.TEXTURE_2D, ground.t); g.uniform1i(P.u_t2, 1); g.activeTexture(g.TEXTURE0); }
     };
     map.add({ z: 14, name: "history",
-      update(now) {   // play: even speed along the slider (t), play_s from start to today
+      update(now) {   // play: even speed along the slider (t), play_s from start to today; or a glide to a key moment
+        if (st.glide) {
+          const gd = st.glide, f = Math.min(1, (now - gd.t0) / gd.ms), e = f < .5 ? 2 * f * f : 1 - (-2 * f + 2) ** 2 / 2;
+          setT(gd.a + (gd.b - gd.a) * e, true, gd.ev);
+          if (f >= 1) { st.glide = null; return false; }
+          return true;
+        }
         if (!st.play) return false;
         const t = Math.min(1, st.playFrom + (now - st.play) / (U.play_s * 1000));
         setT(t, true);
@@ -144,32 +168,59 @@ window.TinyHistory = (() => {
 
     // ---- slider panel -----------------------------------------------------------------------------------------------
     const panel = el("div"); panel.id = "hslider";
-    const top = el("div", "top"), playBtn = el("button", null, "▶"), yr = el("span", "yr"), ev = el("span", "ev");
+    const top = el("div", "top"), playBtn = el("button"), yr = el("span", "yr"), ev = el("span", "ev");
     playBtn.title = "play the years"; playBtn.setAttribute("aria-label", "play the years");
     const inp = el("input"); Object.assign(inp, { type: "range", min: 0, max: 1000, step: 1 });
     inp.setAttribute("aria-label", "year");
     const ticks = el("div", "ticks");
-    const cov = data.coverage, undated = Math.round(100 * (1 - cov.dated_share));
-    top.append(playBtn, yr, ev);
-    panel.append(top, inp, ticks, el("small", null, mode === "c1"
-      ? `Outline = not built yet · veiled = year unknown (${undated} %)` : `Gone = not built yet · veiled = year unknown (${undated} %)`));
+    const cov = data.coverage, estd = Math.round(100 * cov.estimated_in_view / Math.max(1, cov.osm_buildings_in_view));
+    const nav = el("span", "nav"), prevBtn = el("button"), nextBtn = el("button");
+    prevBtn.title = "previous key moment"; nextBtn.title = "next key moment";
+    icon(prevBtn, "prev"); icon(nextBtn, "next"); icon(playBtn, "play");
+    prevBtn.setAttribute("aria-label", "previous key moment"); nextBtn.setAttribute("aria-label", "next key moment");
+    nav.append(prevBtn, playBtn, nextBtn);
+    top.append(nav, yr, ev);
+    panel.append(top, inp, ticks, el("small", null, `${mode === "c1" ? "Outline" : "Gone"} = not built yet · pale = an earlier house stood here (until 1944) · `
+      + `${estd} % of years estimated from the district's building era (slow fade)`));
     document.body.append(panel);
     const events = U.events || [];
-    function setT(t, fromPlay) {
+    function setT(t, fromPlay, pin) {
       st.t = Math.min(1, Math.max(0, t));
       if (!fromPlay || document.activeElement !== inp) inp.value = Math.round(st.t * 1000);
       const y = S.yearAt(st.t);
       yr.textContent = st.t >= 1 ? "today" : String(y);
-      const e = [...events].reverse().find(x => x[0] <= y);
-      ev.textContent = e && st.t < 1 ? `${e[0]}: ${e[1]}` : st.t >= 1 ? "Drag back in time, or press play." : "";
+      const e = pin || [...events].reverse().find(x => x[0] <= y);
+      // key-moment buttons: off at the ends
+      prevBtn.disabled = !events.some(x => S.T(x[0] + 0.5) < st.t - 1e-4);
+      nextBtn.disabled = !events.some(x => S.T(x[0] + 0.5) > st.t + 1e-4);
+
+      ev.textContent = e && st.t < 1 ? (e[0] === y ? e[1] : `${e[0]}: ${e[1]}`) : st.t >= 1 ? "Drag back in time, or press play." : "";
       map.redraw();
     }
-    const stop = () => { st.play = 0; playBtn.textContent = "▶"; };
+    const stop = () => { st.play = 0; st.glide = null; icon(playBtn, "play"); };
     inp.addEventListener("input", () => { stop(); setT(+inp.value / 1000); });
     playBtn.onclick = () => {
       if (st.play) { stop(); return; }
-      st.playFrom = st.t >= 1 ? 0 : st.t; st.play = performance.now(); playBtn.textContent = "❚❚"; map.request();
+      st.glide = null; st.playFrom = st.t >= 1 ? 0 : st.t; st.play = performance.now(); icon(playBtn, "pause"); map.request();
     };
+    // key moments (config ui.events: [year, text, landmark QID?]): glide the year there, show its line; a landmark event
+    // also flies the camera to the landmark and lights up its label (index.html tinyGoTo, the dice's flight)
+    function step(dir) {
+      const cur = st.t;
+      const list = dir > 0 ? events.filter(x => S.T(x[0] + 0.5) > cur + 1e-4) : events.filter(x => S.T(x[0] + 0.5) < cur - 1e-4).reverse();
+      const e = list[0]; if (!e) return;
+      st.play = 0; icon(playBtn, "play");
+      const b = S.T(e[0] + 0.5);
+      st.glide = { a: cur, b, t0: performance.now(), ms: matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : U.step_ms, ev: e };
+      map.request();
+      TF.track("history_step", { year: e[0] });
+      if (e[2] && L && window.tinyGoTo) { const i = L.lms.findIndex(x => x.l.q === e[2]); if (i >= 0) window.tinyGoTo(i, false); }
+    }
+    prevBtn.onclick = () => step(-1); nextBtn.onclick = () => step(1);
+    inp.addEventListener("keydown", ev2 => {   // ←/→ on the focused slider = key moments (shift: fine steps)
+      if (ev2.shiftKey || (ev2.key !== "ArrowLeft" && ev2.key !== "ArrowRight")) return;
+      ev2.preventDefault(); ev2.stopPropagation(); step(ev2.key === "ArrowRight" ? 1 : -1);
+    });
     function drawTicks() {
       ticks.textContent = "";
       const w = inp.clientWidth, thumb = 8, min = U.tick_min_px;

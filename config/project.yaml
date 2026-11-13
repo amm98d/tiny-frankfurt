@@ -2907,6 +2907,8 @@ history:
     line_texel_px: 1.4          # c1: outline only when one code px is at least this many screen px (else it would be noise)
     veil_alpha: 0.32            # undated buildings (age unknown) while the slider is not at "today": paper veil
     fade_t: 0.035               # a building fades in over this share of the slider, ending at its year
+    fade_t_est: 0.12            # ... estimated years: much wider (an era, not a year)
+    plot_wash: 0.45             # an earlier building on the plot (before 1944): today's building shown under this paper wash
     pop_t: 0.05                 # ... then glows in the pin colour for this share of the slider (just built)
     pop_alpha: 0.35
     quantile_mix: 0.72          # slider scale: this share by building count (each stretch shows ~ as many new buildings), rest linear in years
@@ -2914,15 +2916,53 @@ history:
     play_s: 26                  # play button: start -> today (even speed along the slider)
     ticks: [1200, 1400, 1600, 1800, 1850, 1900, 1925, 1950, 1975, 2000]
     tick_min_px: 34             # ticks closer than this (px) are dropped
-    events:                     # slider captions (year, text); checked in docs/HISTORY_AUDIT.md
-      - [1405, "The city buys the Römer as its town hall"]
-      - [1562, "First emperor crowned in the Dom"]
-      - [1848, "First German parliament meets in the Paulskirche"]
+    step_ms: 1400               # ◀ / ▶ key moments: year glide time (the camera flies with the dice's flight)
+    events:                     # slider captions + key moments [year, text, landmark QID (camera flies there)]; checked in docs/HISTORY_AUDIT.md
+      - [1405, "The city buys the Römer as its town hall", Q195146]
+      - [1562, "First emperor crowned in the Dom", Q57341]
+      - [1848, "First German parliament meets in the Paulskirche", Q198106]
       - [1944, "Air raids burn out the old town (March 1944)"]
-      - [1948, "Paulskirche rebuilt, first big rebuild"]
+      - [1948, "Paulskirche rebuilt, first big rebuild", Q198106]
+      - [1955, "Römer rebuilt behind its old facades", Q195146]
       - [1974, "Technisches Rathaus built where the old town stood"]
-      - [1983, "Römerberg east row rebuilt as it was"]
+      - [1984, "Römerberg east row rebuilt as it was"]
       - [2018, "New old town between Dom and Römer opens"]
+  # v3 (owner 2026-11-14): undated buildings get an ESTIMATED year (est), spread evenly over the documented building era
+  # of their Stadtteil for their kind; never shown as exact (wider fade, no glow, "estimated" in the slider note).
+  # Sources + rules: docs/HISTORY_AUDIT.md "Estimates". Kind: tall (LoD2 height tiers), flat (LoD2 roof type in
+  # flat_roofs = post-war modernism), pitched (any other LoD2 roof), unknown (no LoD2 match: treated as pitched).
+  estimate:
+    stadtteile_file: "stadtteile_osm.json"   # data/raw/history/: OSM admin_level 10 boundaries (Overpass, ODbL), fetched once
+    destroyed: 1944             # plots (and dated rebuilt houses): the earlier building is gone from here (March 1944 raids)
+    flat_roofs: [1000]          # ALKIS roof code 1000 = Flachdach
+    tall_m: 50                  # >= this (LoD2 measured height) = kind tall
+    tall: [[100, [1972, 2020]], [50, [1960, 2010]]]   # [min height m, era]: Frankfurt high-rises >= 100 m from 1972, >= 50 m from 1960
+    default: {pitched: [1900, 1960], flat: [1950, 1980]}
+    zones:                      # Stadtteil (OSM name) -> eras per kind; plots = an earlier building stood on the plot from then until 1944
+      Altstadt:            {pitched: [1950, 1965], flat: [1950, 1970], plots: [1150, 1350]}   # inside the Staufenmauer (~1180); ~all destroyed 1944
+      Innenstadt:          {pitched: [1950, 1968], flat: [1950, 1972], plots: [1333, 1700]}   # Neustadt of 1333, filled slowly; ~90 % destroyed
+      Bahnhofsviertel:     {pitched: [1889, 1915], flat: [1950, 1975]}
+      Westend Süd:         {pitched: [1850, 1905], flat: [1955, 1980]}   # villas from the early 1800s, full by ~1900; offices 1960s-70s
+      Westend Nord:        {pitched: [1900, 1930], flat: [1950, 1975]}
+      Nordend West:        {pitched: [1870, 1914], flat: [1950, 1970]}
+      Nordend Ost:         {pitched: [1870, 1914], flat: [1950, 1970]}
+      Ostend:              {pitched: [1870, 1914], flat: [1950, 1975]}
+      Bornheim:            {pitched: [1875, 1914], flat: [1950, 1975]}
+      Sachsenhausen Nord:  {pitched: [1870, 1912], flat: [1950, 1970]}
+      Sachsenhausen Süd:   {pitched: [1920, 1960], flat: [1950, 1980]}   # 1920s, 1950s, 1970s estates
+      Gallus:              {pitched: [1888, 1914], flat: [1950, 1980]}
+      Gutleutviertel:      {pitched: [1870, 1914], flat: [1950, 1990]}
+      Bockenheim:          {pitched: [1880, 1914], flat: [1950, 1975]}
+      Dornbusch:           {pitched: [1900, 1960], flat: [1950, 1965]}
+      Eckenheim:           {pitched: [1950, 1965], flat: [1950, 1965]}
+      Niederrad:           {pitched: [1900, 1950], flat: [1962, 1980]}   # Bürostadt 1962-70s
+      Oberrad:             {pitched: [1951, 1975], flat: [1951, 1975]}   # ~90 % destroyed, rebuilt from 1951
+      Riederwald:          {pitched: [1910, 1928], flat: [1949, 1955]}
+      Fechenheim:          {pitched: [1870, 1930], flat: [1950, 1980]}
+      Europaviertel:       {pitched: [2005, 2020], flat: [2005, 2020]}   # former freight yard, built 2005-~2020
+    areas:                      # named parts of a Stadtteil, checked before the Stadtteile
+      - name: Europaviertel     # OSM site relation 20230134 (west part), simplified 5 m
+        poly: [[473894, 5550946], [473913, 5550706], [474487, 5550746], [474486, 5550669], [474282, 5550658], [474281, 5550672], [474136, 5550663], [474148, 5550483], [473865, 5550465], [473797, 5550454], [473795, 5550472], [473504, 5550569], [473418, 5550554], [473416, 5550561], [473385, 5550556], [473379, 5550589], [473060, 5550565], [473059, 5550586], [473048, 5550585], [473045, 5550635], [473006, 5550651], [473026, 5550681], [473022, 5550707], [473078, 5550734], [473256, 5550913], [473443, 5550918], [473455, 5550771], [473517, 5550774], [473508, 5550921], [473894, 5550946]]
   # Rule (owner 2026-11-13): slider year b = year the STANDING structure dates from. Burnt out / destroyed and rebuilt
   # (only a shell or nothing left) -> b = end of the rebuild, o = first built. Damaged and repaired (roof, interior)
   # -> b = original, r says "restored". Sources per line: docs/HISTORY_AUDIT.md.
