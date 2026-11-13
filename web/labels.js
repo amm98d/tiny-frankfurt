@@ -142,7 +142,8 @@ window.TinyLabels = (() => {
     }
     function layout() {
       raf = 0;
-      if (!on) { for (const it of items) if (it.shown) { it.el.style.display = "none"; it.shown = false; } return; }
+      // labels off: only the selected landmark (card open, e.g. from the dice) keeps its label
+      if (!on && !sel) { for (const it of items) if (it.shown) { it.el.style.display = "none"; it.shown = false; } return; }
       measure();
       const [ox0, oy0] = map.toScreen(0, 0), o = { x: ox0, y: oy0 };
       const s = map.s, homeS = map.homeS();   // CSS px per map px now / at the default (whole-map) view
@@ -177,10 +178,12 @@ window.TinyLabels = (() => {
       if (sel && isPhone()) { const c = placeCard(o, s, false); if (c) uiNow.push(c); }
       if (sel) tryLm(sel);
       if (sel && !isPhone()) { const c = placeCard(o, s, want.has(sel)); if (c) uiNow.push(c); }
-      const top = Math.min(3, n);
-      lms.slice(0, top).forEach(tryLm);
-      dss.forEach(tryDs);
-      lms.slice(top, n).forEach(tryLm);
+      if (on) {
+        const top = Math.min(3, n);
+        lms.slice(0, top).forEach(tryLm);
+        dss.forEach(tryDs);
+        lms.slice(top, n).forEach(tryLm);
+      }
       for (const it of items) {
         const w = want.has(it);
         if (w) it.el.style.transform = `translate(${it.x}px,${it.y}px)`;
