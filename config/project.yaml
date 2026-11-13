@@ -2974,7 +2974,7 @@ history:
       r: "2012-18 Dom-Römer project (new houses + reconstructions)"
       only_undated: true
   landmarks:                    # QID -> {b, o, r, ap, note, osm: [OSM names it also dates]}: hand-checked; only these show a card block
-    Q195146: {b: 1955, o: 1405, r: "1951-55 after the 1944 fire", note: "Town hall since 1405. Burnt out in March 1944; rebuilt behind the old facades, reopened 1955.", osm: ["Haus zum Römer"]}
+    Q195146: {b: 1955, o: 1405, r: "1951-55 after the 1944 fire", note: "Burnt out in March 1944; rebuilt behind the old facades, reopened 1955.", osm: ["Haus zum Römer"]}
     Q57341: {b: 1514, r: "restored 1948-53", note: "Gothic cathedral built about 1250-1514; tower finished 1877 after the 1867 fire. Burnt out in 1944, restored by 1953.", osm: ["Kaiserdom St. Bartholomäus", "St. Bartholomäus Dom"]}
     Q198106: {b: 1948, o: 1833, r: "1947-48 after the 1944 fire", note: "Built 1789-1833; seat of the 1848 parliament. Burnt out in 1944, rebuilt with a new roof, reopened 1948.", osm: ["Paulskirche"]}
     Q1313525: {b: 1946, o: 1868, r: "1946 (blown up 1945)", note: "Footbridge since 1868, rebuilt bigger in 1912. Blown up in March 1945, rebuilt in 1946.", osm: ["Eiserner Steg"]}

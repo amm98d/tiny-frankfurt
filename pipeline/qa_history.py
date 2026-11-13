@@ -15,7 +15,7 @@ from playwright.sync_api import sync_playwright
 
 from common import base_args, load_config, path
 
-OBST = ["title", "ctrl", "credits", "prog", "linecard"]
+OBST = ["title", "ctrl", "credits", "prog", "linecard", "lstack"]
 JS_RECTS = """(ids) => { const r = e => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; };
   const out = {}; for (const i of ids) { const e = document.getElementById(i); if (e && !e.hidden && getComputedStyle(e).display !== 'none' && getComputedStyle(e).visibility !== 'hidden' && e.getBoundingClientRect().width) out[i] = r(e); }
   const s = document.getElementById('hslider'); out.hslider = s && s.classList.contains('on') && getComputedStyle(s).display !== 'none' ? r(s) : null;

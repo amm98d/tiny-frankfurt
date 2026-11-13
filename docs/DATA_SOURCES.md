@@ -65,7 +65,7 @@ Verified 2026-10-31. No login, no captcha, free.
   License **dl-de/by-2.0**, attribution "Landesamt für Denkmalpflege Hessen" (geoportal.hessen.de metadata). Centre: 1579 features, one paged request.
 - **Wikidata** (CC0): SPARQL bbox (inception / opening) + entity claims for the poi.json landmarks.
 - **OSM** building tags (start_date etc., ODbL): reused from the cached `buildings_*` file, no new query.
-- Credit line (when it goes live): "History: OpenStreetMap (ODbL), Landesamt für Denkmalpflege Hessen (dl-de/by-2.0), Wikidata (CC0)".
+- Credit: about page "Credits & licences" (config `pages`) + `history.credits` in history.json. Landmark facts checked against Wikipedia (no text copied): `docs/HISTORY_AUDIT.md`.
 
 ## License
 - §18 HVGG (since 30.09.2021): any use allowed, no conditions
