@@ -277,7 +277,7 @@ window.TinyLife = (() => {
         const q = 4 * (j * w + i), c = hex(col);
         buf[q] = c[0]; buf[q + 1] = c[1]; buf[q + 2] = c[2]; buf[q + 3] = 255;
       }
-      return { buf, w, h, ax: Math.floor(rows[0].length / 2) * m, ay: h };
+      return { buf, w, h, ax: Math.floor(rows[0].length / 2) * m, ay: h, fixed: true };   // size set by m, not by the zoom
     }
     // #27 (DECISIONS T29): life is a GL layer of the map (web/map.js). Sprites are pixel buffers (box models rendered per
     // zoom step, hand-made grids) packed into ONE atlas texture array (shelf packing, pages = layers; all pages full ->
@@ -317,7 +317,7 @@ window.TinyLife = (() => {
       for (let j = 0; j < h; j++) P.set(src.subarray(j * w * 4, (j + 1) * w * 4), ((AT.y + j) * ATS + AT.x) * 4);
       const d = AT.dirty[AT.page] || (AT.dirty[AT.page] = [ATS, ATS, 0, 0]);
       d[1] = Math.min(d[1], AT.y); d[3] = Math.max(d[3], AT.y + h);
-      const r = { page: AT.page, sx: AT.x, sy: AT.y, w, h, ax: s.ax, ay: s.ay, kb: k };
+      const r = { page: AT.page, sx: AT.x, sy: AT.y, w, h, ax: s.ax, ay: s.ay, kb: s.fixed ? 0 : k };   // kb 0: never scaled (blit)
       AT.x += w + 1; AT.h = Math.max(AT.h, h);
       return r;
     }
@@ -486,7 +486,14 @@ window.TinyLife = (() => {
     // solid rect in life px (map origin = life px 0)
     function rect(x, y, w, h) { batch.push(0, 0, x, y, w, h, 0, 0, 0, k, FILL); }
     // sprite at map px (x, y): anchor snapped to the life grid in the shader
-    function blit(s, x, y) { if (s) batch.push(x, y, -s.ax, -s.ay, s.w, s.h, s.sx, s.sy, s.page, s.kb, null); }
+    // s.kb = life px per map px the sprite was made for: the shader scales it by k / kb (a model sprite of another zoom
+    // step while the zoom moves). Pixel grids (people, bikes: size = whole life px x m) have kb 0 = drawn as made: scaled
+    // by k / kb they turned into huge blocks after zooming in from far out (a person made at k 0.07 drawn 14x)
+    function blit(s, x, y) {
+      if (!s) return;
+      if (s.kb && k / s.kb > stats.maxScale) stats.maxScale = k / s.kb;   // QA (qa_perf rules.life_max_scale): at rest ~1
+      batch.push(x, y, -s.ax, -s.ay, s.w, s.h, s.sx, s.sy, s.page, s.kb || k, null);
+    }
 
     // stamps of the path behind the head (glints, wakes): map px centres -> life px. px = stamp spacing (life px)
     const SX = new Float32Array(4096), SY = new Float32Array(4096);
@@ -623,7 +630,7 @@ window.TinyLife = (() => {
       },
     };
 
-    const stats = { ms: 0, drawn: 0, frames: 0, gain: 1, scale: 0, S: 1, fps: 0, kinds: null };
+    const stats = { ms: 0, drawn: 0, frames: 0, gain: 1, scale: 0, S: 1, fps: 0, kinds: null, maxScale: 1 };
     // fastest agent per kind (m/s; cars: + the speed wobble in step()) for the redraw rate
     const VMAX = Object.fromEntries(KINDS.map(kd => [kd, T[kd].reduce((m, a) => Math.max(m, Math.abs(a.v0 || 0)), 0) * (kd === "car" ? 1.1 : 1)]));
     const glintRGB = [rgb(gl_.colour), rgb(gl_.colour2 || gl_.colour)], shimRGB = sh ? rgb(sh.colour) : null;
@@ -652,7 +659,7 @@ window.TinyLife = (() => {
     function build(sAt) {   // sAt: build as if at this zoom (prep's dry run), else the map's
       const t0 = performance.now();
       const g = grid0(sAt), sCss = g.sCss;
-      k = g.kk; S = g.SS; buildT = t0; owed = false; mkMs = 0;
+      k = g.kk; S = g.SS; buildT = t0; owed = false; mkMs = 0; stats.maxScale = 1;
       stats.scale = sCss; stats.S = S; stats.gain = setGain(sCss);
       const vw = map.vw / sCss, vh = map.vh / sCss, mx0 = map.cx - vw / 2, my0 = map.cy - vh / 2;
       ox = Math.max(0, mx0 - vw / 2); oy = Math.max(0, my0 - vh / 2); ex = Math.min(W, mx0 + vw * 1.5); ey = Math.min(H, my0 + vh * 1.5);
