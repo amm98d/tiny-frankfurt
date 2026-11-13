@@ -1212,6 +1212,42 @@ street:
 
 # QA images.
 qa:
+  time_weather:                 # #19 plan mockups (pipeline/qa_time_weather.py): cheap numpy relights of the live mosaic -> out/qa/time_weather/
+    district: centre
+    style: AIC3roads5
+    screen: [1440, 900]         # default (home) zoom = whole mosaic fitted to this screen
+    reduce: 4                   # home view computed at 1/this res (area mean), then box-shrunk to the screen
+    spot: [477269, 5550976]     # zoomed-in crop centre (Roemer, EPSG:25832 ground)
+    crop_px: [480, 320]
+    zoom: 2
+    window: {r: 5, dark: 0.05, storey_m: 3.3, bay_m: 2.6}   # window px = wall px darker than the local wall mean by `dark` (box r px); lit per storey x bay cell
+    lamp: {share: 0.03, r: 6, hex: "#ffb35a"}   # street lamps = this share of kerb/footpath-edge px, glow box radius (full-res px)
+    ground: {road: [3, 4, 5, 6, 7, 16, 18, 19, 20], walk: [0, 1, 2, 11, 13, 14, 15, 17, 21], green: [8, 9, 10], water: [12]}   # osm_ground class ids
+    tree_green: {a_max: -0.03, c_min: 0.04}   # non-ground, non-building px this green (Oklab) = tree
+    rain_px: {len: 14, slope: 0.3, hex: "#e4ebf5", a: 0.6}
+    snow_px: {hex: "#ffffff", a: 0.9}
+    night_desat: 0.45           # night: colours fade (green trees read grey-blue)
+    phases:
+      night:
+        A: {label: "A moon only", amb: 0.34, moon: 0.45, moon_az: 150, moon_el: 35, tint: "#6f86d9", unbake: 0.5, win: 0, lamp: 0}   # night px also lose colour: desat below
+        B: {label: "B + lit windows", amb: 0.32, moon: 0.42, moon_az: 150, moon_el: 35, tint: "#6f86d9", unbake: 0.5, win: 0.35, win_glow: 0.5, lamp: 0}
+        C: {label: "C + windows + street lamps", amb: 0.3, moon: 0.4, moon_az: 150, moon_el: 35, tint: "#6f86d9", unbake: 0.5, win: 0.35, win_glow: 0.5, lamp: 1.0}
+        D: {label: "D = C + far-zoom glow (game scale, T22)", amb: 0.3, moon: 0.4, moon_az: 150, moon_el: 35, tint: "#6f86d9", unbake: 0.5, win: 0.35, win_glow: 0.5, lamp: 1.0, far_gain: 4.0}
+      sun:
+        A: {label: "A sunrise 07:30 (sun from E)", az: 100, el: 8, warm: "#ffa060", warm_a: 0.55, cool: "#9aa6dc", cool_a: 0.45, grade: "#ffd2b8", grade_a: 0.35, bright: 0.85}
+        B: {label: "B midday (sun S, high)", az: 180, el: 58, warm: "#fff1d0", warm_a: 0.1, cool: "#c6d0ec", cool_a: 0.12, grade: "#ffffff", grade_a: 0.0, bright: 0.97}
+        C: {label: "C golden hour (= today's ?sunset=1)", az: 240, el: 18, warm: "#ff7a1c", warm_a: 0.6, cool: "#8b9bd4", cool_a: 0.5, grade: "#ffcf9a", grade_a: 0.25, bright: 0.95}
+        D: {label: "D blue hour (after sunset)", az: 260, el: -4, warm: "#ff7a1c", warm_a: 0.0, cool: "#6f80c0", cool_a: 0.6, grade: "#7b8cd0", grade_a: 0.6, bright: 0.85, win: 0.12, lamp: 0.6, far_gain: 4.0}
+      rain:
+        A: {label: "A drizzle", desat: 0.3, dark: 0.9, wet: 0.85, sheen: 0.06, puddle: 0.0, drops: 120}
+        B: {label: "B steady rain", desat: 0.45, dark: 0.8, wet: 0.72, sheen: 0.1, puddle: 0.5, drops: 450}
+        C: {label: "C downpour", desat: 0.55, dark: 0.66, wet: 0.62, sheen: 0.14, puddle: 0.8, drops: 1200}
+        D: {label: "D rain at night (wet street reflections)", desat: 0.35, dark: 1.0, wet: 0.7, sheen: 0.05, puddle: 0.6, drops: 400, night: D, reflect: 1.0}
+      snow:
+        A: {label: "A dusting (roofs only)", roof: 0.6, green: 0.3, walk: 0.0, road: 0.0, tree: 0.15, cool: 0.08, flakes: 0, leafless: 0.7}
+        B: {label: "B full snow day", roof: 1.0, green: 1.0, walk: 0.75, road: 0.2, tree: 0.45, cool: 0.12, flakes: 0, leafless: 0.7}
+        C: {label: "C snowfall (grey sky)", roof: 1.0, green: 1.0, walk: 0.85, road: 0.3, tree: 0.5, cool: 0.2, flakes: 700, desat: 0.3, dark: 0.85, leafless: 0.7}
+        D: {label: "D snowy night", roof: 1.0, green: 1.0, walk: 0.75, road: 0.2, tree: 0.45, cool: 0.12, flakes: 250, night: D, leafless: 0.7}
   district_sheet:               # #20 qa_district_sheet.py --district <d> -> out/qa/<d>/: home view + spots + seam glance
     centre:
       styles: [Z4b, AIC3roads5]   # spot rows: one crop per style (before AI | final)
