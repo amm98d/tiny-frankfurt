@@ -607,7 +607,8 @@ def main() -> int:
     lc = cfg["life"]
     squares = resolve_squares(cfg, args)
     metas = sorted(path(cfg, "mosaic").glob(f"{args.district}_*.json"))
-    origins = {(tuple(j["origin_px"]), tuple(j["size_px"])) for j in (json.loads(p.read_text("utf-8")) for p in metas)}
+    js = (json.loads(p.read_text("utf-8")) for p in metas)   # skip non-mosaic JSONs (e.g. 17_roads bike masks: lists)
+    origins = {(tuple(j["origin_px"]), tuple(j["size_px"])) for j in js if isinstance(j, dict) and "origin_px" in j}
     if len(origins) != 1:
         print(f"need {args.district} mosaics with one common crop (05_stitch.py), found {origins or 'none'}")
         return 1
