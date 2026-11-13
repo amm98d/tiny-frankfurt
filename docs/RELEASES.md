@@ -5,6 +5,7 @@ Roll back: Cloudflare dashboard → Pages → tinyfrankfurt → Deployments → 
 
 | # | Date | Deploy ID | Commit | What |
 |---|---|---|---|---|
+| 5 | 2026-11-13 17:06 | ba7ede94 | fd1fef4 | Hotfix: black map tiles when zoomed in on Firefox/Mac (tower overlay held 260 MB of GPU memory and was cut with buggy Firefox crops; now only blocks with visible px, ~300 MB total instead of 681); tile cache keeps drawn tiles, GPU out-of-memory fallback |
 | 4 | 2026-11-13 15:12 | 2fd08c2c | 8e3bf9a | New one-canvas WebGL2 viewer (#27): Firefox 123 → 17 ms p95, Safari unusable → 22 ms p95 (owner's Mac M5 Pro), Edge 91 → 18 ms; city centre district (#20, 41 squares, roads v5 / AIC3roads5) with life, labels, lines, towers |
 | 3 | 2026-11-11 17:08 | 2674b924 | f6b3aba | Roads v5 (cleaner roads, continuous OSM bike lanes, red smears removed, greener island trees); IG Metall tower drawn like the real one (terracotta, window grid, glass side, logo) |
 | 2 | 2026-11-11 08:17 | 9cfb06f8 | c45262d | Round 2 UI (#18): new controls (life/lines/labels toggles, dice, +/−/recenter), click-anchored cards + phone sheet, red hover + tap flash; tram + bus lines with tooltips; faster life loading; new towers (glossy Commerzbank sprite, towers C look) |
