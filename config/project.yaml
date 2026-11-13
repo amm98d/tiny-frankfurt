@@ -2851,3 +2851,68 @@ qa_perf:
     long_frames: 3
     js_ms_per_frame: 3
     job_max_ms: 30
+
+# #19 PROTOTYPE (not shipped): time of day + snow in the map's one GL canvas (docs/plans/19_time_weather.md).
+# pipeline/19_aux.py -> out/tiles/<d>_aux/ (light-data pyramid, same DZI grid as the colour tiles) + heights.png +
+# aux.json; web/time.js draws it (tile shader + sun shadow pass + snow flake pass). URL: ?time=night&v=d|d2,
+# ?time=HH:MM[&date=MM-DD], ?timeslider=1, ?snow=1 (own mode; owner 2026-11-13: no rain), ?shadows=0 (sun relight only).
+time:
+  district: centre
+  style: AIC3roads5             # colour mosaic the windows are found on (same as qa.time_weather)
+  strip_px: 512                 # 19_aux works in strips of this many rows
+  height_max_m: 255             # aux B = height above ground in m (1 m steps, capped)
+  window: {r: 5, dark: 0.05, storey_m: 3.3, bay_m: 2.6}   # = qa.time_weather.window (lit rank per storey x bay cell)
+  lamp: {share: 0.012, r: 5}    # lamp px = this share of footpath px next to roads; full-res glow box radius (px)
+  glow:                         # coarse levels: A>>3 = glow density (lit windows at ref_share + lamps), pre-blurred
+    ref_share: 0.4
+    w_window: 1.0
+    w_lamp: 6.0
+    blur_px: 1                  # box radius per coarse level (level px)
+    e_max: 0.5                  # density mapped to 0..31 by sqrt(e / e_max)
+  heights: {cell_m: 1.5, close_cells: 1}   # top-down height grid (shadow casting): cell size, hole closing
+  runtime:                      # copied into aux.json for web/time.js
+    lat: 50.11
+    lon: 8.68
+    tz: Europe/Berlin
+    shadow: {steps: 96, max_m: 420, bias_m: 1.6, wall_push_m: 2.2, gain: 0.55, amb: 1.0, ratio_min: 0.45, ratio_max: 1.9,
+             cool: "#8fa3d9", cool_a: 0.25, warm: "#ffd9a8", warm_low: "#ff9a4a"}   # sun relight: direct light gain vs ambient; old (render) sun = render.sun_*
+    blue_hour_el: [-7, 1]       # sun elevation (deg): below the first = full night, above the second = day
+    looks:
+      d:                        # plan look D (qa.time_weather.phases.night.D)
+        amb: 0.30
+        moon: 0.40
+        moon_az: 150
+        moon_el: 35
+        tint: "#6f86d9"
+        desat: 0.45
+        unbake: 0.5
+        win_share: 0.35
+        win_cool_share: 0.25
+        win_glow: 0.5
+        lamp: 1.0
+        far_gain: 4.0
+        water: [0.02, 0.04, 0.09]
+        water_keep: 0.5
+        ui_tint: "#3a4670"      # overlays (life, lines, background) multiplied by this at full night
+      d2:                       # brighter: stronger warm glow at default zoom, river + main streets readable
+        amb: 0.36
+        moon: 0.42
+        moon_az: 150
+        moon_el: 35
+        tint: "#7d92e0"
+        desat: 0.35
+        unbake: 0.5
+        win_share: 0.4
+        win_cool_share: 0.2
+        win_glow: 0.6
+        lamp: 1.6
+        far_gain: 4.5
+        street_lift: 0.24       # roads: a faint warm sodium wash (main streets read as lit lines)
+        water: [0.05, 0.10, 0.22]
+        water_keep: 0.35
+        water_sheen: 0.18       # river: lamp reflections shimmer (static)
+        ui_tint: "#5a6aa0"
+    snow:                       # ?snow=1 (combines with ?time=)
+      {roof: 1.0, green: 1.0, walk: 0.75, road: 0.2, tree: 0.45, cool: 0.12, leafless: 0.7, flakes: 300,
+           hex: "#ffffff", a: 0.9, speed_px_s: 60, fps: 20}
+    mast: {hex: "#ff3b2f", period_ms: 1500, on_ms: 350, css_px: 3, map_px: 1.6}

@@ -49,11 +49,12 @@ bad.push((e.id||e.tagName)+':'+(m?'mask ':'')+(f?'filter ':'')+(b?'blend':''))}
 return {canvases:document.querySelectorAll('canvas').length,bad}})()"""
 FRAMES = "window.__f=[];(function l(t){__f.push(t);requestAnimationFrame(l)})(0);"
 # hotfix 2026-11-13 (live tiles went black on a Mac: GPU out of memory): bytes of all WebGL textures the page holds
+# (#19: R8 textures = 1 byte per px, the rest 4)
 TEXMEM = """(()=>{const P=WebGL2RenderingContext.prototype,tb=new WeakMap();let cur=null;window.__tex=0;
 const ob=P.bindTexture;P.bindTexture=function(t,x){cur=x;return ob.call(this,t,x)};
 const add=b=>{__tex+=b;if(cur)tb.set(cur,(tb.get(cur)||0)+b)};
 const dt=P.deleteTexture;P.deleteTexture=function(t){__tex-=tb.get(t)||0;tb.delete(t);return dt.call(this,t)};
-const t2=P.texImage2D;P.texImage2D=function(...a){if(a[1]===0)add(a.length>=9?a[3]*a[4]*4:a[5].width*a[5].height*4);return t2.apply(this,a)};
+const t2=P.texImage2D;P.texImage2D=function(...a){const k=a[2]===0x8229?1:4;if(a[1]===0)add(a.length>=9?a[3]*a[4]*k:a[5].width*a[5].height*k);return t2.apply(this,a)};
 const s3=P.texStorage3D;P.texStorage3D=function(t,l,f,w,h,d){add(w*h*d*4);return s3.apply(this,arguments)};
 const s2=P.texStorage2D;P.texStorage2D=function(t,l,f,w,h){add(w*h*4);return s2.apply(this,arguments)}})();"""
 # zoomed-in look: zoom to s at the screen centre, wait until the tiles are in (or 15 s), then the screenshot is checked

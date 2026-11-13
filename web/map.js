@@ -26,7 +26,7 @@ void main() { v_uv = a_uv; v_m = a_p; gl_Position = vec4(a_p * u_xf.xy + u_xf.zw
 precision highp float;
 in vec2 v_uv; in vec2 v_m;
 uniform sampler2D u_t; uniform vec4 u_c; uniform vec4 u_c2; uniform vec4 u_g; uniform vec4 u_fade; uniform float u_a;
-uniform int u_mode; uniform float u_ch;
+uniform int u_mode; uniform float u_ch; uniform vec3 u_tint;
 out vec4 o;
 void main() {
   vec4 c;
@@ -39,7 +39,7 @@ void main() {
   }
   float a = u_a;
   if (u_fade.z > 0.0) { vec2 e = clamp(min(v_m, u_fade.xy - v_m) * u_fade.z, 0.0, 1.0); a *= e.x * e.y; }
-  o = vec4(c.rgb * c.a, c.a) * a;
+  o = vec4(c.rgb * u_tint * c.a, c.a) * a;
 }`;
   // instanced sprites / rects on an integer pixel grid (street life, light dots). Per instance: a_m = map px anchor
   // (snapped here: floor(a_m * k + 0.5)), a_r = offset + size (sprite px), a_t = atlas texel x, y, page, k it was made
@@ -59,7 +59,7 @@ void main() {
   const FS = `#version 300 es
 precision highp float; precision highp sampler2DArray;
 in vec3 v_uv; in vec4 v_c; in vec2 v_l;
-uniform sampler2DArray u_at; uniform vec4 u_g; uniform vec4 u_f; uniform float u_a;
+uniform sampler2DArray u_at; uniform vec4 u_g; uniform vec4 u_f; uniform float u_a; uniform vec3 u_tint;
 out vec4 o;
 void main() {
   vec4 c = v_c;
@@ -70,7 +70,7 @@ void main() {
     if (m.x < 0.0 || m.y < 0.0 || m.x > u_f.x || m.y > u_f.y) discard;
     vec2 e = clamp(min(m, u_f.xy - m) * u_f.z, 0.0, 1.0); a *= e.x * e.y;
   }
-  o = vec4(c.rgb * c.a, c.a) * a;
+  o = vec4(c.rgb * u_tint * c.a, c.a) * a;
 }`;
   // occlusion mask chunk -> stencil bit: sampled at the life px centre (same grid as the sprites)
   const FM = `#version 300 es
@@ -100,8 +100,8 @@ void main() {
 }`;
   const FD = `#version 300 es
 precision highp float;
-in float v_d; uniform vec4 u_c; uniform vec2 u_dash; out vec4 o;
-void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o = vec4(u_c.rgb * u_c.a, u_c.a); }`;
+in float v_d; uniform vec4 u_c; uniform vec2 u_dash; uniform vec3 u_tint; out vec4 o;
+void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o = vec4(u_c.rgb * u_tint * u_c.a, u_c.a); }`;
 
   const hexRGB = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
 
@@ -139,10 +139,10 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     };
     function setup() {
       maxTex = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096, RC.max_texture_px || 4096);
-      P.q = compile(VQ, FQ, ["u_xf", "u_t", "u_c", "u_c2", "u_g", "u_fade", "u_a", "u_mode", "u_ch"]);
-      P.s = compile(VS, FS, ["u_g", "u_cv", "u_at", "u_f", "u_a"]);
+      P.q = compile(VQ, FQ, ["u_xf", "u_t", "u_c", "u_c2", "u_g", "u_fade", "u_a", "u_mode", "u_ch", "u_tint"]);
+      P.s = compile(VS, FS, ["u_g", "u_cv", "u_at", "u_f", "u_a", "u_tint"]);
       P.m = compile(VQ, FM, ["u_xf", "u_t", "u_g", "u_box", "u_ch"]);
-      P.d = compile(VD, FD, ["u_v", "u_cv", "u_w", "u_c", "u_dash"]);
+      P.d = compile(VD, FD, ["u_v", "u_cv", "u_w", "u_c", "u_dash", "u_tint"]);
       // quads: one stream buffer per frame (x, y, u, v per vertex, 6 vertices per quad)
       VB = gl.createBuffer(); P.q.vao = gl.createVertexArray(); P.m.vao = gl.createVertexArray();
       for (const pr of [P.q, P.m]) {
@@ -160,9 +160,20 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         gl.enableVertexAttribArray(P.s[a]); gl.vertexAttribPointer(P.s[a], n, gl.FLOAT, false, 44, off_); gl.vertexAttribDivisor(P.s[a], 1); }
       gl.enableVertexAttribArray(P.s.a_c); gl.vertexAttribPointer(P.s.a_c, 4, gl.UNSIGNED_BYTE, true, 44, 40); gl.vertexAttribDivisor(P.s.a_c, 1);
       gl.bindVertexArray(null);
+      if (look) makeLook();
       DB = null;   // dash buffers live with their owner (R.dashes)
       gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND);
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    }
+    // #19 prototype: a custom tile program (time of day / weather) that reads the colour tile (unit 0) + the aux light-data
+    // tile (unit 1); look = {fs, names, bind(gl, U, R)}. Same vertex shader + quad buffer as the plain tiles.
+    let look = null;
+    function makeLook() {
+      P.t = compile(VQ, look.fs, ["u_xf", "u_t", "u_aux", "u_fade", "u_a", "u_lv", ...look.names]);
+      P.t.vao = gl.createVertexArray(); gl.bindVertexArray(P.t.vao); gl.bindBuffer(gl.ARRAY_BUFFER, VB);
+      gl.enableVertexAttribArray(P.t.a_p); gl.vertexAttribPointer(P.t.a_p, 2, gl.FLOAT, false, 16, 0);
+      if (P.t.a_uv >= 0) { gl.enableVertexAttribArray(P.t.a_uv); gl.vertexAttribPointer(P.t.a_uv, 2, gl.FLOAT, false, 16, 8); }
+      gl.bindVertexArray(null);
     }
     setup();
 
@@ -285,7 +296,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     let bytes = 0, pin = null, pinBase = null, blendMs = 0, holes = false, complete = false, lastLevel = -1;
     const isPhone = !!o.phone;
     const hidpi = (window.devicePixelRatio || 1) >= (RC.tile_cache_hidpi_dpr || 2);   // GPU headroom: overlays are bigger there too
-    let budget = ((isPhone ? RC.tile_cache_mb_phone : hidpi ? RC.tile_cache_mb_hidpi : RC.tile_cache_mb) || 192) * 1048576, drawNo = 0;   // drawNo: drawTiles calls
+    let budget = ((isPhone ? RC.tile_cache_mb_phone : hidpi ? RC.tile_cache_mb_hidpi : RC.tile_cache_mb) || 192) * 1048576 * (o.aux ? 2 : 1), drawNo = 0;   // drawNo: drawTiles calls
     const unchecked = [];   // tiles made since the last GPU out-of-memory check (oomAt)
     let oomAt = 0, ooms = 0;
     const levelFor = sDev => pin ?? Math.max(0, Math.min(MAXL, Math.floor(MAXL + Math.log2(sDev / MPR) + 1e-9)));
@@ -296,6 +307,9 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
                c: Math.max(0, Math.floor(y0 / f / TS)), d: Math.min(Math.ceil(lh / TS) - 1, Math.floor(y1 / f / TS)) };
     }
     const url = (l, x, y) => `${BASE}${l}/${x}_${y}.${FMT}`;
+    const AUX = o.aux || null;   // #19 prototype: light-data pyramid on the same grid (loaded + cached with each colour tile)
+    const auxUrl = (l, x, y) => `${AUX.base}${l}/${x}_${y}.${AUX.fmt || FMT}`;
+    const decodeRaw = async blob => createImageBitmap(blob, { premultiplyAlpha: "none", colorSpaceConversion: "none" });
     const fetchOpts = o.crossOrigin ? { mode: "cors", credentials: "omit" } : {};
     async function blobOf(u) {
       const pre = window.TF && TF.pre && TF.pre.get(u);   // started by TF in <head> (first view, preview)
@@ -310,7 +324,14 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     };
     async function load(key, l, x, y) {
       loading.add(key);
-      try { decoded.push({ key, l, x, y, bm: await decode(await blobOf(url(l, x, y))) }); failed.delete(key); }
+      try {
+        if (AUX) {
+          const [bm, abm] = await Promise.all([blobOf(url(l, x, y)).then(decode),
+            fetch(auxUrl(l, x, y), fetchOpts).then(r => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then(decodeRaw)]);
+          decoded.push({ key, l, x, y, bm, abm });
+        } else decoded.push({ key, l, x, y, bm: await decode(await blobOf(url(l, x, y))) });
+        failed.delete(key);
+      }
       catch (e) {
         const n = (failed.get(key) || { n: 0 }).n + 1;
         failed.set(key, { n, at: performance.now() + (RC.retry_ms || 1500) });
@@ -324,12 +345,13 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       const made = [];
       while (decoded.length && n-- > 0 && (n === (RC.uploads_per_frame || 4) - 1 || performance.now() - t0 < ms)) {
         const d = decoded.shift();
-        if (lost) { if (d.bm.close) d.bm.close(); continue; }
+        if (lost) { if (d.bm.close) d.bm.close(); if (d.abm && d.abm.close) d.abm.close(); continue; }
         const t = texture(d.bm, gl.NEAREST);
-        const e = { t, w: d.bm.width, h: d.bm.height, l: d.l, x: d.x, y: d.y, born: blendMs ? 0 : -1, used: drawNo };
+        const e = { t, w: d.bm.width, h: d.bm.height, l: d.l, x: d.x, y: d.y, born: blendMs ? 0 : -1, used: drawNo, n: d.abm ? 2 : 1 };
+        if (d.abm) { e.a = texture(d.abm, gl.NEAREST); if (d.abm.close) d.abm.close(); }
         if (d.bm.close) d.bm.close();
-        const old = cache.get(d.key); if (old) { gl.deleteTexture(old.t); bytes -= old.w * old.h * 4; }
-        cache.set(d.key, e); bytes += e.w * e.h * 4; dirty = true; made.push(d.key);
+        const old = cache.get(d.key); if (old) drop(old);
+        cache.set(d.key, e); bytes += e.w * e.h * 4 * e.n; dirty = true; made.push(d.key);
         emit("tile", d.l);
       }
       // hotfix 2026-11-13: GPU out of memory (Firefox on a Mac) -> a failed texture samples black. Checked at rest only
@@ -339,7 +361,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       const rest = !anim && now - lastMove > 500, check = unchecked.length && rest && now - oomAt > 2000 && ooms < 3;   // every 2 s, 3 times max (never a drop loop)
       if (check) oomAt = now;
       if (check && gl.getError() === gl.OUT_OF_MEMORY) {
-        for (const k of unchecked) { const e = cache.get(k); if (e) { gl.deleteTexture(e.t); bytes -= e.w * e.h * 4; cache.delete(k); } }
+        for (const k of unchecked) { const e = cache.get(k); if (e) { drop(e); cache.delete(k); } }
         budget = Math.max(16 * 1048576, Math.min(budget, bytes) * 0.75); ooms++;
         console.warn("map: GPU out of memory, tile cache now", Math.round(budget / 1048576), "MB");
         schedule();
@@ -350,9 +372,10 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       if (bytes > budget) for (const [k, e] of cache) {
         if (bytes <= budget) break;
         if (e.used >= drawNo - 1 || e.l === pinBase) continue;
-        gl.deleteTexture(e.t); bytes -= e.w * e.h * 4; cache.delete(k);
+        drop(e); cache.delete(k);
       }
     }
+    function drop(e) { gl.deleteTexture(e.t); if (e.a) gl.deleteTexture(e.a); bytes -= e.w * e.h * 4 * (e.n || 1); }
     function schedule() {   // centre first; one coarse level first so a fast move never shows paper
       const l = levelFor(s * bs), want = [];
       const add = (r, first) => {
@@ -413,6 +436,21 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       }
       if (!qn) return;
       qUpload();
+      if (P.t && AUX) {   // #19 prototype: time / weather look (colour + aux tile)
+        const U = P.t;
+        gl.useProgram(U.p); gl.bindVertexArray(U.vao); gl.uniform1i(U.u_t, 0); gl.uniform1i(U.u_aux, 1);
+        gl.uniform4fv(U.u_xf, R.xf); gl.uniform4f(U.u_fade, W, H, o.halo ? s / o.halo : 0, 0); R.blend();
+        look.bind(gl, U, R);
+        let la = -1, ll = -1;
+        for (const [e, a] of all) {
+          if (!e.a) continue;
+          if (a !== la) { gl.uniform1f(U.u_a, a); la = a; }
+          if (e.l !== ll) { ll = e.l; gl.uniform4f(U.u_lv, 2 ** (MAXL - e.l), e.l === MAXL ? 1 : 0, R.view.sDev, MAXL - e.l); }
+          gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, e.a);
+          gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, e.t); gl.drawArrays(gl.TRIANGLES, e.q * 6, 6);
+        }
+        return;
+      }
       R.quadState(R.xf, { fade: true });
       let la = -1;
       for (const [e, a] of all) { if (a !== la) { gl.uniform1f(P.q.u_a, a); la = a; } gl.bindTexture(gl.TEXTURE_2D, e.t); gl.drawArrays(gl.TRIANGLES, e.q * 6, 6); }
@@ -469,6 +507,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       get gl() { return gl; }, P: () => P,
       W, H,
       view: {},
+      tint: [1, 1, 1],   // #19: overlays, life, lines, background x this colour (the tiles use their look)
       xf: [0, 0, 0, 0], xfDev: [0, 0, 0, 0],
       blend(b) {   // premultiplied: normal, multiply, screen (soft-light: approximated by a half-strength normal blend)
         if (b === "multiply") gl.blendFunc(gl.DST_COLOR, gl.ONE_MINUS_SRC_ALPHA);
@@ -479,7 +518,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         gl.useProgram(P.q.p); gl.bindVertexArray(P.q.vao); gl.activeTexture(gl.TEXTURE0); gl.uniform1i(P.q.u_t, 0);
         gl.uniform4fv(P.q.u_xf, xf);
         gl.uniform4f(P.q.u_fade, W, H, opt.fade && o.halo ? s / o.halo : 0, 0);
-        gl.uniform1i(P.q.u_mode, opt.mode || 0); gl.uniform1f(P.q.u_a, opt.alpha ?? 1); gl.uniform1f(P.q.u_ch, ch);
+        gl.uniform1i(P.q.u_mode, opt.mode || 0); gl.uniform1f(P.q.u_a, opt.alpha ?? 1); gl.uniform1f(P.q.u_ch, ch); gl.uniform3fv(P.q.u_tint, R.tint);
         R.blend(opt.blend);
       },
       // pictures (R.picture) in a map-px box: [x0, y0, x1, y1]; opt: alpha, blend, fade, snap (whole device px)
@@ -527,7 +566,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D_ARRAY, atlas || P.dummy); gl.uniform1i(P.s.u_at, 1);
         gl.uniform4fv(P.s.u_g, g); gl.uniform2f(P.s.u_cv, cw, ch);
         gl.uniform4f(P.s.u_f, W, H, opt.fade ? (o.halo ? s / o.halo : 1e6) : 0, 0);
-        gl.uniform1f(P.s.u_a, opt.alpha ?? 1);
+        gl.uniform1f(P.s.u_a, opt.alpha ?? 1); gl.uniform3fv(P.s.u_tint, R.tint);
         R.blend();
         gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, b.n);
         gl.activeTexture(gl.TEXTURE0);
@@ -592,7 +631,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         gl.useProgram(P.d.p); gl.bindVertexArray(D.vao);
         gl.uniform4f(P.d.u_v, R.view.mx0 * 1, R.view.my0 * 1, s, bs);
         gl.uniform2f(P.d.u_cv, cw, ch); gl.uniform1f(P.d.u_w, width * bs); gl.uniform4fv(P.d.u_c, colour);
-        gl.uniform2f(P.d.u_dash, dash ? dash[0] : 0, dash ? dash[0] + dash[1] : 0);
+        gl.uniform2f(P.d.u_dash, dash ? dash[0] : 0, dash ? dash[0] + dash[1] : 0); gl.uniform3fv(P.d.u_tint, R.tint);
         R.blend(); gl.drawArrays(gl.TRIANGLES, 0, D.n);
       },
     };
@@ -640,7 +679,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         R.xf = [2 * sDev / cw, -2 * sDev / ch, -1 - 2 * v.mx0 * sDev / cw, 1 + 2 * v.my0 * sDev / ch];
         R.xfDev = [2 / cw, -2 / ch, -1, 1];
         gl.viewport(0, 0, cw, ch);
-        if (clear) gl.clearColor(clear[0], clear[1], clear[2], 1); else gl.clearColor(0, 0, 0, 0);
+        if (clear) gl.clearColor(clear[0] * R.tint[0], clear[1] * R.tint[1], clear[2] * R.tint[2], 1); else gl.clearColor(0, 0, 0, 0);
         gl.stencilMask(0xff); gl.clearStencil(0);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
         for (const L of layers) {
@@ -783,6 +822,9 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       unpin(blend) { pin = null; blendMs = blend || 0; mark(); },
       get fullyLoaded() { return complete && !decoded.length; },
       onRestore(f) { restores.push(f); },
+      // #19 prototype: tile look (time / weather shader, needs o.aux) or null = plain tiles
+      setLook(L) { look = L; P.t = null; if (L) makeLook(); mark(); },
+      compile: (vs, fs, names) => compile(vs, fs, names), VQ,
       // fn(now) runs once at the start of the next map frame, before the view is drawn (camera flights: same frame)
       next(fn) { pre.add(fn); request(); }, cancelNext(fn) { pre.delete(fn); },
       level: () => levelFor(s * bs), MAXL,
