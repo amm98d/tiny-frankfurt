@@ -19,6 +19,7 @@ Needs 09_life (life.json + masks) and 10_poi (tower names). --qa writes out/qa/t
 from __future__ import annotations
 
 import hashlib
+import importlib
 import json
 import math
 import sys
@@ -28,10 +29,11 @@ from typing import Any
 import numpy as np
 from PIL import Image, ImageDraw
 
-from common import base_args, load_config, m_per_px, path, render_frame, resolve_squares, view_axes
+from common import ROOT, base_args, load_config, m_per_px, path, render_frame, resolve_squares, view_axes
 from shader_style import ROOF, WALL, building_id_image, light_levels, load_passes, neighbour, oklab, oklab_to_rgb8, world_pos
 
 Image.MAX_IMAGE_PIXELS = None
+life = importlib.import_module("09_life")   # height_map: Google surface height per mosaic px
 
 
 # --- render passes -> mosaic px ---------------------------------------------------------------------------------
@@ -110,8 +112,12 @@ def morph(m: np.ndarray, n: int, grow: bool) -> np.ndarray:
     return m
 
 
-def find_towers(A: dict[str, np.ndarray], lc: dict[str, Any], poi: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], np.ndarray]:
+def find_towers(A: dict[str, np.ndarray], lc: dict[str, Any], poi: list[dict[str, Any]],
+                hm: np.ndarray | None = None) -> tuple[list[dict[str, Any]], np.ndarray]:
     """Tower px = wall/roof px of LoD2 parts whose top is above tower_min_m (opened by open_px: drops stray px).
+    hm (Google surface height per px, 09_life.height_map): a part is skipped when the Google mesh - what the live style
+    is drawn from - is not that high on most of its px (light.google_agree; #27 hotfix: a 113 m LoD2 part over a church
+    in Westend was repainted as a glass tower over the church + trees -> a see-through "ghost" tower).
     Parts are grouped into towers by the nearest tall landmark label (poi.json, within name_max_px of the part's
     top), else one tower per part. Returns the towers (top px, box, name) and a tower index per px (-1 none)."""
     g = A["g"]
@@ -131,6 +137,12 @@ def find_towers(A: dict[str, np.ndarray], lc: dict[str, Any], poi: list[dict[str
         if b - a < lc["part_min_px"]:
             continue
         py, px = ys[a:b], xs[a:b]
+        if hm is not None:
+            ga = lc["google_agree"]
+            share = float(np.mean(hm[py, px] > A["z"][py, px] - ga["tol_m"]))
+            if share < ga["min_share"]:
+                print(f"  part {gs[a]} ({b - a} px at {int(np.median(px))},{int(py.min())}): Google agrees on {share:.0%} only, skipped")
+                continue
         top = (float(np.median(px)), float(py.min()))
         name, best = f"part {gs[a]}", 1e9
         for l in labels:
@@ -714,7 +726,7 @@ def main() -> int:
                                  cfg["tower_sprites"].get("variants")], sort_keys=True).encode()).hexdigest()[:12]
     out_json = out_dir / "light.json"
     srcs = [Path(__file__), meta_f, life_dir / "life.json", poi_f, tiles / f"{args.district}_towers" / "towers.json",
-            *(path(cfg, "render") / f"{s}.exr" for s in squares)]
+            *(path(cfg, "render") / f"{s}.exr" for s in squares), *(ROOT / "out" / "google" / f"{s}_depth.exr" for s in squares)]
     newest = max(p.stat().st_mtime for p in srcs if p.exists())
     if (out_json.exists() and not args.force and not args.qa and out_json.stat().st_mtime > newest
             and json.loads(out_json.read_text("utf-8")).get("key") == key):
@@ -724,7 +736,9 @@ def main() -> int:
     seed = cfg["seed"]
     A = stitch(cfg, squares, origin, size, path(cfg, "mosaic") / f"{args.district}_light_aov.npz")
     poi = json.loads(poi_f.read_text("utf-8"))["labels"]
-    towers, tid = find_towers(A, lc, poi)
+    hm, _ = life.height_map(cfg, squares, origin, size)
+    towers, tid = find_towers(A, lc, poi, hm)
+    del hm
     print(f"  {len(towers)} towers: {', '.join(t['name'] for t in towers if not t['name'].startswith('part'))}")
     mos = np.asarray(Image.open(path(cfg, "mosaic") / f"{args.district}_{lc['style']}.tif").convert("RGB"))
     tw = Tw(A, tid, towers, mos, lc)
