@@ -287,7 +287,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     }
 
     // ---- tiles ---------------------------------------------------------------------------------------------------
-    const cache = new Map(), loading = new Set(), failed = new Map(), decoded = [];
+    const cache = new Map(), loading = new Set(), failed = new Map(), decoded = [], waiting = new Set();   // waiting: decoded, not uploaded yet
     let bytes = 0, pin = null, pinBase = null, blendMs = 0, holes = false, complete = false, lastLevel = -1;
     const isPhone = !!o.phone;
     const hidpi = (window.devicePixelRatio || 1) >= (RC.tile_cache_hidpi_dpr || 2);   // GPU headroom: overlays are bigger there too
@@ -317,7 +317,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     };
     async function load(key, l, x, y) {
       loading.add(key);
-      try { decoded.push({ key, l, x, y, bm: await decode(await blobOf(url(l, x, y))) }); failed.delete(key); }
+      try { decoded.push({ key, l, x, y, bm: await decode(await blobOf(url(l, x, y))) }); waiting.add(key); failed.delete(key); }
       catch (e) {
         const n = (failed.get(key) || { n: 0 }).n + 1;
         failed.set(key, { n, at: performance.now() + (RC.retry_ms || 1500) });
@@ -331,6 +331,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       const made = [];
       while (decoded.length && n-- > 0 && (n === (RC.uploads_per_frame || 4) - 1 || performance.now() - t0 < ms)) {
         const d = decoded.shift();
+        waiting.delete(d.key);
         if (lost) { if (d.bm.close) d.bm.close(); continue; }
         const t = texture(d.bm, gl.NEAREST);
         const e = { t, w: d.bm.width, h: d.bm.height, l: d.l, x: d.x, y: d.y, born: blendMs ? 0 : -1, used: drawNo };
@@ -365,7 +366,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       const add = (r, first) => {
         const list = [];
         for (let y = r.c; y <= r.d; y++) for (let x = r.a; x <= r.b; x++) {
-          const k = `${r.l}/${x}_${y}`; if (cache.has(k) || loading.has(k) || !has(r.l, x, y)) continue;
+          const k = `${r.l}/${x}_${y}`; if (cache.has(k) || loading.has(k) || waiting.has(k) || !has(r.l, x, y)) continue;   // #24: waiting = decoded, not uploaded (was fetched again and again with cached tiles)
           const fl = failed.get(k); if (fl && (fl.n > (RC.retry_max ?? 4) || fl.at > performance.now())) continue;
           const mx = ((x + 0.5) * TS) * r.f + POX - cx, my = ((y + 0.5) * TS) * r.f + POY - cy;
           list.push([mx * mx + my * my, k, r.l, x, y]);
@@ -771,7 +772,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     const restores = [];
     cv.addEventListener("webglcontextlost", e => { e.preventDefault(); lost = true; });
     cv.addEventListener("webglcontextrestored", () => {
-      lost = false; P = {}; cache.clear(); bytes = 0; decoded.length = 0; setup();
+      lost = false; P = {}; cache.clear(); bytes = 0; decoded.length = 0; waiting.clear(); setup();
       for (const f of restores) { try { f(); } catch (e) { console.error(e); } }
       mark();
     });
