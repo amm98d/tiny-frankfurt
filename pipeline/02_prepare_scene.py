@@ -125,13 +125,22 @@ def write_ground(
     extent = (lo[0], lo[1], hi[0], hi[1])
     kx = range(math.floor(extent[0] / tile_m), math.ceil(extent[2] / tile_m))
     ky = range(math.ceil(extent[3] / tile_m) - 1, math.floor(extent[1] / tile_m) - 1, -1)  # north first
-    tiles = []
+    tiles: list[pyvips.Image | None] = []
     for y in ky:
         for x in kx:
             p = dop_dir / (name_fmt.format(xkm=x * tile_m // 1000, ykm=y * tile_m // 1000) + ".jpg")
-            if not p.exists():
+            if p.exists():
+                tiles.append(pyvips.Image.new_from_file(str(p), access="sequential"))
+            elif sc.get("dop20_missing_rgb"):  # #24: tile outside Frankfurt (not in the city's DOP20 ZIP)
+                print(f"  {p.name} missing (outside Frankfurt): flat colour {sc['dop20_missing_rgb']}")
+                tiles.append(None)
+            else:
                 raise FileNotFoundError(f"{p} missing, run 01_fetch_data.py first")
-            tiles.append(pyvips.Image.new_from_file(str(p), access="sequential"))
+    ref = next((t for t in tiles if t is not None), None)
+    if ref is None:
+        raise FileNotFoundError(f"no DOP20 tile for {extent}, run 01_fetch_data.py first")
+    flat = (pyvips.Image.black(ref.width, ref.height) + sc.get("dop20_missing_rgb", [0, 0, 0])).cast(ref.format)
+    tiles = [flat.copy(interpretation=ref.interpretation) if t is None else t for t in tiles]
     mosaic = pyvips.Image.arrayjoin(tiles, across=len(kx))
     src_m = tile_m / tiles[0].width  # 0.2 m/px for DOP20
     left = round((extent[0] - kx[0] * tile_m) / src_m)
