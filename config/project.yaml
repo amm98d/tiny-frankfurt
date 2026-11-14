@@ -377,6 +377,11 @@ water:
   zones:
     Main: [[476150, 5550017], [476200, 5550050], [476360, 5550162], [476460, 5550242], [476580, 5550380], [476700, 5550480], [476820, 5550542], [476950, 5550637], [477080, 5550710], [477200, 5550764], [477340, 5550800], [477460, 5550824], [477600, 5550837], [477760, 5550824], [477880, 5550787], [478000, 5550767], [478120, 5550744], [478280, 5550690], [478450, 5550657],
       [478450, 5550526], [478280, 5550542], [478120, 5550579], [478000, 5550592], [477880, 5550616], [477760, 5550649], [477600, 5550649], [477460, 5550654], [477340, 5550656], [477200, 5550604], [477080, 5550542], [476980, 5550476], [476820, 5550369], [476700, 5550282], [476580, 5550202], [476460, 5550039], [476320, 5549944], [476200, 5549829], [476150, 5549804]]
+    # #24 batches north + west: OSM river polygons (water=river) along the Main / Nidda, cut to the batch ground extent,
+    # +10 m, simplified 8 m (generated, not hand-traced; the photo test still decides per px)
+    Main_west: [[471324, 5548612], [471325, 5548749], [471356, 5548764], [471821, 5548729], [472196, 5548717], [472545, 5548724], [472695, 5548715], [472865, 5548680], [472921, 5548655], [473048, 5548635], [473227, 5548632], [473305, 5548639], [473387, 5548666], [473606, 5548708], [473938, 5548885], [474382, 5549151], [474635, 5549275], [474825, 5549347], [475018, 5549388], [475332, 5549482], [475416, 5549598], [475450, 5549625], [475628, 5549730], [475642, 5549723], [475640, 5549632], [475527, 5549555], [475629, 5549604], [475641, 5549598], [475642, 5549380], [475593, 5549345], [475509, 5549308], [475160, 5549205], [474994, 5549166], [474725, 5549124], [474529, 5549044], [474419, 5548994], [474398, 5548934], [474342, 5548920], [474000, 5548688], [473783, 5548582], [473610, 5548514], [473406, 5548474], [473235, 5548471], [472891, 5548498], [472864, 5548515], [472778, 5548533], [472513, 5548555], [472292, 5548544], [472069, 5548504], [472046, 5548512], [471639, 5548487], [471487, 5548495], [471474, 5548532], [471482, 5548556], [471818, 5548574], [471580, 5548580], [471508, 5548573], [471445, 5548550], [471357, 5548553], [471350, 5548604]]
+    Nidda_west: [[471324, 5551589], [471951, 5551967], [472084, 5552030], [472114, 5552089], [472136, 5552225], [472198, 5552325], [472244, 5552445], [472310, 5552483], [472420, 5552490], [472471, 5552551], [472473, 5552637], [472490, 5552665], [472573, 5552674], [472613, 5552751], [472682, 5552801], [472735, 5552864], [472806, 5553169], [472832, 5553219], [472908, 5553310], [472924, 5553400], [472867, 5553532], [472671, 5553881], [472665, 5553913], [472706, 5553915], [472946, 5553476], [472966, 5553396], [472949, 5553299], [472852, 5553156], [472772, 5552848], [472701, 5552768], [472643, 5552730], [472602, 5552625], [472504, 5552531], [472425, 5552433], [472321, 5552445], [472262, 5552410], [472216, 5552288], [472169, 5552213], [472157, 5552045], [472138, 5552021], [471331, 5551551]]
+    Nidda_north: [[474126, 5555301], [474252, 5555319], [474336, 5555367], [474395, 5555432], [474606, 5555752], [474651, 5555791], [474842, 5555887], [474963, 5556014], [475008, 5556012], [475008, 5555999], [474861, 5555844], [474638, 5555720], [474570, 5555629], [474430, 5555399], [474377, 5555341], [474314, 5555297], [474248, 5555269], [474128, 5555259]]
 
 # T10: reproducibility.
 seed: 42
@@ -2176,6 +2181,24 @@ sketch:
   window_share: 0.22            # night: share of lit window dots on building fronts
   glow: 0.8                     # night: strength of the soft glow around street lights
   hide_inset_px: 700            # buildings this far inside the map edge are skipped (hidden under the map)
+  city:                         # #24 12_sketch.py --district <anchor> --city: ONE background over the whole city frame
+    # (DECISIONS T34: bbox of the px windows of every square of these districts = the 584 city squares, + margin_px),
+    # placed in the anchor's map px. Made in strips of block_px rows (never the whole picture in RAM) and written as
+    # palette-index blocks (T38 format: gzip R8 indices + bg.json palette) that the viewer loads by view (GPU budget).
+    districts: [centre, north, west, east, south, northwest, north2, northeast, west2, southwest, farnorth_w, farnorth_e,
+                farwest, stadtwald, airport]   # = city.districts (T34)
+    out: city_ui                # out/tiles/<out>/: bg.json, bg_<style>_b/<bx>_<by>.bin, bg_<style>_lo.webp
+    osm_dir: out/city/sketch_osm   # Overpass cache, one sketch query per chunk (out/city = E: on the owner's PC)
+    chunk_m: 6000               # world chunk per Overpass query (whole city frame ~32 x 38 km; 8 km timed out on busy servers)
+    block_px: 512               # picture px per block (strip height too); one block = 256 KB of GPU memory
+    levels: [1, 4]              # block levels: full picture + 1/4 (box mean -> nearest palette colour); the viewer shows the
+                                # finest level whose blocks in view fit the budget (1/4: the whole city fits)
+    alpha_levels: 8             # edge-fade alpha steps; palette = (png_colours / alpha_levels) colours x alpha_levels
+    pad_px: 16                  # strip overlap for the night glow blur (no seams between strips)
+    min_free_ram_gb: 3          # stop (exit 3) when free RAM / disk at the output drop below these (PC shared with renders)
+    min_free_disk_gb: 5
+    lo_factor: 16               # zoomed-out picture bg_<style>_lo.webp = 1/lo_factor size, RGBA, always resident (~3.3 MB);
+                                # blocks resident at most (viewer.render.gpu.background_mb - lo) / block MB
   styles:
     sketch:                     # b: pencil drawing on paper
       bg: "#ece6d4"
