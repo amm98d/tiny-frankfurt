@@ -1476,7 +1476,7 @@ fetch_batch:
   est_tiles_per_square: 1100    # #20 actual: 32,454 requests for ~30 new squares (dry-run estimate only)
   est_gb_per_square: 0.09       # #20 actual: 3.57 GB .glb cache for 41 squares (dry-run estimate only)
   min_free_gb: 20               # stop when the drive holding google.cache_dir has less free space
-  max_ahead: 2                  # stop when this many fetched batches still wait for rendering (out/google/<id>.png)
+  max_ahead: 12                 # owner 2026-11-14: no idle time, disk is plenty (0.09 GB/square); stop when this many fetched batches still wait for rendering (out/google/<id>.png)
   max_errors: 20                # failed downloads in one run -> stop
   log: "data/google/fetch_batch.jsonl"   # one JSON line per run (date, counts, stop reason)
 
