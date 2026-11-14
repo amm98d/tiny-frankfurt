@@ -886,6 +886,7 @@ scene:
   ground_m_per_px: 0.2          # DOP20 native
   ground_jpeg_quality: 90
   ground_jpeg_block_px: 16      # ground crop snaps to a global grid of 16 px (JPEG 4:2:0 block) -> seam-free
+  dop20_missing_rgb: [128, 128, 118]   # #24: DOP20 tile outside Frankfurt (east: Offenbach side) -> this flat ground colour
   materials:                    # CityGML surface -> OBJ material
     RoofSurface: "roof"
     WallSurface: "wall"
