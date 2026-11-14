@@ -565,6 +565,7 @@ districts:
     landmark: [479850, 5551050]   # centre of its densest square (x25_y16)
     ai_base: [centre, north]   # finished neighbours = fixed AI context
     ai_base_seam_px: 96
+    union_crop: true    # #24: L-shaped batch: the rectangle crop dropped 10 of 34 squares (= city.union_crop on t3/city-mode)
     measure_seams: false
     modal_serve_timeout_s: 4200   # 05b --modal hard stop (~80 s/square x 1.5; L40S ~$2.46/h -> <= $2.87)
   south:      # Sachsenhausen-Sued, Suedfriedhof, Niederrad, Buerostadt, Oberrad; rect cols 13-27 x rows 11-13; 37 squares, 10 nearly empty
@@ -1572,7 +1573,8 @@ ai_map:
   sample_workflow: "comfy/qwen_edit_inpaint.json"
   custom_node: "comfy/custom_nodes/tf_cond_io.py"   # copied into ComfyUI/custom_nodes
   comfy_args: ["--disable-pinned-memory", "--disable-dynamic-vram", "--reserve-vram", "2.5"]   # #24: = local_test (RTX 5060; old args crashed every 1-2 jobs)
-  local_guard: {min_free_ram_gb: 3, min_free_disk_gb: 5, disks: ["C:/"], wait_s: 300}   # #24: local runs pause before a job while RAM/C: is short
+  local_guard: {min_free_ram_gb: 3, min_free_ram_gb_comfy: 1.5, min_free_disk_gb: 5, disks: ["C:/"], wait_s: 300}   # #24: local runs pause before a job while RAM/C: is short;
+                                # _comfy = while our ComfyUI holds the Qwen model (~6.6 GB): 3 GB free is never reached then (16 GB PC: 2.7 GB free)
   one_session: true             # encode all windows, POST /free, then diffuse all in the same ComfyUI
   prompt: prompt_ink            # key in ai_redraw
   window_px: 1024

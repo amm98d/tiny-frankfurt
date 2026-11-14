@@ -231,9 +231,10 @@ def wait_resources(cfg: dict[str, Any]) -> None:
         return
     while True:
         ram = free_ram_gb()
+        need = g["min_free_ram_gb_comfy"] if comfy_alive(cfg) else g["min_free_ram_gb"]
         low = [f"{d} {shutil.disk_usage(d).free / 1e9:.1f} GB" for d in g["disks"]
                if shutil.disk_usage(d).free / 1e9 < g["min_free_disk_gb"]]
-        if ram >= g["min_free_ram_gb"] and not low:
+        if ram >= need and not low:
             return
         print(f"  waiting {g['wait_s']} s: free RAM {ram:.1f} GB, low disk {low}", flush=True)
         time.sleep(g["wait_s"])
@@ -516,7 +517,16 @@ def run(cfg: dict[str, Any], args: Any) -> int:
             k = known[wi["y0"]:wi["y0"] + n, wi["x0"]:wi["x0"] + n]
             wi["base"] = bool((box(k, blend) >= 0.999).all())
         print(f"ai_base {base}: {sum(wi['base'] for wi in wins)} of {len(wins)} windows taken from them")
-    draw = [wi for wi in wins if not wi.get("base")]
+    cover = json.loads((mos / f"{args.district}_{m['source_style']}.json").read_text("utf-8")).get("cover_px")
+    if cover:  # #24 union-crop mosaic: windows that touch no square's px stay black (not drawn)
+        cm = np.zeros((h, w), bool)
+        for a, b, c, d in cover:
+            cm[b:d, a:c] = True
+        for wi in wins:
+            wi["empty"] = not cm[wi["y0"]:wi["y0"] + n, wi["x0"]:wi["x0"] + n].any()
+        del cm
+        print(f"cover: {sum(wi['empty'] for wi in wins)} of {len(wins)} windows empty (black), not drawn")
+    draw = [wi for wi in wins if not wi.get("base") and not wi.get("empty")]
     ost = m["out_style"]
     work = Path(m["workdir"]) / (args.district if ost == "AI" else f"{args.district}_{ost}")
     for sub in ("in", "cond", "raw", "tiles", "indep", "logs"):
