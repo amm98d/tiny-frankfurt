@@ -47,14 +47,11 @@ Never `--force`, never `--optional` unless the owner says so, never run 03 / goo
    batch's .glb cache + EXRs (re-downloadable / re-renderable), old pilot/test mosaics.
 2. **Modal**: $10/month cap, $8.20 used -> $1.80 left in November (not even one batch safely). Need ~$25 (core).
    Either raise the cap to $30 once for December, or keep $10 and do ~5 batches per month (~3 months).
-3. **One district per site does not scale.** 05b/05c/15/17 load the whole district mosaic in 16 GB RAM (centre:
-   87 Mpx, 1.8 GB light AOV); 14x will not fit. So batches stay separate districts (AI seams via `ai_base`), and a new
-   "city mode" is needed before the first new batch goes live: merge batch mosaics into one global pyramid (05_stitch
-   crops each batch to a rectangle -> gaps at batch borders, so the merge must use the uncropped, feathered mosaics),
-   deploy + viewer take several districts, overlays (life, light 76 MB for centre alone, towers, lines, poi, history)
-   load per visible chunk (DECISIONS T30/T31), and qa_perf `gpu_mb` 400 must hold city-wide.
-4. **Hosting**: ~46 tile files per square -> ~27k for the city > Pages 20k files -> R2 (`deploy.tiles_host: r2`,
-   ~0.7 GB). Owner: create the R2 bucket (Cloudflare wants a payment method on file).
+3. **One district per site does not scale.** Solved by city mode (DECISIONS T34, branch t3/city-mode): batches stay
+   districts, 05_stitch keeps their whole window bbox (`city.union_crop`), `20_city.py --district <batch>` merges each
+   finished batch into one sparse city pyramid (only its own tiles + parents), overlays load per district by view.
+   Per batch after its AIC3roads5 mosaic: `20_city.py --district <batch>`, then 08_deploy as usual.
+4. **Hosting**: solved without R2: 512 px tiles, ~7.4k tile files + ~2.3k data files for all 584 squares (< 20k).
 5. **Per batch data**: 01 (23 LoD2 GMLs not yet on disk, Overpass often busy), then 09, 10, 14, 16, 15, 13, 12 as
    for centre. Water: `water.zones` only covers the centre Main; batches on the Main/Nidda need zones.
 6. Render time per square is not measured yet (03 + google_tiles + style); measure on batch `north` first.
