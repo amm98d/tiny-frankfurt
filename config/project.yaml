@@ -1753,7 +1753,7 @@ deploy:
   site_url: "https://tinyfrankfurt.de"   # #6 public address: absolute og:image / canonical URLs (no trailing slash)
   styles: [AIC3roads5]          # public styles, first = default; others stay local only (AIC3roads5 = AIC3 + roads v5, owner 2026-11-12)
   tiles_host: "pages"           # pages = tiles inside site/ | r2 = style pyramids in the R2 bucket (big areas)
-  city: true                    # #24 city mode (DECISIONS T34): the site = every district merged by 20_city.py (--no-city = old layout)
+  city: false                   # #24 city mode (DECISIONS T34): true = the site is every district merged by 20_city.py (owner flips it; --city forces it)
   city_data: [life, light, towers]   # per-district data dirs a city site ships (loaded by view, web/city.js)
   city_projection_files: 9700   # T34 projection for all 584 squares (tiles ~7.4k + data ~2.3k), printed by the limit check
   pages_project: "tinyfrankfurt"   # <project>.pages.dev; custom domain tinyfrankfurt.de set in the dashboard
