@@ -10,6 +10,7 @@ the very first frame (critical path, next to the map preview); the full picture 
 """
 from __future__ import annotations
 
+import gzip
 import hashlib
 import json
 import math
@@ -138,8 +139,41 @@ def render(name: str, C: dict[str, str], els: list[dict[str, Any]], pr: Any, org
     return im
 
 
+def index_picture(src: Path, out_dir: Path, n: str) -> dict[str, Any]:
+    """#27 per-view GPU memory (DECISIONS T38): the picture as palette indices (one byte per px, row-major, gzip:
+    bg_<n>_idx.bin; the browser unpacks it with DecompressionStream, off the main thread) + the palette (RGBA, straight
+    alpha). The viewer uploads the indices as R8 textures (1 byte per px instead of 4) in row strips and looks the colour
+    up in the shader: the same px. The pictures are quantized (png_colours <= 256) already.
+    -> {"pal": [[r, g, b, a]], "w", "h", "file"}"""
+    a = np.asarray(Image.open(src).convert("RGBA"))
+    pal, idx = np.unique(a.reshape(-1, 4), axis=0, return_inverse=True)
+    if len(pal) > 256:
+        raise ValueError(f"{src}: {len(pal)} colours (> 256), cannot index")
+    f = f"bg_{n}_idx.bin"
+    (out_dir / f).write_bytes(gzip.compress(idx.astype(np.uint8).tobytes(), 9, mtime=0))
+    return {"pal": pal.astype(int).tolist(), "w": int(a.shape[1]), "h": int(a.shape[0]), "file": f}
+
+
+def index_pass(out_dir: Path, names: list[str], ext: str, meta: dict[str, Any]) -> bool:
+    """Index pictures for every style (idempotent: only missing / older ones). True = bg.json needs writing."""
+    ix = meta.setdefault("idx", {})
+    changed = False
+    for n in names:
+        src = out_dir / f"bg_{n}.{ext}"
+        if not src.exists():
+            continue
+        if n in ix and (out_dir / ix[n]["file"]).exists() and (out_dir / ix[n]["file"]).stat().st_mtime >= src.stat().st_mtime:
+            continue
+        ix[n] = index_picture(src, out_dir, n)
+        print(f"  {out_dir / ix[n]['file']} ({(out_dir / ix[n]['file']).stat().st_size / 1e6:.1f} MB, {len(ix[n]['pal'])} colours)")
+        changed = True
+    return changed
+
+
 def main() -> int:
-    args = base_args(__doc__.splitlines()[0]).parse_args()
+    ap = base_args(__doc__.splitlines()[0])
+    ap.add_argument("--index-only", action="store_true", help="#27: only the index pictures of the existing bg_<style> files (no redraw)")
+    args = ap.parse_args()
     if not args.district:
         print("12_sketch needs --district (draws around that map)")
         return 1
@@ -156,6 +190,15 @@ def main() -> int:
     org = np.array([-mx, -my], float)
     k = sk["scale"]
     out_dir = path(cfg, "tiles") / f"{args.district}_ui"
+    if args.index_only:
+        meta_p = out_dir / "bg.json"
+        meta = json.loads(meta_p.read_text("utf-8"))
+        if args.force:
+            meta.pop("idx", None)
+        if index_pass(out_dir, list(sk["styles"]), meta["ext"], meta):
+            meta_p.write_text(json.dumps(meta), "utf-8")
+        print(f"{meta_p}: index pictures up to date")
+        return 0
     pr = life.Proj(cfg, origin)
     corners = pr.world(np.array([[-mx, -my], [W + mx, -my], [W + mx, H + my], [-mx, H + my]], float))
     area = (corners[:, 0].min(), corners[:, 1].min(), corners[:, 0].max(), corners[:, 1].max())
@@ -170,6 +213,9 @@ def main() -> int:
     names = list(sk["styles"])
     if meta_p.exists() and not args.force and json.loads(meta_p.read_text("utf-8")).get("key") == key \
             and all((out_dir / f"bg_{n}.{ext}").exists() and (out_dir / f"bg_{n}_lo.webp").exists() for n in names) and meta_p.stat().st_mtime > Path(__file__).stat().st_mtime:
+        meta = json.loads(meta_p.read_text("utf-8"))
+        if index_pass(out_dir, names, ext, meta):   # #27: index pictures only (cheap, no redraw)
+            meta_p.write_text(json.dumps(meta), "utf-8")
         print(f"skip {meta_p} (up to date)")
         return 0
     els = poi.load_elements(src, cfg["crs"])
@@ -200,8 +246,9 @@ def main() -> int:
         q.convert("RGBA").resize(lo_size, Image.Resampling.BOX).save(
             lo_dst, quality=lo["quality"], alpha_quality=lo["alpha_quality"], method=6)
         print(f"  {lo_dst} {lo_size[0]}x{lo_size[1]} ({lo_dst.stat().st_size / 1e3:.0f} KB)")
-    meta_p.write_text(json.dumps({"key": key, "origin": org.tolist(), "scale": k, "size": list(png_size), "ext": ext,
-                                  "lo_scale": k / lo["factor"]}), "utf-8")
+    meta = {"key": key, "origin": org.tolist(), "scale": k, "size": list(png_size), "ext": ext, "lo_scale": k / lo["factor"]}
+    index_pass(out_dir, names, ext, meta)
+    meta_p.write_text(json.dumps(meta), "utf-8")
     return 0
 
 

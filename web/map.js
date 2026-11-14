@@ -27,12 +27,52 @@ void main() { v_uv = a_uv; v_m = a_p; gl_Position = vec4(a_p * u_xf.xy + u_xf.zw
 precision highp float;
 in vec2 v_uv; in vec2 v_m;
 uniform sampler2D u_t; uniform vec4 u_c; uniform vec4 u_c2; uniform vec4 u_g; uniform vec4 u_fade; uniform vec2 u_fo; uniform float u_a;
-uniform int u_mode; uniform float u_ch;
+uniform int u_mode; uniform float u_ch; uniform sampler2D u_pal;
+uniform vec4 u_lut[64]; uniform vec4 u_lut2[32]; uniform vec4 u_hp; uniform vec4 u_h2; uniform vec4 u_h3;
 out vec4 o;
 void main() {
   vec4 c;
   if (u_mode == 0) c = texture(u_t, v_uv);
   else if (u_mode == 1) c = u_c;
+  else if (u_mode == 4) {   // #23 history slider (web/history.js). Code texture RG8: r = year bucket of the standing building
+    // (0 none, 1 unknown, 2..), g = plot code (an earlier building here from then until the war; 0 none) + 128 if the year is
+    // estimated. u_lut / u_lut2 = slider position per r / plot code; u_hp = (1, slider t, fade_t,
+    // pop_t); u_h2 = (-, outline from this many screen px per code px, outline px, war t); u_h3 = (fade_t of
+    // estimates, plot wash a); u_c = paper + veil a; u_c2 = ink + outline a; u_g = pin + glow a
+    vec4 tx = texture(u_t, v_uv);
+    float v = floor(tx.r * 255.0 + 0.5), g2 = floor(tx.g * 255.0 + 0.5);
+    vec2 dx = dFdx(v_uv), dy = dFdy(v_uv);
+    float tpx = 1.0 / max(length(dx * vec2(textureSize(u_t, 0))), 1e-4);   // screen px per code px
+    if (v < 0.5) discard;
+    bool est = g2 > 127.5;
+    float pc = est ? g2 - 128.0 : g2;
+    if (v < 1.5) c = u_c;                                           // year unknown: light paper veil
+    else {
+      int i = int(v);
+      float ty = u_lut[i >> 2][i & 3], fw = est ? u_h3.x : u_hp.z;
+      float now = smoothstep(ty - fw, ty, u_hp.y);                  // today's building: fades in up to its year
+      float plot = 0.0;                                             // an earlier building on this plot (until the war)
+      if (pc > 0.5) { int j = int(pc); float tp = u_lut2[j >> 2][j & 3];
+        plot = smoothstep(tp - u_h3.x, tp, u_hp.y) * (1.0 - smoothstep(u_h2.w - 0.004, u_h2.w + 0.004, u_hp.y)); }
+      float a = (1.0 - now) * mix(1.0, u_h3.y, plot);
+      vec3 g = u_c.rgb;
+      if (a > 0.004 && plot < 0.99 && tpx > u_h2.y * 0.6) {   // ghost outline: a neighbour u_h2.z screen px away has another code
+        float w = u_h2.z, n = 0.0;
+        n += float(floor(texture(u_t, v_uv + dx * w).r * 255.0 + 0.5) != v);
+        n += float(floor(texture(u_t, v_uv - dx * w).r * 255.0 + 0.5) != v);
+        n += float(floor(texture(u_t, v_uv + dy * w).r * 255.0 + 0.5) != v);
+        n += float(floor(texture(u_t, v_uv - dy * w).r * 255.0 + 0.5) != v);
+        g = mix(g, u_c2.rgb, min(1.0, n) * u_c2.a * (1.0 - plot) * smoothstep(u_h2.y * 0.6, u_h2.y, tpx));
+      }
+      float pop = !est && u_hp.y >= ty ? 1.0 - smoothstep(ty, ty + u_hp.w, u_hp.y) : 0.0;   // just built (real date only): short pin glow
+      if (pop * u_g.a > a) { g = u_g.rgb; a = pop * u_g.a; }
+      if (a < 0.004) discard;
+      c = vec4(g, a);
+    }
+  }
+  else if (u_mode == 5) {   // #27 palette picture (background, DECISIONS T38): R8 index -> u_pal (256 x 1 RGBA, straight alpha)
+    c = texelFetch(u_pal, ivec2(int(floor(texture(u_t, v_uv).r * 255.0 + 0.5)), 0), 0);
+  }
   else {
     vec2 d = vec2(gl_FragCoord.x, u_ch - gl_FragCoord.y);
     float t = u_mode == 2 ? dot(d, u_g.xy) * u_g.z : length(d - u_g.xy) * u_g.z;
@@ -145,7 +185,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     };
     function setup() {
       maxTex = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096, RC.max_texture_px || 4096);
-      P.q = compile(VQ, FQ, ["u_xf", "u_t", "u_c", "u_c2", "u_g", "u_fade", "u_fo", "u_a", "u_mode", "u_ch"]);
+      P.q = compile(VQ, FQ, ["u_xf", "u_t", "u_c", "u_c2", "u_g", "u_fade", "u_fo", "u_a", "u_mode", "u_ch", "u_lut", "u_lut2", "u_hp", "u_h2", "u_h3", "u_pal"]);
       P.s = compile(VS, FS, ["u_g", "u_cv", "u_at", "u_f", "u_fo", "u_a"]);
       P.m = compile(VQ, FM, ["u_xf", "u_t", "u_g", "u_box", "u_ch"]);
       P.d = compile(VD, FD, ["u_v", "u_cv", "u_w", "u_c", "u_dash"]);
@@ -337,7 +377,21 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         return (blob, sp) => new Promise((res, rej) => { const id = ++n; pend.set(id, [res, rej]); w.postMessage({ id, blob, sp }); });
       } catch (e) { return null; }
     })() : null;
+    // #24 (T34): decode_img = <img>.decode() (async, off the main thread in every engine; Firefox's createImageBitmap(blob)
+    // decoded on the main thread inside the refresh tick) and upload each part straight from the image (UNPACK_SKIP_*)
+    async function imgParts(blob, sp) {
+      const img = new Image(), u = URL.createObjectURL(blob);
+      img.src = u;
+      try { await img.decode(); } finally { URL.revokeObjectURL(u); }
+      const W2 = img.naturalWidth, H2 = img.naturalHeight, s2 = sp || Math.max(W2, H2), parts = [];
+      for (let oy = 0; oy < H2; oy += s2) for (let ox = 0; ox < W2; ox += s2) {
+        const w = Math.min(s2, W2 - ox), h = Math.min(s2, H2 - oy);
+        parts.push({ bm: { img, sx: ox, sy: oy }, ox, oy, w, h });
+      }
+      return parts;
+    }
     async function partsOf(blob, sp) {
+      if (RC.decode_img) return imgParts(blob, sp);
       if (DW) return DW(blob, sp);
       const bm = await decode(blob);
       if (!sp || !bm.close || (bm.width <= sp && bm.height <= sp)) return [{ bm, ox: 0, oy: 0, w: bm.width, h: bm.height }];
@@ -395,7 +449,14 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         const d = decoded[0];
         if (lost) { decoded.shift(); waiting.delete(d.key); for (const q of d.parts) if (q.bm.close) q.bm.close(); continue; }
         const q = d.parts[d.ps.length];   // one texture per upload slot
-        d.ps.push({ t: texture(q.bm, gl.NEAREST), ox: q.ox, oy: q.oy, w: q.w, h: q.h });
+        let t;
+        if (q.bm.img) {   // a part of a decoded <img>: upload that rectangle only
+          t = texture(null, gl.NEAREST, 1, 1);
+          gl.pixelStorei(gl.UNPACK_ROW_LENGTH, q.bm.img.naturalWidth); gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, q.bm.sx); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, q.bm.sy);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, q.w, q.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, q.bm.img);
+          gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0); gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+        } else t = texture(q.bm, gl.NEAREST);
+        d.ps.push({ t, ox: q.ox, oy: q.oy, w: q.w, h: q.h });
         if (q.bm.close) q.bm.close();
         if (d.ps.length < d.parts.length) continue;
         decoded.shift(); waiting.delete(d.key);
@@ -497,8 +558,18 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       gl.bindTexture(gl.TEXTURE_2D, t);
       for (const [p, v] of [[gl.TEXTURE_MIN_FILTER, filter], [gl.TEXTURE_MAG_FILTER, filter], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]])
         gl.texParameteri(gl.TEXTURE_2D, p, v);
-      if (src) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
-      else gl.texImage2D(gl.TEXTURE_2D, 0, fmt || gl.RGBA, w, h, 0, fmt === gl.R8 ? gl.RED : gl.RGBA, gl.UNSIGNED_BYTE, data || null);
+      // fmt with a source (#27, DECISIONS T38): gl.ALPHA (1-bit life masks) / gl.R8 (palette index: red channel) = 1 byte per px
+      if (src) {
+        const f = fmt === gl.R8 ? gl.RED : fmt || gl.RGBA;
+        if (fmt === gl.R8) gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+        gl.texImage2D(gl.TEXTURE_2D, 0, fmt || gl.RGBA, f, gl.UNSIGNED_BYTE, src);
+        if (fmt === gl.R8) gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.BROWSER_DEFAULT_WEBGL);
+      }
+      else {
+        if (data) gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);   // R8 / RG8 rows are not 4-byte aligned
+        gl.texImage2D(gl.TEXTURE_2D, 0, fmt || gl.RGBA, w, h, 0, fmt === gl.R8 ? gl.RED : fmt === gl.RG8 ? gl.RG : gl.RGBA, gl.UNSIGNED_BYTE, data || null);
+        if (data) gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+      }
       return t;
     }
     // a picture of any size as GL textures: cut into pieces of <= maxTex px. Returns { w, h, pieces: [{t, x, y, w, h}] }.
@@ -573,7 +644,29 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         if (!list.length) return;
         qUpload();
         R.quadState(opt.dev ? R.xfDev : R.xf, opt);
+        if (opt.uni) opt.uni(gl, P.q);   // extra uniforms for a mode (#23 history)
         for (const [p, i] of list) { gl.bindTexture(gl.TEXTURE_2D, p.t); gl.drawArrays(gl.TRIANGLES, i * 6, 6); }
+        R.blend();
+      },
+      // many textured quads, one draw per texture (#27 atlas pages, DECISIONS T38): groups = [[tex, flat, count]], flat = 8
+      // numbers per quad (x0, y0, x1, y1 map px, u0, v0, u1, v1); callers cull; opt as R.image (alpha, blend, fade). No allocation.
+      quads(groups, opt = {}) {
+        qn = 0; const runs = [];
+        for (const [t, b, k] of groups) {
+          if (!k) continue;
+          if ((qn + k) * 24 > qf.length) { const nf = new Float32Array(Math.max(qf.length * 2, (qn + k) * 24)); nf.set(qf); qf = nf; }
+          for (let j = 0; j < k; j++) {
+            const i = j * 8, o = (qn + j) * 24, x0 = b[i], y0 = b[i + 1], x1 = b[i + 2], y1 = b[i + 3], u0 = b[i + 4], v0 = b[i + 5], u1 = b[i + 6], v1 = b[i + 7];
+            qf[o] = x0; qf[o + 1] = y0; qf[o + 2] = u0; qf[o + 3] = v0; qf[o + 4] = x1; qf[o + 5] = y0; qf[o + 6] = u1; qf[o + 7] = v0;
+            qf[o + 8] = x0; qf[o + 9] = y1; qf[o + 10] = u0; qf[o + 11] = v1; qf[o + 12] = x0; qf[o + 13] = y1; qf[o + 14] = u0; qf[o + 15] = v1;
+            qf[o + 16] = x1; qf[o + 17] = y0; qf[o + 18] = u1; qf[o + 19] = v0; qf[o + 20] = x1; qf[o + 21] = y1; qf[o + 22] = u1; qf[o + 23] = v1;
+          }
+          runs.push([t, qn, k]); qn += k;
+        }
+        if (!runs.length) return;
+        qUpload();
+        R.quadState(opt.xf || R.xf, opt);   // #24: a city sub-map passes its shifted xf (quads in its district px)
+        for (const [t, a, n] of runs) { gl.bindTexture(gl.TEXTURE_2D, t); gl.drawArrays(gl.TRIANGLES, a * 6, n * 6); }
         R.blend();
       },
       // solid / gradient fill of a map-px box; opt.mode 1 = u_c, 2 = linear (g = [gx, gy, 1 / len^2]), 3 = radial (g = [x, y, 1 / r])
@@ -880,6 +973,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       RS.sprites = (b, atlas, g, opt = {}) => R.sprites(b, atlas, g, { ...opt, fo });
       RS.stencilMask = (chunks, bit, g) => R.stencilMask(chunks, bit, g, RS.xf);
       RS.quadState = (xf, opt = {}) => R.quadState(xf, { ...opt, fo: opt.fo || fo });
+      RS.quads = (groups, opt = {}) => R.quads(groups, { ...opt, xf: RS.xf, fo });
       const wraps = new Map(), ons = [];
       const m = Object.create(api, {
         W: { value: w }, H: { value: h }, R: { value: RS }, box: { value: [BX0 - dx, BY0 - dy, BX0 + W - dx, BY0 + H - dy] },

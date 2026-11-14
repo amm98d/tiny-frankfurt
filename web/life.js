@@ -342,13 +342,29 @@ window.TinyLife = (() => {
       cache.set(key, s); latest.set(fb, s);
       return s;
     }
-    function sprite(kind, v, dir, gL, gW) {
-      const qL = Q(k * gL), qW = Q(k * gW);
-      return get(`${kind}${v}|${dir}|${qL}|${qW}`, `${kind}${v}|${dir}`, () => render(MODELS[kind][v], dir, 2 ** (qL / 16), 2 ** (qW / 16)));
+    // #27 phone budget: a build asks for ~300 sprites, nearly all the same as last build. memo(o, slot, n) = the sprite
+    // o got last time for the same number n (variant / direction / zoom step / frame packed into one number) while the
+    // atlas is unchanged (AT.gen) and it was an exact cache hit (never a stand-in): no key strings, closures or Map
+    // lookups per sprite. Always the sprite get() would return.
+    function memo(o, slot, n) { const m = o && o.mm; return m && m[slot] === n && m[slot + 1] === AT.gen ? m[slot + 2] : undefined; }
+    function remember(o, slot, n, key, s) {
+      if (!o || !s || cache.get(key) !== s) return s;
+      const m = o.mm || (o.mm = []);
+      m[slot] = n; m[slot + 1] = AT.gen; m[slot + 2] = s;
+      return s;
+    }
+    function sprite(kind, v, dir, gL, gW, o, slot = 0) {
+      const qL = Q(k * gL), qW = Q(k * gW), n = ((v * 64 + dir) * 1024 + qL + 512) * 1024 + qW + 512;
+      const hit = memo(o, slot, n);
+      if (hit) return hit;
+      const key = `${kind}${v}|${dir}|${qL}|${qW}`;
+      return remember(o, slot, n, key, get(key, `${kind}${v}|${dir}`, () => render(MODELS[kind][v], dir, 2 ** (qL / 16), 2 ** (qW / 16))));
     }
 
     // occlusion (buildings / trees in front) + bridge deck masks: 1-bit PNG chunks (alpha = cut), fetched once (low
-    // priority, kept as Blobs), textures per zoom level L (power of two <= 1, nearest copies made off the main thread)
+    // priority, kept as Blobs), textures per zoom level L (power of two <= 1, nearest copies made off the main thread).
+    // #27 GPU memory (DECISIONS T38): alpha-only textures (1 byte per px, was RGBA = 4); a chunk keeps one zoom level
+    // (a new level replaces the others once it is in); budget opts.maskMb for both masks together.
     function Mask(info, prefix) {
       const MC = info ? info.chunk : 1024, chunks = new Map(), tex = new Map();   // key -> {blob|promise}; key|L -> {t, bytes, used}
       if (info) for (const [cx, cy] of info.chunks) chunks.set(cx + "_" + cy, { cx, cy, blob: null, p: null });
@@ -364,7 +380,7 @@ window.TinyLife = (() => {
       function make(c, L) {
         const key = `${c.cx}_${c.cy}|${L}`;
         if (tex.has(key)) return;
-        const nw = Math.min(MC, W - c.cx * MC), nh = Math.min(MC, H - c.cy * MC), e = { t: null, bytes: 0, used: use, L };
+        const nw = Math.min(MC, W - c.cx * MC), nh = Math.min(MC, H - c.cy * MC), e = { t: null, bytes: 0, used: use, L, ck: `${c.cx}_${c.cy}` };
         tex.set(key, e);
         blob(c).then(b => b && (L < 1 ? createImageBitmap(b, { resizeWidth: Math.max(1, Math.round(nw * L)), resizeHeight: Math.max(1, Math.round(nh * L)), resizeQuality: "pixelated" })
           .catch(() => createImageBitmap(b)) : createImageBitmap(b))).then(bm => {
@@ -372,15 +388,23 @@ window.TinyLife = (() => {
           e.bm = bm; upq.push(e); map.redraw();   // uploaded in the frame, a few per frame (big uploads stall the GPU)
         }).catch(() => tex.delete(key));
       }
+      let evictAt = 0;
       function uploads() {
-        let n = opts.maskUploads || 2;
+        let n = opts.maskUploads || 2, up = false;
         while (upq.length && n-- > 0) {
           const e = upq.shift(); if (!e.bm) continue;
           const t0 = performance.now();
-          e.t = RK.texture(e.bm, gl.NEAREST); TF.frame.time("life:mask-upload", performance.now() - t0); e.bytes = e.bm.width * e.bm.height * 4; bytes += e.bytes; if (e.bm.close) e.bm.close(); e.bm = null;
+          e.t = RK.texture(e.bm, gl.NEAREST, 0, 0, null, gl.ALPHA); TF.frame.time("life:mask-upload", performance.now() - t0); e.bytes = e.bm.width * e.bm.height; bytes += e.bytes; if (e.bm.close) e.bm.close(); e.bm = null;
+          up = true;
+          for (let l = 1; l >= 1 / 64; l /= 2) {   // this chunk's other zoom levels go (no per-zoom duplicates)
+            const k2 = `${e.ck}|${l}`, x = l === e.L ? null : tex.get(k2);
+            if (x && x.t) { gl.deleteTexture(x.t); bytes -= x.bytes; tex.delete(k2); }
+          }
         }
         if (upq.length) map.redraw();
-          if (bytes > budget) for (const [k2, x] of [...tex].sort((a, b) => a[1].used - b[1].used)) {
+          // #27 phone budget: over budget with nothing old enough to drop, the sort ran every frame. Now after an upload,
+          // else at most every 30 draws (a chunk only becomes droppable once it has been out of view for a draw)
+          if (bytes > budget && (up || use - evictAt >= 30) && (evictAt = use)) for (const [k2, x] of [...tex].sort((a, b) => a[1].used - b[1].used)) {
             if (bytes <= budget) break;
             if (x.used >= use - 1 || !x.t) continue;
             gl.deleteTexture(x.t); bytes -= x.bytes; tex.delete(k2);
@@ -567,7 +591,12 @@ window.TinyLife = (() => {
       }
       return [key, r, `p${c.skin}${c.shirt}${c.legs}${still ? 2 : fr}`];
     }
-    function personSprite(c, still, m) { const [key, r, fb] = personGrid(c, still, m); return get(key, fb, () => r); }
+    function personSprite(c, still, m) {
+      const n = (still ? 2 : Math.floor(simT * 4 + c.ph) & 1) * 4096 + m, hit = memo(c, 0, n);
+      if (hit) return hit;
+      const [key, r, fb] = personGrid(c, still, m);
+      return remember(c, 0, n, key, get(key, fb, () => r));
+    }
     // zoomed out: a crowd baked into one sprite per heading / zoom step (members standing; saves ~1 draw per person)
     function groupSprite(a, dir, m, s) {
       const key = `${dir}|${m}|${Q(k * s)}`;
@@ -598,22 +627,22 @@ window.TinyLife = (() => {
       car(a) {
         const [gL, gW] = GN.car;
         at(a.p, a.d - car.len_m * gL / 2, a.si);
-        blit(sprite("car", a.ci, dirOf(a.p.hd[PI]), gL, gW), PX, PY);
+        blit(sprite("car", a.ci, dirOf(a.p.hd[PI]), gL, gW, a), PX, PY);
       },
       tram(a) {  // articulated: each segment its own sprite + heading (follows curves)
         const [gL, gW] = GN.tram, n = tram.segments, Ls = tram.len_m / n * gL, segs = [];
         for (let j = 0; j < n; j++) {
           at(a.p, a.d - Ls * (j + 0.5), a.si);
           const d0 = dirOf(a.p.hd[PI]), end = j === 0 || j === n - 1;
-          segs.push([PY, PX, end ? 2 * a.li : 2 * a.li + 1, j === n - 1 && n > 1 ? (d0 + ND / 2) % ND : d0]);
+          segs.push([PY, PX, end ? 2 * a.li : 2 * a.li + 1, j === n - 1 && n > 1 ? (d0 + ND / 2) % ND : d0, j * 3]);
         }
         segs.sort((p, q) => p[0] - q[0]);
-        for (const [y, x, v, d] of segs) blit(sprite("tram", v, d, gL, gW), x, y);
+        for (const [y, x, v, d, slot] of segs) blit(sprite("tram", v, d, gL, gW, a, slot), x, y);
       },
       boat(a) {
         const [gL, gW] = GN.boat, ti = btypes.indexOf(a.bt);
         at(a.p, a.d - a.bt.len_m * gL / 2, a.si);
-        blit(sprite("boat", ti, dirOf(a.p.hd[PI]), gL, gW), PX, PY);
+        blit(sprite("boat", ti, dirOf(a.p.hd[PI]), gL, gW, a), PX, PY);
       },
       walk(a) { headXY(a); blit(personSprite(a, false, pm()), PX, PY); },
       crowd(a) {
@@ -626,8 +655,10 @@ window.TinyLife = (() => {
         headXY(a);
         const x = PX, y = PY, p = a.p, i = a.si, tx = p.tx[i], ty = p.ty[i];
         const d = Math.abs(tx) >= Math.abs(ty) ? (tx >= 0 ? "E" : "W") : (ty < 0 ? "N" : "S");
-        const fr = Math.floor(simT * 5 + a.ph) & 1, m = pm(), b = `b${d}${a.skin}${a.shirt}${a.legs}${a.bike}${fr}`;
-        blit(get(b + m, b, () => grid(BIKE[d === "W" ? "E" : d][fr], { h: a.skin, s: a.shirt, l: a.legs, b: a.bike, w: PP.wheel }, d === "W", m)), x, y);
+        const fr = Math.floor(simT * 5 + a.ph) & 1, m = pm(), n = ("EWNS".indexOf(d) * 2 + fr) * 4096 + m, hit = memo(a, 0, n);
+        if (hit) { blit(hit, x, y); return; }
+        const b = `b${d}${a.skin}${a.shirt}${a.legs}${a.bike}${fr}`;
+        blit(remember(a, 0, n, b + m, get(b + m, b, () => grid(BIKE[d === "W" ? "E" : d][fr], { h: a.skin, s: a.shirt, l: a.legs, b: a.bike, w: PP.wheel }, d === "W", m))), x, y);
       },
     };
 
@@ -651,6 +682,7 @@ window.TinyLife = (() => {
       const cl = (v, n) => Math.max(0, Math.min(n - 1, Math.floor(v / PG)));
       for (const p of paths[kind]) {
         if (!p.agents.length) continue;
+        p.byRank = [...p.agents].sort((u, v) => u.rank - v.rank);   // collect() stops at the first agent over the kind's share
         for (let r = cl(p.box[1], ny); r <= cl(p.box[3], ny); r++) for (let c = cl(p.box[0], nx); c <= cl(p.box[2], nx); c++) cells[r * nx + c].push(p);
       }
       return (grids[kind] = { nx, ny, cells, stamp: 0 });
@@ -712,8 +744,8 @@ window.TinyLife = (() => {
           p.gst = st;
           const bx = p.box;
           if (bx[2] < ox - m || bx[0] > ex + m || bx[3] < oy - m || bx[1] > ey + m) continue;
-          for (const a of p.agents) {
-            if (a.rank >= f) continue;
+          for (const a of p.byRank) {
+            if (a.rank >= f) break;
             if (lz) lazy(a, kind);
             headXY(a);
             if (inView(PX, PY, m)) { a.y = PY; a.kq = Math.round(PY * k); a.kind = kind; vs.push(a); }

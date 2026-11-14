@@ -326,6 +326,7 @@ window.TF = (() => {
 <button class="tb" id="life" title="animated street life on/off"></button>
 <button class="tb" id="linesBtn" title="U-Bahn, S-Bahn, tram and bus lines on/off"></button>
 <button class="tb" id="labelsBtn" title="map labels on/off"></button>
+<button class="tb" id="historyBtn" title="history: year slider on/off"></button>
 <button class="tb" id="sunsetBtn" title="play the sunset" hidden></button>
 </div>
 <button class="tb sq wait" id="dice" title="<!--tf:dice_title-->random spot<!--/tf--> (r)" aria-label="<!--tf:dice_title-->random spot<!--/tf-->" aria-disabled="true"><svg width="18" height="18" viewBox="0 0 9 9" aria-hidden="true"><path d="M1 0h7v1h-7zM1 8h7v1h-7zM0 1h1v7h-1zM8 1h1v7h-1zM2 2h1v1h-1zM6 2h1v1h-1zM4 4h1v1h-1zM2 6h1v1h-1zM6 6h1v1h-1z" fill="currentColor"/></svg></button>
@@ -573,13 +574,27 @@ addEventListener("DOMContentLoaded", async () => {
              fail: () => { btn.hidden = true; } };
   };
   const labelsB = layerBtn("labelsBtn", "labels", "tf_labels", (params.get("labels") ?? localStorage.getItem("tf_labels") ?? "1") !== "0");
-  (OFF.has("labels") ? Promise.reject("off") : TF.ready).then(() => getJSON(`${cityUi}/poi.json${cityQ}`)).then(d => {
+  const labelsP = (OFF.has("labels") ? Promise.reject("off") : TF.ready).then(() => getJSON(`${cityUi}/poi.json${cityQ}`)).then(d => {
     const labels = window.tinyLabels = TinyLabels.init(d, map, { layout: UL, isPhone: TF.isPhone });
     watchCard($id("card"));
     labelsB.ready(v => labels.set(v));
     initDice(labels);
     window.tinyInview = TinyInview.init(labels, map, cfg.ui_inview);   // #22 in-view list (top left)
-  }).catch(e => { console.warn("no labels:", e); labelsB.fail(); $id("dice").hidden = true; });
+    return labels;
+  }).catch(e => { console.warn("no labels:", e); labelsB.fail(); $id("dice").hidden = true; return null; });
+  // #23 history (web/history.js, data from pipeline/19_history.py): landmark cards always get the checked history block;
+  // the "history" toggle (off by default, remembered; ?history=1|0) opens the year slider, whose textures load only while
+  // it is on. Script + data load after the sharp view (never compete with map tiles).
+  const historyB = layerBtn("historyBtn", "history", "tf_history", (params.get("history") ?? localStorage.getItem("tf_history") ?? "0") === "1");
+  const hb = `tiles/${cfg.district}_history`;
+  if (cfg.v && cfg.v[hb]) {
+    const hq = ver(hb), sc = document.createElement("script");
+    sc.src = "history.js" + hq;
+    sc.onload = () => Promise.all([TF.sharp.then(() => getJSON(`${hb}/history.json${hq}`)), labelsP])
+      .then(([d, labels]) => { const h = window.tinyHistory = TinyHistory.init(d, map, { base: hb, q: hq, labels }); historyB.ready(v => h.set(v)); })
+      .catch(e => { console.warn("no history:", e); historyB.fail(); });
+    document.head.append(sc);
+  } else historyB.fail();
   // #14 transit lines (web/lines.js, data from pipeline/14_lines.py): OFF by default (lines.ui.default_on); ?lines=1|0;
   // the choice is remembered. Data (~45 KB) loads after the sharp view (TF.sharp), never competes with map tiles.
   const linesB = layerBtn("linesBtn", "lines", "tf_lines", (params.get("lines") ?? localStorage.getItem("tf_lines") ?? (cfg.lines_default_on ? "1" : "0")) !== "0");
@@ -628,19 +643,23 @@ addEventListener("DOMContentLoaded", async () => {
     // the control column; the card opens beside the label (popover), so the label + card block is centred there (fx).
     const freeRect = card => {
       const L = TF.L(), edge = L.edge_px ?? 10, gap = L.gap_px ?? 6, r = i => { const e = $id(i); return e && !e.hidden && e.offsetWidth ? e.getBoundingClientRect() : null; };
+      const hs = r("hslider"), hb = hs && hs.width ? hs.top - gap : innerHeight;   // #23 history slider panel: stay above it
       if (TF.isPhone()) {
         const pg = r("prog"), iv = r("lstack"), cr = r("credits");
-        return { f: [0, Math.max(pg ? pg.bottom : 0, iv ? iv.bottom : 0) + gap, innerWidth, card ? card.top - gap : cr ? cr.top - gap : innerHeight], fx: 0 };
+        return { f: [0, Math.max(pg ? pg.bottom : 0, iv ? iv.bottom : 0) + gap, innerWidth, Math.min(hb, card ? card.top - gap : cr ? cr.top - gap : innerHeight)], fx: 0 };
       }
       const k = r("ctrl"), K = UL.card || {};
-      return { f: [edge, edge, k ? k.left - gap : innerWidth - edge, innerHeight - edge], fx: card ? ((K.gap_px ?? 18) + card.width) / 2 : 0 };
+      return { f: [edge, edge, k ? k.left - gap : innerWidth - edge, Math.min(hb, innerHeight - edge)], fx: card ? ((K.gap_px ?? 18) + card.width) / 2 : 0 };
     };
-    window.tinyDice = () => {
-      roll();
-      const s = next(), l = s.l;
-      TF.track("dice", { spot: l.n });   // #10 analytics
-      labels.open(s.i, true);   // quiet: measure the card it will open (opened again on arrival; no paint in between)
-      const cardEl = $id("card"), card = cardEl.hidden ? null : cardEl.getBoundingClientRect();
+    // fly to landmark i (dice + #23 history key moments). openCard false: no card, the label lights up for a while
+    let lit = null, litT = 0;
+    const goTo = (i, openCard = true) => {
+      const s = { i, l: labels.lms[i].l }, l = s.l;
+      let card = null;
+      if (openCard) {
+        labels.open(s.i, true);   // quiet: measure the card it will open (opened again on arrival; no paint in between)
+        const cardEl = $id("card"); card = cardEl.hidden ? null : cardEl.getBoundingClientRect();
+      }
       labels.close();
       const { f, fx } = freeRect(card), fh = f[3] - f[1], hpx = (l.z || 0) * (D.px_per_m || 0);
       const chip = D.chip_px ?? 36, vw = map.vw, vh = map.vh;
@@ -653,10 +672,46 @@ addEventListener("DOMContentLoaded", async () => {
       const s0 = map.s, dx = c1[0] - map.cx, dy = c1[1] - map.cy;
       const sFit = Math.max(map.minS(), (D.dip_fill ?? 0.8) / Math.max(Math.abs(dx) / vw, Math.abs(dy) / vh, 1e-9));
       const dip = Math.max(0, Math.log(Math.sqrt(s0 * s1) / sFit));
-      const arrive = () => { after = null; labels.open(s.i); };
+      const arrive = () => {
+        after = null;
+        if (openCard) { labels.open(s.i); return; }
+        if (lit) lit.classList.remove("sel");
+        clearTimeout(litT); lit = labels.lms[s.i].el; lit.classList.add("sel");
+        litT = setTimeout(() => { lit.classList.remove("sel"); lit = null; }, D.highlight_ms ?? 3500);
+      };
       glide = false;
       flyTo(s1, c1, reduced ? 1 : D.duration_ms ?? 1600, () => { map.set(s1, c1[0], c1[1]); arrive(); }, reduced ? 0 : dip);
       after = arrive;   // an interrupted glide (drag, wheel, key) still opens the card
+    };
+    window.tinyGoTo = goTo;
+    // #23 key moments: fly so a map-px box fills `fit` of the free screen part; labels idx light up on arrival
+    window.tinyFlyBox = (box, idx = [], fit = 0.8) => {
+      labels.close();
+      const { f } = freeRect(null), fw = f[2] - f[0], fh = f[3] - f[1];
+      const bw = Math.max(1, box[2] - box[0]), bh = Math.max(1, box[3] - box[1]);
+      const s1 = Math.max(map.minS(), Math.min(map.maxS(), fit * Math.min(fw / bw, fh / bh)));
+      const ax = (f[0] + f[2]) / 2, ay = (f[1] + f[3]) / 2, vw = map.vw, vh = map.vh;
+      const c1 = [(box[0] + box[2]) / 2 + (vw / 2 - ax) / s1, (box[1] + box[3]) / 2 + (vh / 2 - ay) / s1];
+      const s0 = map.s, dx = c1[0] - map.cx, dy = c1[1] - map.cy;
+      const sFit = Math.max(map.minS(), (D.dip_fill ?? 0.8) / Math.max(Math.abs(dx) / vw, Math.abs(dy) / vh, 1e-9));
+      const dip = Math.max(0, Math.log(Math.sqrt(s0 * s1) / sFit));
+      const arrive = () => {
+        after = null;
+        if (lit) lit.classList.remove("sel");
+        for (const el of document.querySelectorAll("#labels .lm.hl")) el.classList.remove("sel", "hl");
+        clearTimeout(litT);
+        const els = idx.map(i => labels.lms[i].el); for (const el of els) el.classList.add("sel", "hl");
+        lit = null; litT = setTimeout(() => els.forEach(el => el.classList.remove("sel", "hl")), D.highlight_ms ?? 3500);
+      };
+      glide = false;
+      flyTo(s1, c1, reduced ? 1 : D.duration_ms ?? 1600, () => { map.set(s1, c1[0], c1[1]); arrive(); }, reduced ? 0 : dip);
+      after = arrive;
+    };
+    window.tinyDice = () => {
+      roll();
+      const s = next();
+      TF.track("dice", { spot: s.l.n });   // #10 analytics
+      goTo(s.i, true);
     };
     btn.onclick = () => window.tinyDice();
     btn.classList.remove("wait"); btn.removeAttribute("aria-disabled");
@@ -717,7 +772,7 @@ addEventListener("DOMContentLoaded", async () => {
     const out = { light: null, towers: null }, lb = `tiles/${district}_light`, lq = ver(lb);
     const lightJ = (tv || golden) ? script("light.js" + ver(lb)).then(() => getJSON(`${lb}/light.json${lq}`)) : Promise.resolve(null);
     const jobs = [];
-    if (tv || golden) jobs.push(lightJ.then(d => d && d.style === ovStyle ? TinyLight.init(d, m, { base: lb, q: lq, towers: tv, golden }).then(L => {
+    if (tv || golden) jobs.push(lightJ.then(d => d && d.style === ovStyle ? TinyLight.init(d, m, { base: lb, q: lq, towers: tv, golden, gpu: (cfg.render || {}).gpu }).then(L => {
       out.light = L;
       if (!sunsetOn || !d.sunset) return;
       script("sunset.js" + lq).then(() => TF.sunset(TinySunset.init(d, m, { base: lb, q: lq, now: params.get("now") })));

@@ -200,6 +200,29 @@ def write_site(site: Path, plan: list[tuple[Path, str]], pages: dict[str, str], 
     print(f"built {site.as_posix()}")
 
 
+def light_keep(cfg: dict[str, Any], d: Path) -> set[str] | None:
+    """#24 (T34/T38): files of a <district>_light dir the public page loads (deploy.city_light look): light.json + the
+    layers of that look (whole picture or per-view lo picture + block dir). None = not a light dir (keep all)."""
+    lj = d / "light.json"
+    if not d.name.endswith("_light") or not lj.exists():
+        return None
+    data, look = json.loads(lj.read_text("utf-8")), cfg["deploy"]["city_light"]
+    names = [f"towers_{look['towers']}"] if look.get("towers") else []
+    if look.get("golden"):
+        g = look["golden"]
+        names += [f"sun_cool_{g}", f"sun_warm_{g}", f"golden_{g}", f"water_{g}"]
+    keep = {"light.json"}
+    for n in names:
+        L = data["layers"].get(n)
+        if not L:
+            continue
+        keep.add(L["file"])
+        if L.get("view"):
+            keep.add(L["view"]["lo"])
+            keep |= {p.relative_to(d).as_posix() for p in (d / L["view"]["dir"]).glob("*") if p.is_file()}
+    return keep
+
+
 def build_city(cfg: dict[str, Any], anchor: str, host: str, force: bool, name: str) -> dict[str, Any]:
     """#24 city mode: one sparse city pyramid (Pages only: ~7.4k tile files for all 584 squares, DECISIONS T34)."""
     dep = cfg["deploy"]
@@ -221,10 +244,12 @@ def build_city(cfg: dict[str, Any], anchor: str, host: str, force: bool, name: s
     pages = {pg: render_page(cfg, anchor, pg, progress_ui=name) for pg in PAGES}
     bg = cfg["ui"]["background"]
     img = bg["styles"][bg["style"]].get("image", "")
-    keep = {f"bg_{img}.{cfg['sketch']['format']}", f"bg_{img}_lo.webp"}   # only the public background picture
+    keep = {f"bg_{img}.{cfg['sketch']['format']}", f"bg_{img}_lo.webp", f"bg_{img}_idx.bin"}   # only the public background (T38: + its index)
     for d in data_dirs:
+        lk = light_keep(cfg, d)   # #24: only the public tower look's overlay files (centre: 669 -> ~70)
         plan += [(p, f"tiles/{d.name}/{p.relative_to(d).as_posix()}") for p in files_of(d, skip)
-                 if not (p.name.startswith("bg_") and p.suffix in (".png", ".webp") and p.name not in keep)]
+                 if not (p.name.startswith("bg_") and p.suffix in (".png", ".webp", ".bin") and p.name not in keep)
+                 and (lk is None or p.relative_to(d).as_posix() in lk)]
     plan += [(p, f"tiles/{pyr_dir.name}/{p.relative_to(pyr_dir).as_posix()}") for p in pfiles]
     no_cache = ["/", "/config.json"] + [f"/{pg}" for pg in PAGES] + [f"/{pg[:-5]}" for pg in PAGES if pg != "index.html"]
     forever = sorted({f"/{k}" for _, k in plan if "/" not in k and k.endswith((".js", ".css"))}) + ["/vendor/*"] + \

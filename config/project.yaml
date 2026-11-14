@@ -463,13 +463,26 @@ viewer:
     parallel_loads: 6            # tile downloads at once (centre first)
     uploads_per_frame: 4         # decoded tiles turned into textures per frame (decode itself is off the main thread) ...
     decode_worker: true          # #24 (T34): tiles decoded (+ split) in a Web Worker, never on the main thread
+    decode_img: true             # #24 (T34): decode with <img>.decode() (async off the main thread; Firefox's createImageBitmap(blob) decoded in the refresh tick) + upload parts straight from it
     file_keep_ms: 10000          # #24: a city file's decoded grid tiles nobody asked for yet are kept this long
     upload_ms: 2                 # ... and no more than this many ms of uploads per frame (at least one tile)
     fallback_levels: 4           # coarser levels drawn under missing / fading tiles (no holes)
     retry_max: 4                 # a failed tile is fetched again (network blip) ...
     retry_ms: 1500               # ... after this
     max_texture_px: 4096         # big pictures (background, overlays) are cut into pieces of at most this
-    life_mask_mb: 48             # GPU memory for street-life occlusion mask chunks
+    life_mask_mb: 24             # GPU memory for street-life occlusion + bridge-deck mask chunks (1 byte per px since #27 / T38; was 48 at 4 bytes)
+    gpu:                         # #27 per-view GPU memory (DECISIONS T38): byte budget per layer (MB). Memory depends on the view, never on the city size
+      total_mb: {dpr1: 220, dpr2: 300}   # all WebGL textures together; qa_perf fails a case above the budget of its DPR (>= 2 -> dpr2)
+      tiles_mb: {dpr1: 192, dpr2: 120}   # map tiles: the cache budget above (tile_cache_mb / _hidpi 80) + the tiles on screen, which are never evicted (2560 x 1400 at DPR 2 needs ~110)
+      light_mb: 24               # tower / light overlay cells at full res (mip 0), atlas pages of light_page_px (LRU, freed off screen)
+      light_mid_mb: 8            # ... at half res (mip 1)
+      light_lo_mb: 4             # ... low-res copies (1/4 + 1/8, whole layer, packed: ~1.5 MB on centre). Checked by qa_perf only
+      light_page_px: 1024
+      idle_ms: 3000              # overlay cells not drawn this long are freed
+      background_mb: 20          # palette picture: R8 index (1 byte per px) + 256 x 1 palette, was RGBA 70 MB
+      life_mb: 48                # atlas (life_atlas_px^2 x pages x 4 = 16) + life_mask_mb (+ the chunks on screen, never evicted)
+      history_mb: 36             # lo (~3 MB) + hi_max_blocks x 2 MB
+      towers_mb: 4               # hand-made tower sprites (16_towers, small, always resident)
     quality:                     # adaptive quality WHILE MOVING (sharp again at rest), same rule on every browser
       window_frames: 60          # judged over this many moving frames
       over: 1.6                  # p95 frame time > over x the screen's frame interval -> one step down
@@ -1758,8 +1771,9 @@ deploy:
   styles: [AIC3roads5]          # public styles, first = default; others stay local only (AIC3roads5 = AIC3 + roads v5, owner 2026-11-12)
   tiles_host: "pages"           # pages = tiles inside site/ | r2 = style pyramids in the R2 bucket (big areas)
   city: false                   # #24 city mode (DECISIONS T34): true = the site is every district merged by 20_city.py (owner flips it; --city forces it)
-  city_data: [life, light, towers]   # per-district data dirs a city site ships (loaded by view, web/city.js)
-  city_projection_files: 9700   # T34 projection for all 584 squares (tiles ~7.4k + data ~2.3k), printed by the limit check
+  city_data: [life, light, towers, history]   # per-district data dirs a city site ships (life/light/towers by view, web/city.js; history: anchor only for now)
+  city_light: {towers: mix3, golden: null}   # #24: a city site ships only this look's light files (= index.html default ?towers / ?golden)
+  city_projection_files: 11700  # T34 projection, all 584 squares: tiles 7.4k + life 1.7k + public light look 1.0k + history 1.3k + rest 0.2k
   pages_project: "tinyfrankfurt"   # <project>.pages.dev; custom domain tinyfrankfurt.de set in the dashboard
   pages_branch: "main"          # production branch
   pages_max_files: 20000        # Cloudflare Pages free: files per deployment
@@ -1959,6 +1973,7 @@ ui:
           - "Geobasisdaten © [Hessische Verwaltung für Bodenmanagement und Geoinformation (HVBG)](https://gds.hessen.de): 3D buildings and aerial photos."
           - "Trees: Baumkataster, [Stadt Frankfurt am Main, Grünflächenamt](https://offenedaten.frankfurt.de/#app/dcat/1819) ([dl-de/by-2.0](https://www.govdata.de/dl-de/by-2-0))."
           - "© [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL 1.0): streets, water, parks."
+          - "Building years and monument texts: [Landesamt für Denkmalpflege Hessen](https://denkxweb.denkmalpflege-hessen.de) ([dl-de/by-2.0](https://www.govdata.de/dl-de/by-2-0)); [Wikidata](https://www.wikidata.org) (CC0); OpenStreetMap. Landmark histories checked against Wikipedia."
       - h: "Thanks"
         p:
           - "[tiny.london](https://tiny.london), [isometric.nyc](https://isometric.nyc) and [Pixel Berlin](https://pixelberlin.com) showed the way. More tiny cities: [tiny-world](https://github.com/PennyroyalTea/tiny-world)."
@@ -2479,6 +2494,11 @@ lines:
 light:
   style: AIC3                   # overlays repaint this style's pixels (other styles: not drawn)
   block_px: 512                 # hotfix 2026-11-13: light.json lists the blocks of this size with visible px; only those become GPU textures
+  view:                         # #27 per-view GPU memory (DECISIONS T38): light.js draws these layers from per-view files (15_light: <stem>_b/ blocks, <stem>_lo.png)
+    layers: ["towers_", "golden_", "water_", "spr_"]   # name prefixes (the parked sun_ / ss_ mockup layers keep the old whole-layer upload)
+    cell_px: 128                # visible-px squares packed into atlas pages (the overlays are ~3 % opaque: 512 blocks were 97 % air)
+    lo_factor: 4                # zoomed out (mip >= 2 = 1/4): one low-res copy of the whole layer, packed the same way (1/8 made from it)
+    page_px: 1024               # atlas page size (4 MB); pages are LRU, freed off-screen
   tower_min_m: 100              # LoD2 part top above this = tower
   open_px: 2                    # morphological opening of the tower mask (drops stray px from blended building ids)
   part_min_px: 300              # smaller tower parts are skipped
@@ -2880,11 +2900,12 @@ qa_perf:
     desk:        {w: 1600, h: 900, dpr: 1, cpu: 1, q: ""}
     desk_hidpi:  {w: 2560, h: 1400, dpr: 2, cpu: 1, q: ""}
     desk_nolife: {w: 2560, h: 1400, dpr: 2, cpu: 1, q: "?life=0"}
+    desk_all:    {w: 2560, h: 1400, dpr: 2, cpu: 1, q: "?life=1&history=1"}   # #27 GPU budget: every layer on (history slider open)
     phone_cpu4:  {w: 412, h: 915, dpr: 2.625, cpu: 4, q: ""}
   engines:                      # T28 round 3 (owner on Firefox + Safari, Mac Retina): Playwright browsers (python -m playwright install firefox webkit)
     # headed = real GPU (a window opens briefly). Old OSD viewer 2026-11-12: pinch p50 62 ms, 52-75 long frames. #27 one-canvas
     # viewer: ~17 ms (60 Hz). Budget = 2 frames at 60 Hz: headed Firefox on the dev PC is noisy (runs swing 17 <-> 31 ms).
-    firefox: {w: 1914, h: 859, dpr: 2, headed: true, q: "", budget: {p95_ms: 34, long_frames: 5}}
+    firefox: {w: 1914, h: 859, dpr: 2, headed: true, q: "?history=1", budget: {p95_ms: 34, long_frames: 5}}   # #27 T38: every layer on (GPU budget)
     webkit:  {w: 1914, h: 859, dpr: 2, q: ""}   # Windows WebKit renders in software (not like Safari on a Mac): errors + buttons + rules only
   rules:                        # #27 (DECISIONS T29), checked on every page: must hold before a deploy
     canvases: 1                 # exactly one canvas (the map's WebGL2 canvas)
@@ -2893,7 +2914,10 @@ qa_perf:
     max_dark_share: 0.1         # ... at most this share of near-black screen px (missing tiles draw black: live bug on Firefox / Mac)
     life_rest_ms: 5000          # ... then held still (up to this long): drawn life sprites must get to scale <= life_max_scale
     life_max_scale: 1.25        #     (sprites of another zoom step stand in only while the zoom moves; pixel people never scaled)
-    gpu_mb: 400                 # ... all WebGL textures together (tile cache 192 + overlays); centre had 681 MB when Firefox on a Mac ran out
+    gpu_mb: 400                 # ... all WebGL textures together, if viewer.render.gpu.total_mb has no budget (#27 T38: that one + per-layer budgets are checked)
+    tour: [[0.42, 0.45, 1.5], [0.1, 0.55, 1.5], [0.9, 0.4, 1.5], [0.35, 0.75, 2], [0.6, 0.3, 0.7], [0.2, 0.3, 3], [0.75, 0.7, 0.5], [0.45, 0.42, 4], [0.5, 0.5, 1]]
+                                # ... then a long zoom session: stops [x share, y share, CSS px per map px]; textures read at each (gpu_mb = peak)
+    tour_settle_ms: 1500
   budget:                       # per phase: p95 frame ms, long frames (count), our JS per frame (ms, mean of TF.frame jobs), slowest single job (ms); a case may override (budget: {...})
     p95_ms: 20                  # headless frames are ~18.2 ms (55 Hz): p95 above this = frames are being dropped
     long_frames: 3
@@ -2914,3 +2938,255 @@ qa_towers:                      # #27 hotfix 2026-11-13 (pipeline/qa_towers.py):
   diff_rgb: 60                  # a px differs if its RGB differs by more than this (sum of 3 channels)
   max_share: 0.05               # fail above this share of differing px among the overlay px (a missing / half-transparent tower is >> this)
   min_px: 2000                  # fewer overlay px in the crop = the tower is not on screen (fail)
+
+# #23 history layer (pipeline/19_history.py -> out/tiles/<district>_history/: history.json + history.png).
+# Sources (all open): OSM building tags (cached buildings_* Overpass file, ODbL), LfDH Hessen Baudenkmal WFS
+# (dl-de/by-2.0, "Landesamt für Denkmalpflege Hessen"), Wikidata (CC0: bbox SPARQL + the poi.json landmarks).
+# Years (v2): b = year the STANDING building dates from (slider), o = first built, r = rebuilt. Audit: docs/HISTORY_AUDIT.md.
+# Viewer (web/history.js): landmark card history block always; "history" toggle (off by default) = year slider
+# (not built yet = paper + ghost outline). Owner picked c1 on 2026-11-14 (c2 / A chips / B era tint removed).
+history:
+  user_agent_note: "uses osm.user_agent for every request"
+  lfdh_wfs: "https://geodienste.denkx.de/geoserver/denkx/wfs"
+  lfdh_layer: "denkx:baudenkmal"
+  lfdh_page: 5000               # features per WFS request (paged with startIndex)
+  lfdh_skip_types: ["gruenflaecheHE"]   # designationLegalDefinition values that are not buildings (parks, quays)
+  lfdh_skip_text: '^(Gemarkung \S+ )?(Fundamente|Mauerreste)'  # archaeological remains (Bendergasse 1 dated the Neue Altstadt houses over it "1550")
+  wikidata_sparql: "https://query.wikidata.org/sparql"
+  wikidata_api: "https://www.wikidata.org/w/api.php"
+  timeout_s: 120
+  year_range: [800, 2026]       # a 4-digit number outside this is not a year
+  century_mid: 50               # "15. Jh." / "C15" -> 1450 (approx)
+  rebuild:                      # LfDH texts (parse_lfdh): "nach Zerstörung 1951/52 wiederaufgebaut" -> b 1952, o = first year
+    war_from: 1945              # rebuild years start here; a monument first built from here on is post-war (no rebuild)
+    unknown_year: 1955          # "nach Kriegszerstörung wiederaufgebaut" without a year -> this (approx)
+    year_near_chars: 80         # a rebuild year must be this close to the rebuild word
+  match_share: 0.5              # an LfDH polygon dates an OSM building when it covers this share of its area
+  footprint_buffer_m: 0.8       # walls: depth px back-projected land on the footprint edge
+  min_z_m: 2.5                  # px lower than this = ground, never tinted
+  default_height_m: 80          # search height for buildings without a height tag
+  raster_scale: 2               # history.png = mosaic / this (1 px = 2x2 map px)
+  block_px: 1024                # full-res code blocks (full mosaic px) with building px: blocks/<bx>_<by>.png, fetched only while visible + zoomed in (DECISIONS T31/T37)
+  lo_factor: 4                  # lo.png = whole city at 1 px = this many code px (= 8 map px): drawn when zoomed out
+  code_steps: [[800, 20], [1700, 5], [1860, 1], [2031, 0]]   # history.png year codes 2..: [from year, bucket years] (0 = no building, 1 = unknown age; <= 254 buckets)
+  note_chars: 170               # LfDH text: first sentence, cut here
+  credits: "History: Landesamt für Denkmalpflege Hessen (dl-de/by-2.0), OpenStreetMap (ODbL), Wikidata (CC0), checked against Wikipedia"
+  ui:
+    paper_hex: "#efe6d2"        # c1: not-yet-built buildings fade to this
+    line_alpha: 0.7             # c1: ghost outline (ink) of a not-yet-built building
+    line_px: 1.5                # c1: outline width (CSS px)
+    line_texel_px: 1.4          # c1: outline only when one code px is at least this many screen px (else it would be noise)
+    veil_alpha: 0.32            # undated buildings (age unknown) while the slider is not at "today": paper veil
+    fade_t: 0.035               # a building fades in over this share of the slider, ending at its year
+    fade_t_est: 0.12            # ... estimated years: much wider (an era, not a year)
+    hi_from_px: 0.75            # full-res blocks once one code px covers this many device px (else the lo picture)
+    hi_max_blocks: 16           # full-res blocks kept on the GPU (least recently drawn evicted; 512x512 RG8 = 0.5 MB each)
+    plot_wash: 0.45             # an earlier building on the plot (before 1944): today's building shown under this paper wash
+    pop_t: 0.05                 # ... then glows in the pin colour for this share of the slider (just built)
+    pop_alpha: 0.35
+    quantile_mix: 0.72          # slider scale: this share by building count (each stretch shows ~ as many new buildings), rest linear in years
+    slider: [1150, 2026]        # year range
+    play_s: 26                  # play button: start -> today (even speed along the slider)
+    ticks: [1200, 1400, 1600, 1800, 1850, 1900, 1925, 1950, 1975, 2000]
+    tick_min_px: 34             # ticks closer than this (px) are dropped
+    step_ms: 1400               # ◀ / ▶ key moments: year glide time (the camera flies at the same time)
+    # key moments (◀ / ▶ and play; owner 2026-11-14): at = slider year the step glides to (sorted), text = caption,
+    # focus = landmark QIDs (camera + label highlight) and / or Stadtteile / area "Neue Altstadt" (camera fits the
+    # buildings of that focus that change since the previous moment). Facts + sources: docs/HISTORY_AUDIT.md "Key moments".
+    moments:
+      - {at: 1300, text: "About 1180-1300: the Staufen wall rings the old town, which fills with houses; St. Leonhard (1219) and the Nikolaikirche (about 1290) rise", zones: [Altstadt]}
+      - {at: 1400, text: "1333: Emperor Ludwig lets the city triple its area; the Neustadt fills up over the next centuries", zones: [Innenstadt]}
+      - {at: 1405, text: "1405: the city buys the Römer as its town hall", q: [Q195146]}
+      - {at: 1428, text: "1428: the Eschenheimer Turm, a gate tower of the new city wall, is finished", q: [Q883643]}
+      - {at: 1514, text: "1514: the Gothic Dom is finished; emperors are crowned here from 1562", q: [Q57341]}
+      - {at: 1681, text: "1681: the baroque Katharinenkirche is built", q: [Q195176]}
+      - {at: 1730, text: "1730: the Hauptwache, the city guard's baroque guardhouse", q: [Q195116]}
+      - {at: 1812, text: "1804-1812: the city walls are razed into a ring park; garden houses like the Nebbiensches Gartenhaus (1810) appear", q: [Q1973187]}
+      - {at: 1848, text: "1848: the first German parliament meets in the Paulskirche", q: [Q198106]}
+      - {at: 1880, text: "1879-1880: the Stock Exchange and the opera house open", q: [Q116515155, Q436079]}
+      - {at: 1890, text: "1850-1905: villas and town houses fill the Westend", zones: [Westend Süd]}
+      - {at: 1900, text: "1888: the Hauptbahnhof opens; the Bahnhofsviertel is built in front of it", q: [Q165368], zones: [Bahnhofsviertel]}
+      - {at: 1906, text: "1870-1914: Gründerzeit blocks fill the Nordend", zones: [Nordend West, Nordend Ost]}
+      - {at: 1910, text: "1870-1914: the Ostend and Bornheim grow", zones: [Ostend, Bornheim]}
+      - {at: 1914, text: "1870-1912: Sachsenhausen grows south of its old village core", zones: [Sachsenhausen Nord]}
+      - {at: 1940, text: "1920s-30s: new housing estates south of Sachsenhausen", zones: [Sachsenhausen Süd]}
+      - {at: 1945, text: "March 1944: air raids burn out the old town and the inner city", zones: [Altstadt, Innenstadt]}
+      - {at: 1962, text: "1948-1960s: rebuilding: Paulskirche (1948), Römer (1955) and a new, modern inner city", zones: [Innenstadt, Altstadt]}
+      - {at: 1978, text: "1974-1978: the first bank towers: City-Haus, WestendGate, Eurotower, Silberturm", q: [Q195138, Q686587, Q198046, Q247531]}
+      - {at: 1990, text: "1990: the Messeturm, Europe's tallest building until 1997", q: [Q156198]}
+      - {at: 1997, text: "1997: the Commerzbank Tower takes the record", q: [Q151765]}
+      - {at: 1999, text: "1999: the Main Tower is finished (opened January 2000)", q: [Q321291]}
+      - {at: 2011, text: "2005-2020: the Europaviertel rises on the old freight yard; Tower 185 (2011)", q: [Q708060]}
+      - {at: 2014, text: "2014: the European Central Bank moves into its new tower", q: [Q126362911]}
+      - {at: 2018, text: "2018: the new old town between Dom and Römer opens (the Römerberg east row was rebuilt in 1984)", area: "Neue Altstadt"}
+      - {at: 2022, text: "2019-2022: a new tower boom: Omniturm, Grand Tower, ONE", q: [Q15107362, Q42000794, Q42000797]}
+    moment_pause_ms: 2600        # play: rest at each moment (after the year glide + camera flight)
+    moment_fit: 0.8              # camera: the focus box fills this share of the free screen
+    moment_box_min_px: [500, 320]   # smallest focus box (map px)
+  # v3 (owner 2026-11-14): undated buildings get an ESTIMATED year (est), spread evenly over the documented building era
+  # of their Stadtteil for their kind; never shown as exact (wider fade, no glow, "estimated" in the slider note).
+  # Sources + rules: docs/HISTORY_AUDIT.md "Estimates". Kind: tall (LoD2 height tiers), flat (LoD2 roof type in
+  # flat_roofs = post-war modernism), pitched (any other LoD2 roof), unknown (no LoD2 match: treated as pitched).
+  estimate:
+    stadtteile_file: "stadtteile_osm.json"   # data/raw/history/: OSM admin_level 10 boundaries (Overpass, ODbL), fetched once
+    destroyed: 1944             # plots (and dated rebuilt houses): the earlier building is gone from here (March 1944 raids)
+    flat_roofs: [1000]          # ALKIS roof code 1000 = Flachdach
+    tall_m: 50                  # >= this (LoD2 measured height) = kind tall
+    tall: [[100, [1972, 2020]], [50, [1960, 2010]]]   # [min height m, era]: Frankfurt high-rises >= 100 m from 1972, >= 50 m from 1960
+    default: {pitched: [1900, 1960], flat: [1950, 1980]}
+    zones:                      # Stadtteil (OSM name) -> eras per kind; plots = an earlier building stood on the plot from then until 1944
+      Altstadt:            {pitched: [1950, 1965], flat: [1950, 1970], plots: [1150, 1350]}   # inside the Staufenmauer (~1180); ~all destroyed 1944
+      Innenstadt:          {pitched: [1950, 1968], flat: [1950, 1972], plots: [1333, 1700]}   # Neustadt of 1333, filled slowly; ~90 % destroyed
+      Bahnhofsviertel:     {pitched: [1889, 1915], flat: [1950, 1975]}
+      Westend Süd:         {pitched: [1850, 1905], flat: [1955, 1980]}   # villas from the early 1800s, full by ~1900; offices 1960s-70s
+      Westend Nord:        {pitched: [1900, 1930], flat: [1950, 1975]}
+      Nordend West:        {pitched: [1870, 1914], flat: [1950, 1970]}
+      Nordend Ost:         {pitched: [1870, 1914], flat: [1950, 1970]}
+      Ostend:              {pitched: [1870, 1914], flat: [1950, 1975]}
+      Bornheim:            {pitched: [1875, 1914], flat: [1950, 1975]}
+      Sachsenhausen Nord:  {pitched: [1870, 1912], flat: [1950, 1970]}
+      Sachsenhausen Süd:   {pitched: [1920, 1960], flat: [1950, 1980]}   # 1920s, 1950s, 1970s estates
+      Gallus:              {pitched: [1888, 1914], flat: [1950, 1980]}
+      Gutleutviertel:      {pitched: [1870, 1914], flat: [1950, 1990]}
+      Bockenheim:          {pitched: [1880, 1914], flat: [1950, 1975]}
+      Dornbusch:           {pitched: [1900, 1960], flat: [1950, 1965]}
+      Eckenheim:           {pitched: [1950, 1965], flat: [1950, 1965]}
+      Niederrad:           {pitched: [1900, 1950], flat: [1962, 1980]}   # Bürostadt 1962-70s
+      Oberrad:             {pitched: [1951, 1975], flat: [1951, 1975]}   # ~90 % destroyed, rebuilt from 1951
+      Riederwald:          {pitched: [1910, 1928], flat: [1949, 1955]}
+      Fechenheim:          {pitched: [1870, 1930], flat: [1950, 1980]}
+      Europaviertel:       {pitched: [2005, 2020], flat: [2005, 2020]}   # former freight yard, built 2005-~2020
+    areas:                      # named parts of a Stadtteil, checked before the Stadtteile
+      - name: Europaviertel     # OSM site relation 20230134 (west part), simplified 5 m
+        poly: [[473894, 5550946], [473913, 5550706], [474487, 5550746], [474486, 5550669], [474282, 5550658], [474281, 5550672], [474136, 5550663], [474148, 5550483], [473865, 5550465], [473797, 5550454], [473795, 5550472], [473504, 5550569], [473418, 5550554], [473416, 5550561], [473385, 5550556], [473379, 5550589], [473060, 5550565], [473059, 5550586], [473048, 5550585], [473045, 5550635], [473006, 5550651], [473026, 5550681], [473022, 5550707], [473078, 5550734], [473256, 5550913], [473443, 5550918], [473455, 5550771], [473517, 5550774], [473508, 5550921], [473894, 5550946]]
+  # Rule (owner 2026-11-13): slider year b = year the STANDING structure dates from. Burnt out / destroyed and rebuilt
+  # (only a shell or nothing left) -> b = end of the rebuild, o = first built. Damaged and repaired (roof, interior)
+  # -> b = original, r says "restored". Sources per line: docs/HISTORY_AUDIT.md.
+  fixes:                        # single buildings: {osm: <OSM name> | lfdh: <LfDH address>, b, o, r, ap}
+    - {osm: "Haus zum Römer", b: 1955, o: 1405, r: "1951-55 after the 1944 fire"}
+    - {osm: "Haus zum Goldenen Schwan", b: 1955, r: "1951-55 after the 1944 fire"}
+    - {osm: "Haus Löwenstein", b: 1955, r: "1951-55 after the 1944 fire"}
+    - {osm: "Haus Frauenstein", b: 1955, r: "1951-55 after the 1944 fire"}
+    - {osm: "Salzhaus", b: 1955, r: "1951-55 after the 1944 fire (new facade)"}
+    - {osm: "Haus Wanebach", b: 1955, r: "1951-55 after the 1944 fire"}
+    - {osm: "Alt-Limpurg / Laderam", b: 1955, r: "1951-55 after the 1944 fire"}
+    - {osm: "Haus Silberberg", b: 1955, r: "1951-55 after the 1944 fire"}
+    - {osm: "Großer Engel", b: 1984, o: 1562, r: "1981-84 reconstruction (Ostzeile)"}
+    - {osm: "Goldener Greif", b: 1984, r: "1981-84 reconstruction (Ostzeile)"}
+    - {osm: "Wilder Mann", b: 1984, r: "1981-84 reconstruction (Ostzeile)"}
+    - {osm: "Kleiner Dachsberg", b: 1984, r: "1981-84 reconstruction (Ostzeile)"}
+    - {osm: "Großer Laubenberg", b: 1984, r: "1981-84 reconstruction (Ostzeile)"}
+    - {osm: "Kleiner Laubenberg", b: 1984, r: "1981-84 reconstruction (Ostzeile)"}
+    - {osm: "Schwarzer Stern", b: 1984, o: 1610, r: "1981-84 reconstruction"}
+    - {osm: "Steinernes Haus", b: 1962, o: 1464, r: "1959-62 reconstruction"}
+    - {osm: "Leinwandhaus", b: 1984, o: 1399, r: "reconstructed, reopened 1984"}
+    - {osm: "Burnitzbau", b: 1953, o: 1842, r: "early 1950s", ap: true}
+    - {osm: "Bernusbau", b: 1953, o: 1717, r: "early 1950s", ap: true}
+    - {osm: "Dominikanerkloster", b: 1957, o: 1245, r: "1955-57 after total destruction 1944"}
+    - {lfdh: "Karmelitergasse 3", b: 1957, o: 1246, r: "north wing + cloister 1955-57"}
+    - {osm: "Saalhof", b: 1953, o: 1160, r: "early 1950s after the 1944 fire, restored 2012", ap: true}
+    - {osm: "Zollhaus", b: 1840}       # LfDH Fahrtor 2: customs house of 1840 (the Saalhof polygon dated it 1160)
+    - {lfdh: "Fahrtor 2", b: 1840}
+    - {lfdh: "St. Bartholomäus Dom", b: 1514, r: "restored 1948-53"}
+    - {lfdh: "Fahrgasse 27", b: 1938}   # relief of about 1750 over the door of a house of 1938
+    - {lfdh: "Weckmarkt 17", b: 1984, o: 1399, r: "reconstructed, reopened 1984"}
+    - {lfdh: "Saalgasse 2", b: 1986, ap: true}
+    - {lfdh: "Saalgasse 6", b: 1986, ap: true}
+    - {lfdh: "Saalgasse 8", b: 1986, ap: true}
+    - {lfdh: "Saalgasse 10", b: 1986, ap: true}
+    - {lfdh: "Saalgasse 12", b: 1986, ap: true}
+    - {lfdh: "Saalgasse 14", b: 1986, ap: true}
+    - {lfdh: "Saalgasse 16", b: 1986, ap: true}
+    - {lfdh: "Saalgasse 18", b: 1986, ap: true}
+    - {lfdh: "Saalgasse 22", b: 1986, ap: true}
+    - {lfdh: "Saalgasse 24", b: 1986, ap: true}
+    - {lfdh: "Saalgasse 26", b: 1986, ap: true}
+    - {lfdh: "Saalgasse 28", b: 1986, ap: true}
+  areas:                        # {name, poly: [[x, y] EPSG:25832], b, o, r, only_undated}: undated buildings in the polygon
+    - name: "Neue Altstadt (Dom-Römer project)"   # between Braubachstraße, Domplatz, Schirn and the Steinernes Haus; opened 2018
+      poly: [[477338, 5551030], [477346, 5551040], [477380, 5551055], [477410, 5551063], [477433, 5551064], [477433, 5550996],
+             [477460, 5550996], [477460, 5550962], [477400, 5550958], [477400, 5550972], [477334, 5550972], [477334, 5551030]]
+      b: 2018
+      r: "2012-18 Dom-Römer project (new houses + reconstructions)"
+      only_undated: true
+  landmarks:                    # QID -> {b, o, r, ap, note, osm: [OSM names it also dates]}: hand-checked; only these show a card block
+    Q195146: {b: 1955, o: 1405, r: "1951-55 after the 1944 fire", note: "Burnt out in March 1944; rebuilt behind the old facades, reopened 1955.", osm: ["Haus zum Römer"]}
+    Q57341: {b: 1514, r: "restored 1948-53", note: "Gothic cathedral built about 1250-1514; tower finished 1877 after the 1867 fire. Burnt out in 1944, restored by 1953.", osm: ["Kaiserdom St. Bartholomäus", "St. Bartholomäus Dom"]}
+    Q198106: {b: 1948, o: 1833, r: "1947-48 after the 1944 fire", note: "Built 1789-1833; seat of the 1848 parliament. Burnt out in 1944, rebuilt with a new roof, reopened 1948.", osm: ["Paulskirche"]}
+    Q1313525: {b: 1946, o: 1868, r: "1946 (blown up 1945)", note: "Footbridge since 1868, rebuilt bigger in 1912. Blown up in March 1945, rebuilt in 1946.", osm: ["Eiserner Steg"]}
+    Q435406: {b: 1926, r: "middle span 1965", note: "A bridge here since at least 1222. Today's stone bridge opened in 1926; partly blown up in 1945, steel middle span 1965."}
+    Q321291: {b: 1999, note: "Helaba skyscraper built 1996-1999, opened January 2000."}
+    Q151765: {b: 1997, note: "Commerzbank headquarters, built 1994-1997; Europe's tallest building until 2003."}
+    Q163804: {b: 1963, o: 1878, r: "by 1963 after war damage", note: "Museum building on the Main of 1878. Badly damaged in the war, rebuilt by 1963; underground wing 2012.", osm: ["Hauptgebäude Städel Museum (Mainflügel)"]}
+    Q165368: {b: 1888, note: "Opened in 1888, then one of Europe's largest stations. Hit hard by bombs in 1944 and repaired."}
+    Q436079: {b: 1981, o: 1880, r: "1976-81 as a concert hall", note: "Opera house of 1880. Burnt out in 1944, a ruin for decades, rebuilt as a concert hall and reopened in 1981.", osm: ["Alte Oper"]}
+    Q126362911: {b: 2014, note: "ECB tower finished 2014 (seat since 2015), built around the Grossmarkthalle market hall of 1928."}
+    Q195116: {b: 1968, o: 1730, r: "1954, re-erected 1968", note: "Baroque guardhouse of 1730. Burnt out in 1944, rebuilt 1954; taken down and put up again in 1968 over the U-Bahn.", osm: ["Hauptwache"]}
+    Q198347: {b: 2017, note: "Museum founded 1878. Its new exhibition building next to the medieval Saalhof opened in 2017."}
+    Q176293: {b: 1986, note: "Art hall opened in 1986 on land left empty since the 1944 air raids."}
+    Q436054: {b: 1290, ap: true, r: "roof rebuilt 1947-48", note: "Gothic church finished about 1290, remodelled 1466-67. Its roof burnt in 1944 and was rebuilt in 1947-48."}
+    Q1746954: {b: 1954, note: "Market hall of 1954; the old hall, destroyed in 1944, stood about 200 m away."}
+    Q896039: {b: 1951, o: 1756, r: "1947-51 reconstruction", note: "Goethe's birthplace, rebuilt by his father in 1755-56. Destroyed in 1944, faithfully reconstructed 1947-51.", osm: ["Goethe-Haus"]}
+    Q1624281: {b: 1990, note: "Footbridge for walkers and cyclists over the Main, built in 1990."}
+    Q1823966: {b: 1896, note: "Villa built in 1896 for Baron von Liebieg; a sculpture museum since 1909."}
+    Q28738558: {b: 1985, note: "Richard Meier's museum building opened in 1985, joined to the Villa Metzler of 1804."}
+    Q1954640: {b: 1990, note: "Glass building by Günter Behnisch, opened 1990; the museum dates from 1958."}
+    Q885179: {b: 1984, note: "A villa of 1912, rebuilt inside as the German Architecture Museum (O. M. Ungers), opened 1984."}
+    Q278571: {b: 1820, note: "Classicist palais of 1820, later a Rothschild home. Museum since 1988; new wing opened 2020."}
+    Q1257217: {b: 1990, o: 1874, r: "1949 and again 1989-90", note: "First built 1872-74. Blown up in 1945, rebuilt in 1949, and rebuilt down to its piers in 1989-90."}
+    Q1185719: {b: 1880, note: "Neo-Gothic church built 1875-1880. Only light war damage, repaired by 1954."}
+    Q883643: {b: 1428, note: "Gate tower of the city wall, built 1426-1428 by Madern Gerthener; it has survived almost unchanged."}
+    Q116515155: {b: 1879, note: "Stock exchange building opened in 1879. Heavily damaged in 1944 and repaired; trading restarted in 1945."}
+    Q247531: {b: 1978, note: "Former Dresdner Bank tower, built 1975-1978; Germany's tallest building until 1990."}
+    Q156198: {b: 1990, note: "Trade fair tower built 1988-1990; Europe's tallest building until 1997."}
+    Q657979: {b: 1993, note: "DZ Bank tower with its crown, finished in 1993."}
+    Q708060: {b: 2011, note: "Office tower near the fair, built 2008-2011."}
+    Q15107362: {b: 2019, note: "Office and flats tower with a twist ('hip swing') in the middle, built 2016-2019."}
+    Q42000797: {b: 2022, note: "Hotel and office tower, built 2017-2022."}
+    Q195166: {b: 1993, note: "Office tower finished in 1993."}
+    Q42000794: {b: 2020, note: "Germany's tallest residential tower, built 2016-2020."}
+    Q686644: {b: 2009, note: "Office tower built 2007-2009 where the Zürich-Haus of 1962 stood."}
+    Q830533: {b: 2014, note: "Office tower built 2011-2014."}
+    Q2411083: {b: 2003, note: "Theatre founded in 1979; since 2003 in the Gallileo tower, built 2000-2003."}
+    Q686587: {b: 1976, note: "Hotel and office tower of 1976, then Germany's tallest building."}
+    Q1738921: {b: 2019, note: "Office tower built 2015-2019 in the banking district."}
+    Q166893: {b: 2004, note: "Tower finished in 2004, joined by a glass hall to a villa of 1915."}
+    Q198046: {b: 1977, note: "Built 1971-1977 for a bank; seat of the European Central Bank 1998-2015."}
+    Q42000799: {b: 2020, note: "Hotel and flats tower on the old AfE tower site, built 2017-2020."}
+    Q195138: {b: 1974, note: "Office tower built 1971-1974."}
+    Q555113: {b: 1981, note: "Office tower left as a shell in the 1970s oil crisis, finished in 1981."}
+    Q195176: {b: 1954, o: 1681, r: "1950-54 after the 1944 fire", note: "Baroque church of 1678-81 where Goethe was baptised. Burnt out in 1944, rebuilt 1950-54.", osm: ["Katharinenkirche"]}
+    Q59149414: {b: 2017, note: "Flats tower of 2017, shaped like the brewery silo tower of 1961 that was pulled down in 2013."}
+    Q471326: {b: 1997, note: "Twin office towers Kastor and Pollux, built 1994-1997."}
+    Q20962714: {b: 2011, note: "Office tower of the PalaisQuartier, beside a copy of the Thurn und Taxis palace; finished 2011."}
+    Q42172924: {b: 2023, note: "Hotel and office tower with a twisted top, built 2018-2023."}
+    Q1206439: {b: 1965, o: 1309, r: "1963-65 after war damage", note: "Gothic church of 1309, baroque front 1751. Badly damaged in 1943, rebuilt 1963-65.", osm: ["Deutschordenskirche"]}
+    Q471336: {b: 1976, note: "Built 1973-76 as a bank headquarters; renovated 2003-05 as Garden Tower."}
+    Q1423050: {b: 1956, o: 1321, ap: false, r: "1955-56 after the 1944 fire", note: "Gothic church finished by about 1321. Burnt out in 1944, rebuilt 1955-56.", osm: ["Liebfrauenkirche"]}
+    Q1973187: {b: 1810, note: "Classicist garden pavilion of 1810; it came through the war undamaged."}
+    Q456994: {b: 1991, note: "Hans Hollein's 'slice of cake' museum building, opened 1991."}
+    Q1151086: {b: 1219, note: "Begun in 1219 as a Romanesque church, later made Gothic. It came through the war almost unharmed."}
+    Q1205629: {b: 1984, building: false, note: "Film museum opened in 1984 in a converted old villa; remodelled 2009-2011."}
+# #24 test: can the local GPU (RTX 5060 8 GB) draw batches that match Modal? pipeline/qa_local_vs_modal.py redraws
+# centre windows Modal already drew (same ref/canvas/mask/seed/prompt, GGUF instead of fp8), replays them into a
+# hybrid centre mosaic, runs 05c + 17_roads on it (style names below, via the --lora rename hook) and compares.
+local_test:
+  district: centre
+  windows: {towers: c4_r4, park: c12_r2, river: c12_r4, residential: c8_r6, rail: c2_r6, border: c11_r1}
+  border: [border]              # (oldtown c8_r3 dropped: mask 0 %, the old town comes from ai_base test) windows drawn with Modal neighbours as fixed context (= a batch edge)
+  quants: {Q3: "Qwen-Image-Edit-2509-Q3_K_M.gguf", Q4: "Qwen-Image-Edit-2509-Q4_K_M.gguf"}
+  comfy_args: ["--disable-pinned-memory", "--disable-dynamic-vram", "--reserve-vram", "2.5"]   # 1.0 crashed on GGUF partial unload (VAE); first try (ai_map's
+                                # args only) crashed every 1-2 jobs: CUDA OOM (other apps hold ~2 GB VRAM) + access violation
+  noise_seed_offset: 7          # extra local draw per window with another seed = "seed noise" baseline for the metrics
+  workdir: "E:/tiny-frankfurt-work/ai/centre_localtest"
+  styles: {AI: "AIL{q}", AIC3: "AIL{q}C3", AIC3roads2: "AIL{q}roads2", AIC3roads5: "AIL{q}roads5"}   # out/mosaic, temp
+  final: AIC3roads5             # compared chain step (live style)
+  home_px: 1440                 # default zoom = whole centre mosaic fitted to this width (qa.district_sheet.screen)
+  pad_px: 256                   # context around a window in the compare crops
+  hist_bins: 16                 # per RGB channel
+  palette_k: 8
+  edge_top_frac: 0.12
+  out: "out/qa/local_vs_modal"
+  port: 8141
+  strip_side_px: 768            # batch border strip: Modal context left/right of the PC window
+  strip_h_px: 512

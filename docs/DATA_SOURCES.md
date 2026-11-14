@@ -59,6 +59,16 @@ Verified 2026-10-31. No login, no captcha, free.
 - Gotchas: Main riverbank = `natural=water` multipolygon (relation 3893485); German signal crossings are mostly
   `crossing:markings=dashes` (drawn as zebra for the look, config `osm_ground.markings.zebra`).
 
+## History (#23, checked 2026-11-13)
+- **LfDH Hessen Baudenkmal** (listed monuments): WFS `https://geodienste.denkx.de/geoserver/denkx/wfs`, layer
+  `denkx:baudenkmal`, GeoJSON in EPSG:25832, polygons + German description (`legalFoundationDocument`) + DenkXweb link.
+  License **dl-de/by-2.0**, attribution "Landesamt für Denkmalpflege Hessen" (geoportal.hessen.de metadata). Centre: 1579 features, one paged request.
+- **Wikidata** (CC0): SPARQL bbox (inception / opening) + entity claims for the poi.json landmarks.
+- **OSM** building tags (start_date etc., ODbL): reused from the cached `buildings_*` file, no new query.
+- **OSM Stadtteil boundaries** (admin_level 10, ODbL) + Europaviertel site relation 20230134: one Overpass query each, cached in `data/raw/history/` (estimated years, docs/HISTORY_AUDIT.md).
+- **HVBG LoD2** roof type + measured height per building (same files as the map), cached as `data/raw/history/lod2_attrs_*.npy`.
+- Credit: about page "Credits & licences" (config `pages`) + `history.credits` in history.json. Landmark facts checked against Wikipedia (no text copied): `docs/HISTORY_AUDIT.md`.
+
 ## License
 - §18 HVGG (since 30.09.2021): any use allowed, no conditions
   ([Nutzungsbedingungen](https://gds.hessen.de/INTERSHOP/web/WFS/HLBG-Geodaten-Site/de_DE/-/EUR/ViewTemplate-View?Template=content%2Fmain_agb&SelectedMenuItem=Nutzungsbedingungen)).
