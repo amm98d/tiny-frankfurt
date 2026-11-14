@@ -2131,6 +2131,12 @@ ui:
     start_zoom: 0.72            # x the default (home) zoom (>= viewer.gestures.min_zoom_ratio)
     delay_ms: 80                # after the handoff (the loader fades while the glide starts)
     duration_ms: 2000
+    # #phone-first: portrait phones, ?first=<key> only (owner picks one; no param = fitted map as before). The glide and the
+    # recenter button end with the map height = fill_h x the screen height, centred on at = [x, y] share of the map.
+    portrait:
+      a: {fill_h: 0.5, at: [0.5, 0.5]}                         # wider band: whole centre, less empty paper
+      b: {fill_h: 1.0, at: [0.47, 0.5]}                        # map fills the screen height: skyline to Altstadt
+      c: {fill_h: 1.7, at: [0.42, 0.47], duration_ms: 2600}    # close on the banking towers + the Main
   # #6 background beyond the map edge (web/background.js). style = default; ?bg=<name> overrides in the browser.
   # Assets of sketch/night/atlas: pipeline/12_sketch.py -> out/tiles/<district>_ui/bg_<name>.png (OSM around the map).
   background:
