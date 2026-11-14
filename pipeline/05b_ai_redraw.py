@@ -531,6 +531,15 @@ def run(cfg: dict[str, Any], args: Any) -> int:
     work = Path(m["workdir"]) / (args.district if ost == "AI" else f"{args.district}_{ost}")
     for sub in ("in", "cond", "raw", "tiles", "indep", "logs"):
         (work / sub).mkdir(parents=True, exist_ok=True)
+    if m.get("mmap_px", 0) and h * w >= m["mmap_px"] and not cfg.get("_modal"):
+        # #24 local run on a big mosaic: the arrays live in files on the work drive (memory-mapped), so ComfyUI gets
+        # the RAM (16 GB PC: ComfyUI ran out of RAM next to ~2.5 GB of mosaic arrays)
+        def mm(a: np.ndarray, name: str, mode: str) -> np.ndarray:
+            f = work / f"_{name}.npy"
+            np.save(f, a)
+            return np.load(f, mmap_mode=mode)
+        src, cls, canvas = mm(src, "src", "r"), mm(cls, "cls", "r"), mm(canvas, "canvas", "r+")
+        print(f"mosaic arrays memory-mapped in {work}", flush=True)
     if args.force:
         for sub in ("cond", "raw", "tiles", "indep"):
             for f in (work / sub).iterdir():

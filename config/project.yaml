@@ -1576,6 +1576,7 @@ ai_map:
   local_guard: {min_free_ram_gb: 3, min_free_ram_gb_comfy: 1.5, min_free_disk_gb: 5, disks: ["C:/"], wait_s: 300}   # #24: local runs pause before a job while RAM/C: is short;
                                 # _comfy = while our ComfyUI holds the Qwen model (~6.6 GB): 3 GB free is never reached then (16 GB PC: 2.7 GB free)
   one_session: true             # encode all windows, POST /free, then diffuse all in the same ComfyUI
+  mmap_px: 100000000             # #24 local runs: mosaics this big (px) keep their arrays in memory-mapped files in the work dir
   prompt: prompt_ink            # key in ai_redraw
   window_px: 1024
   min_overlap_px: 224           # windows spread evenly over the mosaic, overlap >= this
