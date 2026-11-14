@@ -240,6 +240,10 @@ high-rises: [Junior-Haus](https://de.wikipedia.org/wiki/Junior-Haus), [Liste der
 Gaps: frankfurt.de pages blocked automated reading; war damage is not documented for Bornheim, Gutleutviertel,
 Fechenheim, Dornbusch, Niederrad; Dornbusch and Sachsenhausen Süd have one source each.
 
+## Viewer (final, 2026-11-14)
+The slider opens with the "history" toggle in the control column (off by default); landmark cards always show the
+checked block. Owner picked variant c1 (not built yet = paper + thin ghost outline). DECISIONS T33-T35.
+
 ## Key moments (slider ◀ / ▶)
 Config `history.ui.events` ([year, text, landmark]): 1405 Römer bought, 1562 first coronation in the Dom, 1848
 Paulskirche parliament, March 1944 raids, 1948 Paulskirche rebuilt, 1955 Römer rebuilt, 1974 Technisches Rathaus,

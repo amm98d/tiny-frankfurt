@@ -49,11 +49,13 @@ bad.push((e.id||e.tagName)+':'+(m?'mask ':'')+(f?'filter ':'')+(b?'blend':''))}
 return {canvases:document.querySelectorAll('canvas').length,bad}})()"""
 FRAMES = "window.__f=[];(function l(t){__f.push(t);requestAnimationFrame(l)})(0);"
 # hotfix 2026-11-13 (live tiles went black on a Mac: GPU out of memory): bytes of all WebGL textures the page holds
-TEXMEM = """(()=>{const P=WebGL2RenderingContext.prototype,tb=new WeakMap();let cur=null;window.__tex=0;
+# #23: data uploads count their real format (R8 1 byte, RG8 2, else 4 per px); __tex4 = the old count (4 bytes always)
+TEXMEM = """(()=>{const P=WebGL2RenderingContext.prototype,tb=new WeakMap(),t4=new WeakMap();let cur=null;window.__tex=0;window.__tex4=0;
 const ob=P.bindTexture;P.bindTexture=function(t,x){cur=x;return ob.call(this,t,x)};
-const add=b=>{__tex+=b;if(cur)tb.set(cur,(tb.get(cur)||0)+b)};
-const dt=P.deleteTexture;P.deleteTexture=function(t){__tex-=tb.get(t)||0;tb.delete(t);return dt.call(this,t)};
-const t2=P.texImage2D;P.texImage2D=function(...a){if(a[1]===0)add(a.length>=9?a[3]*a[4]*4:a[5].width*a[5].height*4);return t2.apply(this,a)};
+const add=(b,b4=b)=>{__tex+=b;__tex4+=b4;if(cur){tb.set(cur,(tb.get(cur)||0)+b);t4.set(cur,(t4.get(cur)||0)+b4)}};
+const dt=P.deleteTexture;P.deleteTexture=function(t){__tex-=tb.get(t)||0;__tex4-=t4.get(t)||0;tb.delete(t);t4.delete(t);return dt.call(this,t)};
+const bpp=f=>f===0x8229?1:f===0x822B?2:4;
+const t2=P.texImage2D;P.texImage2D=function(...a){if(a[1]===0){if(a.length>=9)add(a[3]*a[4]*bpp(a[2]),a[3]*a[4]*4);else add(a[5].width*a[5].height*4)}return t2.apply(this,a)};
 const s3=P.texStorage3D;P.texStorage3D=function(t,l,f,w,h,d){add(w*h*d*4);return s3.apply(this,arguments)};
 const s2=P.texStorage2D;P.texStorage2D=function(t,l,f,w,h){add(w*h*4);return s2.apply(this,arguments)}})();"""
 # zoomed-in look: zoom to s at the screen centre, wait until the tiles are in (or 15 s), then the screenshot is checked
@@ -91,6 +93,7 @@ def map_check(ev: Any, wait: Any, shot: Any, R: dict[str, Any]) -> dict[str, Any
                 break
         out.setdefault("life_scale", []).append(sc)
     out["gpu_mb"] = round((ev("window.__tex||0") or 0) / 1048576)
+    out["gpu_mb_x4"] = round((ev("window.__tex4||0") or 0) / 1048576)   # old count (every px 4 bytes), for comparison
     out["bad"] = [k for k, v in (("dark", max(out["dark"]) > R["max_dark_share"]), ("gpu_mb", out["gpu_mb"] > R["gpu_mb"]),
                                  ("life_scale", max(out["life_scale"]) > R["life_max_scale"])) if v]
     return out
@@ -354,7 +357,7 @@ def main() -> int:
                 if rules["canvases"] != Q["rules"]["canvases"] or rules["bad"]:
                     fails.append(f"{name}/rules")
                     print(f"  rules: {rules['canvases']} canvases (want {Q['rules']['canvases']}), CSS effects on map layers: {rules['bad']}")
-                print(f"  map zoomed in: dark share {mc['dark']} (max {Q['rules']['max_dark_share']}), GPU textures {mc['gpu_mb']} MB "
+                print(f"  map zoomed in: dark share {mc['dark']} (max {Q['rules']['max_dark_share']}), GPU textures {mc['gpu_mb']} MB (x4 count {mc.get('gpu_mb_x4')}) "
                       f"(max {Q['rules']['gpu_mb']}), life sprite scale {mc['life_scale']} (max {Q['rules']['life_max_scale']}) {'FAIL ' + ','.join(mc['bad']) if mc['bad'] else 'ok'}")
                 if mc["bad"]:
                     fails.append(f"{name}/map")

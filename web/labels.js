@@ -66,13 +66,9 @@ window.TinyLabels = (() => {
     });
     const lms = items.filter(i => i.l.k === "l"), dss = items.filter(i => i.l.k === "d");
     let on = true, phone = null, sel = null, raf = 0;
-    // #23 history mockup hooks: chip(l) -> DOM node appended to the chip, card(l) -> DOM node before the card buttons
+    // #23 history hook: card(l) -> DOM node before the card buttons (checked history block)
     const hooks = {};
-    function decorate(h) {
-      Object.assign(hooks, h);
-      if (h.chip) for (const it of lms) { const x = h.chip(it.l); if (x) it.el.firstChild.append(x); }
-      phone = null; ui = null; req();   // chips changed width: measure again
-    }
+    function decorate(h) { Object.assign(hooks, h); }
     // #18 every UI box labels keep clear of (the landmark card is added per layout: it moves with its label)
     const UI_IDS = ["title", "prog", "tools", "dice", "zoom", "credits", "linecard", "lstack", "mm", "hslider"];   // lstack: #22 in-view box (top left); mm: #13 minimap mock (?minimap=b); hslider: #23 history slider
     const LY = opts.layout || {}, PK = LY.card || {}, SH = LY.sheet || {};
@@ -215,7 +211,7 @@ window.TinyLabels = (() => {
       card.innerHTML = `<button class="x" aria-label="${K.close}" title="${K.close}">×</button><h3></h3>${l.d ? "<p></p>" : ""}<div class="row"><button class="act">${K.zoom}</button>${l.w ? `<a target="_blank" rel="noopener">${K.wiki} ↗</a>` : ""}</div>`;
       card.querySelector("h3").textContent = l.n;
       if (l.d) card.querySelector("p").textContent = l.d;
-      if (hooks.card) { const x = hooks.card(l); if (x) card.querySelector(".row").before(x); }   // #23 history (mockup)
+      if (hooks.card) { const x = hooks.card(l); if (x) card.querySelector(".row").before(x); }   // #23 history block
       if (l.w) { const a = card.querySelector("a"); a.href = K.wiki_base + encodeURIComponent(l.w.replace(/ /g, "_"));
         a.addEventListener("click", () => TF.track("wiki", { poi: l.n })); }
       card.querySelector(".x").onclick = close;

@@ -1,16 +1,14 @@
-// #23 history layer v2 (data: tiles/<district>_history/ from pipeline/19_history.py). Loaded by index.html unless
-// ?history=off.
+// #23 history layer (data: tiles/<district>_history/ from pipeline/19_history.py; DECISIONS T33/T34, docs/HISTORY_AUDIT.md).
 //   always: a "history" block in the landmark card (hand-checked years: built / originally + rebuilt, short note).
-//   ?history=c1 | c2: time slider. Buildings not built yet at the slider year fade out in the map's one GL canvas
-//     (map.js FQ mode 4): c1 = to paper with a thin ghost outline, c2 = to the ground colour around them (gone).
-//     A building fades in over fade_t of the slider, ending at the year its STANDING structure dates from (a house
-//     rebuilt in 1953 appears in 1953), then glows briefly in the pin colour. Buildings with no known year (~93 %) stay
-//     visible under a light paper veil (hiding them would claim they did not exist; most are simply undated).
-//   Slider scale: not linear in years (most dated buildings are 1850+): position = quantile_mix x share of dated
-//     buildings built by then + the rest linear in years, so every stretch shows a similar number of new buildings
-//     and the play button runs at an even pace along it.
-// GL: the code image (1 byte per 2x2 map px) becomes R8 textures for the blocks with buildings (DECISIONS T31), made
-// once in idle slices (T30); c2 adds one small RGB ground texture. Moving the slider changes uniforms only.
+//   "history" toggle (index.html, off by default): the year slider. Buildings not built yet at the slider year fade to
+//     paper with a thin ghost outline in the map's one GL canvas (map.js FQ mode 4). A building fades in up to the year
+//     its STANDING structure dates from, then glows briefly; estimated years (undated buildings: district era) fade
+//     slowly and never glow; inner-city plots show pale ("an earlier house stood here") until 1944.
+//   Slider scale: quantile_mix x share of dated buildings built by then + the rest linear in years (most dated
+//     buildings are 1850+), so every stretch shows a similar number of new buildings; ◀ / ▶ = key moments.
+// GL (DECISIONS T31, T35): code pictures (RG: year code, plot code + estimated flag; 1 px = 2x2 map px) as RG8 textures:
+// a small whole-city lo picture, plus full-res blocks fetched only while visible + zoomed in (LRU); freed when closed.
+// Moving the slider changes uniforms only.
 "use strict";
 window.TinyHistory = (() => {
   const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
@@ -21,28 +19,18 @@ window.TinyHistory = (() => {
     pause: "M2 1h2v7h-2zM5 1h2v7h-2z", next: "M1 1h1v7h-1zM2 2h1v5h-1zM3 3h1v3h-1zM4 4h1v1h-1zM7 1h1v7h-1z" };
   const icon = (b, k) => { b.innerHTML = `<svg viewBox="0 0 9 9" aria-hidden="true"><path fill="currentColor" d="${ICON[k]}"/></svg>`; };
 
-  // the code image (RGB PNG: r = year code, g = plot code + estimated flag) -> RG8 textures per block (one-time, in slices so no frame waits long)
-  async function codeTextures(map, data, url) {
-    const im = await map.R.load(url), B = data.block_px, gl = map.gl;
-    const oc = window.OffscreenCanvas ? new OffscreenCanvas(B, B) : Object.assign(document.createElement("canvas"), { width: B, height: B });
-    const g = oc.getContext("2d", { willReadFrequently: true }), pieces = [];
-    let t0 = performance.now();
-    for (const [bx, by] of data.blocks) {
-      const x = bx * B, y = by * B, w = Math.min(B, im.width - x), h = Math.min(B, im.height - y);
-      if (w <= 0 || h <= 0) continue;
-      g.clearRect(0, 0, B, B); g.drawImage(im, x, y, w, h, 0, 0, w, h);
+  // code pictures (RGB PNG: r = year code, g = plot code + estimated flag) -> RG8 textures (2 bytes / px)
+  let scratch = null;
+  function rgPieces(map, im, cut) {   // cut = [[x, y, w, h]] in image px -> [{t, x, y, w, h}]
+    const gl = map.gl, M = Math.max(...cut.map(c => Math.max(c[2], c[3])));
+    if (!scratch || scratch.width < M) scratch = window.OffscreenCanvas ? new OffscreenCanvas(M, M) : Object.assign(document.createElement("canvas"), { width: M, height: M });
+    const g = scratch.getContext("2d", { willReadFrequently: true });
+    return cut.map(([x, y, w, h]) => {
+      g.clearRect(0, 0, w, h); g.drawImage(im, x, y, w, h, 0, 0, w, h);
       const d = g.getImageData(0, 0, w, h).data, r = new Uint8Array(w * h * 2);
       for (let i = 0, n = w * h; i < n; i++) { r[2 * i] = d[i * 4]; r[2 * i + 1] = d[i * 4 + 1]; }
-      pieces.push({ t: map.R.texture(null, gl.NEAREST, w, h, r, gl.RG8), x, y, w, h });
-      if (performance.now() - t0 > 3 || map.moving) {   // idle slices of <= 3 ms, never while the view moves (T30)
-        do await new Promise(res => window.requestIdleCallback ? requestIdleCallback(res, { timeout: 500 }) : setTimeout(res, 16));
-        while (map.moving);
-        t0 = performance.now();
-      }
-    }
-    const out = { w: im.width, h: im.height, pieces };   // size before close() (a closed ImageBitmap reads 0 x 0)
-    if (im.close) im.close();
-    return out;
+      return { t: map.R.texture(null, gl.NEAREST, w, h, r, gl.RG8), x, y, w, h };
+    });
   }
 
   // ---- landmark card block ------------------------------------------------------------------------------------------
@@ -85,7 +73,7 @@ window.TinyHistory = (() => {
   }
 
   function init(data, map, o) {
-    const U = data.ui, C = U.colours, F = U.fonts, LM = data.landmarks, mode = o.mode;
+    const U = data.ui, C = U.colours, F = U.fonts, LM = data.landmarks;
     const css = el("style");
     css.textContent = `
       #card .hist { margin: 0 0 8px; padding: 5px 7px 6px; border-left: 4px solid ${C.pin}; background: rgba(32,35,43,.06); }
@@ -118,7 +106,12 @@ window.TinyHistory = (() => {
 
     const L = o.labels;
     if (L) L.decorate({ card: l => LM[l.n] ? cardBlock(LM[l.n]) : null });
-    if (mode !== "c1" && mode !== "c2") return { mode };
+    let slider = null;
+    const api = { get slider() { return slider; },
+      set(v) { if (v && !slider) slider = buildSlider(); if (slider) slider.set(v); } };
+    return api;
+
+    function buildSlider() {
 
     // ---- GL layer ---------------------------------------------------------------------------------------------------
     const S = scale(data, U), K = data.scale, gl = map.gl;
@@ -129,23 +122,59 @@ window.TinyHistory = (() => {
     for (let j = 1; j < 128; j++) lutP[j] = S.T(pf + (j - 1) * 10 + 5);
     const tWar = S.T(U.destroyed + 0.5);
     const st = { t: S.T(1850), play: 0, playFrom: 0 };
-    let pic = null, ground = null;
-    const load = () => codeTextures(map, data, `${o.base}/history.png${o.q}`).then(p => { pic = p; map.redraw(); });
-    const loadGround = () => mode === "c2" ? map.R.load(`${o.base}/ground.png${o.q}`).then(im => {
-      ground = { t: map.R.texture(im, gl.LINEAR), w: im.width, h: im.height }; if (im.close) im.close(); map.redraw(); }) : Promise.resolve();
-    Promise.all([load(), loadGround()]).catch(e => console.warn("history:", e));
-    map.onRestore(() => { pic = null; ground = null; load(); loadGround(); });
+    // GPU memory (DECISIONS T35): lo = the whole city at 1 px = lo_factor code px, cut into one piece per block (~3 MB);
+    // full-res blocks (512 x 512 RG8, 0.5 MB) only for visible blocks once zoomed in, at most hi_max_blocks (least
+    // recently drawn go first). Everything is freed when the slider closes.
+    const B = data.block_px, LF = data.lo_factor, [CW, CH] = data.code_size, BL = B / LF;
+    let lo = null, on = false, loading = null, gen = 0;
+    const hi = new Map();   // "bx_by" -> {piece, used} | {pending}
+    const free = () => {
+      gen++;
+      if (lo) { for (const q of lo.pieces) gl.deleteTexture(q.t); lo = null; }
+      for (const v of hi.values()) if (v.piece) gl.deleteTexture(v.piece.t);
+      hi.clear();
+    };
+    const load = () => loading || lo || (loading = (async () => {
+      const g0 = gen, im = await map.R.load(`${o.base}/lo.png${o.q}`);
+      const cut = data.blocks.map(([bx, by]) => [bx * BL, by * BL, Math.min(BL, im.width - bx * BL), Math.min(BL, im.height - by * BL)]).filter(c => c[2] > 0 && c[3] > 0);
+      const pieces = rgPieces(map, im, cut);
+      const w = im.width, h = im.height;
+      if (im.close) im.close();
+      loading = null;
+      if (g0 !== gen || !on) { for (const q of pieces) gl.deleteTexture(q.t); return; }   // closed while loading
+      lo = { w, h, pieces, byKey: new Map(pieces.map((q, i) => [`${data.blocks[i][0]}_${data.blocks[i][1]}`, q])) };
+      map.redraw();
+    })().catch(e => { loading = null; console.warn("history:", e); }));
+    let fetching = 0;
+    function fetchHi(key) {   // one block at a time, never while the view moves (T30)
+      hi.set(key, { pending: true });
+      const g0 = gen, [bx, by] = key.split("_").map(Number);
+      fetching++;
+      map.R.load(`${o.base}/blocks/${key}.png${o.q}`).then(im => {
+        const run = () => {
+          if (map.moving) { setTimeout(run, 120); return; }
+          fetching--;
+          if (g0 !== gen) { if (im.close) im.close(); return; }
+          const [q] = rgPieces(map, im, [[0, 0, im.width, im.height]]);
+          if (im.close) im.close();
+          q.x = bx * B; q.y = by * B;
+          hi.set(key, { piece: q, used: performance.now() });
+          map.redraw();
+        };
+        run();
+      }).catch(() => { fetching--; hi.delete(key); });
+    }
+    map.onRestore(() => { lo = null; loading = null; hi.clear(); gen++; if (on) load(); });
     const uni = (g, P) => {
       const veil = U.veil_alpha * Math.min(1, (1 - st.t) / 0.03);
       g.uniform4fv(P.u_lut, lut4);
-      g.uniform4f(P.u_hp, mode === "c2" ? 2 : 1, st.t, U.fade_t, U.pop_t);
+      g.uniform4f(P.u_hp, 1, st.t, U.fade_t, U.pop_t);
       g.uniform4fv(P.u_lut2, lutP);
-      g.uniform4f(P.u_h2, data.ground_cell, U.line_texel_px, U.line_px * (window.devicePixelRatio || 1), tWar);
+      g.uniform4f(P.u_h2, 0, U.line_texel_px, U.line_px * (window.devicePixelRatio || 1), tWar);
       g.uniform4f(P.u_h3, U.fade_t_est, U.plot_wash, 0, 0);
       g.uniform4f(P.u_c, paper[0], paper[1], paper[2], veil);
       g.uniform4f(P.u_c2, ink[0], ink[1], ink[2], U.line_alpha);
       g.uniform4f(P.u_g, pin[0], pin[1], pin[2], U.pop_alpha);
-      if (ground) { g.activeTexture(g.TEXTURE1); g.bindTexture(g.TEXTURE_2D, ground.t); g.uniform1i(P.u_t2, 1); g.activeTexture(g.TEXTURE0); }
     };
     map.add({ z: 14, name: "history",
       update(now) {   // play: even speed along the slider (t), play_s from start to today; or a glide to a key moment
@@ -162,8 +191,26 @@ window.TinyHistory = (() => {
         return true;
       },
       draw(R) {
-        if (!pic || st.t >= 1 || (mode === "c2" && !ground)) return;
-        R.image(pic, [0, 0, pic.w * K, pic.h * K], { mode: 4, fade: true, uni });
+        if (!on || !lo || st.t >= 1) return;
+        const box = [0, 0, CW * K, CH * K];
+        if (R.view.sDev * K < U.hi_from_px) { R.image({ w: lo.w, h: lo.h, pieces: lo.pieces }, box, { mode: 4, fade: true, uni }); return; }
+        // zoomed in: full-res for visible blocks that are in, lo for the rest (each block drawn once: no double alpha)
+        const v = R.view, bm = B * K, x0 = v.mx0, y0 = v.my0, x1 = x0 + map.vw / map.s, y1 = y0 + map.vh / map.s, now = performance.now();
+        const his = [], los = [];
+        for (const [bx, by] of data.blocks) {
+          if ((bx + 1) * bm < x0 || (by + 1) * bm < y0 || bx * bm > x1 || by * bm > y1) continue;
+          const key = `${bx}_${by}`, e = hi.get(key);
+          if (e && e.piece) { e.used = now; his.push(e.piece); continue; }
+          if (!e && fetching < 2) fetchHi(key);
+          const q = lo.byKey.get(key); if (q) los.push(q);
+        }
+        if (los.length) R.image({ w: lo.w, h: lo.h, pieces: los }, box, { mode: 4, fade: true, uni });
+        if (his.length) R.image({ w: CW, h: CH, pieces: his }, box, { mode: 4, fade: true, uni });
+        // keep at most hi_max_blocks on the GPU: drop the least recently drawn
+        if (hi.size > U.hi_max_blocks) {
+          const old = [...hi.entries()].filter(([, e]) => e.piece && e.used < now).sort((a, b) => a[1].used - b[1].used);
+          for (const [k, e] of old.slice(0, hi.size - U.hi_max_blocks)) { gl.deleteTexture(e.piece.t); hi.delete(k); }
+        }
       } });
 
     // ---- slider panel -----------------------------------------------------------------------------------------------
@@ -180,7 +227,7 @@ window.TinyHistory = (() => {
     prevBtn.setAttribute("aria-label", "previous key moment"); nextBtn.setAttribute("aria-label", "next key moment");
     nav.append(prevBtn, playBtn, nextBtn);
     top.append(nav, yr, ev);
-    panel.append(top, inp, ticks, el("small", null, `${mode === "c1" ? "Outline" : "Gone"} = not built yet · pale = an earlier house stood here (until 1944) · `
+    panel.append(top, inp, ticks, el("small", null, `Outline = not built yet · pale = an earlier house stood here (until 1944) · `
       + `${estd} % of years estimated from the district's building era (slow fade)`));
     document.body.append(panel);
     const events = U.events || [];
@@ -282,7 +329,14 @@ window.TinyHistory = (() => {
     if (document.fonts) document.fonts.ready.then(req);
     setT(st.t);
     place();
-    return { mode, st, setT, S, place, get pic() { return pic; } };
+    function set(v) {
+      on = v;
+      panel.hidden = !v;
+      if (v) { load(); setT(st.t); place(); }
+      else { stop(); free(); map.redraw(); if (L) L.uiChanged(); }
+    }
+    return { set, st, setT, S, place, get pic() { return lo; }, get hiCount() { return [...hi.values()].filter(e => e.piece).length; } };
+    }
   }
   return { init };
 })();

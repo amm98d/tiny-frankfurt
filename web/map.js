@@ -27,7 +27,7 @@ precision highp float;
 in vec2 v_uv; in vec2 v_m;
 uniform sampler2D u_t; uniform vec4 u_c; uniform vec4 u_c2; uniform vec4 u_g; uniform vec4 u_fade; uniform float u_a;
 uniform int u_mode; uniform float u_ch;
-uniform vec4 u_lut[64]; uniform vec4 u_lut2[32]; uniform vec4 u_hp; uniform vec4 u_h2; uniform vec4 u_h3; uniform sampler2D u_t2;
+uniform vec4 u_lut[64]; uniform vec4 u_lut2[32]; uniform vec4 u_hp; uniform vec4 u_h2; uniform vec4 u_h3;
 out vec4 o;
 void main() {
   vec4 c;
@@ -35,8 +35,8 @@ void main() {
   else if (u_mode == 1) c = u_c;
   else if (u_mode == 4) {   // #23 history slider (web/history.js). Code texture RG8: r = year bucket of the standing building
     // (0 none, 1 unknown, 2..), g = plot code (an earlier building here from then until the war; 0 none) + 128 if the year is
-    // estimated. u_lut / u_lut2 = slider position per r / plot code; u_hp = (1 paper+outline | 2 ground, slider t, fade_t,
-    // pop_t); u_h2 = (ground cell px, outline from this many screen px per code px, outline px, war t); u_h3 = (fade_t of
+    // estimated. u_lut / u_lut2 = slider position per r / plot code; u_hp = (1, slider t, fade_t,
+    // pop_t); u_h2 = (-, outline from this many screen px per code px, outline px, war t); u_h3 = (fade_t of
     // estimates, plot wash a); u_c = paper + veil a; u_c2 = ink + outline a; u_g = pin + glow a
     vec4 tx = texture(u_t, v_uv);
     float v = floor(tx.r * 255.0 + 0.5), g2 = floor(tx.g * 255.0 + 0.5);
@@ -55,8 +55,7 @@ void main() {
         plot = smoothstep(tp - u_h3.x, tp, u_hp.y) * (1.0 - smoothstep(u_h2.w - 0.004, u_h2.w + 0.004, u_hp.y)); }
       float a = (1.0 - now) * mix(1.0, u_h3.y, plot);
       vec3 g = u_c.rgb;
-      if (u_hp.x > 1.5) g = mix(texture(u_t2, v_m / (vec2(textureSize(u_t2, 0)) * u_h2.x)).rgb, u_c.rgb, plot);
-      else if (a > 0.004 && plot < 0.99 && tpx > u_h2.y * 0.6) {   // ghost outline: a neighbour u_h2.z screen px away has another code
+      if (a > 0.004 && plot < 0.99 && tpx > u_h2.y * 0.6) {   // ghost outline: a neighbour u_h2.z screen px away has another code
         float w = u_h2.z, n = 0.0;
         n += float(floor(texture(u_t, v_uv + dx * w).r * 255.0 + 0.5) != v);
         n += float(floor(texture(u_t, v_uv - dx * w).r * 255.0 + 0.5) != v);
@@ -177,7 +176,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     };
     function setup() {
       maxTex = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096, RC.max_texture_px || 4096);
-      P.q = compile(VQ, FQ, ["u_xf", "u_t", "u_c", "u_c2", "u_g", "u_fade", "u_a", "u_mode", "u_ch", "u_lut", "u_lut2", "u_hp", "u_h2", "u_h3", "u_t2"]);
+      P.q = compile(VQ, FQ, ["u_xf", "u_t", "u_c", "u_c2", "u_g", "u_fade", "u_a", "u_mode", "u_ch", "u_lut", "u_lut2", "u_hp", "u_h2", "u_h3"]);
       P.s = compile(VS, FS, ["u_g", "u_cv", "u_at", "u_f", "u_a"]);
       P.m = compile(VQ, FM, ["u_xf", "u_t", "u_g", "u_box", "u_ch"]);
       P.d = compile(VD, FD, ["u_v", "u_cv", "u_w", "u_c", "u_dash"]);

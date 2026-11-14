@@ -2863,12 +2863,12 @@ qa_perf:
     js_ms_per_frame: 3
     job_max_ms: 30
 
-# #23 history layer (pipeline/19_history.py -> out/tiles/<district>_history/: history.json + history.png + ground.png).
+# #23 history layer (pipeline/19_history.py -> out/tiles/<district>_history/: history.json + history.png).
 # Sources (all open): OSM building tags (cached buildings_* Overpass file, ODbL), LfDH Hessen Baudenkmal WFS
 # (dl-de/by-2.0, "Landesamt für Denkmalpflege Hessen"), Wikidata (CC0: bbox SPARQL + the poi.json landmarks).
 # Years (v2): b = year the STANDING building dates from (slider), o = first built, r = rebuilt. Audit: docs/HISTORY_AUDIT.md.
-# Viewer (web/history.js): landmark card history block always; ?history=c1 | c2 = time slider (c1 fade to paper +
-# ghost outline, c2 fade to the ground around = gone); ?history=off = nothing.
+# Viewer (web/history.js): landmark card history block always; "history" toggle (off by default) = year slider
+# (not built yet = paper + ghost outline). Owner picked c1 on 2026-11-14 (c2 / A chips / B era tint removed).
 history:
   user_agent_note: "uses osm.user_agent for every request"
   lfdh_wfs: "https://geodienste.denkx.de/geoserver/denkx/wfs"
@@ -2890,15 +2890,10 @@ history:
   min_z_m: 2.5                  # px lower than this = ground, never tinted
   default_height_m: 80          # search height for buildings without a height tag
   raster_scale: 2               # history.png = mosaic / this (1 px = 2x2 map px)
-  block_px: 2048                # upload blocks (full mosaic px) that hold building px; few big R8 textures (first-draw cost per texture) (map.js picture occ, DECISIONS T31)
+  block_px: 1024                # full-res code blocks (full mosaic px) with building px: blocks/<bx>_<by>.png, fetched only while visible + zoomed in (DECISIONS T31/T35)
+  lo_factor: 4                  # lo.png = whole city at 1 px = this many code px (= 8 map px): drawn when zoomed out
   code_steps: [[800, 20], [1700, 5], [1860, 1], [2031, 0]]   # history.png year codes 2..: [from year, bucket years] (0 = no building, 1 = unknown age; <= 254 buckets)
   note_chars: 170               # LfDH text: first sentence, cut here
-  ground_style: AIC3roads5      # ground.png colours come from this style's tile pyramid
-  ground_cell: 16               # ground.png px = this many mosaic px
-  ground_blur_cells: 2          # box blur radius (cells, 3 passes)
-  ground_min_share: 0.08        # less ground than this share in the blur window -> the 4x wider blur
-  ground_green_margin: 8        # px whose green beats red by this (and blue by half) = tree canopy, not ground
-  ground_min_luma: 60           # darker px = deep shadow, not ground
   credits: "History: Landesamt für Denkmalpflege Hessen (dl-de/by-2.0), OpenStreetMap (ODbL), Wikidata (CC0), checked against Wikipedia"
   ui:
     paper_hex: "#efe6d2"        # c1: not-yet-built buildings fade to this
@@ -2908,6 +2903,8 @@ history:
     veil_alpha: 0.32            # undated buildings (age unknown) while the slider is not at "today": paper veil
     fade_t: 0.035               # a building fades in over this share of the slider, ending at its year
     fade_t_est: 0.12            # ... estimated years: much wider (an era, not a year)
+    hi_from_px: 0.75            # full-res blocks once one code px covers this many device px (else the lo picture)
+    hi_max_blocks: 16           # full-res blocks kept on the GPU (least recently drawn evicted; 512x512 RG8 = 0.5 MB each)
     plot_wash: 0.45             # an earlier building on the plot (before 1944): today's building shown under this paper wash
     pop_t: 0.05                 # ... then glows in the pin colour for this share of the slider (just built)
     pop_alpha: 0.35

@@ -17,12 +17,10 @@ Years (v2, owner 2026-11-13): every building has b = year the STANDING structure
 Output:
   history.json  code_years (bucket per code), hist (dated buildings per code: slider scale), landmark history (by poi
                 label name), dated buildings (built, original, rebuilt, source, name, mosaic px), coverage.
-  history.png   mosaic / raster_scale, 8-bit grey code per px: 0 = no building, 1 = building of unknown age, 2.. = year
-                bucket (config code_steps). Building px = visible depth px (>= min_z_m) whose back-projected
+  blocks/*.png  full-res code blocks (block_px), lo.png = whole city / lo_factor; code = mosaic / raster_scale, RGB: r = year code (0 = no building, 1 = unknown age, 2.. = year bucket, config
+                code_steps), g = plot code (earlier building on the plot until the war) + 128 if the year is estimated. Building px = visible depth px (>= min_z_m) whose back-projected
                 ground point lies in an OSM footprint (or a dated LfDH monument polygon).
                 blocks = full-mosaic block_px blocks with dated px (viewer uploads only those, DECISIONS T31).
-  ground.png    mosaic / ground_cell px, RGB: blurred colour of the ground (no building px) around each spot; the slider
-                variant c2 fades buildings that are not built yet to this ("gone").
 """
 from __future__ import annotations
 
@@ -368,7 +366,7 @@ def main() -> int:
     n_fix = 0
     for fx in hc["fixes"]:
         idx = [i for i, b in enumerate(B) if ("osm" in fx and b["t"].get("name") == fx["osm"]) or ("lfdh" in fx and b.get("site") == fx["lfdh"])]
-        if not idx:
+        if not idx and not any(lp["site"] == fx.get("lfdh") for lp in lf_polys):
             print(f"  WARN fix matched no building: {fx.get('osm') or fx.get('lfdh')}")
         for i in idx:
             fix(B[i], fx, "fix")
@@ -475,12 +473,22 @@ def main() -> int:
     occ = code > 0
     blocks = sorted({(int(x) // bk, int(y) // bk) for y, x in zip(*np.nonzero(occ))})
     out_dir.mkdir(parents=True, exist_ok=True)
-    Image.fromarray(np.dstack([code, code2, np.zeros_like(code)]), "RGB").save(out_dir / "history.png", optimize=True)
+    # v4 (GPU memory): no full-size picture any more. lo.png = the whole city at 1 px = lo_factor code px (centre sample,
+    # drawn when zoomed out); blocks/<bx>_<by>.png = full-res blocks with buildings, fetched by the viewer only while
+    # visible + zoomed in (LRU, config ui.hi_max_blocks)
+    rgb = np.dstack([code, code2, np.zeros_like(code)])
     del code2
-
-    # ---- ground colour (c2 "gone"): blurred colour of the non-building px around every spot -----------------------------
-    gsrc = path(cfg, "tiles") / f"{args.district}_{hc['ground_style']}"
-    ground_png(gsrc / f"{args.district}_{hc['ground_style']}_files", code, k, size, hc, out_dir / "ground.png")
+    lf = hc["lo_factor"]
+    Image.fromarray(np.ascontiguousarray(rgb[lf // 2::lf, lf // 2::lf]), "RGB").save(out_dir / "lo.png", optimize=True)
+    bdir = out_dir / "blocks"
+    if bdir.exists():
+        for f in bdir.glob("*.png"):
+            f.unlink()
+    bdir.mkdir(parents=True, exist_ok=True)
+    for bx, by in blocks:
+        Image.fromarray(np.ascontiguousarray(rgb[by * bk:(by + 1) * bk, bx * bk:(bx + 1) * bk]), "RGB").save(bdir / f"{bx}_{by}.png", optimize=True)
+    del rgb
+    (out_dir / "history.png").unlink(missing_ok=True)
 
     # ---- json + coverage ----------------------------------------------------------------------------------------------
     def inside(i: int) -> bool:
@@ -517,8 +525,8 @@ def main() -> int:
            "building_px": int(occ.sum()), "dated_px_share_of_buildings": round(float((code > 1).sum()) / max(1, float(occ.sum())), 4),
            "landmarks": sum(1 for l in labels if l["k"] == "l"), "landmarks_checked": len(marks),
            "estimated_in_view": len(est_l), "estimated_by_zone_kind": n_est}
-    data = {"v": 2, "key": key, "district": args.district, "size": size, "scale": k, "block_px": bk, "code_years": code_years,
-            "blocks": [list(b) for b in blocks], "hist": hist, "ground_cell": hc["ground_cell"],
+    data = {"v": 2, "key": key, "district": args.district, "size": size, "scale": k, "block_px": bk, "lo_factor": hc["lo_factor"], "code_size": [Ws, Hs], "code_years": code_years,
+            "blocks": [list(b) for b in blocks], "hist": hist,
             "ui": {**hc["ui"], "destroyed": hc["estimate"]["destroyed"], "colours": cfg["ui"]["colours"], "fonts": cfg["ui"]["fonts"]},
             "landmarks": marks, "buildings": blds, "coverage": cov, "credits": hc["credits"]}
     out_json.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), "utf-8")
@@ -529,7 +537,7 @@ def main() -> int:
         fh.write("built\toriginal\trebuilt\tsource\tname / LfDH address\tx\ty\tstadtteil\tkind\tpredecessor\n")
         for x in sorted(tsv, key=lambda x: (x["yy"] // 200, x["x"])):
             fh.write(f"{x['y']}\t{x.get('o', '')}\t{x.get('r', '')}\t{x['s']}\t{x['n']}\t{x['x']}\t{x['yy']}\t{x.get('z', '')}\t{x.get('k', '')}\t{x.get('p') or ''}\n")
-    print(f"  -> {out_json} + history.png ({Ws}x{Hs}, {len(blocks)} blocks) + ground.png")
+    print(f"  -> {out_json} + lo.png + blocks/ ({Ws}x{Hs} code px, {len(blocks)} blocks of {bk})")
     print("  coverage:", json.dumps(cov, ensure_ascii=False))
     return 0
 
@@ -634,53 +642,6 @@ def estimate(B: list[dict[str, Any]], geoms: list[Any], tree: Any, hc: dict[str,
         key = f"{zone or '-'}/{kind}"
         n[key] = n.get(key, 0) + 1
     return dict(sorted(n.items()))
-
-
-def ground_png(files: Path, code: np.ndarray, k: int, size: tuple[int, int], hc: dict[str, Any], out: Path) -> None:
-    """ground.png = mosaic / ground_cell, RGB: mean colour of the ground px (code 0) near each cell, blurred
-    (normalised box blur, 3 passes ~ gaussian), so a building fades to the street / square / grass around it."""
-    W, H = size
-    cell = hc["ground_cell"]
-    lv = max(int(p.name) for p in files.iterdir() if p.is_dir() and p.name.isdigit())
-    f = 4   # read the pyramid level with 1 px = 4 mosaic px
-    lv -= 2
-    tile = 256
-    w, h = -(-W // f), -(-H // f)
-    img = np.zeros((h, w, 3), np.float32)
-    for ty in range(-(-h // tile)):
-        for tx in range(-(-w // tile)):
-            tp = next((files / str(lv) / f"{tx}_{ty}.{e}" for e in ("webp", "png", "jpg") if (files / str(lv) / f"{tx}_{ty}.{e}").exists()), None)
-            if tp is None:
-                continue
-            t = np.asarray(Image.open(tp).convert("RGBA"), np.float32)
-            a = t[..., 3:4] / 255
-            img[ty * tile:ty * tile + t.shape[0], tx * tile:tx * tile + t.shape[1]] = t[..., :3] * a + 255 * (1 - a)
-    # ground mask at this level: no building px in the 2x2 code px (code = mosaic / k)
-    r = f // k
-    cm = code[:h * r, :w * r]
-    cm = np.pad(cm, ((0, h * r - cm.shape[0]), (0, w * r - cm.shape[1])))
-    bld = cm.reshape(h, r, w, r).max(axis=(1, 3)) > 0
-    # streets / squares only: no tree canopy (green wins clearly), no deep shadow
-    R_, G_, B_ = img[..., 0], img[..., 1], img[..., 2]
-    tree_px = (G_ > R_ + hc["ground_green_margin"]) & (G_ > B_ + hc["ground_green_margin"] * 0.5)
-    m = (~bld & ~tree_px & (img.mean(axis=2) > hc["ground_min_luma"])).astype(np.float32)
-    c = cell // f
-    gh, gw = -(-h // c), -(-w // c)
-    pad = ((0, gh * c - h), (0, gw * c - w))
-    ms = np.pad(m, pad).reshape(gh, c, gw, c).sum(axis=(1, 3))
-    cs = np.stack([np.pad(img[..., i] * m, pad).reshape(gh, c, gw, c).sum(axis=(1, 3)) for i in range(3)], -1)
-
-    def blur(a: np.ndarray, rad: int) -> np.ndarray:
-        for ax in (0, 1):
-            for _ in range(3):
-                cp = np.cumsum(np.pad(a, [(rad + 1, rad) if i == ax else (0, 0) for i in range(a.ndim)], mode="edge"), axis=ax)
-                a = (np.take(cp, range(2 * rad + 1, cp.shape[ax]), axis=ax) - np.take(cp, range(0, cp.shape[ax] - 2 * rad - 1), axis=ax)) / (2 * rad + 1)
-        return a
-    rad = hc["ground_blur_cells"]
-    mb, cb = blur(ms, rad), blur(cs, rad)
-    mb2, cb2 = blur(ms, rad * 4), blur(cs, rad * 4)   # big blocks without ground nearby: wider average
-    col = np.where(mb[..., None] > hc["ground_min_share"] * c * c, cb / np.maximum(mb, 1e-6)[..., None], cb2 / np.maximum(mb2, 1e-6)[..., None])
-    Image.fromarray(np.clip(col, 0, 255).astype(np.uint8), "RGB").save(out, optimize=True)
 
 
 if __name__ == "__main__":

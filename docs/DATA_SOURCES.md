@@ -65,6 +65,8 @@ Verified 2026-10-31. No login, no captcha, free.
   License **dl-de/by-2.0**, attribution "Landesamt für Denkmalpflege Hessen" (geoportal.hessen.de metadata). Centre: 1579 features, one paged request.
 - **Wikidata** (CC0): SPARQL bbox (inception / opening) + entity claims for the poi.json landmarks.
 - **OSM** building tags (start_date etc., ODbL): reused from the cached `buildings_*` file, no new query.
+- **OSM Stadtteil boundaries** (admin_level 10, ODbL) + Europaviertel site relation 20230134: one Overpass query each, cached in `data/raw/history/` (estimated years, docs/HISTORY_AUDIT.md).
+- **HVBG LoD2** roof type + measured height per building (same files as the map), cached as `data/raw/history/lod2_attrs_*.npy`.
 - Credit: about page "Credits & licences" (config `pages`) + `history.credits` in history.json. Landmark facts checked against Wikipedia (no text copied): `docs/HISTORY_AUDIT.md`.
 
 ## License

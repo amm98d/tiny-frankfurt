@@ -1,6 +1,7 @@
 """#23 history v2 QA: the slider panel must not overlap any control, on desktop + phone sizes, in Firefox + Edge (DPR 2).
 
-Needs a running viewer (07_serve.py --district <d> --port N). For each browser x viewport x variant (card, c1, c2):
+Needs a running viewer (07_serve.py --district <d> --port N). For each browser x viewport x variant (?history=0 cards
+only, 1 = slider on):
 checks #hslider against every visible control box (about box, control column, credits, progress chip, station card) and
 the phone sheet, and saves shots: whole view + the old town zoomed at a few slider years + a landmark card.
 Output: out/qa/history/<browser>_<w>x<h>_<variant>_*.png + report.json (overlaps = failures). Exit 1 on any overlap.
@@ -39,7 +40,7 @@ def main() -> int:
     ap = base_args(__doc__.splitlines()[0])
     ap.add_argument("--port", type=int, required=True)
     ap.add_argument("--browsers", default="firefox,msedge")
-    ap.add_argument("--variants", default="card,c1,c2")
+    ap.add_argument("--variants", default="0,1", help="?history= values: 0 = cards only, 1 = slider on")
     ap.add_argument("--quick", action="store_true", help="overlap checks only, no zoomed shots")
     args = ap.parse_args()
     cfg = load_config()
@@ -63,26 +64,26 @@ def main() -> int:
                     tag = f"{br}_{w}x{h}_{v}"
                     pg.goto(f"http://127.0.0.1:{args.port}/?history={v}&intro=0")
                     wait(pg, "window.tinyHistory && window.tinyLabels", errs)
-                    if v != "card":
-                        wait(pg, "window.tinyHistory.pic", errs)
+                    if v != "0":
+                        wait(pg, "window.tinyHistory.slider && window.tinyHistory.slider.pic", errs)
                     pg.wait_for_timeout(1200)
                     r = pg.evaluate(JS_RECTS, OBST)
                     hit = [k for k in OBST if r.get(k) and r.get("hslider") and overlaps(r["hslider"], r[k])]
-                    miss = v != "card" and not r.get("hslider")
+                    miss = v != "0" and not r.get("hslider")
                     bad += len(hit) + int(miss)
                     rep.append({"case": tag, "slider": r.get("hslider"), "overlaps": hit, "slider_missing": miss, "errors": errs[:5]})
                     pg.screenshot(path=str(qa / f"{tag}_view.png"))
                     if args.quick:
                         continue
-                    if v != "card":
+                    if v != "0":
                         for yr in (1500, 1900, 1950, 1990):
                             pg.goto(f"http://127.0.0.1:{args.port}/?history={v}&intro=0&at={rom['x']:.0f},{rom['y']:.0f},1.6")
-                            wait(pg, "window.tinyHistory && window.tinyHistory.pic", errs)
-                            pg.evaluate(f"tinyHistory.setT(tinyHistory.S.T({yr}))")
+                            wait(pg, "window.tinyHistory && window.tinyHistory.slider && window.tinyHistory.slider.pic", errs)
+                            pg.evaluate(f"tinyHistory.slider.setT(tinyHistory.slider.S.T({yr}))")
                             pg.wait_for_timeout(1500)
                             pg.screenshot(path=str(qa / f"{tag}_oldtown_{yr}.png"))
                     else:
-                        pg.goto(f"http://127.0.0.1:{args.port}/?history=card&intro=0&at={rom['x']:.0f},{rom['y']:.0f},0.8")
+                        pg.goto(f"http://127.0.0.1:{args.port}/?history=0&intro=0&at={rom['x']:.0f},{rom['y']:.0f},0.8")
                         wait(pg, "window.tinyHistory && window.tinyLabels", errs)
                         i = pg.evaluate("tinyLabels.lms.findIndex(x => x.l.q === 'Q195146')")
                         pg.evaluate(f"tinyLabels.open({i})")

@@ -288,6 +288,7 @@ window.TF = (() => {
 <button class="tb" id="life" title="animated street life on/off"></button>
 <button class="tb" id="linesBtn" title="U-Bahn, S-Bahn, tram and bus lines on/off"></button>
 <button class="tb" id="labelsBtn" title="map labels on/off"></button>
+<button class="tb" id="historyBtn" title="history: year slider on/off"></button>
 <button class="tb" id="sunsetBtn" title="play the sunset" hidden></button>
 </div>
 <button class="tb sq wait" id="dice" title="<!--tf:dice_title-->random spot<!--/tf--> (r)" aria-label="<!--tf:dice_title-->random spot<!--/tf-->" aria-disabled="true"><svg width="18" height="18" viewBox="0 0 9 9" aria-hidden="true"><path d="M1 0h7v1h-7zM1 8h7v1h-7zM0 1h1v7h-1zM8 1h1v7h-1zM2 2h1v1h-1zM6 2h1v1h-1zM4 4h1v1h-1zM2 6h1v1h-1zM6 6h1v1h-1z" fill="currentColor"/></svg></button>
@@ -532,17 +533,19 @@ addEventListener("DOMContentLoaded", async () => {
     window.tinyInview = TinyInview.init(labels, map, cfg.ui_inview);   // #22 in-view list (top left)
     return labels;
   }).catch(e => { console.warn("no labels:", e); labelsB.fail(); $id("dice").hidden = true; return null; });
-  // #23 history layer v2 (web/history.js, data from pipeline/19_history.py): landmark cards get a checked history block;
-  // ?history=c1 | c2 = time slider (preview); ?history=off = nothing. Loads after the sharp view (never competes with tiles).
-  const histV = params.get("history") || "card";
-  if (histV !== "off" && cfg.v && cfg.v[`tiles/${cfg.district}_history`]) {
-    const hb = `tiles/${cfg.district}_history`, hq = ver(hb), sc = document.createElement("script");
+  // #23 history (web/history.js, data from pipeline/19_history.py): landmark cards always get the checked history block;
+  // the "history" toggle (off by default, remembered; ?history=1|0) opens the year slider, whose textures load only while
+  // it is on. Script + data load after the sharp view (never compete with map tiles).
+  const historyB = layerBtn("historyBtn", "history", "tf_history", (params.get("history") ?? localStorage.getItem("tf_history") ?? "0") === "1");
+  const hb = `tiles/${cfg.district}_history`;
+  if (cfg.v && cfg.v[hb]) {
+    const hq = ver(hb), sc = document.createElement("script");
     sc.src = "history.js" + hq;
     sc.onload = () => Promise.all([TF.sharp.then(() => getJSON(`${hb}/history.json${hq}`)), labelsP])
-      .then(([d, labels]) => { window.tinyHistory = TinyHistory.init(d, map, { mode: histV, base: hb, q: hq, labels }); })
-      .catch(e => console.warn("no history:", e));
+      .then(([d, labels]) => { const h = window.tinyHistory = TinyHistory.init(d, map, { base: hb, q: hq, labels }); historyB.ready(v => h.set(v)); })
+      .catch(e => { console.warn("no history:", e); historyB.fail(); });
     document.head.append(sc);
-  }
+  } else historyB.fail();
   // #14 transit lines (web/lines.js, data from pipeline/14_lines.py): OFF by default (lines.ui.default_on); ?lines=1|0;
   // the choice is remembered. Data (~45 KB) loads after the sharp view (TF.sharp), never competes with map tiles.
   const linesB = layerBtn("linesBtn", "lines", "tf_lines", (params.get("lines") ?? localStorage.getItem("tf_lines") ?? (cfg.lines_default_on ? "1" : "0")) !== "0");
