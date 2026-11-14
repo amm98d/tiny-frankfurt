@@ -90,6 +90,7 @@ window.TinyBackground = (() => {
     document.body.appendChild(root);
     function progress(d) {
       prog = d; U = d.ui; C = U.colours;
+      soonXY = Float64Array.from(d.soon.flatMap(q => [q[0], q[1], q[2], q[4], q[5]]));   // words(): corners 0, 1 (x), 2 (y)
       dash = R.dashes(d.soon.map(q => [q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7], q[0], q[1]]));
       cityDash = R.dashes(d.city);
       if (document.fonts) document.fonts.load(`16px "${U.fonts.district}"`).catch(() => 0).then(() => { measured = null; words(); });
@@ -99,7 +100,7 @@ window.TinyBackground = (() => {
     // "coming soon" in the squares around the map, when they are big enough to hold the words. #6 owner: readable but
     // calm. Dark ink on a small paper backing, only a few, in squares near the map, never cut by the screen edge or
     // under a UI box (config ui.progress.soon_label). Placed on each view change (DOM transform only).
-    let uiR = null, uiT = 0, measured = null;
+    let uiR = null, uiT = 0, measured = null, soonXY = null;
     addEventListener("resize", () => { uiR = null; measured = null; words(); });
     function words() {
       if (!prog || !S.soon_text) return;
@@ -122,10 +123,10 @@ window.TinyBackground = (() => {
       if (s >= U.soon_min_scale) {
         const [ox, oy] = map.toScreen(0, 0), ex = ox + W * s, ey = oy + H * s;
         const X = x => ox + x * s, Y = y => oy + y * s, labels = [];
-        for (const q of prog.soon) {
-          const xs = [X(q[0]), X(q[2]), X(q[4]), X(q[6])], ys = [Y(q[1]), Y(q[3]), Y(q[5]), Y(q[7])];
-          const cx = (xs[0] + xs[2]) / 2, cy = (ys[0] + ys[2]) / 2;
-          if (cx > 0 && cx < cw && cy > 0 && cy < ch && (cx < ox || cx > ex || cy < oy || cy > ey)) labels.push([cx, cy, Math.abs(xs[1] - xs[0])]);
+        // #27 phone budget: runs every moving frame over all squares of the city -> flat numbers, no arrays per square
+        for (let i = 0, Q = soonXY; i < Q.length; i += 5) {
+          const x0 = X(Q[i]), cx = (x0 + X(Q[i + 3])) / 2, cy = (Y(Q[i + 1]) + Y(Q[i + 4])) / 2;
+          if (cx > 0 && cx < cw && cy > 0 && cy < ch && (cx < ox || cx > ex || cy < oy || cy > ey)) labels.push([cx, cy, Math.abs(X(Q[i + 2]) - x0)]);
         }
         const gap = ph ? (T.spacing_phone_px || 120) : (T.spacing_px || 240), mx = (ox + ex) / 2, my = (oy + ey) / 2;
         // perf (DECISIONS T28): UI boxes read at most once a second / on resize, not every frame (a forced layout per frame)
