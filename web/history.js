@@ -121,7 +121,10 @@ window.TinyHistory = (() => {
     const pf = data.code_years[2][0], lutP = new Float32Array(128);
     for (let j = 1; j < 128; j++) lutP[j] = S.T(pf + (j - 1) * 10 + 5);
     const tWar = S.T(U.destroyed + 0.5);
-    const st = { t: S.T(1850), play: 0, playFrom: 0 };
+    // key moments (pipeline: config ui.moments + camera boxes): the slider opens at the first one, ready for ▶ / next
+    // (was a fixed 1850 from the first mockup)
+    const moms = (data.moments || []).map(m => ({ ...m, t: S.T(m.at + 0.5) }));
+    const st = { t: moms.length ? moms[0].t : S.T(1850), play: false, playT: 0 };
     // GPU memory (DECISIONS T37): lo = the whole city at 1 px = lo_factor code px, cut into one piece per block (~3 MB);
     // full-res blocks (512 x 512 RG8, 0.5 MB) only for visible blocks once zoomed in, at most hi_max_blocks (least
     // recently drawn go first). Everything is freed when the slider closes.
@@ -177,17 +180,11 @@ window.TinyHistory = (() => {
       g.uniform4f(P.u_g, pin[0], pin[1], pin[2], U.pop_alpha);
     };
     map.add({ z: 14, name: "history",
-      update(now) {   // play: even speed along the slider (t), play_s from start to today; or a glide to a key moment
-        if (st.glide) {
-          const gd = st.glide, f = Math.min(1, (now - gd.t0) / gd.ms), e = f < .5 ? 2 * f * f : 1 - (-2 * f + 2) ** 2 / 2;
-          setT(gd.a + (gd.b - gd.a) * e, true, gd.ev);
-          if (f >= 1) { st.glide = null; return false; }
-          return true;
-        }
-        if (!st.play) return false;
-        const t = Math.min(1, st.playFrom + (now - st.play) / (U.play_s * 1000));
-        setT(t, true);
-        if (t >= 1) { stop(); return false; }
+      update(now) {   // a year glide (key moment step, or play going from moment to moment)
+        if (!st.glide) return false;
+        const gd = st.glide, f = Math.min(1, (now - gd.t0) / gd.ms), e = f < .5 ? 2 * f * f : 1 - (-2 * f + 2) ** 2 / 2;
+        setT(gd.a + (gd.b - gd.a) * e, true, gd.ev);
+        if (f >= 1) { st.glide = null; if (gd.done) gd.done(); return false; }
         return true;
       },
       draw(R) {
@@ -230,38 +227,56 @@ window.TinyHistory = (() => {
     panel.append(top, inp, ticks, el("small", null, `Outline = not built yet · pale = an earlier house stood here (until 1944) · `
       + `${estd} % of years estimated from the district's building era (slow fade)`));
     document.body.append(panel);
-    const events = U.events || [];
     function setT(t, fromPlay, pin) {
       st.t = Math.min(1, Math.max(0, t));
       if (!fromPlay || document.activeElement !== inp) inp.value = Math.round(st.t * 1000);
       const y = S.yearAt(st.t);
       yr.textContent = st.t >= 1 ? "today" : String(y);
-      const e = pin || [...events].reverse().find(x => x[0] <= y);
+      const e = pin || [...moms].reverse().find(x => x.t <= st.t + 1e-6);
       // key-moment buttons: off at the ends
-      prevBtn.disabled = !events.some(x => S.T(x[0] + 0.5) < st.t - 1e-4);
-      nextBtn.disabled = !events.some(x => S.T(x[0] + 0.5) > st.t + 1e-4);
-
-      ev.textContent = e && st.t < 1 ? (e[0] === y ? e[1] : `${e[0]}: ${e[1]}`) : st.t >= 1 ? "Drag back in time, or press play." : "";
+      prevBtn.disabled = !moms.some(x => x.t < st.t - 1e-4);
+      nextBtn.disabled = !moms.some(x => x.t > st.t + 1e-4);
+      ev.textContent = e && st.t < 1 ? e.text : st.t >= 1 ? "Drag back in time, or press play." : "";
       map.redraw();
     }
-    const stop = () => { st.play = 0; st.glide = null; icon(playBtn, "play"); };
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const stop = () => { st.play = false; clearTimeout(st.playT); st.glide = null; icon(playBtn, "play"); };
     inp.addEventListener("input", () => { stop(); setT(+inp.value / 1000); });
+    // play = visit the key moments one after the other (glide + camera, short rest at each), then glide to today
+    function playNext() {
+      if (!st.play) return;
+      const m = moms.find(x => x.t > st.t + 1e-4);
+      if (!m) {   // after the last moment: on to today
+        st.glide = { a: st.t, b: 1, t0: performance.now(), ms: reduced ? 1 : U.step_ms, done: stop }; map.request(); return;
+      }
+      go(m, () => { st.playT = setTimeout(playNext, U.moment_pause_ms); });
+    }
     playBtn.onclick = () => {
       if (st.play) { stop(); return; }
-      st.glide = null; st.playFrom = st.t >= 1 ? 0 : st.t; st.play = performance.now(); icon(playBtn, "pause"); map.request();
+      if (st.t >= 1 - 1e-4) setT(0);   // from the start again
+      st.play = true; icon(playBtn, "pause");
+      const here = moms.find(x => Math.abs(x.t - st.t) < 1e-4);   // standing on a moment: show it first, then move on
+      if (here) { fly(here); st.playT = setTimeout(playNext, U.moment_pause_ms); } else playNext();
     };
-    // key moments (config ui.events: [year, text, landmark QID?]): glide the year there, show its line; a landmark event
-    // also flies the camera to the landmark and lights up its label (index.html tinyGoTo, the dice's flight)
-    function step(dir) {
-      const cur = st.t;
-      const list = dir > 0 ? events.filter(x => S.T(x[0] + 0.5) > cur + 1e-4) : events.filter(x => S.T(x[0] + 0.5) < cur - 1e-4).reverse();
-      const e = list[0]; if (!e) return;
-      st.play = 0; icon(playBtn, "play");
-      const b = S.T(e[0] + 0.5);
-      st.glide = { a: cur, b, t0: performance.now(), ms: matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : U.step_ms, ev: e };
+    // camera to a moment: one landmark = the dice's flight to its label (label lights up); else fit the moment's box
+    // (where its buildings change, from the pipeline) and light up its landmarks' labels
+    function fly(m) {
+      if (!L) return;
+      const idx = (m.q || []).map(q => L.lms.findIndex(x => x.l.q === q)).filter(i => i >= 0);
+      if (!m.fit && idx.length === 1 && window.tinyGoTo) window.tinyGoTo(idx[0], false);
+      else if (window.tinyFlyBox) window.tinyFlyBox(m.box, idx, U.moment_fit);
+    }
+    function go(m, done) {
+      st.glide = { a: st.t, b: m.t, t0: performance.now(), ms: reduced ? 1 : U.step_ms, ev: m, done };
       map.request();
-      TF.track("history_step", { year: e[0] });
-      if (e[2] && L && window.tinyGoTo) { const i = L.lms.findIndex(x => x.l.q === e[2]); if (i >= 0) window.tinyGoTo(i, false); }
+      TF.track("history_step", { year: m.at });
+      fly(m);
+    }
+    function step(dir) {
+      const list = dir > 0 ? moms.filter(x => x.t > st.t + 1e-4) : moms.filter(x => x.t < st.t - 1e-4).reverse();
+      if (!list[0]) return;
+      stop();
+      go(list[0]);
     }
     prevBtn.onclick = () => step(-1); nextBtn.onclick = () => step(1);
     inp.addEventListener("keydown", ev2 => {   // ←/→ on the focused slider = key moments (shift: fine steps)

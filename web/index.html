@@ -645,6 +645,29 @@ addEventListener("DOMContentLoaded", async () => {
       after = arrive;   // an interrupted glide (drag, wheel, key) still opens the card
     };
     window.tinyGoTo = goTo;
+    // #23 key moments: fly so a map-px box fills `fit` of the free screen part; labels idx light up on arrival
+    window.tinyFlyBox = (box, idx = [], fit = 0.8) => {
+      labels.close();
+      const { f } = freeRect(null), fw = f[2] - f[0], fh = f[3] - f[1];
+      const bw = Math.max(1, box[2] - box[0]), bh = Math.max(1, box[3] - box[1]);
+      const s1 = Math.max(map.minS(), Math.min(map.maxS(), fit * Math.min(fw / bw, fh / bh)));
+      const ax = (f[0] + f[2]) / 2, ay = (f[1] + f[3]) / 2, vw = map.vw, vh = map.vh;
+      const c1 = [(box[0] + box[2]) / 2 + (vw / 2 - ax) / s1, (box[1] + box[3]) / 2 + (vh / 2 - ay) / s1];
+      const s0 = map.s, dx = c1[0] - map.cx, dy = c1[1] - map.cy;
+      const sFit = Math.max(map.minS(), (D.dip_fill ?? 0.8) / Math.max(Math.abs(dx) / vw, Math.abs(dy) / vh, 1e-9));
+      const dip = Math.max(0, Math.log(Math.sqrt(s0 * s1) / sFit));
+      const arrive = () => {
+        after = null;
+        if (lit) lit.classList.remove("sel");
+        for (const el of document.querySelectorAll("#labels .lm.hl")) el.classList.remove("sel", "hl");
+        clearTimeout(litT);
+        const els = idx.map(i => labels.lms[i].el); for (const el of els) el.classList.add("sel", "hl");
+        lit = null; litT = setTimeout(() => els.forEach(el => el.classList.remove("sel", "hl")), D.highlight_ms ?? 3500);
+      };
+      glide = false;
+      flyTo(s1, c1, reduced ? 1 : D.duration_ms ?? 1600, () => { map.set(s1, c1[0], c1[1]); arrive(); }, reduced ? 0 : dip);
+      after = arrive;
+    };
     window.tinyDice = () => {
       roll();
       const s = next();

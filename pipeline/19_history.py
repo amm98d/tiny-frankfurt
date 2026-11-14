@@ -510,8 +510,13 @@ def main() -> int:
     for x, b in zip(blds, rows):
         if b.get("est"):
             x.update(e=1, z=b.get("zone", ""), k=b.get("ek", ""), p=b.get("p"))
+    for x, b in zip(blds, rows):
+        x["z"], x["p"], x["sa"] = b.get("zone", ""), b.get("p"), b.get("src") == "area"
     tsv = blds
-    blds = [x for x in blds if not x.get("e")]
+    moments = key_moments(hc, tsv, labels)
+    blds = [{k2: v for k2, v in x.items() if k2 not in ("z", "p", "sa") or v} for x in blds if not x.get("e")]
+    for x in blds:
+        x.pop("sa", None)
     hist = [0] * 256   # slider scale: real dates only (estimates are spread over whole eras)
     for x in blds:
         hist[code_of(x["y"])] += 1
@@ -528,7 +533,7 @@ def main() -> int:
     data = {"v": 2, "key": key, "district": args.district, "size": size, "scale": k, "block_px": bk, "lo_factor": hc["lo_factor"], "code_size": [Ws, Hs], "code_years": code_years,
             "blocks": [list(b) for b in blocks], "hist": hist,
             "ui": {**hc["ui"], "destroyed": hc["estimate"]["destroyed"], "colours": cfg["ui"]["colours"], "fonts": cfg["ui"]["fonts"]},
-            "landmarks": marks, "buildings": blds, "coverage": cov, "credits": hc["credits"]}
+            "landmarks": marks, "moments": moments, "buildings": blds, "coverage": cov, "credits": hc["credits"]}
     out_json.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), "utf-8")
     # audit list for docs/HISTORY_AUDIT.md (not deployed): every dated building with its years + source
     qa = path(cfg, "qa") / "history"
@@ -540,6 +545,38 @@ def main() -> int:
     print(f"  -> {out_json} + lo.png + blocks/ ({Ws}x{Hs} code px, {len(blocks)} blocks of {bk})")
     print("  coverage:", json.dumps(cov, ensure_ascii=False))
     return 0
+
+
+def key_moments(hc: dict[str, Any], rows: list[dict[str, Any]], labels: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Key moments (config history.ui.moments) -> [{at, text, q, box, n}]: box (map px) = where buildings of the focus
+    (Stadtteile / area / landmarks) change between the previous moment and this one (appear, or an earlier house appears
+    / burns in the war), 5-95 % of them, padded; n = how many change (0 = nothing visible: warned)."""
+    U, war = hc["ui"], hc["estimate"]["destroyed"]
+    lab = {l.get("q"): (l["x"], l["y"]) for l in labels if l["k"] == "l"}
+    mw, mh = U["moment_box_min_px"]
+    out, prev = [], U["slider"][0]
+    print("  key moments (year: buildings that change in focus):")
+    for m in U["moments"]:
+        a, b = prev, m["at"]
+        def ch(x: dict[str, Any]) -> bool:
+            ys = [x["y"]] + ([x["p"], war] if x.get("p") else [])
+            return any(a < v <= b for v in ys)
+        foc = [x for x in rows if (x.get("z") in m.get("zones", [])) or (m.get("area") and x.get("sa"))]
+        qp = [lab[q] for q in m.get("q", []) if q in lab]
+        near = [x for x in rows if any(abs(x["x"] - qx) < 120 and -60 < x["yy"] - qy < 1600 for qx, qy in qp)]   # label sits on the roof
+        chg = [x for x in foc + near if ch(x)]
+        pts = np.array([(x["x"], x["yy"]) for x in (chg or foc)] + list(qp), float).reshape(-1, 2)
+        if len(pts) > 20:
+            lo_, hi_ = np.percentile(pts, 5, axis=0), np.percentile(pts, 95, axis=0)
+        else:
+            lo_, hi_ = pts.min(axis=0), pts.max(axis=0)
+        c, sz = (lo_ + hi_) / 2, np.maximum((hi_ - lo_) * 1.15, [mw, mh])
+        box = [round(float(v)) for v in (c[0] - sz[0] / 2, c[1] - sz[1] / 2, c[0] + sz[0] / 2, c[1] + sz[1] / 2)]
+        print(f"   {b}: {len(chg):5d}  {m['text'][:70]}" + ("   WARN nothing changes" if not chg else ""))
+        fit = bool(m.get("zones") or m.get("area") or len(m.get("q", [])) != 1)   # fit the box; else fly to the one landmark
+        out.append({"at": b, "text": m["text"], "q": m.get("q", []), "box": box, "fit": fit, "n": len(chg)})
+        prev = b
+    return out
 
 
 def lod2_attrs(cfg: dict[str, Any], area: tuple[float, ...], raw: Path) -> np.ndarray:
@@ -618,11 +655,12 @@ def estimate(B: list[dict[str, Any]], geoms: list[Any], tree: Any, hc: dict[str,
     n: dict[str, int] = {}
     flat = set(ec["flat_roofs"])
     for i, b in enumerate(B):
-        if "y" in b:
-            continue
         c = geoms[i].representative_point()
         zi = [j for j in ztree.query(c) if zones[j][1].contains(c)]
         zone = zones[min(zi)][0] if zi else ""
+        b["zone"] = zone   # every building (key moments focus on districts)
+        if "y" in b:
+            continue
         rule = ec["zones"].get(zone, ec["default"])
         h = hgt[i]
         if not h:
