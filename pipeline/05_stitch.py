@@ -97,6 +97,9 @@ def main() -> int:
     imgs: dict[str, pyvips.Image] = {}
     for s in squares:
         x0, y0, x1, y1 = win[s]
+        if x1 <= cx0 or x0 >= cx1 or y1 <= cy0 or y0 >= cy1:  # #24: odd batch shapes: square outside the crop
+            print(f"{s}: outside the crop rectangle, not in this mosaic")
+            continue
         img = pyvips.Image.new_from_file(str(pngs[s]))
         img = (img.flatten() if img.hasalpha() else img)[0:3]
         if (img.width, img.height) != (x1 - x0, y1 - y0):
@@ -114,7 +117,7 @@ def main() -> int:
 
     # overlap diff per neighbour pair (seam sanity check, T53 does the full score)
     diffs: dict[str, float] = {}
-    for a, b in combinations(squares, 2):
+    for a, b in combinations(list(imgs), 2):
         ox0, oy0 = max(win[a][0], win[b][0]), max(win[a][1], win[b][1])
         ox1, oy1 = min(win[a][2], win[b][2]), min(win[a][3], win[b][3])
         if ox1 - ox0 > 0 and oy1 - oy0 > 0:
@@ -127,7 +130,7 @@ def main() -> int:
     mosaic.tiffsave(str(tmp), compression=t["compression"], tile=True, tile_width=t["tile_px"],
                     tile_height=t["tile_px"], bigtiff=True)
     tmp.replace(tif)
-    meta: dict[str, Any] = {"style": style, "squares": squares, "origin_px": [cx0, cy0], "size_px": [cw, ch],
+    meta: dict[str, Any] = {"style": style, "squares": list(imgs), "origin_px": [cx0, cy0], "size_px": [cw, ch],
                             "feather_px": feather, "overlap_mean_diff": diffs}
     meta_path.write_text(json.dumps(meta, indent=1), "utf-8")
     print(f"{tif.name}: {cw}x{ch} px, overlap mean diff /255: {diffs}")

@@ -542,7 +542,7 @@ districts:
     landmark: [479150, 5553150]   # centre of its densest square (x24_y19)
     ai_base: [centre]   # finished neighbours = fixed AI context
     measure_seams: false
-    modal_serve_timeout_s: 3600   # 05b --modal hard stop (~80 s/square x 1.5; L40S ~$2.46/h -> <= $2.46)
+    modal_serve_timeout_s: 2400   # 05b --modal hard stop (80 windows ~19 s each = ~1500 s; L40S ~$2.46/h -> <= $1.64 = plan budget)
   west:       # Gallus, Europaviertel, Messe-West, Bockenheim, Kuhwald, Rebstock; rect cols 14-18 x rows 14-19; 25 squares
     squares: [x14_y14, x15_y14, x16_y14, x17_y14,
               x14_y15, x15_y15, x16_y15, x17_y15,
@@ -554,7 +554,7 @@ districts:
     ai_base: [centre, north]   # finished neighbours = fixed AI context
     ai_base_seam_px: 96
     measure_seams: false
-    modal_serve_timeout_s: 3000   # 05b --modal hard stop (~80 s/square x 1.5; L40S ~$2.46/h -> <= $2.05)
+    modal_serve_timeout_s: 2100   # 05b --modal hard stop (L40S ~$2.46/h -> <= $1.44 = plan budget $1.46)
   east:       # Bornheim, Ostend, Osthafen, Hanauer Landstr., Riederwald, Fechenheim; rect cols 24-33 x rows 13-18; 34 squares, 1 nearly empty
     squares: [x24_y13, x25_y13, x26_y13, x27_y13, x28_y13,
               x24_y14, x25_y14, x26_y14, x27_y14, x28_y14,
