@@ -3083,3 +3083,89 @@ history:
     Q456994: {b: 1991, note: "Hans Hollein's 'slice of cake' museum building, opened 1991."}
     Q1151086: {b: 1219, note: "Begun in 1219 as a Romanesque church, later made Gothic. It came through the war almost unharmed."}
     Q1205629: {b: 1984, building: false, note: "Film museum opened in 1984 in a converted old villa; remodelled 2009-2011."}
+
+# #19 time of day in the map's one GL canvas (docs/plans/19_time_weather.md, DECISIONS T38).
+# pipeline/19_aux.py -> out/tiles/<d>_aux/ (light-data pyramid, same DZI grid as the colour tiles) + heights.png +
+# aux.json; web/time.js draws it (tile shader + sun shadow pass). Owner 2026-11-14: no time buttons / sliders, snow + rain
+# dropped; ambient time instead (time.ambient). Debug URL: ?time=night|HH:MM[&date=MM-DD], ?v=d|d2, ?shadows=0, ?idle=<s>.
+time:
+  district: centre
+  style: AIC3roads5             # colour mosaic the windows are found on (same as qa.time_weather)
+  strip_px: 512                 # 19_aux works in strips of this many rows
+  height_max_m: 255             # aux B = height above ground in m (1 m steps, capped)
+  window: {r: 5, dark: 0.05, storey_m: 3.3, bay_m: 2.6}   # = qa.time_weather.window (lit rank per storey x bay cell)
+  lamp: {share: 0.012, r: 5}    # lamp px = this share of footpath px next to roads; full-res glow box radius (px)
+  glow:                         # coarse levels: A>>3 = glow density (lit windows at ref_share + lamps), pre-blurred
+    ref_share: 0.4
+    w_window: 1.0
+    w_lamp: 6.0
+    blur_px: 1                  # box radius per coarse level (level px)
+    e_max: 0.5                  # density mapped to 0..31 by sqrt(e / e_max)
+  heights: {cell_m: 1.5, close_cells: 1}   # top-down height grid (shadow casting): cell size, hole closing
+  runtime:                      # copied into aux.json for web/time.js
+    lat: 50.11
+    lon: 8.68
+    tz: Europe/Berlin
+    shadow: {steps: 96, max_m: 420, bias_m: 1.6, wall_push_m: 2.2, gain: 0.55, amb: 1.0, ratio_min: 0.45, ratio_max: 1.9,
+             cool: "#8fa3d9", cool_a: 0.25, warm: "#ffd9a8", warm_low: "#ff9a4a"}   # sun relight: direct light gain vs ambient; old (render) sun = render.sun_*
+    blue_hour_el: [-7, 1]       # sun elevation (deg): below the first = full night, above the second = day
+    looks:
+      d:                        # plan look D (qa.time_weather.phases.night.D)
+        amb: 0.30
+        moon: 0.40
+        moon_az: 150
+        moon_el: 35
+        tint: "#6f86d9"
+        desat: 0.45
+        unbake: 0.5
+        win_share: 0.35
+        win_cool_share: 0.25
+        win_glow: 0.5
+        lamp: 1.0
+        far_gain: 4.0
+        water: [0.02, 0.04, 0.09]
+        water_keep: 0.5
+        ui_tint: "#3a4670"      # overlays (life, lines, background) multiplied by this at full night
+      d2:                       # brighter: stronger warm glow at default zoom, river + main streets readable
+        amb: 0.36
+        moon: 0.42
+        moon_az: 150
+        moon_el: 35
+        tint: "#7d92e0"
+        desat: 0.35
+        unbake: 0.5
+        win_share: 0.4
+        win_cool_share: 0.2
+        win_glow: 0.6
+        lamp: 1.6
+        far_gain: 4.5
+        street_lift: 0.24       # roads: a faint warm sodium wash (main streets read as lit lines)
+        water: [0.05, 0.10, 0.22]
+        water_keep: 0.35
+        water_sheen: 0.18       # river: lamp reflections shimmer (static)
+        ui_tint: "#5a6aa0"
+    mast: {hex: "#ff3b2f", period_ms: 1500, on_ms: 350, css_px: 3, map_px: 1.6}
+  # ambient time (viewer config.json "time_ambient", read live by web/time.js; no 19_aux run needed)
+  ambient:
+    enabled: true
+    look: d2                    # night look (runtime.looks)
+    intro:                      # once per visit (sessionStorage), after the opening glide; not with reduced motion
+      s: 5                      # sun sweep morning -> afternoon (the plain map) in this many s
+      from: 0.84                # start point on the day path (below)
+      fade_in_s: 0.6            # the look fades in over this (no pop from the plain map)
+      wait_s: 4                 # aux tiles + heights not ready after this -> no intro
+      skip_fade_s: 0.5          # a click / wheel / touch / key during the intro: back to the plain map in this
+    idle:                       # screensaver: one day loops after after_s without input; any input -> plain map in return_s
+      after_s: 30
+      day_s: 75                 # one full day
+      fps: 24                   # map redraws per s while time flows
+      return_s: 1.0
+    # day path [share of the day, sun azimuth deg, elevation deg]; 0 and 1 = the render sun (= the plain map). The sun
+    # stays west-ish in the afternoon (painted shadows from 240 deg); morning comes from the south-east.
+    day: [[0, 240, 40], [0.14, 256, 20], [0.22, 265, 8], [0.28, 272, 0], [0.34, 280, -8], [0.62, 70, -8], [0.68, 82, 0],
+          [0.74, 95, 8], [0.84, 125, 22], [1, 240, 40]]
+    zoom_soft: {from_css_px: 0.35, to_css_px: 1.5, keep: 0.5}   # night darkening x keep when zoomed in to to_css_px (eased from from_css_px)
+    shadow:
+      cell_dev_px: 2.0          # shadow grid: coarser levels (max of 2x2 heights) while one cell is below this many device px
+      max_level: 3              # coarsest level = 2^3 cells
+      fps: 12                   # shadow pass at most this often while the sun moves (tiles redraw at idle.fps)

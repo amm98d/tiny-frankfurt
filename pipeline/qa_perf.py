@@ -4,7 +4,7 @@ Run before each deploy:  python pipeline/qa_perf.py --district test   (exit 1 = 
 Starts 07_serve on qa_perf.port if nothing listens there (stopped at the end), opens headless Edge (real GPU) per case
 (config qa_perf.cases: screen size, DPR, CPU throttle, URL query), waits qa_perf.warm_s, then per phase (qa_perf.phase_s):
   zoompan = viewport zoom + pan changed every frame by script (no input lag in the numbers), pan = mouse drags,
-  deep = wheel-like deep zoom in / out (animated steps x1.6, 3 times; ~5 s).
+  deep = wheel-like deep zoom in / out (animated steps x1.6, 3 times; ~5 s), idle = #19 idle day cycle at the home view.
 Per phase: rAF frame p50 / p95 / long frames (> qa_perf.long_ms), our JS per frame (TF.frame.stats jobs + map-canvas
 layers), slowest job. -> out/qa/perf/qa_perf.json + a table. Idempotent: just measures (no --force needed).
 #27 (DECISIONS T29) rule checks on every page: exactly ONE canvas, no CSS mask / filter / mix-blend-mode on map-sized or
@@ -346,6 +346,12 @@ def main() -> int:
                 res = {"zoompan": phase(b, lambda s: (b.ev(ZOOMPAN), b.pump(s - 0.2), b.ev("window.__qa=false")), Q["phase_s"], Q["long_ms"]),
                        "pan": phase(b, lambda s: drag_pan(b, c["w"], c["h"], s), Q["phase_s"], Q["long_ms"]),
                        "deep": phase(b, lambda s: (b.ev(DEEP), b.pump(s)), 5, Q["long_ms"])}
+                if b.ev("!!(window.tinyTime && tinyTime.idleNow)"):   # #19 idle day cycle: time flows (map redraws at idle fps)
+                    b.ev("tinyMap.home(true);0"); b.pump(1); b.ev("tinyTime.idleNow();0"); b.pump(3)
+                    if b.ev("tinyTime.state") != "idle": print("  idle phase: time not flowing (state", b.ev("tinyTime.state"), ")")
+                    res["idle"] = phase(b, lambda s: b.pump(s), Q["phase_s"], Q["long_ms"])
+                    res["idle"]["gpu_mb"] = round(b.ev("window.__tex||0") / 1048576)
+                    b.ev("tinyTime.stop();0"); b.pump(0.5)
                 errs = [e["params"]["exceptionDetails"].get("exception", {}).get("description", "")[:200]
                         for e in b.events if e["method"] == "Runtime.exceptionThrown"]
                 rules = b.ev(RULES.replace("__SHARE__", str(Q["rules"]["big_share"])))

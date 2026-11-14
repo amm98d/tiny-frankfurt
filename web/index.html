@@ -341,7 +341,13 @@ addEventListener("DOMContentLoaded", async () => {
   const B = cfg.ui_background, BS = !OFF.has("bg") && B && B.styles[TF.bgName];
   // canvas colour: the page colour when it is plain (opaque canvas = cheapest for the compositor), else see-through
   const clear = !BS ? "#ece6d4" : /^#[0-9a-f]{6}$/i.test(BS.bg) && !BS.dots ? BS.bg : null;
+  // #19 time of day (web/time.js): ambient intro + idle day cycle (config time.ambient), ?time=night|HH:MM = fixed debug
+  // look. Aux light-data tiles are wired in, but fetched only while a time look is on (map.useLook).
+  const auxBase = `tiles/${cfg.district}_aux`, auxOk = !!(cfg.v && cfg.v[auxBase]) && !OFF.has("time");
+  const timeOn = auxOk && params.has("time");
+  const ambientOn = auxOk && !timeOn && !!cfg.time_ambient && cfg.time_ambient.enabled !== false && params.get("ambient") !== "0";
   const map = window.tinyMap = TinyMap.create(document.getElementById("map"), {
+    aux: timeOn || ambientOn ? { base: `${auxBase}/${cfg.district}_aux_files/`, fmt: "webp" } : null,
     cfg: { gestures: G, render: cfg.render || {}, min_pixel_ratio: cfg.min_pixel_ratio },
     w: SRC.w, h: SRC.h, tile: SRC.tile, overlap: SRC.overlap, fmt: SRC.fmt, base: SRC.base, crossOrigin: !!cfg.cross_origin,
     maxS: cfg.max_zoom_pixel_ratio, halo: cfg.halo_px || 0, clear, phone: TF.phone });
@@ -696,7 +702,7 @@ addEventListener("DOMContentLoaded", async () => {
   // #26 ?sunset=1 (implies ?towers=mix): living sun2 (web/sunset.js): real time + "sunset" toggle (plays 60 s, holds at
   // dusk; tap again = back). Mast lights wait for it (TF.towerLights: dusk / night only). ?now=HH:MM | s-30 = test clock.
   // towers=mix3 is the default look (owner 2026-11-12: + IG Metall sprite; mix = checkpoint). Mast lights only with sunset (dusk/night).
-  const sunsetOn = !OFF.has("sunset") && params.get("sunset") === "1", tv = OFF.has("light") ? null : params.get("towers") || "mix3";
+  const sunsetOn = !OFF.has("sunset") && params.get("sunset") === "1", tv = OFF.has("light") || timeOn ? null : params.get("towers") || "mix3";
   const golden = OFF.has("light") ? null : params.get("golden");
   if (!sunsetOn) TF.towerLights = () => false;
   if (sunsetOn) {
@@ -738,6 +744,21 @@ addEventListener("DOMContentLoaded", async () => {
   // #13 minimap (PARKED, owner liked b best): mock only with ?minimap=b|c (web/minimap_mock.js; nothing loads without it)
   if (/^[bc]$/.test(params.get("minimap") || "")) {
     const sc = document.createElement("script"); sc.src = "minimap_mock.js?t=" + Date.now(); document.head.append(sc);
+  }
+  if (timeOn || ambientOn || params.get("gputime") === "1") {   // #19 time of day: script + aux.json after the handoff
+    let acted = false;   // a real action (click, wheel, touch, key) since the page opened: no sunrise intro
+    for (const t of ["pointerdown", "wheel", "touchstart", "keydown"]) addEventListener(t, () => { acted = true; }, { capture: true, passive: true });
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    TF.ready.then(() => {
+      // after the opening glide (done or skipped: glide false) + a short beat
+      const introAfter = wait(IN.delay_ms + 50).then(() => new Promise(r => { const c = () => glide ? setTimeout(c, 100) : r(); c(); })).then(() => wait(250));
+      const sc = document.createElement("script"); sc.src = "time.js" + ver(auxBase);
+      sc.onload = () => TinyTime.init(map, { aux: timeOn || ambientOn, base: auxBase, q: ver(auxBase), params, ambient: cfg.time_ambient,
+          reduced, introAfter, interacted: () => acted, track: (n, p) => TF.track(n, p),
+          blocked: () => $id("historyBtn").classList.contains("on") })
+        .then(t => { window.tinyTime = t; }).catch(e => console.warn("no time look:", e));
+      document.head.append(sc);
+    });
   }
   $id("ctrl").classList.add("ready");   // #18 fix: all buttons filled -> the column shows at once
   // #10 analytics (config analytics, web/stats.js, docs/ANALYTICS.md): only on the deployed hosts or with ?umami=1
