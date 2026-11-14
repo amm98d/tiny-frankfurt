@@ -1,0 +1,342 @@
+// #23 history layer (data: tiles/<district>_history/ from pipeline/19_history.py; DECISIONS T35/T36, docs/HISTORY_AUDIT.md).
+//   always: a "history" block in the landmark card (hand-checked years: built / originally + rebuilt, short note).
+//   "history" toggle (index.html, off by default): the year slider. Buildings not built yet at the slider year fade to
+//     paper with a thin ghost outline in the map's one GL canvas (map.js FQ mode 4). A building fades in up to the year
+//     its STANDING structure dates from, then glows briefly; estimated years (undated buildings: district era) fade
+//     slowly and never glow; inner-city plots show pale ("an earlier house stood here") until 1944.
+//   Slider scale: quantile_mix x share of dated buildings built by then + the rest linear in years (most dated
+//     buildings are 1850+), so every stretch shows a similar number of new buildings; ◀ / ▶ = key moments.
+// GL (DECISIONS T31, T37): code pictures (RG: year code, plot code + estimated flag; 1 px = 2x2 map px) as RG8 textures:
+// a small whole-city lo picture, plus full-res blocks fetched only while visible + zoomed in (LRU); freed when closed.
+// Moving the slider changes uniforms only.
+"use strict";
+window.TinyHistory = (() => {
+  const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
+  const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+  const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
+  // pixel icons (9x9 grid, crisp): previous key moment, play, pause, next key moment
+  const ICON = { prev: "M1 1h1v7h-1zM7 1h1v7h-1zM6 2h1v5h-1zM5 3h1v3h-1zM4 4h1v1h-1z", play: "M2 1h1v7h-1zM3 2h1v5h-1zM4 3h1v3h-1zM5 4h1v1h-1z",
+    pause: "M2 1h2v7h-2zM5 1h2v7h-2z", next: "M1 1h1v7h-1zM2 2h1v5h-1zM3 3h1v3h-1zM4 4h1v1h-1zM7 1h1v7h-1z" };
+  const icon = (b, k) => { b.innerHTML = `<svg viewBox="0 0 9 9" aria-hidden="true"><path fill="currentColor" d="${ICON[k]}"/></svg>`; };
+
+  // code pictures (RGB PNG: r = year code, g = plot code + estimated flag) -> RG8 textures (2 bytes / px)
+  let scratch = null;
+  function rgPieces(map, im, cut) {   // cut = [[x, y, w, h]] in image px -> [{t, x, y, w, h}]
+    const gl = map.gl, M = Math.max(...cut.map(c => Math.max(c[2], c[3])));
+    if (!scratch || scratch.width < M) scratch = window.OffscreenCanvas ? new OffscreenCanvas(M, M) : Object.assign(document.createElement("canvas"), { width: M, height: M });
+    const g = scratch.getContext("2d", { willReadFrequently: true });
+    return cut.map(([x, y, w, h]) => {
+      g.clearRect(0, 0, w, h); g.drawImage(im, x, y, w, h, 0, 0, w, h);
+      const d = g.getImageData(0, 0, w, h).data, r = new Uint8Array(w * h * 2);
+      for (let i = 0, n = w * h; i < n; i++) { r[2 * i] = d[i * 4]; r[2 * i + 1] = d[i * 4 + 1]; }
+      return { t: map.R.texture(null, gl.NEAREST, w, h, r, gl.RG8), x, y, w, h };
+    });
+  }
+
+  // ---- landmark card block ------------------------------------------------------------------------------------------
+  function cardBlock(h) {
+    const box = el("div", "hist");
+    const yr = (y, ap) => (ap ? "around " : "") + y;
+    const line = h.o && h.o !== h.b ? `originally ${h.o} · rebuilt ${h.r || h.b}`
+      : h.r ? `built ${yr(h.b, h.ap)} · ${h.r}` : h.b ? `built ${yr(h.b, h.ap)}` : "history";
+    const hd = el("div", "hd");
+    hd.append(el("b", null, cap(line)));
+    if (h.listed) hd.append(el("span", "tag", "listed monument"));
+    box.append(hd);
+    if (h.note) box.append(el("p", null, h.note));
+    return box;
+  }
+
+  // ---- slider scale: year <-> position t (0..1) ------------------------------------------------------------------------
+  function scale(data, U) {
+    const [y0, y1] = U.slider, mix = U.quantile_mix, cy = data.code_years, hist = data.hist;
+    const tot = hist.reduce((a, b, i) => a + (i >= 2 ? b : 0), 0) || 1;
+    // cdf knots: each code bucket's buildings appear spread over its years
+    const kx = [y0], ky = [0];
+    let cum = 0;
+    for (let v = 2; v < 256; v++) {
+      if (!hist[v] || cy[v] == null) continue;
+      const a = Math.max(y0, cy[v][0]), b = Math.min(y1, cy[v][1] + 1);
+      if (b <= kx[kx.length - 1]) { cum += hist[v]; ky[ky.length - 1] = cum / tot; continue; }
+      if (a > kx[kx.length - 1]) { kx.push(a); ky.push(cum / tot); }
+      cum += hist[v]; kx.push(b); ky.push(cum / tot);
+    }
+    kx.push(y1 + 1); ky.push(1);
+    const cdf = y => { let i = 1; while (i < kx.length - 1 && kx[i] < y) i++; const f = (y - kx[i - 1]) / Math.max(1e-6, kx[i] - kx[i - 1]); return ky[i - 1] + (ky[i] - ky[i - 1]) * Math.min(1, Math.max(0, f)); };
+    const T = y => Math.min(1, Math.max(0, mix * cdf(y) + (1 - mix) * (y - y0) / (y1 - y0)));
+    const tab = []; for (let y = y0; y <= y1; y++) tab.push(T(y));
+    const yearAt = t => { let lo = 0, hi = tab.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (tab[m] <= t + 1e-9) lo = m; else hi = m - 1; } return y0 + lo; };
+    // code -> t at which that building is fully there (= its bucket's last year: never before its year)
+    const lut = new Float32Array(256);
+    for (let v = 0; v < 256; v++) lut[v] = cy[v] ? T(Math.min(y1, cy[v][1] + 1) - 0.5) : 0;
+    return { T, yearAt, lut, y0, y1 };
+  }
+
+  function init(data, map, o) {
+    const U = data.ui, C = U.colours, F = U.fonts, LM = data.landmarks;
+    const css = el("style");
+    css.textContent = `
+      #card .hist { margin: 0 0 8px; padding: 5px 7px 6px; border-left: 4px solid ${C.pin}; background: rgba(32,35,43,.06); }
+      #card .hist .hd { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+      #card .hist b { font-weight: 700; line-height: 1.3; }   /* card body font (clear digits), not the pixel label font */
+      #card .hist p { margin: 4px 0 0; }
+      #card .hist .tag { flex: none; padding: 0 4px; border: 1px solid ${C.ink}; font-size: .78em; line-height: 1.4; white-space: nowrap; }
+      #hslider { position: fixed; z-index: 5; box-sizing: border-box; background: ${C.paper}; color: ${C.ink}; border: 2px solid ${C.ink};
+        box-shadow: 2px 2px 0 rgba(20,22,28,.55); font: 12px/1.3 var(--tf-body, ui-monospace, monospace); padding: 5px 8px 4px; visibility: hidden; }
+      #hslider.on { visibility: visible; }
+      html.ph.sheet #hslider { display: none; }
+      #hslider .top { display: flex; align-items: center; gap: 8px; min-height: 26px; }
+      #hslider .yr { font: 700 20px/1 var(--tf-body, ui-monospace, monospace); min-width: 2.7em; font-variant-numeric: tabular-nums; }
+      #hslider .ev { flex: 1; min-width: 0; font-size: 12px; line-height: 1.2; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+      #hslider button { flex: none; width: 30px; height: 26px; font: 13px/1 var(--tf-body, ui-monospace, monospace); border: 2px solid ${C.ink}; background: ${C.paper};
+        color: ${C.ink}; padding: 0; cursor: pointer; box-shadow: 2px 2px 0 rgba(20,22,28,.55); }
+      #hslider button:active:not(:disabled) { transform: translate(2px, 2px); box-shadow: none; }
+      #hslider button:disabled { opacity: .35; cursor: default; }
+      #hslider .nav { display: flex; gap: 4px; flex: none; }
+      #hslider button svg { display: block; width: 14px; height: 14px; margin: auto; shape-rendering: crispEdges; }
+      html.ph #hslider button svg { width: 16px; height: 16px; }
+      html.ph #hslider button { width: 36px; height: 34px; font-size: 15px; }
+      #hslider input { display: block; width: 100%; margin: 6px 0 0; accent-color: ${C.pin}; touch-action: none; }
+      #hslider .ticks { position: relative; height: 13px; font-size: 10px; color: ${C.muted}; }
+      #hslider .ticks span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
+      #hslider .ticks span::before { content: ""; position: absolute; left: 50%; top: -3px; width: 1px; height: 3px; background: ${C.muted}; }
+      #hslider small { display: block; color: ${C.muted}; font-size: 10px; line-height: 1.25; margin-top: 1px; }
+      html.ph #hslider { padding: 4px 6px 3px; } html.ph #hslider small { display: none; }`;
+    document.head.append(css);
+
+    const L = o.labels;
+    if (L) L.decorate({ card: l => LM[l.n] ? cardBlock(LM[l.n]) : null });
+    let slider = null;
+    const api = { get slider() { return slider; },
+      set(v) { if (v && !slider) slider = buildSlider(); if (slider) slider.set(v); } };
+    return api;
+
+    function buildSlider() {
+
+    // ---- GL layer ---------------------------------------------------------------------------------------------------
+    const S = scale(data, U), K = data.scale, gl = map.gl;
+    const paper = hex(U.paper_hex), ink = hex(C.ink), pin = hex(C.pin);
+    const lut4 = new Float32Array(256); lut4.set(S.lut);
+    // plot codes (g & 127): 1 + (year - code_from) // 10 -> slider position of the plot year (earlier building)
+    const pf = data.code_years[2][0], lutP = new Float32Array(128);
+    for (let j = 1; j < 128; j++) lutP[j] = S.T(pf + (j - 1) * 10 + 5);
+    const tWar = S.T(U.destroyed + 0.5);
+    const st = { t: S.T(1850), play: 0, playFrom: 0 };
+    // GPU memory (DECISIONS T37): lo = the whole city at 1 px = lo_factor code px, cut into one piece per block (~3 MB);
+    // full-res blocks (512 x 512 RG8, 0.5 MB) only for visible blocks once zoomed in, at most hi_max_blocks (least
+    // recently drawn go first). Everything is freed when the slider closes.
+    const B = data.block_px, LF = data.lo_factor, [CW, CH] = data.code_size, BL = B / LF;
+    let lo = null, on = false, loading = null, gen = 0;
+    const hi = new Map();   // "bx_by" -> {piece, used} | {pending}
+    const free = () => {
+      gen++;
+      if (lo) { for (const q of lo.pieces) gl.deleteTexture(q.t); lo = null; }
+      for (const v of hi.values()) if (v.piece) gl.deleteTexture(v.piece.t);
+      hi.clear();
+    };
+    const load = () => loading || lo || (loading = (async () => {
+      const g0 = gen, im = await map.R.load(`${o.base}/lo.png${o.q}`);
+      const cut = data.blocks.map(([bx, by]) => [bx * BL, by * BL, Math.min(BL, im.width - bx * BL), Math.min(BL, im.height - by * BL)]).filter(c => c[2] > 0 && c[3] > 0);
+      const pieces = rgPieces(map, im, cut);
+      const w = im.width, h = im.height;
+      if (im.close) im.close();
+      loading = null;
+      if (g0 !== gen || !on) { for (const q of pieces) gl.deleteTexture(q.t); return; }   // closed while loading
+      lo = { w, h, pieces, byKey: new Map(pieces.map((q, i) => [`${data.blocks[i][0]}_${data.blocks[i][1]}`, q])) };
+      map.redraw();
+    })().catch(e => { loading = null; console.warn("history:", e); }));
+    let fetching = 0;
+    function fetchHi(key) {   // one block at a time, never while the view moves (T30)
+      hi.set(key, { pending: true });
+      const g0 = gen, [bx, by] = key.split("_").map(Number);
+      fetching++;
+      map.R.load(`${o.base}/blocks/${key}.png${o.q}`).then(im => {
+        const run = () => {
+          if (map.moving) { setTimeout(run, 120); return; }
+          fetching--;
+          if (g0 !== gen) { if (im.close) im.close(); return; }
+          const [q] = rgPieces(map, im, [[0, 0, im.width, im.height]]);
+          if (im.close) im.close();
+          q.x = bx * B; q.y = by * B;
+          hi.set(key, { piece: q, used: performance.now() });
+          map.redraw();
+        };
+        run();
+      }).catch(() => { fetching--; hi.delete(key); });
+    }
+    map.onRestore(() => { lo = null; loading = null; hi.clear(); gen++; if (on) load(); });
+    const uni = (g, P) => {
+      const veil = U.veil_alpha * Math.min(1, (1 - st.t) / 0.03);
+      g.uniform4fv(P.u_lut, lut4);
+      g.uniform4f(P.u_hp, 1, st.t, U.fade_t, U.pop_t);
+      g.uniform4fv(P.u_lut2, lutP);
+      g.uniform4f(P.u_h2, 0, U.line_texel_px, U.line_px * (window.devicePixelRatio || 1), tWar);
+      g.uniform4f(P.u_h3, U.fade_t_est, U.plot_wash, 0, 0);
+      g.uniform4f(P.u_c, paper[0], paper[1], paper[2], veil);
+      g.uniform4f(P.u_c2, ink[0], ink[1], ink[2], U.line_alpha);
+      g.uniform4f(P.u_g, pin[0], pin[1], pin[2], U.pop_alpha);
+    };
+    map.add({ z: 14, name: "history",
+      update(now) {   // play: even speed along the slider (t), play_s from start to today; or a glide to a key moment
+        if (st.glide) {
+          const gd = st.glide, f = Math.min(1, (now - gd.t0) / gd.ms), e = f < .5 ? 2 * f * f : 1 - (-2 * f + 2) ** 2 / 2;
+          setT(gd.a + (gd.b - gd.a) * e, true, gd.ev);
+          if (f >= 1) { st.glide = null; return false; }
+          return true;
+        }
+        if (!st.play) return false;
+        const t = Math.min(1, st.playFrom + (now - st.play) / (U.play_s * 1000));
+        setT(t, true);
+        if (t >= 1) { stop(); return false; }
+        return true;
+      },
+      draw(R) {
+        if (!on || !lo || st.t >= 1) return;
+        const box = [0, 0, CW * K, CH * K];
+        if (R.view.sDev * K < U.hi_from_px) { R.image({ w: lo.w, h: lo.h, pieces: lo.pieces }, box, { mode: 4, fade: true, uni }); return; }
+        // zoomed in: full-res for visible blocks that are in, lo for the rest (each block drawn once: no double alpha)
+        const v = R.view, bm = B * K, x0 = v.mx0, y0 = v.my0, x1 = x0 + map.vw / map.s, y1 = y0 + map.vh / map.s, now = performance.now();
+        const his = [], los = [];
+        for (const [bx, by] of data.blocks) {
+          if ((bx + 1) * bm < x0 || (by + 1) * bm < y0 || bx * bm > x1 || by * bm > y1) continue;
+          const key = `${bx}_${by}`, e = hi.get(key);
+          if (e && e.piece) { e.used = now; his.push(e.piece); continue; }
+          if (!e && fetching < 2) fetchHi(key);
+          const q = lo.byKey.get(key); if (q) los.push(q);
+        }
+        if (los.length) R.image({ w: lo.w, h: lo.h, pieces: los }, box, { mode: 4, fade: true, uni });
+        if (his.length) R.image({ w: CW, h: CH, pieces: his }, box, { mode: 4, fade: true, uni });
+        // keep at most hi_max_blocks on the GPU: drop the least recently drawn
+        if (hi.size > U.hi_max_blocks) {
+          const old = [...hi.entries()].filter(([, e]) => e.piece && e.used < now).sort((a, b) => a[1].used - b[1].used);
+          for (const [k, e] of old.slice(0, hi.size - U.hi_max_blocks)) { gl.deleteTexture(e.piece.t); hi.delete(k); }
+        }
+      } });
+
+    // ---- slider panel -----------------------------------------------------------------------------------------------
+    const panel = el("div"); panel.id = "hslider";
+    const top = el("div", "top"), playBtn = el("button"), yr = el("span", "yr"), ev = el("span", "ev");
+    playBtn.title = "play the years"; playBtn.setAttribute("aria-label", "play the years");
+    const inp = el("input"); Object.assign(inp, { type: "range", min: 0, max: 1000, step: 1 });
+    inp.setAttribute("aria-label", "year");
+    const ticks = el("div", "ticks");
+    const cov = data.coverage, estd = Math.round(100 * cov.estimated_in_view / Math.max(1, cov.osm_buildings_in_view));
+    const nav = el("span", "nav"), prevBtn = el("button"), nextBtn = el("button");
+    prevBtn.title = "previous key moment"; nextBtn.title = "next key moment";
+    icon(prevBtn, "prev"); icon(nextBtn, "next"); icon(playBtn, "play");
+    prevBtn.setAttribute("aria-label", "previous key moment"); nextBtn.setAttribute("aria-label", "next key moment");
+    nav.append(prevBtn, playBtn, nextBtn);
+    top.append(nav, yr, ev);
+    panel.append(top, inp, ticks, el("small", null, `Outline = not built yet · pale = an earlier house stood here (until 1944) · `
+      + `${estd} % of years estimated from the district's building era (slow fade)`));
+    document.body.append(panel);
+    const events = U.events || [];
+    function setT(t, fromPlay, pin) {
+      st.t = Math.min(1, Math.max(0, t));
+      if (!fromPlay || document.activeElement !== inp) inp.value = Math.round(st.t * 1000);
+      const y = S.yearAt(st.t);
+      yr.textContent = st.t >= 1 ? "today" : String(y);
+      const e = pin || [...events].reverse().find(x => x[0] <= y);
+      // key-moment buttons: off at the ends
+      prevBtn.disabled = !events.some(x => S.T(x[0] + 0.5) < st.t - 1e-4);
+      nextBtn.disabled = !events.some(x => S.T(x[0] + 0.5) > st.t + 1e-4);
+
+      ev.textContent = e && st.t < 1 ? (e[0] === y ? e[1] : `${e[0]}: ${e[1]}`) : st.t >= 1 ? "Drag back in time, or press play." : "";
+      map.redraw();
+    }
+    const stop = () => { st.play = 0; st.glide = null; icon(playBtn, "play"); };
+    inp.addEventListener("input", () => { stop(); setT(+inp.value / 1000); });
+    playBtn.onclick = () => {
+      if (st.play) { stop(); return; }
+      st.glide = null; st.playFrom = st.t >= 1 ? 0 : st.t; st.play = performance.now(); icon(playBtn, "pause"); map.request();
+    };
+    // key moments (config ui.events: [year, text, landmark QID?]): glide the year there, show its line; a landmark event
+    // also flies the camera to the landmark and lights up its label (index.html tinyGoTo, the dice's flight)
+    function step(dir) {
+      const cur = st.t;
+      const list = dir > 0 ? events.filter(x => S.T(x[0] + 0.5) > cur + 1e-4) : events.filter(x => S.T(x[0] + 0.5) < cur - 1e-4).reverse();
+      const e = list[0]; if (!e) return;
+      st.play = 0; icon(playBtn, "play");
+      const b = S.T(e[0] + 0.5);
+      st.glide = { a: cur, b, t0: performance.now(), ms: matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : U.step_ms, ev: e };
+      map.request();
+      TF.track("history_step", { year: e[0] });
+      if (e[2] && L && window.tinyGoTo) { const i = L.lms.findIndex(x => x.l.q === e[2]); if (i >= 0) window.tinyGoTo(i, false); }
+    }
+    prevBtn.onclick = () => step(-1); nextBtn.onclick = () => step(1);
+    inp.addEventListener("keydown", ev2 => {   // ←/→ on the focused slider = key moments (shift: fine steps)
+      if (ev2.shiftKey || (ev2.key !== "ArrowLeft" && ev2.key !== "ArrowRight")) return;
+      ev2.preventDefault(); ev2.stopPropagation(); step(ev2.key === "ArrowRight" ? 1 : -1);
+    });
+    function drawTicks() {
+      ticks.textContent = "";
+      const w = inp.clientWidth, thumb = 8, min = U.tick_min_px;
+      const pos = t => thumb + t * (w - 2 * thumb);
+      const marks = [[U.slider[0], 0], ...U.ticks.filter(y => y > U.slider[0] && y < U.slider[1]).map(y => [y, S.T(y)]), ["today", 1]];
+      let last = -1e9;
+      const kept = [];
+      for (const [lab, t] of marks) {
+        const x = pos(t);
+        if (x - last < min && lab !== "today") continue;
+        if (lab === "today" && kept.length && x - last < min) kept.pop();
+        kept.push([lab, x]); last = x;
+      }
+      kept.forEach(([lab, x], i) => { const s = el("span", null, String(lab)); s.style.left = x + "px";
+        if (i === 0) s.style.transform = "translateX(-8px)"; else if (i === kept.length - 1) s.style.transform = "translateX(calc(-100% + 8px))";
+        ticks.append(s); });
+    }
+
+    // ---- placement: a free spot along the bottom (never over the about box, controls, credits, cards) ---------------
+    const OBST = ["title", "ctrl", "credits", "prog", "linecard", "lstack"];
+    function place() {
+      const ph = TF.isPhone(), edge = ph ? 8 : 10, gap = 8, maxW = 560, minW = ph ? 220 : 300;
+      const rects = OBST.map(i => document.getElementById(i)).filter(e => e && !e.hidden && getComputedStyle(e).display !== "none")
+        .map(e => e.getBoundingClientRect()).filter(r => r.width && r.height);
+      const tryAt = (bottom, h) => {   // widest free x interval in the band [innerHeight - bottom - h, innerHeight - bottom]
+        const y1 = innerHeight - bottom, y0 = y1 - h;
+        const blk = rects.filter(r => r.bottom > y0 - gap && r.top < y1 + gap).map(r => [r.left - gap, r.right + gap]).sort((a, b) => a[0] - b[0]);
+        let best = null, x = edge;
+        for (const [a, b] of [...blk, [innerWidth - edge, innerWidth]]) {
+          if (a - x > (best ? best[1] - best[0] : 0)) best = [x, a];
+          x = Math.max(x, b);
+        }
+        return best && best[1] - best[0] >= minW ? best : null;
+      };
+      const h0 = panel.offsetHeight || 80;
+      const bottoms = [edge, ...rects.map(r => innerHeight - r.top + gap)].filter(b => b < innerHeight * 0.6).sort((a, b) => a - b);
+      for (const b of bottoms) {
+        let iv = tryAt(b, h0);
+        if (!iv) continue;
+        const w = Math.min(maxW, iv[1] - iv[0]);
+        panel.style.width = w + "px";
+        const h = panel.offsetHeight;
+        if (h > h0 && !(iv = tryAt(b, h))) continue;
+        panel.style.left = Math.round(iv[0] + (iv[1] - iv[0] - w) / 2) + "px";
+        panel.style.bottom = Math.round(b) + "px";
+        panel.classList.add("on");
+        drawTicks();
+        if (L) L.uiChanged();
+        return;
+      }
+      panel.classList.remove("on");   // no room (tiny landscape screen): hidden, map stays as today
+    }
+    let pq = 0;
+    const req = () => { if (!pq) pq = requestAnimationFrame(() => { pq = 0; place(); }); };
+    addEventListener("resize", req);
+    if (window.ResizeObserver) { const ro = new ResizeObserver(req); for (const i of OBST) { const e = document.getElementById(i); if (e) ro.observe(e); } }
+    new MutationObserver(req).observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
+    for (const i of ["linecard", "card"]) { const e = document.getElementById(i); if (e) new MutationObserver(req).observe(e, { attributes: true, attributeFilter: ["hidden"] }); }
+    if (document.fonts) document.fonts.ready.then(req);
+    setT(st.t);
+    place();
+    function set(v) {
+      on = v;
+      panel.hidden = !v;
+      if (v) { load(); setT(st.t); place(); }
+      else { stop(); free(); map.redraw(); if (L) L.uiChanged(); }
+    }
+    return { set, st, setT, S, place, get pic() { return lo; }, get hiCount() { return [...hi.values()].filter(e => e.piece).length; } };
+    }
+  }
+  return { init };
+})();
