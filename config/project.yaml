@@ -468,6 +468,7 @@ viewer:
     retry_ms: 1500               # ... after this
     max_texture_px: 4096         # big pictures (background, overlays) are cut into pieces of at most this
     life_mask_mb: 24             # GPU memory for street-life occlusion + bridge-deck mask chunks (1 byte per px since #27 / T38; was 48 at 4 bytes)
+    context_reload_s: 4          # #phone-first: WebGL context lost (iOS low memory / background) and not given back this long while visible -> reload the page once
     gpu:                         # #27 per-view GPU memory (DECISIONS T38): byte budget per layer (MB). Memory depends on the view, never on the city size
       total_mb: {dpr1: 220, dpr2: 300}   # all WebGL textures together; qa_perf fails a case above the budget of its DPR (>= 2 -> dpr2)
       tiles_mb: {dpr1: 192, dpr2: 120}   # map tiles: the cache budget above (tile_cache_mb / _hidpi 80) + the tiles on screen, which are never evicted (2560 x 1400 at DPR 2 needs ~110)
@@ -2856,12 +2857,16 @@ qa_perf:
   warm_s: 8                     # after the loader: intro glide, life + background picture in
   phase_s: 4
   long_ms: 50                   # a frame longer than this = a visible hitch
-  cases:                        # w, h, dpr, cpu = CPU throttle (4 = mid-range phone), q = URL query
+  cases:                        # w, h, dpr, cpu = CPU throttle (4 = mid-range phone), touch = phone page, q = URL query
     desk:        {w: 1600, h: 900, dpr: 1, cpu: 1, q: ""}
     desk_hidpi:  {w: 2560, h: 1400, dpr: 2, cpu: 1, q: ""}
     desk_nolife: {w: 2560, h: 1400, dpr: 2, cpu: 1, q: "?life=0"}
     desk_all:    {w: 2560, h: 1400, dpr: 2, cpu: 1, q: "?life=1&history=1"}   # #27 GPU budget: every layer on (history slider open)
     phone_cpu4:  {w: 412, h: 915, dpr: 2.625, cpu: 4, q: ""}
+    # #phone-first: real phone pages (touch = mobile emulation + coarse pointer, so TF.phone is on), LinkedIn / X visitors.
+    # JS budget a bit wider: CPU 4-6x on a shared dev PC swings 2-4 ms per frame between runs of the same code
+    iphone_cpu4:  {w: 390, h: 844, dpr: 3, cpu: 4, touch: true, q: "", budget: {js_ms_per_frame: 5, job_max_ms: 40}}
+    android_cpu6: {w: 360, h: 800, dpr: 2.6, cpu: 6, touch: true, q: "", budget: {js_ms_per_frame: 5, job_max_ms: 40}}
   engines:                      # T28 round 3 (owner on Firefox + Safari, Mac Retina): Playwright browsers (python -m playwright install firefox webkit)
     # headed = real GPU (a window opens briefly). Old OSD viewer 2026-11-12: pinch p50 62 ms, 52-75 long frames. #27 one-canvas
     # viewer: ~17 ms (60 Hz). Budget = 2 frames at 60 Hz: headed Firefox on the dev PC is noisy (runs swing 17 <-> 31 ms).

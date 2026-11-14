@@ -159,6 +159,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
                     preserveDrawingBuffer: false, powerPreference: "high-performance" };
     let gl = cv.getContext("webgl2", attrs);
     if (!gl) { cv.remove(); return null; }
+    let gen = 0;   // GL context generation (+1 per restore): buffers / VAOs made for an older one are made again
     const ev = {};   // tiny emitter
     const on = (n, f) => { (ev[n] = ev[n] || []).push(f); };
     const off = (n, f) => { ev[n] = (ev[n] || []).filter(g => g !== f); };
@@ -204,7 +205,9 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND);
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     }
-    setup();
+    // #phone-first: a driver that cannot build the shaders (old / blocklisted mobile GPU) = no map, the page shows its
+    // no-WebGL2 note instead of a loader that never ends
+    try { setup(); } catch (e) { console.error("map: WebGL2 setup failed", e); cv.remove(); return null; }
 
     // ---- view ----------------------------------------------------------------------------------------------------
     let vw = 1, vh = 1, dpr = 1, full = 1, bs = 1, cw = 1, ch = 1, qScale = 1;
@@ -321,7 +324,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     }
 
     // ---- tiles ---------------------------------------------------------------------------------------------------
-    const cache = new Map(), loading = new Set(), failed = new Map(), decoded = [];
+    const cache = new Map(), loading = new Set(), failed = new Map(), decoded = [], queued = new Set();   // queued: decoded, not yet a texture
     let bytes = 0, pin = null, pinBase = null, blendMs = 0, holes = false, complete = false, lastLevel = -1;
     const isPhone = !!o.phone;
     const hidpi = (window.devicePixelRatio || 1) >= (RC.tile_cache_hidpi_dpr || 2);   // GPU headroom: overlays are bigger there too
@@ -350,7 +353,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     };
     async function load(key, l, x, y) {
       loading.add(key);
-      try { decoded.push({ key, l, x, y, bm: await decode(await blobOf(url(l, x, y))) }); failed.delete(key); }
+      try { const bm = await decode(await blobOf(url(l, x, y))); queued.add(key); decoded.push({ key, l, x, y, bm }); failed.delete(key); }
       catch (e) {
         const n = (failed.get(key) || { n: 0 }).n + 1;
         failed.set(key, { n, at: performance.now() + (RC.retry_ms || 1500) });
@@ -364,6 +367,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       const made = [];
       while (decoded.length && n-- > 0 && (n === (RC.uploads_per_frame || 4) - 1 || performance.now() - t0 < ms)) {
         const d = decoded.shift();
+        queued.delete(d.key);
         if (lost) { if (d.bm.close) d.bm.close(); continue; }
         const t = texture(d.bm, gl.NEAREST);
         const e = { t, w: d.bm.width, h: d.bm.height, l: d.l, x: d.x, y: d.y, born: blendMs ? 0 : -1, used: drawNo };
@@ -398,7 +402,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       const add = (r, first) => {
         const list = [];
         for (let y = r.c; y <= r.d; y++) for (let x = r.a; x <= r.b; x++) {
-          const k = `${r.l}/${x}_${y}`; if (cache.has(k) || loading.has(k)) continue;
+          const k = `${r.l}/${x}_${y}`; if (cache.has(k) || loading.has(k) || queued.has(k)) continue;
           const fl = failed.get(k); if (fl && (fl.n > (RC.retry_max ?? 4) || fl.at > performance.now())) continue;
           const mx = ((x + 0.5) * TS) * r.f - cx, my = ((y + 0.5) * TS) * r.f - cy;
           list.push([mx * mx + my * my, k, r.l, x, y]);
@@ -410,7 +414,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       add(range(Math.max(pinBase ?? 0, l - 2)), false);
       add(range(l), false);
       const par = RC.parallel_loads || 6;
-      for (const w of want) { if (loading.size >= par) break; load(w[1], w[2], w[3], w[4]); }
+      for (const w of want) { if (loading.size >= par) break; if (!loading.has(w[1])) load(w[1], w[2], w[3], w[4]); }   // a key can be in two lists (base level = l - 2)
     }
     // tile quads (map px) -> one buffer per frame, one draw per texture
     let qf = new Float32Array(24 * 512), qn = 0;
@@ -587,7 +591,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       sprites(b, atlas, g, opt = {}) {
         if (!b.n) return;
         gl.useProgram(P.s.p); gl.bindVertexArray(P.s.vao);
-        if (!b.gb || b.ctx !== gl) { b.gb = gl.createBuffer(); b.ctx = gl; b.up = -1; }
+        if (!b.gb || b.ctx !== gen) { b.gb = gl.createBuffer(); b.ctx = gen; b.up = -1; }
         gl.bindBuffer(gl.ARRAY_BUFFER, b.gb);
         if (b.up !== b.ver) { gl.bufferData(gl.ARRAY_BUFFER, b.buf.subarray(0, b.n * 44), gl.DYNAMIC_DRAW); b.up = b.ver; }
         for (const [a, n, off_] of [["a_m", 2, 0], ["a_r", 4, 8], ["a_t", 4, 24]]) gl.vertexAttribPointer(P.s[a], n, gl.FLOAT, false, 44, off_);
@@ -660,7 +664,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       // width in CSS px, dash = [on, off] CSS px (or null), colour [r, g, b, a] 0..1
       drawDashes(D, width, dash, colour) {
         if (!D.n) return;
-        if (!D.vao || D.ctx !== gl) { D.make(); D.ctx = gl; }
+        if (!D.vao || D.ctx !== gen) { D.make(); D.ctx = gen; }
         gl.useProgram(P.d.p); gl.bindVertexArray(D.vao);
         gl.uniform4f(P.d.u_v, R.view.mx0 * 1, R.view.my0 * 1, s, bs);
         gl.uniform2f(P.d.u_cv, cw, ch); gl.uniform1f(P.d.u_w, width * bs); gl.uniform4fv(P.d.u_c, colour);
@@ -834,9 +838,21 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
 
     // ---- context loss -----------------------------------------------------------------------------------------------
     const restores = [];
-    cv.addEventListener("webglcontextlost", e => { e.preventDefault(); lost = true; });
+    // #phone-first: iOS / Android may drop the context (low memory, app in background) and sometimes never give it back:
+    // still lost after render.context_reload_s while the page is visible -> reload once (sessionStorage guard: no loop)
+    let lostT = 0;
+    const giveUp = () => {
+      if (!lost || document.hidden) return;
+      try { const k = "tf_ctx_reload", t = +sessionStorage.getItem(k) || 0; if (Date.now() - t < 60000) return; sessionStorage.setItem(k, Date.now()); } catch (e) { return; }
+      location.reload();
+    };
+    const armGiveUp = () => { clearTimeout(lostT); if (lost && RC.context_reload_s) lostT = setTimeout(giveUp, RC.context_reload_s * 1000); };
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) armGiveUp(); });
+    cv.addEventListener("webglcontextlost", e => { e.preventDefault(); lost = true; armGiveUp(); });
     cv.addEventListener("webglcontextrestored", () => {
-      lost = false; P = {}; cache.clear(); bytes = 0; decoded.length = 0; setup();
+      clearTimeout(lostT); gen++;
+      for (const d of decoded) if (d.bm.close) d.bm.close();
+      lost = false; P = {}; cache.clear(); bytes = 0; decoded.length = 0; queued.clear(); setup();
       for (const f of restores) { try { f(); } catch (e) { console.error(e); } }
       mark();
     });

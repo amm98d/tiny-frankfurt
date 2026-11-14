@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <!--tf:head--><title>tiny frankfurt</title><!--/tf-->
 <style>
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #ece6d4; font-family: system-ui, sans-serif; }
+  html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: #ece6d4; font-family: system-ui, sans-serif; }
   /* #2: self-hosted pixel fonts (OFL, web/vendor/fonts) */
   @font-face { font-family: "Pixelify Sans"; src: url(vendor/fonts/pixelify-sans.woff2) format("woff2"); font-weight: 400 700; font-display: swap; }
   @font-face { font-family: "Silkscreen"; src: url(vendor/fonts/silkscreen-400.woff2) format("woff2"); font-weight: 400; font-display: swap; }
@@ -220,8 +220,10 @@ window.TF = (() => {
     if (!D) return cfg;
     const base = url.replace(/\.dzi$/, "_files/");
     T.source = { base, fmt: D.fmt, overlap: D.overlap, tile: D.tile, w: D.w, h: D.h };
-    const get = u => {   // tile download (Blob), taken over by the viewer
-      if (!T.pre.has(u)) { const p = fetch(u, { priority: "high", ...(cfg.cross_origin ? { mode: "cors", credentials: "omit" } : {}) })
+    // tile download (Blob), taken over by the viewer. after = a promise the download waits for (#phone-first: the first
+    // view's tiles are in TF.pre from the start, so the viewer waits for them instead of fetching them a second time)
+    const get = (u, after) => {
+      if (!T.pre.has(u)) { const p = (after || Promise.resolve()).then(() => fetch(u, { priority: "high", ...(cfg.cross_origin ? { mode: "cors", credentials: "omit" } : {}) }))
         .then(r => r.ok ? r.blob() : Promise.reject(r.status)); p.catch(() => 0); T.pre.set(u, p); }
       return T.pre.get(u);
     };
@@ -263,10 +265,11 @@ window.TF = (() => {
     // so on slow links the small first-frame files come first.
     const g = grid(lv);
     T.tiles = g.cols * g.rows;
-    let started = false;
-    T.startTiles = () => { if (started) return; started = true;
-      for (let y = 0; y < g.rows; y++) for (let x = 0; x < g.cols; x++)
-        get(tile(lv, x, y)).catch(() => {}).finally(() => { if (++T.got === T.tiles) T.mark("tiles"); }); };   // failed: the map fetches it again
+    let started = false, go = null;
+    const gate = new Promise(r => { go = r; });
+    for (let y = 0; y < g.rows; y++) for (let x = 0; x < g.cols; x++)
+      get(tile(lv, x, y), gate).catch(() => {}).finally(() => { if (++T.got === T.tiles) T.mark("tiles"); });   // failed: the map fetches it again
+    T.startTiles = () => { if (started) return; started = true; go(); };
     if (shown) T.startTiles(); else setTimeout(T.startTiles, LD.bg_lo_wait_ms ?? 1500);
     return cfg;
   });
@@ -550,14 +553,14 @@ addEventListener("DOMContentLoaded", async () => {
   // it is on. Script + data load after the sharp view (never compete with map tiles).
   const historyB = layerBtn("historyBtn", "history", "tf_history", (params.get("history") ?? localStorage.getItem("tf_history") ?? "0") === "1");
   const hb = `tiles/${cfg.district}_history`;
-  if (cfg.v && cfg.v[hb]) {
+  if (cfg.v && cfg.v[hb]) TF.ready.then(() => {   // #phone-first: even the script waits for the handoff (first view first)
     const hq = ver(hb), sc = document.createElement("script");
     sc.src = "history.js" + hq;
     sc.onload = () => Promise.all([TF.sharp.then(() => getJSON(`${hb}/history.json${hq}`)), labelsP])
       .then(([d, labels]) => { const h = window.tinyHistory = TinyHistory.init(d, map, { base: hb, q: hq, labels }); historyB.ready(v => h.set(v)); })
       .catch(e => { console.warn("no history:", e); historyB.fail(); });
     document.head.append(sc);
-  } else historyB.fail();
+  }); else historyB.fail();
   // #14 transit lines (web/lines.js, data from pipeline/14_lines.py): OFF by default (lines.ui.default_on); ?lines=1|0;
   // the choice is remembered. Data (~45 KB) loads after the sharp view (TF.sharp), never competes with map tiles.
   const linesB = layerBtn("linesBtn", "lines", "tf_lines", (params.get("lines") ?? localStorage.getItem("tf_lines") ?? (cfg.lines_default_on ? "1" : "0")) !== "0");
@@ -735,10 +738,14 @@ addEventListener("DOMContentLoaded", async () => {
   }
   // #26 towers / golden light (web/light.js, data from pipeline/15_light.py) and landmark tower sprites (web/towers.js,
   // pipeline/16_towers.py): ?towers=a|b|c|sprite|mix|mix2|mix3 (default mix3), ?golden=gentle|strong|sun|sun2.
-  if (tv || golden) {
+  // #phone-first: scripts + data load after the handoff (on Slow 4G they took ~150 KB from the first view's tiles) and
+  // light.json is fetched once for both
+  let lightJ = null;
+  const lightJSON = () => lightJ || (lightJ = getJSON(`tiles/${cfg.district}_light/light.json${ver(`tiles/${cfg.district}_light`)}`));
+  if (tv || golden) TF.ready.then(() => {
     const base = `tiles/${cfg.district}_light`, q = ver(base);
     const sc = document.createElement("script"); sc.src = "light.js" + q;
-    sc.onload = () => getJSON(`${base}/light.json${q}`).then(d => d.style === ovStyle ? TinyLight.init(d, map, { base, q, towers: tv, golden, gpu: (cfg.render || {}).gpu })
+    sc.onload = () => lightJSON().then(d => d.style === ovStyle ? TinyLight.init(d, map, { base, q, towers: tv, golden, gpu: (cfg.render || {}).gpu })
       .then(L => {
         window.tinyLight = L;
         if (!sunsetOn || !d.sunset) return;
@@ -747,17 +754,17 @@ addEventListener("DOMContentLoaded", async () => {
         document.head.append(s2);
       }) : null).catch(e => console.warn("no light:", e));
     document.head.append(sc);
-  }
+  });
   const mixV = tv === "mix" || tv === "mix2" || tv === "mix3";
-  if (tv === "sprite" || mixV) {
-    const base = `tiles/${cfg.district}_towers`, q = ver(base), lb = `tiles/${cfg.district}_light`;
-    const only = mixV ? getJSON(`${lb}/light.json${ver(lb)}`).then(d => (d.towers_cfg[tv] || {}).sprites || []) : Promise.resolve(null);
+  if (tv === "sprite" || mixV) TF.ready.then(() => {
+    const base = `tiles/${cfg.district}_towers`, q = ver(base);
+    const only = mixV ? lightJSON().then(d => (d.towers_cfg[tv] || {}).sprites || []) : Promise.resolve(null);
     const sc = document.createElement("script"); sc.src = "towers.js" + q;
     sc.onload = () => Promise.all([getJSON(`${base}/towers.json${q}`), only])
       .then(([d, o]) => d.style === ovStyle ? TinyTowers.init(d, map, { base, q, only: o }) : null)
       .then(T => { window.tinyTowers = T; }).catch(e => console.warn("no towers:", e));
     document.head.append(sc);
-  }
+  });
   // #13 minimap (PARKED, owner liked b best): mock only with ?minimap=b|c (web/minimap_mock.js; nothing loads without it)
   if (/^[bc]$/.test(params.get("minimap") || "")) {
     const sc = document.createElement("script"); sc.src = "minimap_mock.js?t=" + Date.now(); document.head.append(sc);
