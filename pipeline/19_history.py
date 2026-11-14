@@ -566,6 +566,10 @@ def key_moments(hc: dict[str, Any], rows: list[dict[str, Any]], labels: list[dic
         near = [x for x in rows if any(abs(x["x"] - qx) < 120 and -60 < x["yy"] - qy < 1600 for qx, qy in qp)]   # label sits on the roof
         chg = [x for x in foc + near if ch(x)]
         pts = np.array([(x["x"], x["yy"]) for x in (chg or foc)] + list(qp), float).reshape(-1, 2)
+        if not len(pts):   # #24: a moment whose places are not in this district (batches): left out
+            print(f"   {b}: not in this district  {m['text'][:60]}")
+            prev = b
+            continue
         if len(pts) > 20:
             lo_, hi_ = np.percentile(pts, 5, axis=0), np.percentile(pts, 95, axis=0)
         else:

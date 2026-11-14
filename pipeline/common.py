@@ -94,6 +94,23 @@ def resolve_squares(cfg: dict[str, Any], args: argparse.Namespace) -> list[str]:
     return [t.strip() for t in args.tiles.split(",") if t.strip()]
 
 
+def planned_crop(cfg: dict[str, Any], squares: list[str]) -> tuple[list[int], list[int]] | None:
+    """#24 batch prep: the crop 05_stitch will give these squares (largest rectangle inside their px_windows), from the
+    render JSONs (out/render/<id>.json) alone, so per-district data (09/10/14/19) can be made before the drawn mosaic
+    exists. None if a render JSON is missing. Same rule as 05_stitch (its covered_rect)."""
+    import importlib
+
+    wins = []
+    for s in squares:
+        f = path(cfg, "render") / f"{s}.json"
+        if not f.exists():
+            return None
+        x0, y0, w, h = json.loads(f.read_text("utf-8"))["frame"]["px_window"]
+        wins.append((x0, y0, x0 + w, y0 + h))
+    cx0, cy0, cx1, cy1 = importlib.import_module("05_stitch").covered_rect(wins)
+    return [cx0, cy0], [cx1 - cx0, cy1 - cy0]
+
+
 def union_bbox(boxes: list[Bbox], margin: float = 0.0) -> Bbox:
     return (
         min(b[0] for b in boxes) - margin,

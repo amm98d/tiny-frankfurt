@@ -90,8 +90,75 @@ window.TinyBackground = (() => {
       return { pic, box: boxOf({ width: w, height: h }, m.origin, m.scale), mode: 5,
         uni: (g, P) => { g.activeTexture(g.TEXTURE1); g.bindTexture(g.TEXTURE_2D, pal); g.uniform1i(P.u_pal, 1); g.activeTexture(g.TEXTURE0); } };
     }
+    // #24 city-wide picture (12_sketch --city, bg.json blocks): the same index format in block_px blocks per level
+    // (bg_<style>_b<f>/<bx>_<by>.bin: level f = 1/f of the picture), loaded by view: the finest level whose blocks in view
+    // fit X.max (the GPU budget; the coarsest level holds the whole city), least recently drawn blocks go first. The
+    // whole-city low-res picture stays under them. One-colour blocks have no file: a 1 x 1 texture per palette index.
+    function blocked(m) {
+      const gl = map.gl, X = m.blocks[S.image], b = X.b, g0 = gen;
+      const pd = new Uint8Array(256 * 4); X.pal.forEach((c, i) => pd.set(c, i * 4));
+      const pal = R.texture(null, gl.NEAREST, 256, 1, pd, gl.RGBA);
+      if (!lo) R.load(`${base}/bg_${S.image}_lo.webp${q}`).then(img => upload(img, gl.LINEAR, m.origin, m.lo_scale))
+        .then(p => { if (g0 === gen) { lo = p; map.redraw(); } }).catch(e => console.warn("no low-res background:", e));
+      const live = new Map(), one = new Map(), busy = new Set();
+      let tick = 0;
+      const pics = X.levels.map(L => ({ w: L.w, h: L.h, pieces: [] }));
+      const res = { pic: pics[0], box: boxOf({ width: X.w, height: X.h }, m.origin, m.scale), mode: 5, keepLo: true, want,
+        uni: (g, P) => { g.activeTexture(g.TEXTURE1); g.bindTexture(g.TEXTURE_2D, pal); g.uniform1i(P.u_pal, 1); g.activeTexture(g.TEXTURE0); } };
+      pics.forEach(p => { p.free = () => {
+        for (const e of live.values()) gl.deleteTexture(e.t);
+        for (const t of one.values()) gl.deleteTexture(t);
+        gl.deleteTexture(pal); live.clear(); one.clear(); pics.forEach(q => { q.pieces = []; });
+      }; });
+      const flat = v => { let t = one.get(v); if (!t) one.set(v, t = R.texture(null, gl.NEAREST, 1, 1, new Uint8Array([v]), gl.R8)); return t; };
+      async function get(L, key, x, y, w, h) {
+        busy.add(key);
+        try {
+          const r = await fetch(`${base}/${L.dir}/${key.split(":")[1]}.bin${q}`); if (!r.ok) throw new Error(r.status);
+          const d = new Uint8Array(await new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
+          if (g0 !== gen) return;
+          if (d.length !== w * h) throw new Error("bad block");
+          live.set(key, { t: R.texture(null, gl.NEAREST, w, h, d, gl.R8), x, y, w, h, used: tick });
+          map.redraw();
+        } catch (e) { console.warn("background block", key, e); } finally { busy.delete(key); }
+      }
+      function want() {   // res.pic = the finest level that fits, its pieces = the blocks in view (a few dozen keys at most)
+        const s = map.s, [ox, oy] = map.toScreen(0, 0), k = m.scale;
+        const px0 = (-ox / s - m.origin[0]) * k, py0 = (-oy / s - m.origin[1]) * k;
+        const px1 = px0 + map.vw / s * k, py1 = py0 + map.vh / s * k;
+        tick++;
+        let li = -1, r = null;
+        for (let i = 0; i < X.levels.length && li < 0; i++) {
+          const L = X.levels[i], f = L.f;
+          const c = [Math.max(0, Math.floor(px0 / f / b)), Math.max(0, Math.floor(py0 / f / b)),
+                     Math.min(L.nx - 1, Math.floor(px1 / f / b)), Math.min(L.ny - 1, Math.floor(py1 / f / b))];
+          if ((c[2] - c[0] + 1) * (c[3] - c[1] + 1) <= X.max) { li = i; r = c; }
+        }
+        const pieces = [];
+        if (li >= 0) {
+          const L = X.levels[li];
+          for (let by = r[1]; by <= r[3]; by++) for (let bx = r[0]; bx <= r[2]; bx++) {
+            const k2 = bx + "_" + by, key = li + ":" + k2, x = bx * b, y = by * b, w = Math.min(b, L.w - x), h = Math.min(b, L.h - y), u = L.u[k2];
+            if (u !== undefined) { pieces.push({ t: flat(u), x, y, w, h }); continue; }
+            const e = live.get(key);
+            if (e) { e.used = tick; pieces.push(e); }
+            else if (!busy.has(key) && busy.size < 4) get(L, key, x, y, w, h);
+          }
+        }
+        if (live.size > X.max) {   // evict the least recently drawn blocks not in view
+          const old = [...live].filter(([, e]) => e.used !== tick).sort((a, c) => a[1].used - c[1].used);
+          for (const [key, e] of old.slice(0, live.size - X.max)) { gl.deleteTexture(e.t); live.delete(key); }
+        }
+        res.pic = li >= 0 ? pics[li] : pics[0];
+        res.pic.pieces = pieces;
+      }
+      return res;
+    }
     const loadBig = () => fetch(`${base}/bg.json${q}`).then(r => r.ok ? r.json() : Promise.reject(r.status))
       .then(m => { meta = m;
+        if (m.blocks && m.blocks[S.image] && window.DecompressionStream) return blocked(m);
+        if (m.blocks) return R.load(`${base}/bg_${S.image}_lo.webp${q}`)   // city picture without DecompressionStream: low-res only
+          .then(img => upload(img, map.gl.LINEAR, m.origin, m.lo_scale)).then(p => { if (!lo) { lo = p; map.redraw(); } return null; });
         if (m.idx && m.idx[S.image] && window.DecompressionStream) return indexed(m);
         return R.load(`${base}/bg_${S.image}.${m.ext || "png"}${q}`)
           .then(img => upload(img, map.gl.NEAREST, meta.origin, meta.scale).then(p => { if (img.close) img.close(); return p; })); })
@@ -99,6 +166,7 @@ window.TinyBackground = (() => {
     if (S.image) (o.after || Promise.resolve()).then(loadBig).catch(e => console.warn("no background picture:", e));
     map.onRestore(() => {   // lost GL context: pictures again
       gen++;
+      if (big && big.keepLo && !o.lo) lo = null;   // #24 block mode loads its own low-res picture again
       if (lo && o.lo) upload(o.lo.img, map.gl.LINEAR, o.lo.origin, o.lo.scale).then(p => { lo = p; map.mark(); });
       if (big) { big = null; loadBig().catch(() => 0); }
       dash = null;
@@ -197,12 +265,13 @@ window.TinyBackground = (() => {
 
     // GL layers: pictures (z 1), lines (z 2) under the map; clouds (z 30) over its edge
     map.add({ z: 1, name: "bg-picture",
-      update(now) { if (big && big.t0 === 0) big.t0 = now; const f = !!(big && ((fadeMs && now - big.t0 < fadeMs) || lo)); if (f) map.redraw(); return f; },
+      update(now) { if (big && big.t0 === 0) big.t0 = now; const f = !!(big && ((fadeMs && now - big.t0 < fadeMs) || (lo && !big.keepLo))); if (f) map.redraw(); return f; },
       draw(R, now) {
-        const a = big ? (fadeMs ? Math.min(1, (now - (big.t0 || now)) / fadeMs) : 1) : 0;
-        if (lo && a < 1) R.image(lo.pic, lo.box, {});
+        const a = big ? (fadeMs ? Math.min(1, (now - (big.t0 || now)) / fadeMs) : 1) : 0, keep = !!(big && big.keepLo);
+        if (big && big.want) big.want();   // #24 city picture: blocks in view
+        if (lo && (a < 1 || keep)) R.image(lo.pic, lo.box, {});
         if (big) R.image(big.pic, big.box, { alpha: a, mode: big.mode, uni: big.uni });
-        if (lo && a >= 1) { lo.pic.free(); lo = null; }   // crossfade done: the low-res picture goes
+        if (lo && a >= 1 && !keep) { lo.pic.free(); lo = null; }   // crossfade done: the low-res picture goes
       } });
     map.add({ z: 2, name: "bg-lines", draw(R) {
       if (!prog || map.s < U.soon_min_scale) return;

@@ -25,7 +25,7 @@ from PIL import Image, ImageDraw
 from shapely.geometry import LineString, MultiPolygon, Point, Polygon, box
 from shapely.ops import linemerge, unary_union
 
-from common import ROOT, base_args, load_config, m_per_px, path, render_frame, resolve_squares, union_bbox, square_bbox, view_axes
+from common import ROOT, base_args, load_config, m_per_px, path, render_frame, resolve_squares, union_bbox, square_bbox, view_axes, planned_crop
 from google_tiles import read_channel
 from osm_ground import Osm, find_osm, load_osm, parse_m
 
@@ -609,6 +609,9 @@ def main() -> int:
     metas = sorted(path(cfg, "mosaic").glob(f"{args.district}_*.json"))
     js = (json.loads(p.read_text("utf-8")) for p in metas)   # skip non-mosaic JSONs (e.g. 17_roads bike masks: lists)
     origins = {(tuple(j["origin_px"]), tuple(j["size_px"])) for j in js if isinstance(j, dict) and "origin_px" in j}
+    if not origins and (pc := planned_crop(cfg, squares)):   # #24: no mosaic yet -> the crop 05_stitch will use
+        print(f"{args.district}: no mosaic yet, crop from the render windows {pc}")
+        origins = {(tuple(pc[0]), tuple(pc[1]))}
     if len(origins) != 1:
         print(f"need {args.district} mosaics with one common crop (05_stitch.py), found {origins or 'none'}")
         return 1
