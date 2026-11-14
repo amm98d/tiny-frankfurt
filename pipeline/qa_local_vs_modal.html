@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Local GPU vs Modal</title>
+<style>
+:root{--bg:#16181c;--fg:#e8e8e8;--mut:#9aa0a6;--card:#22252b;--acc:#ffcc66;--line:#ff40ff}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,sans-serif}
+main{max-width:1200px;margin:auto;padding:12px 16px 60px}
+h1{font-size:20px;margin:6px 0}h2{font-size:16px;margin:26px 0 6px}
+.card{background:var(--card);border-radius:8px;padding:10px 12px;margin:10px 0}
+.mut{color:var(--mut)}.ctl{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+button{background:#333843;color:var(--fg);border:1px solid #444b57;border-radius:6px;padding:5px 10px;font:inherit;cursor:pointer}
+button.on{background:var(--acc);color:#111;border-color:var(--acc)}
+.view{position:relative;overflow:auto;max-height:80vh;border:1px solid #333;background:#000;touch-action:pan-x pan-y}
+.sw{position:relative;display:inline-block;line-height:0}
+.sw img{display:block;image-rendering:pixelated;image-rendering:crisp-edges}
+.sw .top{position:absolute;left:0;top:0}
+.sw .bar{position:absolute;top:0;bottom:0;width:2px;background:#fff;box-shadow:0 0 3px #000;pointer-events:none}
+.sw .lab{position:absolute;top:4px;font:12px system-ui;background:#000a;color:#fff;padding:1px 5px;line-height:1.4;pointer-events:none}
+.sw .box{position:absolute;border:2px dashed var(--line);pointer-events:none}
+input[type=range]{width:100%}
+table{border-collapse:collapse;font-size:12px;width:100%}td,th{padding:3px 6px;border-bottom:1px solid #333;text-align:right}
+td:first-child,th:first-child{text-align:left}.tw{overflow-x:auto}
+</style></head><body><main>
+<h1>Local GPU vs Modal — can the PC draw parts of the rest of Frankfurt?</h1>
+<div class="card" id="verdict"><!--VERDICT--></div>
+<div class="ctl" id="quants"></div>
+<div class="card mut">Swipe: <b>left = Modal (live)</b>, <b>right = local PC</b>. Drag the slider or tap the image. Pink dashed box = the window the PC redrew (outside it is Modal in both). Zoom 1× / 2× = real pixels.</div>
+<h2>1. Default zoom — whole centre as the viewer opens it</h2>
+<div id="home"></div>
+<h2>2. Batch border — PC area inside Modal area</h2>
+<div id="strips"></div>
+<h2>3. Each window (final look, after colour + roads)</h2>
+<div id="wins"></div>
+<h2>4. Numbers</h2>
+<div class="card tw" id="nums"></div>
+</main>
+<script>
+const Q=new URLSearchParams(location.search).get('q')||'Q3';
+const el=(t,a={},...c)=>{const e=document.createElement(t);Object.assign(e,a);c.forEach(x=>e.append(x));return e};
+function swipe(left,right,box,opt={}){
+  const wrap=el('div'),view=el('div',{className:'view'}),sw=el('div',{className:'sw'});
+  const a=el('img',{src:right}),b=el('img',{src:left,className:'top'});
+  const bar=el('div',{className:'bar'}),l1=el('div',{className:'lab',textContent:opt.l||'Modal'}),l2=el('div',{className:'lab',textContent:opt.r||'local'});
+  l1.style.left='4px';l2.style.right='4px';
+  sw.append(a,b,bar,l1,l2);let bx=null;
+  if(box){bx=el('div',{className:'box'});sw.append(bx)}
+  view.append(sw);
+  const r=el('input',{type:'range',min:0,max:100,value:50});
+  let z=opt.z||'fit';
+  function lay(){const nw=a.naturalWidth||1,nh=a.naturalHeight;let w;
+    if(z==='fit')w=Math.min(view.clientWidth||900,nw*(opt.maxUp||3));else w=nw*z;
+    const k=w/nw;[a,b].forEach(i=>{i.style.width=w+'px';i.style.height=nh*k+'px'});
+    if(bx){bx.style.left=box[0]*k+'px';bx.style.top=box[1]*k+'px';bx.style.width=box[2]*k+'px';bx.style.height=(box[3]||box[2])*k+'px'}
+    pos()}
+  function pos(){const p=r.value;b.style.clipPath=`inset(0 ${100-p}% 0 0)`;bar.style.left=`calc(${p}% - 1px)`}
+  r.oninput=pos;a.onload=lay;addEventListener('resize',lay);
+  sw.addEventListener('click',e=>{const R=sw.getBoundingClientRect();r.value=(e.clientX-R.left)/R.width*100;pos()});
+  const ctl=el('div',{className:'ctl'});
+  for(const zz of (opt.zooms||['fit',1,2])){const bt=el('button',{textContent:zz==='fit'?'fit':zz+'×'});if(zz===z)bt.className='on';
+    bt.onclick=()=>{z=zz;ctl.querySelectorAll('button.z').forEach(x=>x.classList.remove('on'));bt.classList.add('on');lay()};bt.classList.add('z');ctl.append(bt)}
+  if(bx){const t=el('button',{textContent:'box on/off',className:'on'});t.onclick=()=>{bx.hidden=!bx.hidden;t.classList.toggle('on')};ctl.append(t)}
+  wrap.append(ctl,view,r);wrap.set=(L,R2,o={})=>{b.src=L;a.src=R2;l1.textContent=o.l||'Modal';l2.textContent=o.r||'local'};return wrap}
+fetch(`data_${Q}.json`,{cache:'no-store'}).then(r=>r.json()).then(D=>{
+  for(const q of ['Q3','Q4']){const b=el('button',{textContent:q+(q===D.quant?' ('+D.file+')':'')});if(q===Q)b.className='on';b.onclick=()=>location.search='?q='+q;quants.append(b)}
+  const hb=Object.values(D.home_boxes);
+  const h=swipe(`${Q}/home_modal.png`,`${Q}/home_local.png`,null,{z:'fit',maxUp:1,zooms:['fit',1]});
+  const hs=h.querySelector('.sw');
+  const boxes=hb.map(b=>{const d=el('div',{className:'box'});hs.append(d);return d});
+  const img=h.querySelector('img');const lay2=()=>{const k=img.clientWidth/img.naturalWidth;hb.forEach((b,i)=>Object.assign(boxes[i].style,{left:b[0]*k+'px',top:b[1]*k+'px',width:b[2]*k+'px',height:b[2]*k+'px'}))};
+  img.addEventListener('load',()=>setTimeout(lay2,50));addEventListener('resize',()=>setTimeout(lay2,50));
+  const tb=el('button',{textContent:'boxes on/off',className:'on'});tb.onclick=()=>{boxes.forEach(b=>b.hidden=!b.hidden);tb.classList.toggle('on')};h.firstChild.append(tb);
+  home.append(el('div',{className:'card'},el('div',{className:'mut',textContent:'Whole centre at the default zoom (1440 px wide). The 7 boxes are where the PC drew. Can you see any of them without the boxes?'}),h));
+  for(const st of (D.strips||[])){
+    const s=swipe(`${Q}/${st.name}_strip_modal.png`,`${Q}/${st.name}_strip_local.png`,st.box,{z:'fit',l:'all Modal',r:'PC window inside'});
+    strips.append(el('div',{className:'card'},el('div',{className:'mut',textContent:`${st.name} (${st.id}): left = the map as it is (all Modal), right = same strip with the pink box drawn by the PC, Modal all around it. Look for a visible edge at the box border (turn the box off).`}),s))}
+  for(const w of D.windows){
+    const border=D.border.includes(w.name);
+    const note=border?'Drawn by the PC with Modal neighbours as fixed context = what a batch edge looks like.':
+      (w.round===0?'Round 1 window: in the real run its neighbours were drawn around Modal\'s version, so the box edge here is a worst case (no shared context).':'Drawn with Modal neighbours as context.');
+    const s=swipe(`${Q}/${w.name}_modal.png`,`${Q}/${w.name}_local.png`,w.box,{z:'fit'});
+    const mode=el('div',{className:'ctl'});
+    for(const [k,lab] of [['final','final look'],['raw','raw AI (before colour)'],['noise','PC seed A vs PC seed B (normal randomness)'],['z4b','Z4b input vs PC']]){
+      const b=el('button',{textContent:lab});if(k==='final')b.className='on';
+      b.onclick=()=>{mode.querySelectorAll('button').forEach(x=>x.classList.remove('on'));b.classList.add('on');
+        const p=`${Q}/${w.name}_`;
+        if(k==='final')s.set(p+'modal.png',p+'local.png');
+        if(k==='raw')s.set(p+'raw_modal.png',p+'raw_local.png');
+        if(k==='noise')s.set(p+'raw_local.png',p+'raw_noise.png',{l:'PC seed A',r:'PC seed B'});
+        if(k==='z4b')s.set(p+'z4b.png',p+'local.png',{l:'Z4b input',r:'local'});
+        s.querySelector('.box').hidden=k!=='final'&&k!=='z4b'};mode.append(b)}
+    wins.append(el('div',{className:'card'},el('b',{textContent:`${w.name} — ${w.id}`}),el('span',{className:'mut',textContent:`  ${note} PC time ${w.local_s} s, ${w.tries} try.`}),mode,s))}
+  const f=(x)=>x.toFixed?x.toFixed(3):x;
+  let t='<table><tr><th>window</th><th>colour hist dist<br>Modal↔PC (final)</th><th>same, PC seed↔seed</th><th>mean lightness shift</th><th>edge px Modal / PC</th><th>edge match<br>Modal↔PC (raw)</th><th>same, seed↔seed</th><th>palette ΔE</th><th>seed↔seed</th></tr>';
+  for(const w of D.windows)t+=`<tr><td>${w.name}</td><td>${f(w.final.hist_bhatt)}</td><td>${f(w.noise.hist_bhatt)}</td><td>${f(w.final.dL)}</td><td>${f(w.final.edge_a)} / ${f(w.final.edge_b)}</td><td>${f(w.raw.edge_match)}</td><td>${f(w.noise.edge_match)}</td><td>${f(w.final.palette_dE)}</td><td>${f(w.noise.palette_dE)}</td></tr>`;
+  const T=D.timing,M=T.mem||{};
+  t+=`</table><p class="mut">Smaller hist distance / palette ΔE = closer colours; edge match = share of one image's strongest lines that the other also has (1 = same). "seed↔seed" = two PC draws of the same window with different seeds = normal randomness, the yardstick.<br>PC: ComfyUI start ${T.comfy_start_s} s, encode ${T.encode_median_s} s/window, one draw ${T.sample_job_median_s} s (median), whole run ${T.total_s} s, crashes ${T.crashes}. Peak VRAM ${M.vram_peak_gb} GB (before ${M.vram_before_gb}), peak RAM ${M.ram_peak_gb} GB of 16 (before ${M.ram_before_gb}), ComfyUI peak working set ${M.comfy_peak_working_set_gb} GB / commit ${M.comfy_peak_commit_gb} GB.</p>`;
+  nums.innerHTML=t});
+</script></body></html>

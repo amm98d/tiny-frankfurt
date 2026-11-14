@@ -3083,3 +3083,26 @@ history:
     Q456994: {b: 1991, note: "Hans Hollein's 'slice of cake' museum building, opened 1991."}
     Q1151086: {b: 1219, note: "Begun in 1219 as a Romanesque church, later made Gothic. It came through the war almost unharmed."}
     Q1205629: {b: 1984, building: false, note: "Film museum opened in 1984 in a converted old villa; remodelled 2009-2011."}
+# #24 test: can the local GPU (RTX 5060 8 GB) draw batches that match Modal? pipeline/qa_local_vs_modal.py redraws
+# centre windows Modal already drew (same ref/canvas/mask/seed/prompt, GGUF instead of fp8), replays them into a
+# hybrid centre mosaic, runs 05c + 17_roads on it (style names below, via the --lora rename hook) and compares.
+local_test:
+  district: centre
+  windows: {towers: c4_r4, park: c12_r2, river: c12_r4, residential: c8_r6, rail: c2_r6, border: c11_r1}
+  border: [border]              # (oldtown c8_r3 dropped: mask 0 %, the old town comes from ai_base test) windows drawn with Modal neighbours as fixed context (= a batch edge)
+  quants: {Q3: "Qwen-Image-Edit-2509-Q3_K_M.gguf", Q4: "Qwen-Image-Edit-2509-Q4_K_M.gguf"}
+  comfy_args: ["--disable-pinned-memory", "--disable-dynamic-vram", "--reserve-vram", "2.5"]   # 1.0 crashed on GGUF partial unload (VAE); first try (ai_map's
+                                # args only) crashed every 1-2 jobs: CUDA OOM (other apps hold ~2 GB VRAM) + access violation
+  noise_seed_offset: 7          # extra local draw per window with another seed = "seed noise" baseline for the metrics
+  workdir: "E:/tiny-frankfurt-work/ai/centre_localtest"
+  styles: {AI: "AIL{q}", AIC3: "AIL{q}C3", AIC3roads2: "AIL{q}roads2", AIC3roads5: "AIL{q}roads5"}   # out/mosaic, temp
+  final: AIC3roads5             # compared chain step (live style)
+  home_px: 1440                 # default zoom = whole centre mosaic fitted to this width (qa.district_sheet.screen)
+  pad_px: 256                   # context around a window in the compare crops
+  hist_bins: 16                 # per RGB channel
+  palette_k: 8
+  edge_top_frac: 0.12
+  out: "out/qa/local_vs_modal"
+  port: 8141
+  strip_side_px: 768            # batch border strip: Modal context left/right of the PC window
+  strip_h_px: 512
