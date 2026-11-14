@@ -315,9 +315,70 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       if (window.createImageBitmap) return createImageBitmap(blob);
       const i = new Image(); i.src = URL.createObjectURL(blob); await i.decode(); return i;
     };
+    // #24 (DECISIONS T34): tiles are decoded (+ cut into sp px parts) in a worker, never on the main thread
+    const DW = RC.decode_worker && window.Worker && window.createImageBitmap ? (() => {
+      try {
+        const src = `onmessage = async e => { const { id, blob, sp } = e.data; try {
+          const bm = await createImageBitmap(blob), parts = [];
+          if (sp && (bm.width > sp || bm.height > sp)) {
+            for (let oy = 0; oy < bm.height; oy += sp) for (let ox = 0; ox < bm.width; ox += sp) {
+              const w = Math.min(sp, bm.width - ox), h = Math.min(sp, bm.height - oy);
+              let pb;
+              if (self.OffscreenCanvas) { const c = new OffscreenCanvas(w, h), g = c.getContext("2d"); g.drawImage(bm, ox, oy, w, h, 0, 0, w, h); pb = c.transferToImageBitmap(); }
+              else pb = await createImageBitmap(bm, ox, oy, w, h);
+              parts.push({ bm: pb, ox, oy, w, h }); }
+            bm.close();
+          } else parts.push({ bm, ox: 0, oy: 0, w: bm.width, h: bm.height });
+          postMessage({ id, parts }, parts.map(q => q.bm));
+        } catch (err) { postMessage({ id, err: String(err) }); } };`;
+        const w = new Worker(URL.createObjectURL(new Blob([src], { type: "text/javascript" })));
+        const pend = new Map(); let n = 0;
+        w.onmessage = e => { const p = pend.get(e.data.id); pend.delete(e.data.id); if (e.data.err) p[1](new Error(e.data.err)); else p[0](e.data.parts); };
+        return (blob, sp) => new Promise((res, rej) => { const id = ++n; pend.set(id, [res, rej]); w.postMessage({ id, blob, sp }); });
+      } catch (e) { return null; }
+    })() : null;
+    async function partsOf(blob, sp) {
+      if (DW) return DW(blob, sp);
+      const bm = await decode(blob);
+      if (!sp || !bm.close || (bm.width <= sp && bm.height <= sp)) return [{ bm, ox: 0, oy: 0, w: bm.width, h: bm.height }];
+      const parts = [];
+      for (let oy = 0; oy < bm.height; oy += sp) for (let ox = 0; ox < bm.width; ox += sp) {
+        const w = Math.min(sp, bm.width - ox), h = Math.min(sp, bm.height - oy);
+        parts.push({ bm: await createImageBitmap(bm, ox, oy, w, h), ox, oy, w, h });
+      }
+      bm.close();
+      return parts;
+    }
+    // #24 (DECISIONS T34): city files are FSPLIT x FSPLIT grid tiles (512 px files, 256 px viewer grid: Firefox drew 30 fps with a
+    // 512 px grid - twice the frames with holes, so coarser fallback layers under most frames). One fetch + decode per
+    // file, shared by its grid tiles (kept file_keep_ms for the ones not asked for yet).
+    const FSPLIT = o.fileSplit || 1, files = new Map();
+    async function bitmapOf(l, x, y, again) {
+      const u = url(l, x, y);
+      if (FSPLIT === 1) return (await partsOf(await blobOf(u), 0))[0];
+      let f = files.get(u);
+      const fresh = !f;
+      if (!f) {
+        f = { p: blobOf(u).then(b => partsOf(b, TS)), left: FSPLIT * FSPLIT };
+        files.set(u, f);
+        f.timer = setTimeout(() => { if (files.get(u) === f) files.delete(u); f.p.then(ps => ps.forEach(q => q && q.bm.close && q.bm.close()), () => 0); }, RC.file_keep_ms || 10000);
+      }
+      const drop = () => { clearTimeout(f.timer); if (files.get(u) === f) files.delete(u); };
+      let ps;
+      try { ps = await f.p; } catch (e) { drop(); throw e; }
+      const i = ps.findIndex(q => q && q.ox === (x % FSPLIT) * TS && q.oy === (y % FSPLIT) * TS);
+      if (i < 0) { drop(); if (!fresh && !again) return bitmapOf(l, x, y, true); throw new Error("no part"); }   // taken before: fetch again
+      const q = ps[i]; ps[i] = null;
+      if (--f.left <= 0) { drop(); ps.forEach(v => v && v.bm.close && v.bm.close()); }
+      return q;
+    }
     async function load(key, l, x, y) {
       loading.add(key);
-      try { decoded.push({ key, l, x, y, bm: await decode(await blobOf(url(l, x, y))) }); waiting.add(key); failed.delete(key); }
+      try {
+        const q = await bitmapOf(l, x, y);
+        decoded.push({ key, l, x, y, w: q.w, h: q.h, parts: [{ bm: q.bm, ox: 0, oy: 0, w: q.w, h: q.h }], ps: [] });
+        waiting.add(key); failed.delete(key);
+      }
       catch (e) {
         const n = (failed.get(key) || { n: 0 }).n + 1;
         failed.set(key, { n, at: performance.now() + (RC.retry_ms || 1500) });
@@ -325,18 +386,21 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       }
       loading.delete(key); request();
     }
+    const freeTile = e => { for (const p of e.ps) gl.deleteTexture(p.t); };
     function upload(now) {   // a few decoded tiles per frame -> textures
       let n = RC.uploads_per_frame || 4;
       const t0 = performance.now(), ms = RC.upload_ms || 2;   // and at most upload_ms (slow phones), but >= 1 per frame
       const made = [];
       while (decoded.length && n-- > 0 && (n === (RC.uploads_per_frame || 4) - 1 || performance.now() - t0 < ms)) {
-        const d = decoded.shift();
-        waiting.delete(d.key);
-        if (lost) { if (d.bm.close) d.bm.close(); continue; }
-        const t = texture(d.bm, gl.NEAREST);
-        const e = { t, w: d.bm.width, h: d.bm.height, l: d.l, x: d.x, y: d.y, born: blendMs ? 0 : -1, used: drawNo };
-        if (d.bm.close) d.bm.close();
-        const old = cache.get(d.key); if (old) { gl.deleteTexture(old.t); bytes -= old.w * old.h * 4; }
+        const d = decoded[0];
+        if (lost) { decoded.shift(); waiting.delete(d.key); for (const q of d.parts) if (q.bm.close) q.bm.close(); continue; }
+        const q = d.parts[d.ps.length];   // one texture per upload slot
+        d.ps.push({ t: texture(q.bm, gl.NEAREST), ox: q.ox, oy: q.oy, w: q.w, h: q.h });
+        if (q.bm.close) q.bm.close();
+        if (d.ps.length < d.parts.length) continue;
+        decoded.shift(); waiting.delete(d.key);
+        const e = { ps: d.ps, w: d.w, h: d.h, l: d.l, x: d.x, y: d.y, born: blendMs ? 0 : -1, used: drawNo };
+        const old = cache.get(d.key); if (old) { freeTile(old); bytes -= old.w * old.h * 4; }
         cache.set(d.key, e); bytes += e.w * e.h * 4; dirty = true; made.push(d.key);
         emit("tile", d.l);
       }
@@ -347,7 +411,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       const rest = !anim && now - lastMove > 500, check = unchecked.length && rest && now - oomAt > 2000 && ooms < 3;   // every 2 s, 3 times max (never a drop loop)
       if (check) oomAt = now;
       if (check && gl.getError() === gl.OUT_OF_MEMORY) {
-        for (const k of unchecked) { const e = cache.get(k); if (e) { gl.deleteTexture(e.t); bytes -= e.w * e.h * 4; cache.delete(k); } }
+        for (const k of unchecked) { const e = cache.get(k); if (e) { freeTile(e); bytes -= e.w * e.h * 4; cache.delete(k); } }
         budget = Math.max(16 * 1048576, Math.min(budget, bytes) * 0.75); ooms++;
         console.warn("map: GPU out of memory, tile cache now", Math.round(budget / 1048576), "MB");
         schedule();
@@ -358,7 +422,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       if (bytes > budget) for (const [k, e] of cache) {
         if (bytes <= budget) break;
         if (e.used >= drawNo - 1 || e.l === pinBase) continue;
-        gl.deleteTexture(e.t); bytes -= e.w * e.h * 4; cache.delete(k);
+        freeTile(e); bytes -= e.w * e.h * 4; cache.delete(k);
       }
     }
     function schedule() {   // centre first; one coarse level first so a fast move never shows paper
@@ -416,14 +480,15 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       const all = under.concat(draws);
       for (const [e] of all) {
         const f = 2 ** (MAXL - e.l), px = (e.x * TS - (e.x ? OV : 0)) * f, py = (e.y * TS - (e.y ? OV : 0)) * f;
-        e.q = qPush(px + POX, py + POY, Math.min(PW, px + e.w * f) + POX, Math.min(PH, py + e.h * f) + POY);
+        e.q = e.ps.map(p => qPush(px + p.ox * f + POX, py + p.oy * f + POY, Math.min(PW, px + (p.ox + p.w) * f) + POX, Math.min(PH, py + (p.oy + p.h) * f) + POY));
         e.used = drawNo; cache.delete(`${e.l}/${e.x}_${e.y}`); cache.set(`${e.l}/${e.x}_${e.y}`, e);   // LRU order
       }
       if (!qn) return;
       qUpload();
       R.quadState(R.xf, { fade: true });
       let la = -1;
-      for (const [e, a] of all) { if (a !== la) { gl.uniform1f(P.q.u_a, a); la = a; } gl.bindTexture(gl.TEXTURE_2D, e.t); gl.drawArrays(gl.TRIANGLES, e.q * 6, 6); }
+      for (const [e, a] of all) { if (a !== la) { gl.uniform1f(P.q.u_a, a); la = a; }
+        for (let i = 0; i < e.ps.length; i++) { gl.bindTexture(gl.TEXTURE_2D, e.ps[i].t); gl.drawArrays(gl.TRIANGLES, e.q[i] * 6, 6); } }
     }
 
     // ---- textures + drawing kit for layers -------------------------------------------------------------------------

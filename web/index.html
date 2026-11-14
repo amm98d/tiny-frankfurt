@@ -198,13 +198,14 @@ window.TF = (() => {
     // meets it; its URL carries ?v=<newest gen of those districts> (unchanged tiles keep their URL, cached forever).
     const CY = T.city = cfg.city && style === cfg.city.style ? cfg.city : null;
     if (CY) {
-      const P = CY.pyr, B = CY.box, info = new Map(), maxL = CY.levels - 1;
-      D = { w: B[2] - B[0], h: B[3] - B[1], tile: CY.tile, overlap: 0, fmt: CY.fmt, maxL, box: B };
-      T.tileGen = (l, x, y) => {   // 0 = no tile
-        const k = l + "/" + x + "_" + y; let g = info.get(k);
+      // viewer grid G px (city.view.grid_px, 256) over FILE px files (city.tile, 512): FS x FS grid tiles per file (T34)
+      const P = CY.pyr, B = CY.box, info = new Map(), maxL = CY.levels - 1, FILE = CY.tile, G = (CY.view || {}).grid_px || FILE, FS = T.fileSplit = Math.max(1, FILE / G);
+      D = { w: B[2] - B[0], h: B[3] - B[1], tile: G, overlap: 0, fmt: CY.fmt, maxL, box: B };
+      const gen = (l, x, y, sz) => {   // newest gen of the districts whose cover meets that sz px box of level l (0 = none)
+        const k = sz + ":" + l + "/" + x + "_" + y; let g = info.get(k);
         if (g == null) {
-          const f = 2 ** (maxL - l), x0 = P.ox + x * CY.tile * f, y0 = P.oy + y * CY.tile * f;
-          const x1 = Math.min(x0 + CY.tile * f, P.ox + P.w), y1 = Math.min(y0 + CY.tile * f, P.oy + P.h);
+          const f = 2 ** (maxL - l), x0 = P.ox + x * sz * f, y0 = P.oy + y * sz * f;
+          const x1 = Math.min(x0 + sz * f, P.ox + P.w), y1 = Math.min(y0 + sz * f, P.oy + P.h);
           g = 0;
           for (const d of CY.districts) if (d.gen > g && d.box[0] < x1 && x0 < d.box[2] && d.box[1] < y1 && y0 < d.box[3]
               && d.cover.some(c => c[0] < x1 && x0 < c[2] && c[1] < y1 && y0 < c[3])) g = d.gen;
@@ -212,7 +213,8 @@ window.TF = (() => {
         }
         return g;
       };
-      T.tileUrl = (l, x, y) => `${CY.base}${l}/${x}_${y}.${CY.fmt}?v=${T.tileGen(l, x, y)}`;
+      T.tileGen = (l, x, y) => gen(l, x, y, G);   // grid tile exists = > 0
+      T.tileUrl = (l, x, y) => { const fx = Math.floor(x / FS), fy = Math.floor(y / FS); return `${CY.base}${l}/${fx}_${fy}.${CY.fmt}?v=${gen(l, fx, fy, FILE)}`; };
     }
     T.mark("config");
     // #18 layout (config ui.layout): phone or desktop sizes as CSS vars + html.ph; again on every resize / rotate
@@ -374,7 +376,7 @@ addEventListener("DOMContentLoaded", async () => {
   const map = window.tinyMap = TinyMap.create(document.getElementById("map"), {
     cfg: { gestures: G, render: cfg.render || {}, min_pixel_ratio: cfg.min_pixel_ratio },
     w: SRC.w, h: SRC.h, tile: SRC.tile, overlap: SRC.overlap, fmt: SRC.fmt, base: SRC.base, crossOrigin: !!cfg.cross_origin,
-    ...(TF.city ? { box: TF.city.box, pyr: TF.city.pyr, has: (l, x, y) => TF.tileGen(l, x, y) > 0, url: TF.tileUrl } : {}),
+    ...(TF.city ? { box: TF.city.box, pyr: TF.city.pyr, has: (l, x, y) => TF.tileGen(l, x, y) > 0, url: TF.tileUrl, fileSplit: TF.fileSplit } : {}),
     maxS: cfg.max_zoom_pixel_ratio, halo: cfg.halo_px || 0, clear, phone: TF.phone });
   if (!map) {   // no WebGL2 (old viewer removed 2026-11-14, DECISIONS T29): a static note, about box + credits stay
     document.getElementById("loader").remove(); document.getElementById("ctrl").style.display = "none";

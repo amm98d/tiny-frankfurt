@@ -78,12 +78,18 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 class SiteHandler(SimpleHTTPRequestHandler):
-    """A built site (out/site) as Pages would serve it: files only, ?v= URLs cached, the rest no-cache."""
+    """A built site (out/site) as Pages serves it: files only, Cache-Control from its _headers file (exact paths and
+    /prefix/* rules, like Pages), else ?v= URLs cached and the rest no-cache. #24: same caching as live, so local speed
+    tests compare like with like (no-cache tiles are revalidated on every load)."""
     extensions_map = Handler.extensions_map
+    rules: list[tuple[str, str]] = []
 
     def end_headers(self) -> None:
-        q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
-        self.send_header("Cache-Control", "public, max-age=31536000, immutable" if "v" in q else "no-cache")
+        u = urllib.parse.urlsplit(self.path)
+        cc = next((v for k, v in self.rules if (u.path.startswith(k[:-1]) if k.endswith("*") else u.path == k)), None)
+        if cc is None:
+            cc = "public, max-age=31536000, immutable" if "v" in urllib.parse.parse_qs(u.query) else "no-cache"
+        self.send_header("Cache-Control", cc)
         super().end_headers()
 
     def log_message(self, fmt: str, *a: Any) -> None:
@@ -95,6 +101,14 @@ def serve_site(site: Path, port: int, cfg: dict[str, Any]) -> int:
     if not (site / "index.html").exists():
         print(f"no site in {site}: run 08_deploy.py --dry-run first")
         return 1
+    rules, key = [], None
+    hf = site / "_headers"
+    for line in (hf.read_text("utf-8").splitlines() if hf.exists() else []):
+        if line and not line[0].isspace():
+            key = line.strip()
+        elif key and line.strip().lower().startswith("cache-control:"):
+            rules.append((key, line.split(":", 1)[1].strip()))
+    SiteHandler.rules = rules
     ThreadingHTTPServer.request_queue_size = cfg["viewer"].get("listen_backlog", 128)
     srv = ThreadingHTTPServer((cfg["viewer"]["host"], port), partial(SiteHandler, directory=str(site.resolve())))
     print(f"site {site}: http://{cfg['viewer']['host']}:{port}/", flush=True)

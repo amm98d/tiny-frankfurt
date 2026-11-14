@@ -462,6 +462,8 @@ viewer:
     tile_cache_hidpi_dpr: 2
     parallel_loads: 6            # tile downloads at once (centre first)
     uploads_per_frame: 4         # decoded tiles turned into textures per frame (decode itself is off the main thread) ...
+    decode_worker: true          # #24 (T34): tiles decoded (+ split) in a Web Worker, never on the main thread
+    file_keep_ms: 10000          # #24: a city file's decoded grid tiles nobody asked for yet are kept this long
     upload_ms: 2                 # ... and no more than this many ms of uploads per frame (at least one tile)
     fallback_levels: 4           # coarser levels drawn under missing / fading tiles (no holes)
     retry_max: 4                 # a failed tile is fetched again (network blip) ...
@@ -717,6 +719,8 @@ city:
     load_margin: 0.5            # a district's data loads when its box is within this share of the screen of the view
     unload_after_s: 30          # ... and is freed when it has been out of that range this long (GPU memory)
     max_life: 2                 # street life of at most this many districts at once (nearest the view centre)
+    grid_px: 256                # viewer tile grid: each 512 px file = 2 x 2 grid tiles (one fetch + decode, in a worker). A 512 px
+                                # grid made Firefox draw at 30 fps (twice the frames with holes -> fallback layers under most frames)
 # T1 + docs/DATA_SOURCES.md: Hessen open data download.
 fetch:
   api_url: "https://gds.hessen.de/INTERSHOP/rest/WFS/HLBG-Geodaten-Site/-/downloadcenter"
