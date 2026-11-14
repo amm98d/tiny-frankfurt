@@ -3165,6 +3165,13 @@ time:
     day: [[0, 240, 40], [0.14, 256, 20], [0.22, 265, 8], [0.28, 272, 0], [0.34, 280, -8], [0.62, 70, -8], [0.68, 82, 0],
           [0.74, 95, 8], [0.84, 125, 22], [1, 240, 40]]
     zoom_soft: {from_css_px: 0.35, to_css_px: 1.5, keep: 0.5}   # night darkening x keep when zoomed in to to_css_px (eased from from_css_px)
+    # golden hour (owner 2026-11-14: too faint): strength 0 below el[0] deg, 1 from el[1] to el[2], 0 above el[3]. Colours are
+    # kept at luminance 1 (hue only): grade = whole look (+ overlays), lit = px the low sun reaches, shade = long shadows
+    golden: {el: [-4, 1, 9, 22], grade: "#ffc890", grade_a: 0.55, lit: "#ff9c50", lit_a: 0.5, shade: "#8e8ce0", shade_a: 0.35}
+    # tower overlays (light / tower sprites) at night (owner: flat + dark): tint partly undone (lift) + lit windows found on
+    # the art's own glass px (lum between glass_lum), one per bay x storey cell (m), window = part of the cell (x, y)
+    tower_night: {cell_m: [2.6, 3.3], min_dev_px: 2, lit_share: 0.36, cool_share: 0.15, window: [0.6, 0.5], glass_lum: [0.18, 0.9],
+                  warm: "#ffb040", cool: "#bcd4ff", strength: 0.85, lift: 0.18}
     shadow:
       cell_dev_px: 2.0          # shadow grid: coarser levels (max of 2x2 heights) while one cell is below this many device px
       max_level: 3              # coarsest level = 2^3 cells

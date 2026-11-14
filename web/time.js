@@ -87,7 +87,7 @@ uniform vec3 u_sn; uniform vec3 u_so;
 uniform vec4 u_day; uniform vec4 u_sh; uniform vec3 u_cool; uniform vec3 u_warm; uniform float u_warmA; uniform vec3 u_grade;
 uniform float u_night; uniform vec4 u_n0; uniform vec3 u_mo; uniform vec3 u_nt; uniform vec4 u_win; uniform vec4 u_n1; uniform vec3 u_wc;
 uniform float u_eref;
-uniform float u_dbg; uniform float u_str; uniform float u_nsoft;
+uniform float u_dbg; uniform float u_str; uniform float u_nsoft; uniform vec3 u_gl; uniform vec3 u_gs; uniform vec2 u_ga;
 out vec4 o;
 const vec3 LUM = vec3(0.2126, 0.7152, 0.0722);
 const vec3 WARM = vec3(1.0, 0.812, 0.439);
@@ -123,6 +123,10 @@ void main() {
     col *= clamp((1.0 + u_day.z * dnew) / (1.0 + u_day.z * dold), u_sh.y, u_sh.z);
     col *= pow(u_cool / dot(u_cool, LUM), vec3(clamp(dold - dnew, -1.0, 1.0) * u_sh.w));
     col *= mix(vec3(1.0), u_warm / dot(u_warm, LUM), u_warmA * dnew);
+    // golden hour (u_ga: strength by sun elevation): px the low sun reaches (not in cast shadow, facing it even a little)
+    // go warm, the long shadows go cool - reads at default zoom because low-sun shadows are long
+    float sl = (1.0 - sn) * smoothstep(0.0, 0.1, ln);
+    col *= mix(vec3(1.0), u_gl, u_ga.x * sl) * mix(vec3(1.0), u_gs, u_ga.y * (1.0 - sl));
     col *= u_grade;
     if (u_dbg > 0.5) col = mix(vec3(dot(c.rgb, LUM)), vec3(sn, 0.2, so), 0.6);
   }
@@ -152,7 +156,7 @@ void main() {
   o = vec4(clamp(col, 0.0, 1.0) * c.a, c.a) * a;
 }`;
   const NAMES = ["u_hn", "u_ho", "u_g0", "u_g1", "u_gpx", "u_sn", "u_so", "u_day", "u_sh", "u_cool", "u_warm", "u_warmA", "u_grade",
-    "u_night", "u_n0", "u_mo", "u_nt", "u_win", "u_n1", "u_wc", "u_eref", "u_dbg", "u_str", "u_nsoft"];
+    "u_night", "u_n0", "u_mo", "u_nt", "u_win", "u_n1", "u_wc", "u_eref", "u_dbg", "u_str", "u_nsoft", "u_gl", "u_gs", "u_ga"];
 
   // o: { aux (aux tiles wired into the map), base, q, params, ambient (config time.ambient), reduced, track, introAfter
   // (promise: the opening glide is over), blocked() (true = no idle mode now, e.g. the history slider is open) }
@@ -181,7 +185,8 @@ void main() {
 
     const D = await (await fetch(`${o.base}/aux.json${o.q}`)).json();
     const RT = D.runtime, GR = D.grid, SH = RT.shadow, RS = D.render_sun;
-    const AS = A.shadow || {}, ZS = A.zoom_soft || {}, IN = A.intro || {}, ID = A.idle || {};
+    const AS = A.shadow || {}, ZS = A.zoom_soft || {}, IN = A.intro || {}, ID = A.idle || {}, GO = A.golden || {}, TN = A.tower_night || {};
+    const norm = h => { const c = hex(h), l = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; return c.map(v => v / l); };   // colour, luminance 1
 
     // --- state ------------------------------------------------------------------------------------------------------
     // mode: "night" / "clock" = fixed debug look (?time=); "path" = ambient (sun from the day path at st.p, strength st.k)
@@ -248,7 +253,7 @@ void main() {
     }
     let wantGL = false;
     const on = () => { wantGL = true; map.useLook(true); prepare(); };
-    const off = () => { wantGL = false; map.useLook(false); release(); map.R.tint = [1, 1, 1]; map.redraw(); };
+    const off = () => { wantGL = false; map.useLook(false); release(); map.R.tint = [1, 1, 1]; map.R.towerNight = null; map.redraw(); };
 
     // grid level for the zoom: coarser cells while one cell is smaller than shadow.cell_dev_px device px
     function levelFor(v) {
@@ -297,7 +302,10 @@ void main() {
       const N = RT.looks[look], el = sun.el;
       const low = clamp(1 - el / 30, 0, 1);
       const warm = mix3(hex(SH.warm), hex(SH.warm_low), clamp(1 - el / 15, 0, 1));
-      const grade = day ? mix3([1, 1, 1], [1, 0.86, 0.78], 0.35 * clamp(1 - el / 20, 0, 1) * (el > 0 ? 1 : 0)) : [1, 1, 1];
+      // golden hour strength: 0 below el[0], 1 from el[1] to el[2], 0 above el[3] (config time.ambient.golden)
+      const ge = GO.el || [-4, 2, 10, 24], gold = day && GO.el ? smooth(ge[0], ge[1], el) * (1 - smooth(ge[2], ge[3], el)) : 0;
+      let grade = day ? mix3([1, 1, 1], [1, 0.86, 0.78], 0.35 * clamp(1 - el / 20, 0, 1) * (el > 0 ? 1 : 0)) : [1, 1, 1];
+      if (gold > 0) grade = grade.map((v, i) => v * (1 + (norm(GO.grade)[i] - 1) * gold * GO.grade_a));
       U = {
         u_g0: GR.to_cell[0], u_g1: GR.to_cell[1], u_gpx: [GR.w, GR.h],
         u_sn: dir(sun.az, sun.el), u_so: dir(RS.az, RS.el),
@@ -306,11 +314,27 @@ void main() {
         u_night: night, u_n0: [N.amb, N.moon, N.desat, N.unbake], u_mo: dir(N.moon_az, N.moon_el), u_nt: hex(N.tint),
         u_win: [N.win_share, N.win_cool_share, N.win_glow, N.lamp], u_n1: [N.far_gain, N.street_lift || 0, N.water_sheen || 0, N.water_keep],
         u_wc: N.water, u_eref: D.glow_ref_share, u_dbg: P.get("shadowdebug") === "1" ? 1 : 0, u_str: st.k,
+        u_gl: GO.lit ? norm(GO.lit) : [1, 1, 1], u_gs: GO.shade ? norm(GO.shade) : [1, 1, 1], u_ga: [gold * (GO.lit_a || 0), gold * (GO.shade_a || 0)],
       };
+      // tower overlays (web/light.js, web/towers.js) at night: quad shader mode 5 (lifted tint + lit windows)
+      const tk = night * st.k;
+      map.R.towerNight = tk > 0.01 && TN.cell_m ? towerNight(tk) : null;
       // overlays (life, lines, background, towers) follow: darker + bluer at night, warmer at a low sun; x strength
       let tint = mix3([1, 1, 1], hex(N.ui_tint), night);
       if (day) tint = tint.map((v, i) => v * grade[i]);
       map.R.tint = mix3([1, 1, 1], tint, st.k);
+    }
+    // window cell in map px (bay x storey), doubled while one cell is under min_dev_px device px (zoomed out: no shimmer)
+    function towerNight(tk) {
+      const up = D.screen_up_px_per_m || 2.5, wc = hex(TN.warm), cc = hex(TN.cool);
+      return (gl, Pq) => {
+        const sDev = map.R.view.sDev || 1; let cx = TN.cell_m[0] * up, cy = TN.cell_m[1] * up;
+        while (cy * sDev < (TN.min_dev_px || 2)) { cx *= 2; cy *= 2; }
+        gl.uniform4f(Pq.u_c, wc[0], wc[1], wc[2], TN.strength * tk);
+        gl.uniform4f(Pq.u_c2, cc[0], cc[1], cc[2], TN.lift * tk);
+        gl.uniform4f(Pq.u_g, cx, cy, TN.lit_share, TN.cool_share);
+        gl.uniform4f(Pq.u_hp, TN.window[0], TN.window[1], TN.glass_lum[0], TN.glass_lum[1]);
+      };
     }
     const set = (gl, Up, k, v) => { const l = Up[k]; if (l == null) return;
       if (typeof v === "number") gl.uniform1f(l, v); else if (v.length === 2) gl.uniform2fv(l, v); else if (v.length === 3) gl.uniform3fv(l, v); else gl.uniform4fv(l, v); };

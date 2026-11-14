@@ -45,7 +45,10 @@ window.TinyLight = (() => {
       let m = 0; while (m < L.lv.length - 1 && k * s * 2 ** (m + 1) <= 1.01) m++;
       const im = L.lv[m], f = s * 2 ** m;   // map px per mip px
       const soft = L.blend === "soft-light";
-      R.image(im, [x0, y0, x0 + im.w * f, y0 + im.h * f], { fade: true, alpha: (L.alpha ?? 1) * (soft ? 0.5 : 1), blend: soft ? null : L.blend });
+      // #19 night (web/time.js sets R.towerNight): tower px keep more light + lit windows (quad shader mode 5)
+      const nt = L.tower && R.towerNight;
+      R.image(im, [x0, y0, x0 + im.w * f, y0 + im.h * f], { fade: true, alpha: (L.alpha ?? 1) * (soft ? 0.5 : 1), blend: soft ? null : L.blend,
+        mode: nt ? 5 : 0, uni: nt ? R.towerNight : undefined });
     }
   }
 
@@ -60,7 +63,7 @@ window.TinyLight = (() => {
     names.push(...spr.filter(n => data.layers[n]));
     const loadAll = () => Promise.all(names.map(async n => {
       const L = data.layers[n], im = await load(`${o.base}/${L.file}${o.q}`);
-      return { ...L, lv: await pictures(map, im, L.blocks) };
+      return { ...L, tower: n.startsWith("towers_"), lv: await pictures(map, im, L.blocks) };
     }));
     let layers = await loadAll();
     map.onRestore(() => { layers.forEach(L => { L.lv = null; }); loadAll().then(ls => { layers.splice(0, layers.length, ...ls); map.redraw(); }); });
