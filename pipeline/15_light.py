@@ -49,6 +49,58 @@ def occupied_blocks(f: Path, b: int) -> dict[str, Any]:
     return {"size": b, "on": [[int(x), int(y)] for y, x in zip(*np.nonzero(on))]}
 
 
+def per_view_files(out_dir: Path, L: dict[str, Any], V: dict[str, Any], force: bool = False) -> None:
+    """#27 per-view GPU memory (DECISIONS T38): the viewer never uploads a whole layer. Writes next to <stem>.png:
+    <stem>_b/<bx>_<by>.png = the occupied block_px blocks (full res, fetched only while visible + zoomed in),
+    <stem>_lo.png = the layer at 1 / lo_factor (premultiplied box filter, like the viewer's old smooth mips; drawn
+    zoomed out) and L["view"] = {cell, cells, lo, lo_f, dir}: cells = cell x cell image px squares with visible px (the
+    viewer packs only those into small atlas pages). Idempotent: skips files newer than the layer PNG."""
+    src = out_dir / L["file"]
+    stem, b, c, f = src.stem, L["blocks"]["size"], V["cell_px"], V["lo_factor"]
+    bdir, lo_f = out_dir / f"{stem}_b", out_dir / f"{stem}_lo.png"
+    im = None
+    if force or not lo_f.exists() or lo_f.stat().st_mtime < src.stat().st_mtime or not bdir.exists():
+        im = np.asarray(Image.open(src).convert("RGBA"))
+        h, w = im.shape[:2]
+        bdir.mkdir(exist_ok=True)
+        for old in bdir.glob("*.png"):
+            old.unlink()
+        for bx, by in L["blocks"]["on"]:
+            Image.fromarray(im[by * b:min(h, (by + 1) * b), bx * b:min(w, (bx + 1) * b)], "RGBA").save(bdir / f"{bx}_{by}.png", optimize=True)
+        # premultiplied box mean over f x f (edge cells: the px that exist), back to straight alpha
+        a = im.astype(np.float32)
+        a[..., :3] *= a[..., 3:4] / 255
+        H, W = -(-h // f) * f, -(-w // f) * f
+        pad = np.zeros((H, W, 4), np.float32); pad[:h, :w] = a
+        cnt = np.zeros((H, W), np.float32); cnt[:h, :w] = 1
+        m = pad.reshape(H // f, f, W // f, f, 4).sum(axis=(1, 3)) / np.maximum(1, cnt.reshape(H // f, f, W // f, f).sum(axis=(1, 3)))[..., None]
+        rgb = np.where(m[..., 3:4] > 0, m[..., :3] * 255 / np.maximum(m[..., 3:4], 1e-6), 0)
+        Image.fromarray(np.clip(np.round(np.concatenate([rgb, m[..., 3:4]], -1)), 0, 255).astype(np.uint8), "RGBA").save(lo_f, optimize=True)
+    if im is None and L.get("view", {}).get("cell") == c and "cells" in L["view"]:
+        return
+    if im is None:
+        im = np.asarray(Image.open(src).convert("RGBA"))
+    L["view"] = {"cell": c, "cells": occupied_blocks_a(im[..., 3] > 0, c), "lo": lo_f.name, "lo_f": f, "dir": bdir.name}
+
+
+def occupied_blocks_a(a: np.ndarray, b: int) -> list[list[int]]:
+    h, w = a.shape
+    ny, nx = -(-h // b), -(-w // b)
+    p = np.zeros((ny * b, nx * b), bool)
+    p[:h, :w] = a
+    on = p.reshape(ny, b, nx, b).any(axis=(1, 3))
+    return [[int(x), int(y)] for y, x in zip(*np.nonzero(on))]
+
+
+def view_pass(out_dir: Path, data: dict[str, Any], lc: dict[str, Any], force: bool = False) -> bool:
+    """per_view_files for the layers light.js draws per view (config light.view.layers prefixes). True = light.json changed."""
+    V, before = lc["view"], json.dumps(data["layers"], sort_keys=True)
+    for n, L in data["layers"].items():
+        if L.get("blocks") and any(n.startswith(p) for p in V["layers"]):
+            per_view_files(out_dir, L, V, force)
+    return json.dumps(data["layers"], sort_keys=True) != before
+
+
 def stitch(cfg: dict[str, Any], squares: list[str], origin: list[int], size: list[int], cache: Path) -> dict[str, np.ndarray]:
     """Per mosaic px (wall + roof px only, window centre wins like 09_life.height_map): building index g (-1 none),
     mat, world z (m), sun share s (0 shade .. 1 full sun), normal xyz, facade coordinate u (m along the wall)."""
@@ -709,6 +761,7 @@ def composite(base: np.ndarray, im: np.ndarray, blend: str) -> np.ndarray:
 def main() -> int:
     ap = base_args(__doc__.splitlines()[0])
     ap.add_argument("--qa", action="store_true", help="also write tower crops to out/qa/towers_golden/")
+    ap.add_argument("--view-only", action="store_true", help="#27: only the per-view files of an existing light.json (no render passes)")
     args = ap.parse_args()
     if not args.district:
         print("15_light needs --district")
@@ -725,11 +778,21 @@ def main() -> int:
     key = hashlib.sha1(json.dumps([lc, origin, size, squares, cfg["seed"], cfg["tower_sprites"]["materials"],
                                  cfg["tower_sprites"].get("variants")], sort_keys=True).encode()).hexdigest()[:12]
     out_json = out_dir / "light.json"
+    if args.view_only:
+        data = json.loads(out_json.read_text("utf-8"))
+        if view_pass(out_dir, data, lc, args.force):
+            out_json.write_text(json.dumps(data, separators=(",", ":"), ensure_ascii=False), "utf-8")
+        print(f"{out_json}: per-view files up to date")
+        return 0
     srcs = [Path(__file__), meta_f, life_dir / "life.json", poi_f, tiles / f"{args.district}_towers" / "towers.json",
             *(path(cfg, "render") / f"{s}.exr" for s in squares), *(ROOT / "out" / "google" / f"{s}_depth.exr" for s in squares)]
     newest = max(p.stat().st_mtime for p in srcs if p.exists())
     if (out_json.exists() and not args.force and not args.qa and out_json.stat().st_mtime > newest
             and json.loads(out_json.read_text("utf-8")).get("key") == key):
+        data = json.loads(out_json.read_text("utf-8"))
+        if view_pass(out_dir, data, lc):   # #27: per-view files only (cheap; no render passes)
+            out_json.write_text(json.dumps(data, separators=(",", ":"), ensure_ascii=False), "utf-8")
+            print(f"  {out_json}: per-view files written")
         print(f"skip {out_json} (up to date)")
         return 0
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -843,6 +906,7 @@ def main() -> int:
     data["towers"] = [{k: t[k] for k in ("name", "z", "top")} for t in towers if not t["name"].startswith("part")]
     for L in data["layers"].values():   # hotfix 2026-11-13: GPU memory scales with what is drawn, not with the box
         L["blocks"] = occupied_blocks(out_dir / L["file"], lc["block_px"])
+    view_pass(out_dir, data, lc, force=True)
     out_json.write_text(json.dumps(data, separators=(",", ":"), ensure_ascii=False), "utf-8")
     tot = sum(p.stat().st_size for p in out_dir.iterdir())
     print(f"  wrote {out_dir} ({tot / 1024:.0f} KB), {len(data['lights'])} aviation lights")

@@ -10,6 +10,7 @@ Default host 127.0.0.1 (this PC only). Never touches the firewall.
 from __future__ import annotations
 
 import json
+import os
 import sys
 import threading
 import urllib.parse
@@ -37,8 +38,9 @@ class Handler(SimpleHTTPRequestHandler):
         rel = urllib.parse.unquote(urllib.parse.urlsplit(p).path)
         base = self.tiles if rel.startswith("/tiles/") else self.web
         rel = rel[len("/tiles/"):] if base is self.tiles else rel.lstrip("/")
-        full = (base / rel).resolve()
-        return str(full) if full.is_relative_to(base.resolve()) else str(base / "__denied__")
+        # normpath, not resolve: no ".." escape, but linked folders inside out/tiles (git worktrees) still serve
+        full, root = Path(os.path.normpath(base.absolute() / rel)), Path(os.path.normpath(base.absolute()))
+        return str(full) if full.is_relative_to(root) else str(base / "__denied__")
 
     def list_directory(self, p: str) -> None:  # no directory listings
         self.send_error(404)

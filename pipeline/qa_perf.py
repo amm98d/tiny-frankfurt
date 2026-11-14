@@ -50,14 +50,18 @@ return {canvases:document.querySelectorAll('canvas').length,bad}})()"""
 FRAMES = "window.__f=[];(function l(t){__f.push(t);requestAnimationFrame(l)})(0);"
 # hotfix 2026-11-13 (live tiles went black on a Mac: GPU out of memory): bytes of all WebGL textures the page holds
 # #23: data uploads count their real format (R8 1 byte, RG8 2, else 4 per px); __tex4 = the old count (4 bytes always)
-TEXMEM = """(()=>{const P=WebGL2RenderingContext.prototype,tb=new WeakMap(),t4=new WeakMap();let cur=null;window.__tex=0;window.__tex4=0;
+# #27 GPU budget: __texL = bytes per layer (the outermost web/<layer>.js in the upload's JS stack, before the first async frame:
+# Firefox lists who asked for the frame there; none = map tiles)
+TEXMEM = """(()=>{const P=WebGL2RenderingContext.prototype,tb=new WeakMap(),t4=new WeakMap(),tl=new WeakMap();let cur=null;window.__tex=0;window.__tex4=0;window.__texL={};
+const LAY=/\\/(towers|light|sunset|background|life|history|lines|labels|hud)\\.js/g;
+const who=()=>{const s=(new Error().stack||'').split(/\\n/),i=s.findIndex(l=>l.includes('async')),m=[...(i<0?s:s.slice(0,i)).join('\\n').matchAll(LAY)];return m.length?m[m.length-1][1]:'tiles'};
 const ob=P.bindTexture;P.bindTexture=function(t,x){cur=x;return ob.call(this,t,x)};
-const add=(b,b4=b)=>{__tex+=b;__tex4+=b4;if(cur){tb.set(cur,(tb.get(cur)||0)+b);t4.set(cur,(t4.get(cur)||0)+b4)}};
-const dt=P.deleteTexture;P.deleteTexture=function(t){__tex-=tb.get(t)||0;__tex4-=t4.get(t)||0;tb.delete(t);t4.delete(t);return dt.call(this,t)};
-const bpp=f=>f===0x8229?1:f===0x822B?2:4;
-const t2=P.texImage2D;P.texImage2D=function(...a){if(a[1]===0){if(a.length>=9)add(a[3]*a[4]*bpp(a[2]),a[3]*a[4]*4);else add(a[5].width*a[5].height*4)}return t2.apply(this,a)};
+window.__texLmax={};const add=(b,b4=b)=>{__tex+=b;__tex4+=b4;const l=who();__texL[l]=(__texL[l]||0)+b;__texLmax[l]=Math.max(__texLmax[l]||0,__texL[l]);if(cur){tb.set(cur,(tb.get(cur)||0)+b);t4.set(cur,(t4.get(cur)||0)+b4);tl.set(cur,l)}};
+const dt=P.deleteTexture;P.deleteTexture=function(t){const b=tb.get(t)||0;__tex-=b;__tex4-=t4.get(t)||0;const l=tl.get(t);if(l)__texL[l]-=b;tb.delete(t);t4.delete(t);tl.delete(t);return dt.call(this,t)};
+const bpp=f=>f===0x8229||f===0x1906||f===0x1909?1:f===0x822B?2:4;
+const t2=P.texImage2D;P.texImage2D=function(...a){if(a[1]===0){if(a.length>=9)add(a[3]*a[4]*bpp(a[2]),a[3]*a[4]*4);else add(a[5].width*a[5].height*bpp(a[2]),a[5].width*a[5].height*4)}return t2.apply(this,a)};
 const s3=P.texStorage3D;P.texStorage3D=function(t,l,f,w,h,d){add(w*h*d*4);return s3.apply(this,arguments)};
-const s2=P.texStorage2D;P.texStorage2D=function(t,l,f,w,h){add(w*h*4);return s2.apply(this,arguments)}})();"""
+const s2=P.texStorage2D;P.texStorage2D=function(t,l,f,w,h){add(w*h*bpp(f),w*h*4);return s2.apply(this,arguments)}})();"""
 # zoomed-in look: zoom to s at the screen centre, wait until the tiles are in (or 15 s), then the screenshot is checked
 ZOOM_TO = "tinyMap.zoomAt(__S__/tinyMap.s, tinyMap.vw/2, tinyMap.vh/2, true)"
 
@@ -71,9 +75,23 @@ def dark_share(png: bytes) -> float:
     return round(float((a.sum(axis=2) < 30).mean()), 3)
 
 
-def map_check(ev: Any, wait: Any, shot: Any, R: dict[str, Any]) -> dict[str, Any]:
+# #27 per-view GPU memory (DECISIONS T38): layer (web/<layer>.js, "tiles" = map.js) -> its viewer.render.gpu budget keys
+GPU_KEYS = {"tiles": ["tiles_mb"], "light": ["light_mb", "light_mid_mb", "light_lo_mb"], "background": ["background_mb"],
+            "life": ["life_mb"], "history": ["history_mb"], "towers": ["towers_mb"]}
+
+
+def gpu_budget(cfg: dict[str, Any], dpr: float) -> dict[str, Any]:
+    """{"total": MB for this DPR, "layers": {layer: MB}} from viewer.render.gpu (total: dpr1 below 2, else dpr2)."""
+    G = cfg["viewer"].get("render", {}).get("gpu", {})
+    tot = G.get("total_mb", {})
+    per = lambda x: x.get("dpr2" if dpr >= 2 else "dpr1") if isinstance(x, dict) else x   # a number or {dpr1, dpr2}
+    return {"total": tot.get("dpr2" if dpr >= 2 else "dpr1"),
+            "layers": {k: sum(per(G[x]) for x in v) for k, v in GPU_KEYS.items() if all(x in G for x in v)}}
+
+
+def map_check(ev: Any, wait: Any, shot: Any, R: dict[str, Any], gb: dict[str, Any] | None = None) -> dict[str, Any]:
     """Zoom in at the screen centre to each R['zoom_s'] (CSS px per map px); after the tiles are in: dark share of the
-    screen + MB of GPU textures. ev(js) -> value, wait(ms), shot() -> png bytes."""
+    screen + MB of GPU textures. ev(js) -> value, wait(ms), shot() -> png bytes. gb = gpu_budget (total + per layer)."""
     out: dict[str, Any] = {"dark": []}
     for zs in R["zoom_s"]:
         ev(ZOOM_TO.replace("__S__", str(zs)))
@@ -92,10 +110,33 @@ def map_check(ev: Any, wait: Any, shot: Any, R: dict[str, Any]) -> dict[str, Any
             if sc <= R["life_max_scale"] and t >= 1000:
                 break
         out.setdefault("life_scale", []).append(sc)
-    out["gpu_mb"] = round((ev("window.__tex||0") or 0) / 1048576)
+    # #27 GPU budget: then a long zoom session (rules.tour: [x share, y share, s] stops all over the district, home at the
+    # end); textures are read at every stop, gpu_mb = the highest (per layer: at that stop)
+    mb = lambda: (round((ev("window.__tex||0") or 0) / 1048576), ev("window.__texL||{}") or {})
+    peak = mb()
+    for fx, fy, ts in R.get("tour", []):
+        ev(f"tinyMap.set({ts}, tinyMap.W*{fx}, tinyMap.H*{fy})")
+        for _ in range(40):
+            wait(250)
+            if ev("tinyMap.fullyLoaded"):
+                break
+        wait(R.get("tour_settle_ms", 1500))
+        now = mb()
+        out.setdefault("tour_mb", []).append(now[0])
+        if now[0] > peak[0]:
+            peak = now
+    if R.get("tour"):
+        ev("tinyMap.home(true)"); wait(R.get("tour_settle_ms", 1500)); out["home_mb"] = mb()[0]
+    out["gpu_mb"] = peak[0]
     out["gpu_mb_x4"] = round((ev("window.__tex4||0") or 0) / 1048576)   # old count (every px 4 bytes), for comparison
-    out["bad"] = [k for k, v in (("dark", max(out["dark"]) > R["max_dark_share"]), ("gpu_mb", out["gpu_mb"] > R["gpu_mb"]),
+    out["gpu_layers_mb"] = {k: round(v / 1048576, 1) for k, v in sorted(peak[1].items(), key=lambda x: -x[1]) if v > 0}
+    out["gpu_max_mb"] = (gb or {}).get("total") or R["gpu_mb"]
+    out["bad"] = [k for k, v in (("dark", max(out["dark"]) > R["max_dark_share"]), ("gpu_mb", out["gpu_mb"] > out["gpu_max_mb"]),
                                  ("life_scale", max(out["life_scale"]) > R["life_max_scale"])) if v]
+    # per layer: its highest MB over the whole check (not just at the total's peak) vs its budget
+    lmax = {k: round(v / 1048576, 1) for k, v in (ev("window.__texLmax||{}") or {}).items()}
+    out["gpu_layers_max_mb"] = lmax
+    out["bad"] += [f"gpu:{k}" for k, mb in (gb or {}).get("layers", {}).items() if lmax.get(k, 0) > mb]
     return out
 
 
@@ -272,7 +313,8 @@ def other_engines(Q: dict[str, Any], url: str, long_ms: float) -> tuple[dict[str
                 else:
                     over = []
                 if not e.get("smoke_only_map"):
-                    r["map"] = map_check(pg.evaluate, pg.wait_for_timeout, pg.screenshot, Q["rules"])
+                    # total budget only: Firefox stacks name who asked for the frame (life), so per-layer tags are Chromium-only
+                    r["map"] = map_check(pg.evaluate, pg.wait_for_timeout, pg.screenshot, Q["rules"], {**gpu_budget(Q["_cfg"], e["dpr"]), "layers": {}})
                     if r["map"]["bad"]: over.append("map")
                 if missing: over.append("buttons")
                 if rules["canvases"] != Q["rules"]["canvases"] or rules["bad"]: over.append("rules")
@@ -283,6 +325,8 @@ def other_engines(Q: dict[str, Any], url: str, long_ms: float) -> tuple[dict[str
                       if "p50_ms" in r else "smoke only  ") + ("FAIL " + ",".join(over) if over else "ok"), flush=True)
                 if "map" in r:
                     print(f"   map zoomed in: dark share {r['map']['dark']}, GPU textures {r['map']['gpu_mb']} MB, life sprite scale {r['map']['life_scale']}")
+                    print(f"   GPU MB per layer at the peak (tags not reliable outside Chromium): {r['map']['gpu_layers_mb']}; each layer's max: {r['map']['gpu_layers_max_mb']}; "
+                          f"tour {r['map'].get('tour_mb')}, home {r['map'].get('home_mb')}")
                 if errs or missing:
                     print("  ", {"errors": errs, "missing_buttons": missing})
             finally:
@@ -306,6 +350,7 @@ def main() -> int:
     args = ap.parse_args()
     cfg = load_config()
     Q = cfg["qa_perf"]
+    Q["_cfg"] = cfg
     Q["port"] = args.port or Q["port"]
     Q["cdp_port"] = args.cdp_port or Q["cdp_port"]
     if not args.district:
@@ -352,13 +397,16 @@ def main() -> int:
                 if c.get("cpu", 1) != 1:
                     b.call("Emulation.setCPUThrottlingRate", {"rate": 1})
                 mc = map_check(b.ev, lambda ms: b.pump(ms / 1000),
-                               lambda: base64.b64decode(b.call("Page.captureScreenshot", {"format": "png"})["result"]["data"]), Q["rules"])
+                               lambda: base64.b64decode(b.call("Page.captureScreenshot", {"format": "png"})["result"]["data"]), Q["rules"],
+                               gpu_budget(cfg, c["dpr"]))
                 out[name] = {"case": c, **res, "errors": errs, "rules": rules, "map": mc}
                 if rules["canvases"] != Q["rules"]["canvases"] or rules["bad"]:
                     fails.append(f"{name}/rules")
                     print(f"  rules: {rules['canvases']} canvases (want {Q['rules']['canvases']}), CSS effects on map layers: {rules['bad']}")
                 print(f"  map zoomed in: dark share {mc['dark']} (max {Q['rules']['max_dark_share']}), GPU textures {mc['gpu_mb']} MB (x4 count {mc.get('gpu_mb_x4')}) "
-                      f"(max {Q['rules']['gpu_mb']}), life sprite scale {mc['life_scale']} (max {Q['rules']['life_max_scale']}) {'FAIL ' + ','.join(mc['bad']) if mc['bad'] else 'ok'}")
+                      f"(max {mc['gpu_max_mb']}), life sprite scale {mc['life_scale']} (max {Q['rules']['life_max_scale']}) {'FAIL ' + ','.join(mc['bad']) if mc['bad'] else 'ok'}")
+                print(f"  GPU MB per layer at the total's peak: {mc['gpu_layers_mb']}; each layer's own max: {mc['gpu_layers_max_mb']}; "
+                      f"tour {mc.get('tour_mb')}, home {mc.get('home_mb')}")
                 if mc["bad"]:
                     fails.append(f"{name}/map")
                 cb = {**bud, **c.get("budget", {})}

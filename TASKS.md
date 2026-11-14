@@ -127,6 +127,7 @@ Order agreed with owner 2026-11-02 (claim-first plan): launch + tiny-world listi
   - `qa_perf` = new API + rule checks (1 canvas, no CSS mask/filter/blend on map layers): all ok. Gotcha: Firefox paces rAF to paints, so layers wake the map by timer, never empty frames. Visitor speed stats: proposal only (`docs/SPEED_METRICS.md`).
   - Centre phone hitch fixed (DECISIONS T30): life work scales with the view (path grid, lazy walkers, sprite budget, prep dry build); phone_cpu4 max job 57 -> ~17 ms. Released 2026-11-13 (release 4).
   - Phone frame budget (2026-11-14): js/frame over 3 ms was not from the 11-13 merges (8e3bf9a profiles the same; qa_perf swings 2-3x with other agents' load). Cut per-frame waste, same look: "coming soon" words loop flat (no arrays per city square), life sprites memoised per agent (no key strings), collect stops at rank, mask eviction sort not every frame.
+  - GPU memory per view (DECISIONS T38, branch t3/gpu-overlays): all layers + history at DPR 2 340 -> ~160 MB (light 115 -> 6-18, background 70 -> 17, life 64 -> ~43). Budgets: config `viewer.render.gpu`; qa_perf prints MB per layer + a zoom tour. Before a deploy, once per district: `15_light.py --district <d> --view-only` + `12_sketch.py --district <d> --index-only` (cheap, no re-render).
 
 ---
 # Done (2026-11-02, old numbers)

@@ -467,7 +467,19 @@ viewer:
     retry_max: 4                 # a failed tile is fetched again (network blip) ...
     retry_ms: 1500               # ... after this
     max_texture_px: 4096         # big pictures (background, overlays) are cut into pieces of at most this
-    life_mask_mb: 48             # GPU memory for street-life occlusion mask chunks
+    life_mask_mb: 24             # GPU memory for street-life occlusion + bridge-deck mask chunks (1 byte per px since #27 / T38; was 48 at 4 bytes)
+    gpu:                         # #27 per-view GPU memory (DECISIONS T38): byte budget per layer (MB). Memory depends on the view, never on the city size
+      total_mb: {dpr1: 220, dpr2: 300}   # all WebGL textures together; qa_perf fails a case above the budget of its DPR (>= 2 -> dpr2)
+      tiles_mb: {dpr1: 192, dpr2: 120}   # map tiles: the cache budget above (tile_cache_mb / _hidpi 80) + the tiles on screen, which are never evicted (2560 x 1400 at DPR 2 needs ~110)
+      light_mb: 24               # tower / light overlay cells at full res (mip 0), atlas pages of light_page_px (LRU, freed off screen)
+      light_mid_mb: 8            # ... at half res (mip 1)
+      light_lo_mb: 4             # ... low-res copies (1/4 + 1/8, whole layer, packed: ~1.5 MB on centre). Checked by qa_perf only
+      light_page_px: 1024
+      idle_ms: 3000              # overlay cells not drawn this long are freed
+      background_mb: 20          # palette picture: R8 index (1 byte per px) + 256 x 1 palette, was RGBA 70 MB
+      life_mb: 48                # atlas (life_atlas_px^2 x pages x 4 = 16) + life_mask_mb (+ the chunks on screen, never evicted)
+      history_mb: 36             # lo (~3 MB) + hi_max_blocks x 2 MB
+      towers_mb: 4               # hand-made tower sprites (16_towers, small, always resident)
     quality:                     # adaptive quality WHILE MOVING (sharp again at rest), same rule on every browser
       window_frames: 60          # judged over this many moving frames
       over: 1.6                  # p95 frame time > over x the screen's frame interval -> one step down
@@ -2442,6 +2454,11 @@ lines:
 light:
   style: AIC3                   # overlays repaint this style's pixels (other styles: not drawn)
   block_px: 512                 # hotfix 2026-11-13: light.json lists the blocks of this size with visible px; only those become GPU textures
+  view:                         # #27 per-view GPU memory (DECISIONS T38): light.js draws these layers from per-view files (15_light: <stem>_b/ blocks, <stem>_lo.png)
+    layers: ["towers_", "golden_", "water_", "spr_"]   # name prefixes (the parked sun_ / ss_ mockup layers keep the old whole-layer upload)
+    cell_px: 128                # visible-px squares packed into atlas pages (the overlays are ~3 % opaque: 512 blocks were 97 % air)
+    lo_factor: 4                # zoomed out (mip >= 2 = 1/4): one low-res copy of the whole layer, packed the same way (1/8 made from it)
+    page_px: 1024               # atlas page size (4 MB); pages are LRU, freed off-screen
   tower_min_m: 100              # LoD2 part top above this = tower
   open_px: 2                    # morphological opening of the tower mask (drops stray px from blended building ids)
   part_min_px: 300              # smaller tower parts are skipped
@@ -2843,11 +2860,12 @@ qa_perf:
     desk:        {w: 1600, h: 900, dpr: 1, cpu: 1, q: ""}
     desk_hidpi:  {w: 2560, h: 1400, dpr: 2, cpu: 1, q: ""}
     desk_nolife: {w: 2560, h: 1400, dpr: 2, cpu: 1, q: "?life=0"}
+    desk_all:    {w: 2560, h: 1400, dpr: 2, cpu: 1, q: "?life=1&history=1"}   # #27 GPU budget: every layer on (history slider open)
     phone_cpu4:  {w: 412, h: 915, dpr: 2.625, cpu: 4, q: ""}
   engines:                      # T28 round 3 (owner on Firefox + Safari, Mac Retina): Playwright browsers (python -m playwright install firefox webkit)
     # headed = real GPU (a window opens briefly). Old OSD viewer 2026-11-12: pinch p50 62 ms, 52-75 long frames. #27 one-canvas
     # viewer: ~17 ms (60 Hz). Budget = 2 frames at 60 Hz: headed Firefox on the dev PC is noisy (runs swing 17 <-> 31 ms).
-    firefox: {w: 1914, h: 859, dpr: 2, headed: true, q: "", budget: {p95_ms: 34, long_frames: 5}}
+    firefox: {w: 1914, h: 859, dpr: 2, headed: true, q: "?history=1", budget: {p95_ms: 34, long_frames: 5}}   # #27 T38: every layer on (GPU budget)
     webkit:  {w: 1914, h: 859, dpr: 2, q: ""}   # Windows WebKit renders in software (not like Safari on a Mac): errors + buttons + rules only
   rules:                        # #27 (DECISIONS T29), checked on every page: must hold before a deploy
     canvases: 1                 # exactly one canvas (the map's WebGL2 canvas)
@@ -2856,7 +2874,10 @@ qa_perf:
     max_dark_share: 0.1         # ... at most this share of near-black screen px (missing tiles draw black: live bug on Firefox / Mac)
     life_rest_ms: 5000          # ... then held still (up to this long): drawn life sprites must get to scale <= life_max_scale
     life_max_scale: 1.25        #     (sprites of another zoom step stand in only while the zoom moves; pixel people never scaled)
-    gpu_mb: 400                 # ... all WebGL textures together (tile cache 192 + overlays); centre had 681 MB when Firefox on a Mac ran out
+    gpu_mb: 400                 # ... all WebGL textures together, if viewer.render.gpu.total_mb has no budget (#27 T38: that one + per-layer budgets are checked)
+    tour: [[0.42, 0.45, 1.5], [0.1, 0.55, 1.5], [0.9, 0.4, 1.5], [0.35, 0.75, 2], [0.6, 0.3, 0.7], [0.2, 0.3, 3], [0.75, 0.7, 0.5], [0.45, 0.42, 4], [0.5, 0.5, 1]]
+                                # ... then a long zoom session: stops [x share, y share, CSS px per map px]; textures read at each (gpu_mb = peak)
+    tour_settle_ms: 1500
   budget:                       # per phase: p95 frame ms, long frames (count), our JS per frame (ms, mean of TF.frame jobs), slowest single job (ms); a case may override (budget: {...})
     p95_ms: 20                  # headless frames are ~18.2 ms (55 Hz): p95 above this = frames are being dropped
     long_frames: 3

@@ -52,13 +52,53 @@ window.TinyBackground = (() => {
     const upload = async (img, filter, origin, scale) => ({ pic: await R.picture(img, filter), box: boxOf(img, origin, scale) });
     if (o.lo && o.bgInfo) o.lo.ready.then(ok => ok && upload(o.lo.img, map.gl.LINEAR, o.lo.origin, o.lo.scale))   // smooth (it is faint)
       .then(p => { if (p) { lo = p; map.redraw(); } }).catch(e => console.warn("no low-res background:", e));
-    let meta = null;
+    let meta = null, gen = 0;
+    // #27 GPU memory (DECISIONS T38): with an index picture (12_sketch: bg_<style>_idx.bin = gzip palette indices, bg.json
+    // idx) the big picture is R8 textures (1 byte per px, 18 instead of 70 MB on centre) + a 256 x 1 palette; the shader
+    // looks the colour up (map.js mode 5): the same px. Unpacked off the main thread (DecompressionStream); uploaded in row
+    // strips, one per frame (a 15 MB upload in one go stalled frames during the intro glide -> quality stepped down).
+    async function indexed(m) {
+      const gl = map.gl, X = m.idx[S.image], w = X.w, h = X.h, g0 = gen;
+      const r = await fetch(`${base}/${X.file}${q}`); if (!r.ok) throw new Error(r.status);
+      const data = new Uint8Array(await new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
+      if (data.length !== w * h) throw new Error("bad index picture");
+      const M = Math.min(4096, gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096), STRIP = 256, pieces = [];
+      let strip = null;
+      const tick = () => new Promise(ok => requestAnimationFrame(() => setTimeout(ok, 0)));   // one strip per frame, after it
+      for (let y = 0; y < h; y += M) for (let x = 0; x < w; x += M) {
+        const pw = Math.min(M, w - x), ph = Math.min(M, h - y), t = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, t);
+        for (const [pn, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]])
+          gl.texParameteri(gl.TEXTURE_2D, pn, v);
+        gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R8, pw, ph);
+        pieces.push({ t, x, y, w: pw, h: ph });
+        for (let r0 = 0; r0 < ph; r0 += STRIP) {
+          await tick();
+          if (g0 !== gen) { for (const p of pieces) gl.deleteTexture(p.t); return null; }   // context lost meanwhile
+          // the strip as a tight buffer (Firefox ignored UNPACK_ROW_LENGTH here: a sheared picture)
+          const rows = Math.min(STRIP, ph - r0), sb = strip && strip.length === pw * rows ? strip : (strip = new Uint8Array(pw * rows));
+          for (let j = 0; j < rows; j++) { const o = (y + r0 + j) * w + x; sb.set(data.subarray(o, o + pw), j * pw); }
+          gl.bindTexture(gl.TEXTURE_2D, t);
+          gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+          gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, r0, pw, rows, gl.RED, gl.UNSIGNED_BYTE, sb);
+          gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+        }
+      }
+      const pd = new Uint8Array(256 * 4); X.pal.forEach((c, i) => pd.set(c, i * 4));
+      const pal = R.texture(null, gl.NEAREST, 256, 1, pd, gl.RGBA);
+      const pic = { w, h, pieces, free() { for (const p of pieces) gl.deleteTexture(p.t); gl.deleteTexture(pal); pieces.length = 0; } };
+      return { pic, box: boxOf({ width: w, height: h }, m.origin, m.scale), mode: 5,
+        uni: (g, P) => { g.activeTexture(g.TEXTURE1); g.bindTexture(g.TEXTURE_2D, pal); g.uniform1i(P.u_pal, 1); g.activeTexture(g.TEXTURE0); } };
+    }
     const loadBig = () => fetch(`${base}/bg.json${q}`).then(r => r.ok ? r.json() : Promise.reject(r.status))
-      .then(m => { meta = m; return R.load(`${base}/bg_${S.image}.${m.ext || "png"}${q}`); })
-      .then(img => upload(img, map.gl.NEAREST, meta.origin, meta.scale).then(p => { if (img.close) img.close(); return p; }))
-      .then(p => { big = p; big.t0 = 0; map.redraw(); });
+      .then(m => { meta = m;
+        if (m.idx && m.idx[S.image] && window.DecompressionStream) return indexed(m);
+        return R.load(`${base}/bg_${S.image}.${m.ext || "png"}${q}`)
+          .then(img => upload(img, map.gl.NEAREST, meta.origin, meta.scale).then(p => { if (img.close) img.close(); return p; })); })
+      .then(p => { if (!p) return; big = p; big.t0 = 0; map.redraw(); });
     if (S.image) (o.after || Promise.resolve()).then(loadBig).catch(e => console.warn("no background picture:", e));
     map.onRestore(() => {   // lost GL context: pictures again
+      gen++;
       if (lo && o.lo) upload(o.lo.img, map.gl.LINEAR, o.lo.origin, o.lo.scale).then(p => { lo = p; map.mark(); });
       if (big) { big = null; loadBig().catch(() => 0); }
       dash = null;
@@ -161,7 +201,7 @@ window.TinyBackground = (() => {
       draw(R, now) {
         const a = big ? (fadeMs ? Math.min(1, (now - (big.t0 || now)) / fadeMs) : 1) : 0;
         if (lo && a < 1) R.image(lo.pic, lo.box, {});
-        if (big) R.image(big.pic, big.box, { alpha: a });
+        if (big) R.image(big.pic, big.box, { alpha: a, mode: big.mode, uni: big.uni });
         if (lo && a >= 1) { lo.pic.free(); lo = null; }   // crossfade done: the low-res picture goes
       } });
     map.add({ z: 2, name: "bg-lines", draw(R) {

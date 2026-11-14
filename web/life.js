@@ -362,7 +362,9 @@ window.TinyLife = (() => {
     }
 
     // occlusion (buildings / trees in front) + bridge deck masks: 1-bit PNG chunks (alpha = cut), fetched once (low
-    // priority, kept as Blobs), textures per zoom level L (power of two <= 1, nearest copies made off the main thread)
+    // priority, kept as Blobs), textures per zoom level L (power of two <= 1, nearest copies made off the main thread).
+    // #27 GPU memory (DECISIONS T38): alpha-only textures (1 byte per px, was RGBA = 4); a chunk keeps one zoom level
+    // (a new level replaces the others once it is in); budget opts.maskMb for both masks together.
     function Mask(info, prefix) {
       const MC = info ? info.chunk : 1024, chunks = new Map(), tex = new Map();   // key -> {blob|promise}; key|L -> {t, bytes, used}
       if (info) for (const [cx, cy] of info.chunks) chunks.set(cx + "_" + cy, { cx, cy, blob: null, p: null });
@@ -378,7 +380,7 @@ window.TinyLife = (() => {
       function make(c, L) {
         const key = `${c.cx}_${c.cy}|${L}`;
         if (tex.has(key)) return;
-        const nw = Math.min(MC, W - c.cx * MC), nh = Math.min(MC, H - c.cy * MC), e = { t: null, bytes: 0, used: use, L };
+        const nw = Math.min(MC, W - c.cx * MC), nh = Math.min(MC, H - c.cy * MC), e = { t: null, bytes: 0, used: use, L, ck: `${c.cx}_${c.cy}` };
         tex.set(key, e);
         blob(c).then(b => b && (L < 1 ? createImageBitmap(b, { resizeWidth: Math.max(1, Math.round(nw * L)), resizeHeight: Math.max(1, Math.round(nh * L)), resizeQuality: "pixelated" })
           .catch(() => createImageBitmap(b)) : createImageBitmap(b))).then(bm => {
@@ -392,8 +394,12 @@ window.TinyLife = (() => {
         while (upq.length && n-- > 0) {
           const e = upq.shift(); if (!e.bm) continue;
           const t0 = performance.now();
-          e.t = RK.texture(e.bm, gl.NEAREST); TF.frame.time("life:mask-upload", performance.now() - t0); e.bytes = e.bm.width * e.bm.height * 4; bytes += e.bytes; if (e.bm.close) e.bm.close(); e.bm = null;
+          e.t = RK.texture(e.bm, gl.NEAREST, 0, 0, null, gl.ALPHA); TF.frame.time("life:mask-upload", performance.now() - t0); e.bytes = e.bm.width * e.bm.height; bytes += e.bytes; if (e.bm.close) e.bm.close(); e.bm = null;
           up = true;
+          for (let l = 1; l >= 1 / 64; l /= 2) {   // this chunk's other zoom levels go (no per-zoom duplicates)
+            const k2 = `${e.ck}|${l}`, x = l === e.L ? null : tex.get(k2);
+            if (x && x.t) { gl.deleteTexture(x.t); bytes -= x.bytes; tex.delete(k2); }
+          }
         }
         if (upq.length) map.redraw();
           // #27 phone budget: over budget with nothing old enough to drop, the sort ran every frame. Now after an upload,

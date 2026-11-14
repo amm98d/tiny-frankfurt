@@ -738,7 +738,7 @@ addEventListener("DOMContentLoaded", async () => {
   if (tv || golden) {
     const base = `tiles/${cfg.district}_light`, q = ver(base);
     const sc = document.createElement("script"); sc.src = "light.js" + q;
-    sc.onload = () => getJSON(`${base}/light.json${q}`).then(d => d.style === ovStyle ? TinyLight.init(d, map, { base, q, towers: tv, golden })
+    sc.onload = () => getJSON(`${base}/light.json${q}`).then(d => d.style === ovStyle ? TinyLight.init(d, map, { base, q, towers: tv, golden, gpu: (cfg.render || {}).gpu })
       .then(L => {
         window.tinyLight = L;
         if (!sunsetOn || !d.sunset) return;

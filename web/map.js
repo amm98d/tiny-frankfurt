@@ -26,7 +26,7 @@ void main() { v_uv = a_uv; v_m = a_p; gl_Position = vec4(a_p * u_xf.xy + u_xf.zw
 precision highp float;
 in vec2 v_uv; in vec2 v_m;
 uniform sampler2D u_t; uniform vec4 u_c; uniform vec4 u_c2; uniform vec4 u_g; uniform vec4 u_fade; uniform float u_a;
-uniform int u_mode; uniform float u_ch;
+uniform int u_mode; uniform float u_ch; uniform sampler2D u_pal;
 uniform vec4 u_lut[64]; uniform vec4 u_lut2[32]; uniform vec4 u_hp; uniform vec4 u_h2; uniform vec4 u_h3;
 out vec4 o;
 void main() {
@@ -68,6 +68,9 @@ void main() {
       if (a < 0.004) discard;
       c = vec4(g, a);
     }
+  }
+  else if (u_mode == 5) {   // #27 palette picture (background, DECISIONS T38): R8 index -> u_pal (256 x 1 RGBA, straight alpha)
+    c = texelFetch(u_pal, ivec2(int(floor(texture(u_t, v_uv).r * 255.0 + 0.5)), 0), 0);
   }
   else {
     vec2 d = vec2(gl_FragCoord.x, u_ch - gl_FragCoord.y);
@@ -176,7 +179,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     };
     function setup() {
       maxTex = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096, RC.max_texture_px || 4096);
-      P.q = compile(VQ, FQ, ["u_xf", "u_t", "u_c", "u_c2", "u_g", "u_fade", "u_a", "u_mode", "u_ch", "u_lut", "u_lut2", "u_hp", "u_h2", "u_h3"]);
+      P.q = compile(VQ, FQ, ["u_xf", "u_t", "u_c", "u_c2", "u_g", "u_fade", "u_a", "u_mode", "u_ch", "u_lut", "u_lut2", "u_hp", "u_h2", "u_h3", "u_pal"]);
       P.s = compile(VS, FS, ["u_g", "u_cv", "u_at", "u_f", "u_a"]);
       P.m = compile(VQ, FM, ["u_xf", "u_t", "u_g", "u_box", "u_ch"]);
       P.d = compile(VD, FD, ["u_v", "u_cv", "u_w", "u_c", "u_dash"]);
@@ -461,7 +464,13 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       gl.bindTexture(gl.TEXTURE_2D, t);
       for (const [p, v] of [[gl.TEXTURE_MIN_FILTER, filter], [gl.TEXTURE_MAG_FILTER, filter], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]])
         gl.texParameteri(gl.TEXTURE_2D, p, v);
-      if (src) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
+      // fmt with a source (#27, DECISIONS T38): gl.ALPHA (1-bit life masks) / gl.R8 (palette index: red channel) = 1 byte per px
+      if (src) {
+        const f = fmt === gl.R8 ? gl.RED : fmt || gl.RGBA;
+        if (fmt === gl.R8) gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+        gl.texImage2D(gl.TEXTURE_2D, 0, fmt || gl.RGBA, f, gl.UNSIGNED_BYTE, src);
+        if (fmt === gl.R8) gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.BROWSER_DEFAULT_WEBGL);
+      }
       else {
         if (data) gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);   // R8 / RG8 rows are not 4-byte aligned
         gl.texImage2D(gl.TEXTURE_2D, 0, fmt || gl.RGBA, w, h, 0, fmt === gl.R8 ? gl.RED : fmt === gl.RG8 ? gl.RG : gl.RGBA, gl.UNSIGNED_BYTE, data || null);
@@ -543,6 +552,27 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         R.quadState(opt.dev ? R.xfDev : R.xf, opt);
         if (opt.uni) opt.uni(gl, P.q);   // extra uniforms for a mode (#23 history)
         for (const [p, i] of list) { gl.bindTexture(gl.TEXTURE_2D, p.t); gl.drawArrays(gl.TRIANGLES, i * 6, 6); }
+        R.blend();
+      },
+      // many textured quads, one draw per texture (#27 atlas pages, DECISIONS T38): groups = [[tex, flat, count]], flat = 8
+      // numbers per quad (x0, y0, x1, y1 map px, u0, v0, u1, v1); callers cull; opt as R.image (alpha, blend, fade). No allocation.
+      quads(groups, opt = {}) {
+        qn = 0; const runs = [];
+        for (const [t, b, k] of groups) {
+          if (!k) continue;
+          if ((qn + k) * 24 > qf.length) { const nf = new Float32Array(Math.max(qf.length * 2, (qn + k) * 24)); nf.set(qf); qf = nf; }
+          for (let j = 0; j < k; j++) {
+            const i = j * 8, o = (qn + j) * 24, x0 = b[i], y0 = b[i + 1], x1 = b[i + 2], y1 = b[i + 3], u0 = b[i + 4], v0 = b[i + 5], u1 = b[i + 6], v1 = b[i + 7];
+            qf[o] = x0; qf[o + 1] = y0; qf[o + 2] = u0; qf[o + 3] = v0; qf[o + 4] = x1; qf[o + 5] = y0; qf[o + 6] = u1; qf[o + 7] = v0;
+            qf[o + 8] = x0; qf[o + 9] = y1; qf[o + 10] = u0; qf[o + 11] = v1; qf[o + 12] = x0; qf[o + 13] = y1; qf[o + 14] = u0; qf[o + 15] = v1;
+            qf[o + 16] = x1; qf[o + 17] = y0; qf[o + 18] = u1; qf[o + 19] = v0; qf[o + 20] = x1; qf[o + 21] = y1; qf[o + 22] = u1; qf[o + 23] = v1;
+          }
+          runs.push([t, qn, k]); qn += k;
+        }
+        if (!runs.length) return;
+        qUpload();
+        R.quadState(R.xf, opt);
+        for (const [t, a, n] of runs) { gl.bindTexture(gl.TEXTURE_2D, t); gl.drawArrays(gl.TRIANGLES, a * 6, n * 6); }
         R.blend();
       },
       // solid / gradient fill of a map-px box; opt.mode 1 = u_c, 2 = linear (g = [gx, gy, 1 / len^2]), 3 = radial (g = [x, y, 1 / r])
