@@ -18,6 +18,7 @@ District key `ai_base` (#1): the base district's finished windows (its work dir)
 fixed context at its place in this mosaic; only windows that reach outside it are drawn (checkerboard as usual),
 so the base map's AI pixels stay as they are and the new area joins them without a seam. #20: ai_base may be a list
 (later bases only fill px the earlier ones left, minus district ai_base_seam_px next to them, which is redrawn);
+#24: a base may also only partly overlap this mosaic (neighbour batch): its overlap is used;
 district measure_seams overrides ai_map.measure_seams.
 --lora (#16): same run with the trained style LoRA (lora_train.name, from the Modal weights volume / local loras) on top
 of Lightning, trigger words before the prompt, no ai_base (all windows drawn), own work dir <district>_<style> and
@@ -397,13 +398,18 @@ def place_bases(cfg: dict[str, Any], canvas: np.ndarray, known: np.ndarray, orig
         bc, bk, bo = base_canvas(cfg, b)
         bx, by = bo[0] - origin[0], bo[1] - origin[1]
         bh, bw = bc.shape[:2]
-        assert bx >= 0 and by >= 0 and bx + bw <= w and by + bh <= h, f"base mosaic {b} must lie inside this one"
-        old = known[by:by + bh, bx:bx + bw]
+        # #24: a neighbour batch's mosaic only partly overlaps this one -> use the overlap (was: must lie inside)
+        x0, y0, x1, y1 = max(bx, 0), max(by, 0), min(bx + bw, w), min(by + bh, h)
+        if x0 >= x1 or y0 >= y1:
+            print(f"ai_base {b}: no overlap with this mosaic", flush=True)
+            continue
+        bc, bk = bc[y0 - by:y1 - by, x0 - bx:x1 - bx], bk[y0 - by:y1 - by, x0 - bx:x1 - bx]
+        old = known[y0:y1, x0:x1]
         take = bk & ~old
         if seam_px and old.any():
             take &= ~(box(old, seam_px) > 0)
-        canvas[by:by + bh, bx:bx + bw][take] = bc[take]
-        known[by:by + bh, bx:bx + bw] |= take
+        canvas[y0:y1, x0:x1][take] = bc[take]
+        known[y0:y1, x0:x1] |= take
         print(f"ai_base {b}: at ({bx}, {by}), {int(take.sum())} px taken", flush=True)
 
 
