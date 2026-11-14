@@ -4,7 +4,7 @@ site/ = web/ (viewer) + static config.json (what 07_serve makes live) + public s
 (config deploy.styles, dir <d>_<s>-<hash>/ so tiles can be cached forever) + index.html / about.html filled from
 config (pipeline/pages.py: meta, Open Graph, about text; run 13_share.py first for og image + icons) + data dirs
 out/tiles/<d>_<x>/ where x is not a style (life, labels, progress, ...) + _headers (cache rules).
-#7b cache rules: pages + config.json no-cache (always revalidated); scripts, CSS, vendor/ (fonts, OSD) and data dirs are
+#7b cache rules: pages + config.json no-cache (always revalidated); scripts, CSS, vendor/ (fonts) and data dirs are
 always loaded with ?v=<content hash> (pages.py, config.json "v") -> cached forever; pyramids live in hashed dirs.
 deploy.tiles_host: pages = everything on Cloudflare Pages; r2 = pyramids go to the R2 bucket
 (Pages free limit: 20,000 files), site/ keeps the rest. --dry-run builds + prints, uploads nothing.

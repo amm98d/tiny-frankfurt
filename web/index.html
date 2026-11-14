@@ -123,6 +123,12 @@
   @keyframes tf-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
   @keyframes tf-tram { from { transform: translateX(-32px); } to { transform: translateX(120px); } }
   @keyframes tf-dots { from { width: 0; } to { width: 3ch; } }
+  /* no WebGL2: static note (no canvas), same paper card look as the loader */
+  #nogl { position: fixed; inset: 0; z-index: 4; display: grid; place-items: center; padding: 16px; box-sizing: border-box; background: #ece6d4; }
+  #nogl[hidden] { display: none; }
+  #nogl .card { max-width: 340px; padding: 10px 14px 10px; background: #f6f0df; border: 2px solid #20232b; box-shadow: 3px 3px 0 rgba(20,22,28,.55);
+                color: #20232b; font: 14px/1.35 "Pixelify Sans", ui-monospace, monospace; text-align: center; }
+  #nogl .nm { display: block; margin-bottom: 6px; font-weight: 700; font-size: 15px; }
   @media (prefers-reduced-motion: reduce) { #loader .scene .tram { animation: none; transform: translateX(44px); } #loader .dots { animation: none; } }
 </style>
 <script>
@@ -131,10 +137,9 @@
 // level, drawn under everything while the rest loads) + the low-res background picture and (2) the tiles of the first map
 // view: one DZI level, picked with ui.loader.first_view_ratio (coarser than the normal view = few tiles; the intro glide
 // then zooms in while the sharp level loads). The viewer (web/map.js) takes them from TF.pre (url -> Promise<Blob>).
-// TF.marks = timings in ms (QA). ?viewer=old = the old OpenSeadragon viewer (web/old/, kept for comparison).
+// TF.marks = timings in ms (QA).
 window.TF = (() => {
   const q = new URLSearchParams(location.search);
-  if (q.get("viewer") === "old") { location.replace("old/" + location.search + location.hash); return { off: new Set(), frame: { request() {}, cancel() {}, time() {} }, cfg: new Promise(() => {}) }; }
   const T = { tiles: 0, got: 0, source: null, level: null, pvLevel: null, pvTiles: 0, marks: {}, done: false, pre: new Map(), lo: null };
   // speed lab (/lab/, T28): ?off=all | ?off=life,lines,labels,light,bg,edge,sunset = those overlays off (not saved);
   // ?hud=1 = frame-time HUD (web/hud.js). Default: nothing off, no HUD.
@@ -313,6 +318,7 @@ window.TF = (() => {
 <body>
 <div id="loader" role="status" aria-live="polite"><div class="card"><span class="nm"><!--tf:title-->tiny frankfurt<!--/tf--></span><span class="scene"><svg width="120" height="32" viewBox="0 0 60 16" aria-hidden="true"><g fill="#cdc3ab"><rect x="3" y="7" width="5" height="7"/><rect x="9" y="3" width="3" height="11"/><rect x="10" y="1" width="1" height="2"/><rect x="13" y="10" width="7" height="4"/><rect x="21" y="6" width="3" height="8"/><rect x="22" y="3" width="1" height="3"/><rect x="25" y="9" width="8" height="5"/><rect x="34" y="5" width="4" height="9"/><rect x="39" y="1" width="4" height="13"/><rect x="40" y="0" width="2" height="1"/><rect x="44" y="8" width="6" height="6"/><rect x="51" y="4" width="3" height="10"/><rect x="55" y="10" width="5" height="4"/></g><rect y="14" width="60" height="1" fill="#20232b"/><path d="M1 15h1v1h-1zM5 15h1v1h-1zM9 15h1v1h-1zM13 15h1v1h-1zM17 15h1v1h-1zM21 15h1v1h-1zM25 15h1v1h-1zM29 15h1v1h-1zM33 15h1v1h-1zM37 15h1v1h-1zM41 15h1v1h-1zM45 15h1v1h-1zM49 15h1v1h-1zM53 15h1v1h-1zM57 15h1v1h-1z" fill="#9d937b"/></svg><svg class="tram" style="animation-duration:<!--tf:loader_pass-->1300<!--/tf-->ms" width="32" height="14" viewBox="0 0 16 7" aria-hidden="true"><rect x="7" y="0" width="3" height="1" fill="#20232b"/><rect x="0" y="1" width="16" height="5" fill="#20232b"/><rect x="1" y="2" width="14" height="3" fill="#d8452f"/><path d="M2 2h2v1h-2zM5 2h2v1h-2zM9 2h2v1h-2zM12 2h2v1h-2z" fill="#f6f0df"/><rect x="7" y="2" width="1" height="3" fill="#20232b"/><path d="M2 6h2v1h-2zM12 6h2v1h-2z" fill="#20232b"/></svg></span><span class="tx"><!--tf:loader_text-->drawing frankfurt<!--/tf--><span class="dots">...</span></span></div></div>
 <div id="map"></div>
+<div id="nogl" hidden><p class="card"><span class="nm"><!--tf:title-->tiny frankfurt<!--/tf--></span>Your browser can't show the map &mdash; please use a recent Chrome, Firefox, Safari or Edge.</p></div>
 <link rel="preload" href="vendor/fonts/pixelify-sans.woff2" as="font" type="font/woff2" crossorigin>
 <div id="ctrl"><div id="tools">
 <button class="tb" id="life" title="animated street life on/off"></button>
@@ -370,7 +376,13 @@ addEventListener("DOMContentLoaded", async () => {
     w: SRC.w, h: SRC.h, tile: SRC.tile, overlap: SRC.overlap, fmt: SRC.fmt, base: SRC.base, crossOrigin: !!cfg.cross_origin,
     ...(TF.city ? { box: TF.city.box, pyr: TF.city.pyr, has: (l, x, y) => TF.tileGen(l, x, y) > 0, url: TF.tileUrl } : {}),
     maxS: cfg.max_zoom_pixel_ratio, halo: cfg.halo_px || 0, clear, phone: TF.phone });
-  if (!map) { location.replace("old/" + location.search); return; }   // no WebGL2: the old viewer
+  if (!map) {   // no WebGL2 (old viewer removed 2026-11-14, DECISIONS T29): a static note, about box + credits stay
+    document.getElementById("loader").remove(); document.getElementById("ctrl").style.display = "none";
+    document.getElementById("nogl").hidden = false; document.documentElement.classList.add("nogl");
+    const cb = document.getElementById("credits").getBoundingClientRect();
+    document.documentElement.style.setProperty("--tf-title-b", Math.round(innerHeight - cb.top) + 10 + "px");
+    TF.mark("nogl"); return;
+  }
   window.TFHUD_drawer = "own webgl2";
   const W = map.W, H = map.H, BX0 = map.box[0], BY0 = map.box[1];   // #24: content box (city mode: may start at negative map px)
   const centre = () => [map.vw / 2, map.vh / 2];

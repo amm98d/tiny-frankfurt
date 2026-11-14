@@ -5,10 +5,9 @@ Release 5 changed how overlays reach the GPU (only blocks with visible px, cut w
 or alpha (premultiplied twice, half drawn, ...) shows up as a missing / see-through tower. Per engine (config
 qa_towers.engines: Firefox + Edge, DPR 2) the viewer (?off=life,lines,labels, default towers look) jumps to each tower
 (towers.json sprites + light.json towers, at most qa_towers.max_towers) at 1 CSS px per map px, waits for the tiles and
-screenshots crop px around the screen centre. Reference = what the old viewer (?viewer=old) also draws, made straight
-from the files: the deepest DZI tiles + the default light layer (towers_<look>.png) + its tower sprites, alpha-composited.
-(A screenshot of the old viewer itself is no good reference: it loads a softer tile level and clamps the camera
-differently near the map edge - that noise was larger than a half-transparent tower.) At DPR 2 one map px = 2 x 2
+screenshots crop px around the screen centre. Reference = made straight from the files: the deepest DZI tiles + the
+default light layer (towers_<look>.png) + its tower sprites, alpha-composited (the old OpenSeadragon viewer, removed
+2026-11-14, was too noisy a reference: softer tile level, other camera clamp). At DPR 2 one map px = 2 x 2
 device px, NEAREST, so the screenshot is sampled at each map px centre. Over the px an overlay covers opaquely, the
 share differing by more than diff_rgb (sum of RGB) must stay under max_share.
 --selftest: a page drawing every overlay at half alpha (the live "see-through tower" look) must fail.

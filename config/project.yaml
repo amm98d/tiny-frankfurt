@@ -433,7 +433,7 @@ viewer:
   max_zoom_pixel_ratio: 4        # max zoom = 4 screen px per map px (pixelated, no smoothing)
   min_pixel_ratio: 0.5           # OSD minPixelRatio: a level is drawn once its px are >= this many device px (OSD default);
                                  # the loader's first-view tile prefetch uses the same rule
-  # #6 gestures (web/index.html, OpenSeadragon 6.1.1 + own wheel/pinch/keys): Google-Maps-like.
+  # #6 gestures (web/map.js, own wheel/pinch/keys; numbers kept from the OpenSeadragon days): Google-Maps-like.
   gestures:
     animation_s: 0.6             # zoom/pan animation (OSD animationTime)
     spring: 7.0                  # OSD springStiffness (higher = snappier ease-out)
@@ -1950,7 +1950,7 @@ ui:
           - "**Real colours** from Google Maps."
           - "**Pixel art**: the 3D city is turned into pixel art, then redrawn by an AI ([Qwen-Image-Edit](https://huggingface.co/Qwen/Qwen-Image-Edit-2509)) so it looks hand-drawn."
       - h: "Credits & licences"
-        list:   # OpenSeadragon (BSD-3) + fonts (OFL/CC0) need no on-page credit: their licence files ship in web/vendor/
+        list:   # fonts (OFL/CC0) need no on-page credit: their licence files ship in web/vendor/
           - "Map data ©2026 Google: [Google Maps](https://www.google.com/maps) Photorealistic 3D Tiles (used for the colours and shapes of the buildings)."
           - "Geobasisdaten © [Hessische Verwaltung für Bodenmanagement und Geoinformation (HVBG)](https://gds.hessen.de): 3D buildings and aerial photos."
           - "Trees: Baumkataster, [Stadt Frankfurt am Main, Grünflächenamt](https://offenedaten.frankfurt.de/#app/dcat/1819) ([dl-de/by-2.0](https://www.govdata.de/dl-de/by-2-0))."
@@ -2115,7 +2115,6 @@ ui:
     life_atlas_px: 1024         # all sprites in one atlas canvas of this size (one texture -> batched draws on the GPU)
     life_atlas_pages: 4         # up to this many atlas pages (other zoom steps) before it is cleared and refilled
     life_margin_phone_px: 160   # phones: life canvas reaches this far (CSS px) past each screen edge, so a pan only moves it
-    drawer: {firefox: canvas, webkit: canvas}   # OSD drawer per browser engine (blink: OSD default = webgl). T28 round 3: Firefox/Safari copy WebGL -> 2D slowly
                                 # (no redraw) until the view leaves it; then it re-anchors (one full redraw)
     life_phone_default: false   # #18 f: phones start with street life off (nothing loads until turned on); desktop always on
     life_fade_ms: 300           # #18 g: life fades in / out instead of popping

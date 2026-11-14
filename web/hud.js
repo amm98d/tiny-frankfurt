@@ -38,20 +38,15 @@
     return (/AppleWebKit/.test(ua) ? "WebKit" : "?") + " · " + os;
   })();
   const pct = (s, p) => s.length ? s[Math.min(s.length - 1, Math.floor(p * s.length))] : 0;
-  const canvases = () => {
-    const list = [...document.querySelectorAll("canvas")].filter(c => c.offsetWidth || c.offsetHeight);
-    const v = window.tinyViewer, rc = v && v.drawer && v.drawer._renderingCanvas;   // OSD WebGL drawer: off-DOM GL canvas
-    if (rc && !list.includes(rc)) list.push(rc);
-    return list;
-  };
+  const canvases = () => [...document.querySelectorAll("canvas")].filter(c => c.offsetWidth || c.offsetHeight);
   const stats = () => {
-    const s = [...dts].sort((a, b) => a - b), cs = canvases(), v = window.tinyViewer;
+    const s = [...dts].sort((a, b) => a - b), cs = canvases();
     const big = cs.reduce((a, c) => (c.width * c.height > (a ? a.width * a.height : 0) ? c : a), null);
     return { n: s.length, secs: +(sum / 1000).toFixed(1), p50: +pct(s, 0.5).toFixed(1), p95: +pct(s, 0.95).toFixed(1),
              long: dts.filter(d => d > LONG_MS).length, longAll, dpr: devicePixelRatio || 1,
              mp: +(cs.reduce((a, c) => a + c.width * c.height, 0) / 1e6).toFixed(2), canvases: cs.length,
              biggest: big ? `${big.width}x${big.height}` : "-", browser,
-             drawer: window.TFHUD_drawer || (v && v.drawer && v.drawer.getType ? v.drawer.getType() : "-"), page: window.TFHUD_page || (window.TF && TF.off ? `${window.tinyMap ? "N · new 1-canvas viewer" : "D · old OSD viewer"}, off: ${[...TF.off].join(",") || "none"}` : document.title) };
+             drawer: window.TFHUD_drawer || "-", page: window.TFHUD_page || (window.TF && TF.off ? `${window.tinyMap ? "N · new 1-canvas viewer" : "no map"}, off: ${[...TF.off].join(",") || "none"}` : document.title) };
   };
   el = document.createElement("div");
   el.style.cssText = "position:fixed;left:max(6px,env(safe-area-inset-left));top:max(6px,env(safe-area-inset-top));z-index:2147483647;" +

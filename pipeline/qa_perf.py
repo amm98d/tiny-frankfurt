@@ -9,7 +9,7 @@ Per phase: rAF frame p50 / p95 / long frames (> qa_perf.long_ms), our JS per fra
 layers), slowest job. -> out/qa/perf/qa_perf.json + a table. Idempotent: just measures (no --force needed).
 #27 (DECISIONS T29) rule checks on every page: exactly ONE canvas, no CSS mask / filter / mix-blend-mode on map-sized or
 map-moving elements (config qa_perf.rules). Hotfix 2026-11-13: zoomed in (rules.zoom_s) the screen must not be black
-(rules.max_dark_share: lost tiles) and all WebGL textures together stay under rules.gpu_mb. Viewer = web/map.js (window.tinyMap); ?viewer=old pages are not measured.
+(rules.max_dark_share: lost tiles) and all WebGL textures together stay under rules.gpu_mb. Viewer = web/map.js (window.tinyMap).
 """
 from __future__ import annotations
 
@@ -214,8 +214,8 @@ def phase(b: Browser, run: Any, secs: float, long_ms: float) -> dict[str, Any]:
     st = json.loads(b.ev("JSON.stringify({f:__f.slice(),jobs:TF.frame?TF.frame.stats:{}})"))
     f = st["f"]
     dts = [y - x for x, y in zip(f, f[1:])]
-    # top-level jobs only ("map:<layer>", "life:<part>" are parts of the "map" job); fly = the old viewer's camera move
-    jobs = {k: v for k, v in st["jobs"].items() if k != "fly" and ":" not in k}
+    # top-level jobs only ("map:<layer>", "life:<part>" are parts of the "map" job)
+    jobs = {k: v for k, v in st["jobs"].items() if ":" not in k}
     js = sum(v["ms"] for v in jobs.values())
     slow = max(jobs.items(), key=lambda x: x[1]["max"], default=("-", {"max": 0}))
     return {"frames": len(dts), "p50_ms": round(pct(dts, 50), 1), "p95_ms": round(pct(dts, 95), 1),

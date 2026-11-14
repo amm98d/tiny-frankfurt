@@ -63,7 +63,7 @@ Each step reads from disk, writes to disk, skips work already done, takes `--dis
 6. `ai_redraw` (optional) – image-edit model redraws overlapping windows of the stitched mosaic.
 7. `stitch` – paste squares on the global canvas, feather the overlaps.
 8. `tile` – `vips dzsave` → Deep Zoom tiles (256 px, WebP).
-9. `serve` / `deploy` – OpenSeadragon static page; host on Cloudflare Pages + R2 (free tier).
+9. `serve` / `deploy` – static page (own WebGL2 viewer, `web/map.js`); host on Cloudflare Pages + R2 (free tier).
 10. `life` (optional) – animated cars, trams, boats, people as a canvas overlay from OSM paths.
 
 All tunable numbers in one `config/project.yaml`. Fixed seeds everywhere.
