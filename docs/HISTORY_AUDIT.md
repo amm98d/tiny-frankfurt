@@ -244,7 +244,42 @@ Fechenheim, Dornbusch, Niederrad; Dornbusch and Sachsenhausen Süd have one sour
 The slider opens with the "history" toggle in the control column (off by default); landmark cards always show the
 checked block. Owner picked variant c1 (not built yet = paper + thin ghost outline). DECISIONS T35-T37.
 
-## Key moments (slider ◀ / ▶)
-Config `history.ui.events` ([year, text, landmark]): 1405 Römer bought, 1562 first coronation in the Dom, 1848
-Paulskirche parliament, March 1944 raids, 1948 Paulskirche rebuilt, 1955 Römer rebuilt, 1974 Technisches Rathaus,
-1984 Römerberg east row (was 1983; the reconstruction ran 1981-84, see the old-town table), 2018 Neue Altstadt.
+## Key moments (slider ◀ / ▶ and play; 2026-11-14)
+26 moments in config `history.ui.moments` (sorted by the slider year they glide to). Each one changes something visible
+on the centre map: the pipeline counts the buildings of its focus that appear (or whose earlier house appears / burns)
+since the previous moment and warns at 0; the camera fits the box of exactly those buildings, or flies to the one
+landmark. The old one-by-one reconstruction steps (Paulskirche 1948, Römer 1955, Ostzeile 1984, Technisches Rathaus 1974)
+are merged into "rebuilding 1948-1960s" and "Neue Altstadt 2018". The slider now opens at the first moment (it used to
+start at a fixed 1850, a leftover from the first mockup).
+
+| Years | What | Where (camera) | Sources (2 each; "landmark table" = de + en Wikipedia / Wikidata rows above) |
+|---|---|---|---|
+| 1180-1300 | Staufen wall ~1180; old town fills; St. Leonhard 1219; Nikolaikirche ~1290 | Altstadt | [Staufenmauer](https://de.wikipedia.org/wiki/Staufenmauer), LfDH Staufenmauer text ("um 1180"), [Altstadt en](https://en.wikipedia.org/wiki/Altstadt_(Frankfurt_am_Main)); Leonhard / Nikolaikirche: landmark table |
+| 1333 | Ludwig the Bavarian lets the city triple its area: Neustadt | Innenstadt | [Innenstadt en](https://en.wikipedia.org/wiki/Innenstadt_(Frankfurt_am_Main)) ("began in the year 1333"), [Innenstadt de](https://de.wikipedia.org/wiki/Frankfurt-Innenstadt) ("auf das Dreifache") |
+| 1405 | Römer bought as town hall | Römer | landmark table (de/en Wikipedia, Wikidata) |
+| 1428 | Eschenheimer Turm finished | Eschenheimer Turm | landmark table + LfDH ("1426-28") |
+| 1514 | Gothic Dom finished; coronations 1562-1792 | Dom | landmark table + LfDH |
+| 1681 | Katharinenkirche built (1678-81) | Katharinenkirche | landmark table |
+| 1730 | Hauptwache (1729-30, J. J. Samhaimer) | Hauptwache | landmark table + LfDH An der Hauptwache 15 |
+| 1804-1812 | walls razed into the Wallanlagen; Nebbiensches Gartenhaus 1810 | Bockenheimer Anlage | [Wallanlagen](https://de.wikipedia.org/wiki/Frankfurter_Wallanlagen) (lead says 1804-1812, history section 1806-1812: both kept as 1804-1812), [Innenstadt en](https://en.wikipedia.org/wiki/Innenstadt_(Frankfurt_am_Main)) ("In 1804 ... removal"); Gartenhaus: landmark table + LfDH ("um 1810") |
+| 1848 | first German parliament in the Paulskirche (built 1789-1833) | Paulskirche | landmark table |
+| 1879-1880 | Börse 1879, Alte Oper 1880 | Opernplatz / Börsenplatz | landmark table |
+| 1850-1905 | Westend villas and town houses | Westend Süd | era table (estimates), notes `HISTORY_ERAS_NOTES.md` |
+| 1888 | Hauptbahnhof opens; Bahnhofsviertel 1889-1915 | Bahnhofsviertel | landmark table; [Bahnhofsviertel]({E}Bahnhofsviertel) + notes |
+| 1870-1914 | Gründerzeit Nordend | Nordend West / Ost | [Nordend en](https://en.wikipedia.org/wiki/Nordend_(Frankfurt_am_Main)) + notes |
+| 1870-1914 | Ostend, Bornheim | Ostend, Bornheim | [Ostend](https://de.wikipedia.org/wiki/Frankfurt-Ostend), [Bornheim](https://de.wikipedia.org/wiki/Frankfurt-Bornheim) + notes |
+| 1870-1912 | Sachsenhausen grows | Sachsenhausen Nord | [Sachsenhausen de](https://de.wikipedia.org/wiki/Frankfurt-Sachsenhausen) / [en](https://en.wikipedia.org/wiki/Sachsenhausen_(Frankfurt_am_Main)) |
+| 1920s-30s | estates south of Sachsenhausen | Sachsenhausen Süd | [Sachsenhausen de](https://de.wikipedia.org/wiki/Frankfurt-Sachsenhausen) (one source only, see notes) |
+| March 1944 | air raids burn out old town + inner city (~90 % inside the ring) | Altstadt, Innenstadt | [Luftangriffe auf Frankfurt](https://de.wikipedia.org/wiki/Luftangriffe_auf_Frankfurt_am_Main), [Altstadt de](https://de.wikipedia.org/wiki/Frankfurt-Altstadt); LfDH texts ("1944 zerstört") |
+| 1948-1960s | rebuild: Paulskirche 1948, Römer 1955, modern inner city | Innenstadt, Altstadt | landmark table; era table |
+| 1974-1978 | first bank towers: City-Haus 1974, WestendGate 1976, Eurotower 1977, Silberturm 1978 | Westend / Bankenviertel | landmark table |
+| 1990 | Messeturm, Europe's tallest until 1997 | Messe | landmark table |
+| 1997 | Commerzbank Tower (Europe's tallest until 2003) | Bankenviertel | landmark table |
+| 1999 | Main Tower finished (opened Jan 2000) | Bankenviertel | landmark table |
+| 2005-2020 | Europaviertel on the old freight yard; Tower 185 2011 | Europaviertel east end | [Europaviertel](https://en.wikipedia.org/wiki/Europaviertel) + notes; Tower 185: landmark table |
+| 2014 | ECB tower | Ostend | landmark table |
+| 2018 | Neue Altstadt opens (Ostzeile rebuilt 1981-84) | Dom-Römer | old-town table above |
+| 2019-2022 | Omniturm 2019, Grand Tower 2020, ONE 2022 | Bankenviertel / Europaviertel | landmark table |
+
+Fixes found while checking: 1333 = the city area **tripled** (not doubled); wall razing 1804 or 1806 to 1812 (sources
+differ, shown as 1804-1812).

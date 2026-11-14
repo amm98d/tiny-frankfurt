@@ -2928,17 +2928,40 @@ history:
     play_s: 26                  # play button: start -> today (even speed along the slider)
     ticks: [1200, 1400, 1600, 1800, 1850, 1900, 1925, 1950, 1975, 2000]
     tick_min_px: 34             # ticks closer than this (px) are dropped
-    step_ms: 1400               # ◀ / ▶ key moments: year glide time (the camera flies with the dice's flight)
-    events:                     # slider captions + key moments [year, text, landmark QID (camera flies there)]; checked in docs/HISTORY_AUDIT.md
-      - [1405, "The city buys the Römer as its town hall", Q195146]
-      - [1562, "First emperor crowned in the Dom", Q57341]
-      - [1848, "First German parliament meets in the Paulskirche", Q198106]
-      - [1944, "Air raids burn out the old town (March 1944)"]
-      - [1948, "Paulskirche rebuilt, first big rebuild", Q198106]
-      - [1955, "Römer rebuilt behind its old facades", Q195146]
-      - [1974, "Technisches Rathaus built where the old town stood"]
-      - [1984, "Römerberg east row rebuilt as it was"]
-      - [2018, "New old town between Dom and Römer opens"]
+    step_ms: 1400               # ◀ / ▶ key moments: year glide time (the camera flies at the same time)
+    # key moments (◀ / ▶ and play; owner 2026-11-14): at = slider year the step glides to (sorted), text = caption,
+    # focus = landmark QIDs (camera + label highlight) and / or Stadtteile / area "Neue Altstadt" (camera fits the
+    # buildings of that focus that change since the previous moment). Facts + sources: docs/HISTORY_AUDIT.md "Key moments".
+    moments:
+      - {at: 1300, text: "About 1180-1300: the Staufen wall rings the old town, which fills with houses; St. Leonhard (1219) and the Nikolaikirche (about 1290) rise", zones: [Altstadt]}
+      - {at: 1400, text: "1333: Emperor Ludwig lets the city triple its area; the Neustadt fills up over the next centuries", zones: [Innenstadt]}
+      - {at: 1405, text: "1405: the city buys the Römer as its town hall", q: [Q195146]}
+      - {at: 1428, text: "1428: the Eschenheimer Turm, a gate tower of the new city wall, is finished", q: [Q883643]}
+      - {at: 1514, text: "1514: the Gothic Dom is finished; emperors are crowned here from 1562", q: [Q57341]}
+      - {at: 1681, text: "1681: the baroque Katharinenkirche is built", q: [Q195176]}
+      - {at: 1730, text: "1730: the Hauptwache, the city guard's baroque guardhouse", q: [Q195116]}
+      - {at: 1812, text: "1804-1812: the city walls are razed into a ring park; garden houses like the Nebbiensches Gartenhaus (1810) appear", q: [Q1973187]}
+      - {at: 1848, text: "1848: the first German parliament meets in the Paulskirche", q: [Q198106]}
+      - {at: 1880, text: "1879-1880: the Stock Exchange and the opera house open", q: [Q116515155, Q436079]}
+      - {at: 1890, text: "1850-1905: villas and town houses fill the Westend", zones: [Westend Süd]}
+      - {at: 1900, text: "1888: the Hauptbahnhof opens; the Bahnhofsviertel is built in front of it", q: [Q165368], zones: [Bahnhofsviertel]}
+      - {at: 1906, text: "1870-1914: Gründerzeit blocks fill the Nordend", zones: [Nordend West, Nordend Ost]}
+      - {at: 1910, text: "1870-1914: the Ostend and Bornheim grow", zones: [Ostend, Bornheim]}
+      - {at: 1914, text: "1870-1912: Sachsenhausen grows south of its old village core", zones: [Sachsenhausen Nord]}
+      - {at: 1940, text: "1920s-30s: new housing estates south of Sachsenhausen", zones: [Sachsenhausen Süd]}
+      - {at: 1945, text: "March 1944: air raids burn out the old town and the inner city", zones: [Altstadt, Innenstadt]}
+      - {at: 1962, text: "1948-1960s: rebuilding: Paulskirche (1948), Römer (1955) and a new, modern inner city", zones: [Innenstadt, Altstadt]}
+      - {at: 1978, text: "1974-1978: the first bank towers: City-Haus, WestendGate, Eurotower, Silberturm", q: [Q195138, Q686587, Q198046, Q247531]}
+      - {at: 1990, text: "1990: the Messeturm, Europe's tallest building until 1997", q: [Q156198]}
+      - {at: 1997, text: "1997: the Commerzbank Tower takes the record", q: [Q151765]}
+      - {at: 1999, text: "1999: the Main Tower is finished (opened January 2000)", q: [Q321291]}
+      - {at: 2011, text: "2005-2020: the Europaviertel rises on the old freight yard; Tower 185 (2011)", q: [Q708060]}
+      - {at: 2014, text: "2014: the European Central Bank moves into its new tower", q: [Q126362911]}
+      - {at: 2018, text: "2018: the new old town between Dom and Römer opens (the Römerberg east row was rebuilt in 1984)", area: "Neue Altstadt"}
+      - {at: 2022, text: "2019-2022: a new tower boom: Omniturm, Grand Tower, ONE", q: [Q15107362, Q42000794, Q42000797]}
+    moment_pause_ms: 2600        # play: rest at each moment (after the year glide + camera flight)
+    moment_fit: 0.8              # camera: the focus box fills this share of the free screen
+    moment_box_min_px: [500, 320]   # smallest focus box (map px)
   # v3 (owner 2026-11-14): undated buildings get an ESTIMATED year (est), spread evenly over the documented building era
   # of their Stadtteil for their kind; never shown as exact (wider fade, no glow, "estimated" in the slider note).
   # Sources + rules: docs/HISTORY_AUDIT.md "Estimates". Kind: tall (LoD2 height tiers), flat (LoD2 roof type in
