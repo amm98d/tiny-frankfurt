@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import sys
+from pathlib import Path
 
 import numpy as np
 import pyvips
@@ -37,6 +38,12 @@ def main() -> int:
     for a, b, c, e in new["cover_px"]:
         sm[b // 8:-(-e // 8), a // 8:c // 8] = 255
     mask = pyvips.Image.new_from_memory(sm.tobytes(), sm.shape[1], sm.shape[0], 1, "uchar").zoom(8, 8).crop(0, 0, nw, nh)
+    wm = Path(m["workdir"]) / d / "meta.json"  # 05b windows stay in the run's frame: record it once (base replay)
+    if wm.exists():
+        wmeta = json.loads(wm.read_text("utf-8"))
+        if "origin_px" not in wmeta:
+            wmeta.update(origin_px=old_ai["origin_px"], size_px=old_ai["size_px"])
+            wm.write_text(json.dumps(wmeta, indent=1), "utf-8")
     t = cfg["stitch"]["tiff"]
     skip = {f"{d}_{s}" for s in (m["source_style"], m["class_style"])}
     n = 0
