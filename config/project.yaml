@@ -591,6 +591,7 @@ districts:
     landmark: [474250, 5553850]   # centre of its densest square (x17_y20)
     ai_base: [north, west]   # finished neighbours = fixed AI context
     ai_base_seam_px: 96
+    union_crop: true    # #24: stair-shaped batch (x11_y20, x12_y20/y24 stick out): keep all 29 squares, as east
     measure_seams: false
     modal_serve_timeout_s: 3600   # 05b --modal hard stop (~80 s/square x 1.5; L40S ~$2.46/h -> <= $2.46)
   north2:     # Eschersheim, Eckenheim, Preungesheim, Dornbusch-Nord; rect cols 18-26 x rows 23-26; 33 squares, 3 nearly empty
