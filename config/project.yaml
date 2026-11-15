@@ -578,10 +578,10 @@ districts:
               x13_y12, x14_y12, x15_y12, x16_y12, x17_y12, x18_y12, x19_y12, x20_y12, x21_y12, x22_y12, x23_y12, x24_y12, x25_y12, x26_y12, x27_y12,
               x13_y13, x14_y13, x15_y13, x16_y13, x17_y13, x18_y13, x19_y13]
     landmark: [474250, 5548250]   # centre of its densest square (x17_y12)
-    ai_base: [centre, west, east]   # finished neighbours = fixed AI context
+    ai_base: [centre, west]   # finished neighbours = fixed AI context (east not drawn yet when south was drawn)
     ai_base_seam_px: 96
     measure_seams: false
-    modal_serve_timeout_s: 4500   # 05b --modal hard stop (~80 s/square x 1.5; L40S ~$2.46/h -> <= $3.08)
+    modal_serve_timeout_s: 3000   # 05b --modal hard stop (L40S ~$2.46/h -> <= $2.05 = plan budget $2.11)
   northwest:  # Ginnheim, Hausen, Praunheim, Roedelheim-Nord; rect cols 11-17 x rows 20-24; 29 squares, 1 nearly empty
     squares: [x11_y20, x12_y20, x13_y20, x14_y20, x15_y20, x16_y20, x17_y20,
               x12_y21, x13_y21, x14_y21, x15_y21, x16_y21, x17_y21,
