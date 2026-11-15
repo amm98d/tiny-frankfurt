@@ -578,10 +578,18 @@ districts:
               x13_y12, x14_y12, x15_y12, x16_y12, x17_y12, x18_y12, x19_y12, x20_y12, x21_y12, x22_y12, x23_y12, x24_y12, x25_y12, x26_y12, x27_y12,
               x13_y13, x14_y13, x15_y13, x16_y13, x17_y13, x18_y13, x19_y13]
     landmark: [474250, 5548250]   # centre of its densest square (x17_y12)
-    ai_base: [centre, west]   # finished neighbours = fixed AI context (east not drawn yet when south was drawn)
+    ai_base: [south_strip, east, centre, west]   # #24 v2: first drawn strip (rectangle crop) reused, then finished neighbours
     ai_base_seam_px: 96
+    union_crop: true    # #24: the rectangle crop dropped 12 of 37 squares (x22-x27, rows 11-12)
     measure_seams: false
-    modal_serve_timeout_s: 3000   # 05b --modal hard stop (L40S ~$2.46/h -> <= $2.05 = plan budget $2.11)
+    modal_serve_timeout_s: 1650   # 05b --modal hard stop, v2 run (~$1.13; v1 strip $1.32 -> south total <= ~$2.45)
+  south_strip:  # #24: south's first AI run (rectangle crop, 25 squares), kept only as ai_base for south (not deployed).
+    # Work dir ai/south_strip (6 faulty windows dropped from its meta: lake on allotments, edge on DFB campus),
+    # mosaic south_strip_Z4b.tif. Squares = the 25 inside that crop.
+    squares: [x13_y11, x14_y11, x15_y11, x16_y11, x17_y11, x18_y11, x19_y11, x20_y11, x21_y11,
+              x13_y12, x14_y12, x15_y12, x16_y12, x17_y12, x18_y12, x19_y12, x20_y12, x21_y12,
+              x13_y13, x14_y13, x15_y13, x16_y13, x17_y13, x18_y13, x19_y13]
+    ai_base: [centre, west]
   northwest:  # Ginnheim, Hausen, Praunheim, Roedelheim-Nord; rect cols 11-17 x rows 20-24; 29 squares, 1 nearly empty
     squares: [x11_y20, x12_y20, x13_y20, x14_y20, x15_y20, x16_y20, x17_y20,
               x12_y21, x13_y21, x14_y21, x15_y21, x16_y21, x17_y21,

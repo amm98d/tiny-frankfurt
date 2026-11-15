@@ -404,7 +404,7 @@ def base_canvas(cfg: dict[str, Any], base: str) -> tuple[np.ndarray, np.ndarray,
     origin = json.loads((mos / f"{base}_{m['source_style']}.json").read_text("utf-8"))["origin_px"]
     place_bases(cfg, canvas, known, origin, base_list(cfg, base))
     for wi in bwins:
-        if wi.get("base"):
+        if wi.get("base") or wi.get("empty"):  # #24: union-crop base: empty (black) windows were never drawn
             continue
         x0, y0 = wi["x0"], wi["y0"]
         k = known[y0:y0 + n, x0:x0 + n]
