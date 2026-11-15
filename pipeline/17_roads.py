@@ -53,6 +53,7 @@ from __future__ import annotations
 
 import json
 import sys
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -561,7 +562,8 @@ def main() -> int:
 def save_tif(cfg: dict[str, Any], out: np.ndarray, o_tif: Any) -> None:
     h, w = out.shape[:2]
     t = cfg["stitch"]["tiff"]
-    img = pyvips.Image.new_from_memory(np.ascontiguousarray(out).tobytes(), w, h, 3, "uchar")
+    img = pyvips.Image.new_from_memory(out if isinstance(out, np.memmap) else np.ascontiguousarray(out).tobytes(),
+                                       w, h, 3, "uchar")
     tmp = o_tif.with_suffix(".tmp.tif")
     img.copy(interpretation="srgb").tiffsave(str(tmp), compression=t["compression"], tile=True,
                                               tile_width=t["tile_px"], tile_height=t["tile_px"], bigtiff=True)
@@ -1196,19 +1198,30 @@ def run_v5(cfg: dict[str, Any], d: str, args: Any) -> int:
         print("skip (up to date)")
         return 0
     bm = bike_mask5(cfg, d, args.force)  # first: its lane geometry needs RAM before the big mosaics are loaded
-    v2 = np.asarray(Image.open(v2_tif).convert("RGB"))
-    src = np.asarray(Image.open(s_tif).convert("RGB"))
+    hdr = pyvips.Image.new_from_file(str(v2_tif))
+    h, w = hdr.height, hdr.width
+    del hdr
+    striped = not args.mockup and h * w > rs.get("stripe_above_px", 1 << 62)
+    if striped:  # #24: v2 / src rows read per stripe, output memory-mapped on the AI work drive (RAM)
+        def rows(f: Any, a: int, b: int) -> np.ndarray:
+            im = pyvips.Image.new_from_file(str(f))[0:3]
+            return np.ndarray(buffer=im.crop(0, a, w, b - a).write_to_memory(), dtype=np.uint8, shape=(b - a, w, 3))
+    else:
+        v2 = np.asarray(Image.open(v2_tif).convert("RGB"))
+        src = np.asarray(Image.open(s_tif).convert("RGB"))
     cls = class_mosaic(cfg, d, False)
     tree, deck = render_masks(cfg, d, False)
-    h, w = v2.shape[:2]
-    if not args.mockup and h * w > rs.get("stripe_above_px", 1 << 62):  # #24: row stripes (local ops, RAM)
+    if striped:
         sh, ov = rs["stripe_px"], rs["stripe_overlap_px"]
-        out = np.empty_like(v2)
+        wd = Path(cfg["ai_map"]["workdir"]) / d
+        wd.mkdir(parents=True, exist_ok=True)
+        out = np.lib.format.open_memmap(wd / "_17_v5.npy", "w+", np.uint8, (h, w, 3))
         n_l = n_e = 0
         for y0 in range(0, h, sh):
             y1 = min(h, y0 + sh)
             a, b = max(0, y0 - ov), min(h, y1 + ov)
-            base, _ = compose_v3(v2[a:b], src[a:b], cls[a:b], tree[a:b], deck[a:b], cfg, z_strips=v4["keep_z4b_strips"])
+            base, _ = compose_v3(rows(v2_tif, a, b), rows(s_tif, a, b), cls[a:b], tree[a:b], deck[a:b], cfg,
+                                 z_strips=v4["keep_z4b_strips"])
             o, dbg = compose_v4(base, bm[a:b], cls[a:b], deck[a:b], cfg)
             out[y0:y1] = o[y0 - a:y1 - a]
             n_l += int(dbg["lane"][y0 - a:y1 - a].sum())

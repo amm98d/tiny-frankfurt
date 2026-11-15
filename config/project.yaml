@@ -2748,7 +2748,7 @@ tower_sprites:
 # street objects in front stay). Writes out/mosaic/<d>_<out_style>.tif -> 06_tile.py --style <out_style> (compare only).
 roads_stamp:
   stripe_above_px: 100000000    # #24: v2 / v5 on mosaics bigger than this (px) run in row stripes (RAM)
-  stripe_px: 512
+  stripe_px: 256
   stripe_overlap_px: 256        # context rows above + below (all v2 radii are far smaller)
   base_style: AIC3              # post-AI mosaic the layer goes on
   source_style: Z4b             # crisp road pixels (z4_details: kerbs, markings, rails, red cycle strips)
