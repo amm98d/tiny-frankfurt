@@ -391,6 +391,8 @@ seed: 42
 # The mosaic is cropped to the largest rectangle fully covered by windows (no stair-step edges).
 stitch:
   feather_px: 512
+  union_cover_margin_px: 256   # #24 union_crop: own area = square's ground outline on screen grown by this (tall buildings, overlap with neighbours)
+  union_band_px: 64            # #24 union_crop: own area as row bands this tall (multiple of 8)
   tiff: {compression: "deflate", tile_px: 256}
 
 # T6: Deep Zoom tiles.
