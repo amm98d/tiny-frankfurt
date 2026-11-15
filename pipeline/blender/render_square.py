@@ -71,6 +71,8 @@ def ground_plane(scene_dir: Path, meta: dict) -> None:
 def building_materials(r: dict, fac: dict | None) -> None:
     """Walls: flat colour, or (T33) per-building colour + facade AOVs. Roofs: per-building colour via Object Info."""
     for name in ("roof", "wall"):
+        if name not in bpy.data.materials:  # square with no buildings of this kind (edge / field squares)
+            continue
         nt, bsdf = diffuse_material(bpy.data.materials[name], MAT_INDEX[name])
         for prop in BID_AOVS:  # T56
             a = nt.nodes.new("ShaderNodeAttribute")
