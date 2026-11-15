@@ -16,6 +16,7 @@ CONFIG_PATH = ROOT / "config" / "project.yaml"
 SQUARE_RE = re.compile(r"^x(-?\d+)_y(-?\d+)$")
 
 Bbox = tuple[float, float, float, float]  # min_x, min_y, max_x, max_y (EPSG:25832)
+Rect = tuple[int, int, int, int]  # x0, y0, x1, y1 (global px, exclusive end)
 Vec3 = tuple[float, float, float]
 
 
@@ -277,3 +278,23 @@ def dzi_info(f: Path) -> dict[str, Any] | None:
 def lora_styles(cfg: dict[str, Any]) -> dict[str, str]:
     """#16 --lora: AI chain style names -> LoRA chain names (config lora_train.redraw.styles, e.g. AIC3 -> LORA1C3)."""
     return cfg["lora_train"]["redraw"]["styles"]
+
+
+def merge_rects(rects: list[Rect]) -> list[Rect]:
+    """Union of rects as disjoint row-band rects (fewer, no overlaps): cuts at every y edge, merges x runs per band,
+    then joins equal neighbouring bands."""
+    ys = sorted({v for r in rects for v in (r[1], r[3])})
+    bands: list[tuple[int, int, list[tuple[int, int]]]] = []
+    for a, b in zip(ys, ys[1:]):
+        xs = sorted((r[0], r[2]) for r in rects if r[1] <= a and r[3] >= b)
+        runs: list[tuple[int, int]] = []
+        for x0, x1 in xs:
+            if runs and x0 <= runs[-1][1]:
+                runs[-1] = (runs[-1][0], max(runs[-1][1], x1))
+            else:
+                runs.append((x0, x1))
+        if bands and bands[-1][1] == a and bands[-1][2] == runs:
+            bands[-1] = (bands[-1][0], b, runs)
+        elif runs:
+            bands.append((a, b, runs))
+    return [(x0, a, x1, b) for a, b, runs in bands for x0, x1 in runs]

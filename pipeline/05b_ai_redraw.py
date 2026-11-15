@@ -209,6 +209,37 @@ def submit(cfg: dict[str, Any], graph: dict[str, Any]) -> dict[str, Any]:
     raise TimeoutError("ComfyUI job timed out")
 
 
+def free_ram_gb() -> float:
+    """Available physical RAM (Windows API; elsewhere /proc/meminfo)."""
+    if sys.platform == "win32":
+        import ctypes
+
+        class MS(ctypes.Structure):
+            _fields_ = [("len", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [
+                (k, ctypes.c_ulonglong) for k in ("tot", "avail", "ptot", "pavail", "vtot", "vavail", "xavail")]
+        m = MS()
+        m.len = ctypes.sizeof(MS)
+        ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
+        return m.avail / 1e9
+    return int(next(ln for ln in open("/proc/meminfo") if ln.startswith("MemAvailable")).split()[1]) / 1e6
+
+
+def wait_resources(cfg: dict[str, Any]) -> None:
+    """#24 local runs: before each job wait until RAM + disk are free enough (ai_map.local_guard)."""
+    g = cfg["ai_map"].get("local_guard")
+    if not g or cfg.get("_modal"):
+        return
+    while True:
+        ram = free_ram_gb()
+        need = g["min_free_ram_gb_comfy"] if comfy_alive(cfg) else g["min_free_ram_gb"]
+        low = [f"{d} {shutil.disk_usage(d).free / 1e9:.1f} GB" for d in g["disks"]
+               if shutil.disk_usage(d).free / 1e9 < g["min_free_disk_gb"]]
+        if ram >= need and not low:
+            return
+        print(f"  waiting {g['wait_s']} s: free RAM {ram:.1f} GB, low disk {low}", flush=True)
+        time.sleep(g["wait_s"])
+
+
 class Session:
     """ComfyUI that restarts itself if it dies (counts crashes)."""
 
@@ -230,6 +261,7 @@ class Session:
 
     def run(self, make: Any) -> dict[str, Any]:
         for k in range(3):
+            wait_resources(self.cfg)
             self.ensure()
             try:
                 return submit(self.cfg, make())
@@ -485,11 +517,29 @@ def run(cfg: dict[str, Any], args: Any) -> int:
             k = known[wi["y0"]:wi["y0"] + n, wi["x0"]:wi["x0"] + n]
             wi["base"] = bool((box(k, blend) >= 0.999).all())
         print(f"ai_base {base}: {sum(wi['base'] for wi in wins)} of {len(wins)} windows taken from them")
-    draw = [wi for wi in wins if not wi.get("base")]
+    cover = json.loads((mos / f"{args.district}_{m['source_style']}.json").read_text("utf-8")).get("cover_px")
+    if cover:  # #24 union-crop mosaic: windows that touch no square's px stay black (not drawn)
+        cm = np.zeros((h, w), bool)
+        for a, b, c, d in cover:
+            cm[b:d, a:c] = True
+        for wi in wins:
+            wi["empty"] = not cm[wi["y0"]:wi["y0"] + n, wi["x0"]:wi["x0"] + n].any()
+        del cm
+        print(f"cover: {sum(wi['empty'] for wi in wins)} of {len(wins)} windows empty (black), not drawn")
+    draw = [wi for wi in wins if not wi.get("base") and not wi.get("empty")]
     ost = m["out_style"]
     work = Path(m["workdir"]) / (args.district if ost == "AI" else f"{args.district}_{ost}")
     for sub in ("in", "cond", "raw", "tiles", "indep", "logs"):
         (work / sub).mkdir(parents=True, exist_ok=True)
+    if m.get("mmap_px", 0) and h * w >= m["mmap_px"] and not cfg.get("_modal"):
+        # #24 local run on a big mosaic: the arrays live in files on the work drive (memory-mapped), so ComfyUI gets
+        # the RAM (16 GB PC: ComfyUI ran out of RAM next to ~2.5 GB of mosaic arrays)
+        def mm(a: np.ndarray, name: str, mode: str) -> np.ndarray:
+            f = work / f"_{name}.npy"
+            np.save(f, a)
+            return np.load(f, mmap_mode=mode)
+        src, cls, canvas = mm(src, "src", "r"), mm(cls, "cls", "r"), mm(canvas, "canvas", "r+")
+        print(f"mosaic arrays memory-mapped in {work}", flush=True)
     if args.force:
         for sub in ("cond", "raw", "tiles", "indep"):
             for f in (work / sub).iterdir():
