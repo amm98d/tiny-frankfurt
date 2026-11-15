@@ -698,6 +698,12 @@ def run(cfg: dict[str, Any], args: Any) -> int:
         Image.fromarray(naive_blend(wins, alone, h, w, m["min_overlap_px"] // 2)).save(work / "naive.png")
 
     canvas = osm_water(canvas, cls, src, cfg)
+    if cover:  # #24: the AI invents whole streets on the black px of edge windows -> black again outside the cover
+        cm = np.zeros((h, w), bool)
+        for a, b_, c, d in cover:
+            cm[b_:d, a:c] = True
+        canvas = np.where(cm[..., None], canvas, 0).astype(np.uint8)
+        del cm
     tif = mos / f"{args.district}_{ost}.tif"
     t = cfg["stitch"]["tiff"]
     img = pyvips.Image.new_from_memory(canvas.tobytes(), w, h, 3, "uchar").copy(interpretation="srgb")

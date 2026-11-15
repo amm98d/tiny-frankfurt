@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import json
 import sys
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -228,46 +229,93 @@ def main() -> int:
     if not todo:
         print("skip (up to date)")
         return 0
-    src = np.asarray(Image.open(src_tif).convert("RGB"))
-    ai = np.asarray(Image.open(ai_tif).convert("RGB"))
-    h, w = ai.shape[:2]
-    base, la, big = recolour(src, ai, cfg)
-    wa = water_alpha(ai, cfg["ai_map"]["water_rgb"], r["water"])[..., None]
-    cls = np.asarray(Image.open(cls_tif).convert("RGB")) if need_cls else None
     meta = json.loads((mos / f"{d}_{ai_name}.json").read_text("utf-8"))
-    ims = [(r["source_style"], src), (ai_name, ai)]
-    t = cfg["stitch"]["tiff"]
+    stamps = {}
     for k, v in r["variants"].items():
-        out = to_rgb(variant(base, la, big, v)).astype(np.float32)
-        out = out * (1 - wa) + ai * wa
-        if v.get("src_water"):
-            out = src_water(out, ai, wa, src, cls, cfg)
-        out = np.clip(out + 0.5, 0, 255).astype(np.uint8)
         if v.get("stamp"):
             sp = mos / f"{d}_{v['stamp']}.png"
             if not sp.exists():
                 print(f"missing {sp}: run z4_details.py --district {d}")
                 return 1
-            out = stamp(out, np.asarray(Image.open(sp).convert("RGBA")), r["stamp_green"], r["stamp_recolour"])
-        ims.append((k, out))
-        if k not in todo:
-            continue
+            stamps[k] = sp
+    srcv = pyvips.Image.new_from_file(str(src_tif))
+    w, h = srcv.width, srcv.height
+    # #24 big city-batch mosaics (200+ Mpx): row stripes with overlap (regions + box filters see stripe_overlap_px of
+    # context), outputs in memory-mapped files on the AI work drive. Small mosaics: one stripe = the old whole-image run.
+    sh = r.get("stripe_px", 0) if h * w > r.get("stripe_above_px", 1 << 62) else h
+    ov = r.get("stripe_overlap_px", 0) if sh < h else 0
+    outs: dict[str, np.ndarray] = {}
+    tmpdir = Path(cfg["ai_map"]["workdir"]) / d
+    tmpdir.mkdir(parents=True, exist_ok=True)
+    for k in r["variants"]:
+        outs[k] = (np.lib.format.open_memmap(tmpdir / f"_05c_{k}.npy", "w+", np.uint8, (h, w, 3)) if sh < h
+                   else np.empty((h, w, 3), np.uint8))
+    big_px = 0
+
+    def rows(f: Path, a: int, b: int) -> np.ndarray:
+        im = pyvips.Image.new_from_file(str(f))
+        im = (im.flatten() if im.hasalpha() and im.bands == 4 and f.suffix != ".png" else im)
+        return np.ndarray(buffer=im.crop(0, a, w, b - a).write_to_memory(), dtype=np.uint8,
+                          shape=(b - a, w, im.bands))
+
+    for y0 in range(0, h, sh):
+        y1 = min(h, y0 + sh)
+        a, b = max(0, y0 - ov), min(h, y1 + ov)
+        if sh < h:
+            print(f"  stripe rows {y0}-{y1} (+context {a}-{b})", flush=True)
+        src = rows(src_tif, a, b)[..., :3]
+        ai = rows(ai_tif, a, b)[..., :3]
+        base, la, big = recolour(src, ai, cfg)
+        big_px += int(big[y0 - a:y1 - a].sum())
+        wa = water_alpha(ai, cfg["ai_map"]["water_rgb"], r["water"])[..., None]
+        cls = rows(cls_tif, a, b)[..., :3] if need_cls else None
+        for k, v in r["variants"].items():
+            out = to_rgb(variant(base, la, big, v)).astype(np.float32)
+            out = out * (1 - wa) + ai * wa
+            if v.get("src_water"):
+                out = src_water(out, ai, wa, src, cls, cfg)
+            out = np.clip(out + 0.5, 0, 255).astype(np.uint8)
+            if k in stamps:
+                out = stamp(out, rows(stamps[k], a, b), r["stamp_green"], r["stamp_recolour"])
+            outs[k][y0:y1] = out[y0 - a:y1 - a]
+        del src, ai, base, la, big, wa, cls, out
+    t = cfg["stitch"]["tiff"]
+    for k in todo:
         tif = mos / f"{d}_{k}.tif"
-        img = pyvips.Image.new_from_memory(np.ascontiguousarray(out).tobytes(), w, h, 3, "uchar")
+        img = pyvips.Image.new_from_memory(outs[k].data if sh == h else outs[k], w, h, 3, "uchar")
         tmp = tif.with_suffix(".tmp.tif")
         img.copy(interpretation="srgb").tiffsave(str(tmp), compression=t["compression"], tile=True,
                                                   tile_width=t["tile_px"], tile_height=t["tile_px"], bigtiff=True)
+        del img
         tmp.replace(tif)
         (mos / f"{d}_{k}.json").write_text(json.dumps(
             {"style": k, "source": [ai_name, r["source_style"]], "squares": meta["squares"],
-             "origin_px": meta["origin_px"], "size_px": [w, h], "big_region_share": round(float(big.mean()), 3)},
+             "origin_px": meta["origin_px"], "size_px": [w, h], "big_region_share": round(big_px / (w * h), 3),
+             **({"cover_px": meta["cover_px"]} if "cover_px" in meta else {})},
             indent=1), "utf-8")
         print(f"{tif.name}: {w}x{h}")
+
+    class Lazy:  # preview spots read from the tifs (no whole mosaic in RAM)
+        def __init__(self, f: Path) -> None:
+            self.f = f
+
+        def __getitem__(self, sl: tuple[slice, slice]) -> np.ndarray:
+            ys, xs = sl
+            im = pyvips.Image.new_from_file(str(self.f))[0:3]
+            x0, y0 = xs.start, ys.start
+            cw, ch = min(xs.stop, im.width) - x0, min(ys.stop, im.height) - y0
+            return np.ndarray(buffer=im.crop(x0, y0, cw, ch).write_to_memory(), dtype=np.uint8, shape=(ch, cw, 3))
+
+    ims = [(r["source_style"], Lazy(src_tif)), (ai_name, Lazy(ai_tif)), *[(k, outs[k]) for k in r["variants"]]]
     preview(cfg, d, ims, r["preview_spots"], "aic_preview" + suffix)
     sw = [k for k, v in r["variants"].items() if v.get("src_water")]
     if sw:  # water check: source | the variant before it | src_water variants, river spots only
         keep = {r["source_style"], *r["src_water"]["preview_base"], *sw}
         preview(cfg, d, [im for im in ims if im[0] in keep], r["src_water"]["preview_spots"], "aic3_preview" + suffix)
+    if sh < h:
+        del ims, outs
+        for f in tmpdir.glob("_05c_*.npy"):
+            f.unlink()
     return 0
 
 

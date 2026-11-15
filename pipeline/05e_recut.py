@@ -1,4 +1,4 @@
-"""Re-cut a drawn district's mosaics to its current 05_stitch crop (#24, no redraw).
+"""Re-cut a drawn district's mosaics to its current 05_stitch crop (#24, no redraw); --force = re-mask too.
 
 After the union_crop rule changed (own area of each square instead of the whole render window), a district that was
 already drawn keeps its AI pixels: every out/mosaic/<district>_*.tif / .png that still has the old crop (its own
@@ -43,6 +43,8 @@ def main() -> int:
     for f in sorted([*mos.glob(f"{d}_*.tif"), *mos.glob(f"{d}_*.png")]):
         if f.stem in skip or f.name.endswith(".tmp.tif"):
             continue
+        if any(f.stem.startswith(f"{o}_") for o in cfg["districts"] if o != d and o.startswith(f"{d}_")):
+            continue  # another district's file (south_strip_* for south)
         jf = f.with_suffix(".json")
         meta = json.loads(jf.read_text("utf-8")) if jf.exists() and f.suffix == ".tif" else None
         ox, oy = (meta or old_ai)["origin_px"]

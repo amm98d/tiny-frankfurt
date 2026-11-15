@@ -1628,6 +1628,9 @@ ai_recolour:
   min_px: 60                    # smaller regions (lines, windows, specks) take nearby big regions' colour
   min_land: 0.5                 # region needs >= this share of non-water Z4b px (else filled from neighbours)
   fill_r: 8                     # box radius for that fill
+  stripe_above_px: 100000000    # #24: mosaics bigger than this (px) are recoloured in row stripes (RAM), outputs memory-mapped on E:
+  stripe_px: 1024
+  stripe_overlap_px: 512        # context rows above + below each stripe (regions, box filters)
   water: {tol: 22, density_r: 6, density: 0.6, grow_px: 1, feather_px: 1}   # AI px near ai_map.water_rgb keep the AI pixels
   variants:                     # lift = Oklab L added, chroma = Z4b a/b scale, k_ab = AI a/b detail kept
     AIC: {lift: 0.0, chroma: 1.0, k_ab: 0.3, ab_max: 0.03, detail_lo: -0.7, detail_hi: 0.12, l_max: 0.99}
@@ -2744,6 +2747,9 @@ tower_sprites:
 # road structure back onto AIC3 (lines + road tone), only on visible ground of our render (buildings, trees, bridges,
 # street objects in front stay). Writes out/mosaic/<d>_<out_style>.tif -> 06_tile.py --style <out_style> (compare only).
 roads_stamp:
+  stripe_above_px: 100000000    # #24: v2 / v5 on mosaics bigger than this (px) run in row stripes (RAM)
+  stripe_px: 512
+  stripe_overlap_px: 256        # context rows above + below (all v2 radii are far smaller)
   base_style: AIC3              # post-AI mosaic the layer goes on
   source_style: Z4b             # crisp road pixels (z4_details: kerbs, markings, rails, red cycle strips)
   out_style: AIC3roads          # separate style dir: out/tiles/<d>_AIC3roads (viewer ?style=AIC3roads)
