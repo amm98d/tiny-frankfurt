@@ -329,7 +329,8 @@ window.TinyHistory = (() => {
         panel.style.width = w + "px";
         const h = panel.offsetHeight;
         if (h > h0 && !(iv = tryAt(b, h))) continue;
-        panel.style.left = Math.round(iv[0] + (iv[1] - iv[0] - w) / 2) + "px";
+        // owner 2026-11-17: centred on the screen when that spot is free, else as close to it as the free gap allows
+        panel.style.left = Math.round(Math.min(Math.max((innerWidth - w) / 2, iv[0]), iv[1] - w)) + "px";
         panel.style.bottom = Math.round(b) + "px";
         panel.classList.add("on");
         drawTicks();

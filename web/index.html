@@ -69,8 +69,9 @@
              padding: 2px 6px; border-radius: 0; background: rgba(32,35,43,.6); color: #eee; font-size: 10px; text-align: right; }
   /* owner 2026-11-16: phones = one small line bottom right (short text, link to the full credits) */
   #credits .cs, html.ph #credits .cl { display: none; } html.ph #credits .cs { display: inline; }
-  #credits .clg, html.ph #title .lg { display: none; }
-  html.ph #credits { display: flex; justify-content: space-between; gap: 8px; } html.ph #credits .clg { display: inline; }
+  /* owner 2026-11-17: impressum · datenschutz live in the credits line (phone: left end of the strip; desktop: in front) */
+  #title .lg { display: none; } #credits .clg::after { content: " · "; }
+  html.ph #credits { display: flex; justify-content: space-between; gap: 8px; } html.ph #credits .clg::after { content: none; }
   html.ph #credits { left: 0; right: 0; bottom: 0; max-width: none; padding: 1px 6px;   /* owner 2026-11-17: thin full-width strip, no home-bar padding; the about box sits on it */
                      white-space: nowrap; font-size: 8px; line-height: 10px; background: rgba(32,35,43,.6); }
   /* landmark card (labels.js #card) + station card (lines.js #linecard). Desktop: the landmark card is a popover placed by
