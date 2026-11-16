@@ -140,7 +140,7 @@
 // TF.marks = timings in ms (QA).
 window.TF = (() => {
   const q = new URLSearchParams(location.search);
-  const T = { tiles: 0, got: 0, source: null, level: null, pvLevel: null, pvTiles: 0, marks: {}, done: false, pre: new Map(), lo: null };
+  const T = { tiles: 0, got: 0, source: null, level: null, pvLevel: null, pvTiles: 0, marks: {}, done: false, pre: new Map(), lo: null, dir: d => d };
   // speed lab (/lab/, T28): ?off=all | ?off=life,lines,labels,light,bg,edge,sunset = those overlays off (not saved);
   // ?hud=1 = frame-time HUD (web/hud.js). Default: nothing off, no HUD.
   const OFFS = ["life", "lines", "labels", "light", "bg", "edge", "sunset"], off = (q.get("off") || "").split(",");
@@ -191,6 +191,8 @@ window.TF = (() => {
   T.cfg = fetch("config.json").then(r => r.json()).then(cfg => {
     const style = T.style = cfg.styles.includes(q.get("style")) ? q.get("style") : cfg.style;
     const url = (cfg.dzi || {})[style] || `tiles/${cfg.district}_${style}/${cfg.district}_${style}.dzi`;
+    // CI/CD (DECISIONS T40): published data dirs live on the R2 tile host, config.json "dirs" maps tiles/<name> -> its URL
+    T.dir = d => (cfg.dirs || {})[d] || d;
     const D = (cfg.dzi_info || {})[style], IN = cfg.ui_intro, LD = cfg.ui_loader;
     T.mark("config");
     // #18 layout (config ui.layout): phone or desktop sizes as CSS vars + html.ph; again on every resize / rotate
@@ -228,8 +230,8 @@ window.TF = (() => {
     const BI = cfg.bg_info, ver = (cfg.v || {})[`tiles/${cfg.district}_ui`];
     // (0) #6 first frame: low-res background picture (~50 KB; an <img>, so the preload link pages.py adds is used)
     if (S && S.image && BI && BI.lo_scale) {
-      const lo = new Image(), u = `tiles/${cfg.district}_ui/bg_${S.image}_lo.webp`, pre = document.querySelector('link[data-tf="bglo"]');
-      lo.fetchPriority = "high";
+      const lo = new Image(), u = `${T.dir(`tiles/${cfg.district}_ui`)}/bg_${S.image}_lo.webp`, pre = document.querySelector('link[data-tf="bglo"]');
+      lo.fetchPriority = "high"; if (cfg.cross_origin) lo.crossOrigin = "anonymous";   // WebGL texture (pages.py preload: same crossorigin)
       T.lo = { img: lo, origin: BI.origin, scale: BI.lo_scale, ready: new Promise(r => { lo.onload = () => { T.mark("bg_lo"); r(true); }; lo.onerror = () => r(false); }) };
       lo.src = pre && pre.getAttribute("href").split("?")[0] === u ? pre.href : u + (ver ? `?v=${ver}` : "");   // preloaded by pages.py
     }
@@ -508,7 +510,7 @@ addEventListener("DOMContentLoaded", async () => {
   // fetch with retries: a network blip must not leave the page without labels/progress
   const getJSON = (u, n = 4) => fetch(u).then(r => r.ok ? r.json() : Promise.reject(r.status))
     .catch(e => n > 1 ? new Promise(res => setTimeout(res, 1500)).then(() => getJSON(u, n - 1)) : Promise.reject(e));
-  const uiBase = `tiles/${cfg.district}_ui`, uiQ = ver(uiBase);
+  const uiDir = `tiles/${cfg.district}_ui`, uiBase = TF.dir(uiDir), uiQ = ver(uiDir);
   // background (GL layer): low-res picture at once, the big one after the sharp view (TF.sharp); grid + city line +
   // "coming soon" once progress.json is in
   const bg = OFF.has("bg") || !BS ? null : window.tinyBackground = TinyBackground.init(map, B, TF.bgName, uiBase, uiQ, { after: TF.sharp, lo: TF.lo, bgInfo: cfg.bg_info });
@@ -549,9 +551,9 @@ addEventListener("DOMContentLoaded", async () => {
   // the "history" toggle (off by default, remembered; ?history=1|0) opens the year slider, whose textures load only while
   // it is on. Script + data load after the sharp view (never compete with map tiles).
   const historyB = layerBtn("historyBtn", "history", "tf_history", (params.get("history") ?? localStorage.getItem("tf_history") ?? "0") === "1");
-  const hb = `tiles/${cfg.district}_history`;
-  if (cfg.v && cfg.v[hb]) {
-    const hq = ver(hb), sc = document.createElement("script");
+  const hd = `tiles/${cfg.district}_history`, hb = TF.dir(hd);
+  if (cfg.v && cfg.v[hd]) {
+    const hq = ver(hd), sc = document.createElement("script");
     sc.src = "history.js" + hq;
     sc.onload = () => Promise.all([TF.sharp.then(() => getJSON(`${hb}/history.json${hq}`)), labelsP])
       .then(([d, labels]) => { const h = window.tinyHistory = TinyHistory.init(d, map, { base: hb, q: hq, labels }); historyB.ready(v => h.set(v)); })
@@ -689,7 +691,7 @@ addEventListener("DOMContentLoaded", async () => {
   let life = null, lifeLoad = null;
   const lifeShow = () => toggle(lifeBtn, lifeWant, "life", !(life && life.on));
   const lifeGo = () => (lifeLoad = lifeLoad || (async () => {
-    const base = `tiles/${cfg.district}_life`, q = ver(base);
+    const dir = `tiles/${cfg.district}_life`, base = TF.dir(dir), q = ver(dir);
     const res = await fetch(`${base}/life.json${q}`, { priority: "low" });
     if (!res.ok) throw new Error(res.status);
     const data = await res.json();
@@ -736,7 +738,7 @@ addEventListener("DOMContentLoaded", async () => {
   // #26 towers / golden light (web/light.js, data from pipeline/15_light.py) and landmark tower sprites (web/towers.js,
   // pipeline/16_towers.py): ?towers=a|b|c|sprite|mix|mix2|mix3 (default mix3), ?golden=gentle|strong|sun|sun2.
   if (tv || golden) {
-    const base = `tiles/${cfg.district}_light`, q = ver(base);
+    const dir = `tiles/${cfg.district}_light`, base = TF.dir(dir), q = ver(dir);
     const sc = document.createElement("script"); sc.src = "light.js" + q;
     sc.onload = () => getJSON(`${base}/light.json${q}`).then(d => d.style === ovStyle ? TinyLight.init(d, map, { base, q, towers: tv, golden, gpu: (cfg.render || {}).gpu })
       .then(L => {
@@ -750,8 +752,8 @@ addEventListener("DOMContentLoaded", async () => {
   }
   const mixV = tv === "mix" || tv === "mix2" || tv === "mix3";
   if (tv === "sprite" || mixV) {
-    const base = `tiles/${cfg.district}_towers`, q = ver(base), lb = `tiles/${cfg.district}_light`;
-    const only = mixV ? getJSON(`${lb}/light.json${ver(lb)}`).then(d => (d.towers_cfg[tv] || {}).sprites || []) : Promise.resolve(null);
+    const dir = `tiles/${cfg.district}_towers`, base = TF.dir(dir), q = ver(dir), lb = `tiles/${cfg.district}_light`;
+    const only = mixV ? getJSON(`${TF.dir(lb)}/light.json${ver(lb)}`).then(d => (d.towers_cfg[tv] || {}).sprites || []) : Promise.resolve(null);
     const sc = document.createElement("script"); sc.src = "towers.js" + q;
     sc.onload = () => Promise.all([getJSON(`${base}/towers.json${q}`), only])
       .then(([d, o]) => d.style === ovStyle ? TinyTowers.init(d, map, { base, q, only: o }) : null)

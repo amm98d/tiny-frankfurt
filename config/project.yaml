@@ -1771,18 +1771,31 @@ deploy:
   site: "out/site"              # built static folder (Cloudflare Pages uploads this)
   site_url: "https://tinyfrankfurt.de"   # #6 public address: absolute og:image / canonical URLs (no trailing slash)
   styles: [AIC3roads5]          # public styles, first = default; others stay local only (AIC3roads5 = AIC3 + roads v5, owner 2026-11-12)
-  tiles_host: "pages"           # pages = tiles inside site/ | r2 = style pyramids in the R2 bucket (big areas)
+  # CI/CD (DECISIONS T40, docs/DEPLOY.md): every generated folder is on R2 under <name>-<content hash>/; the site on Pages
+  # is web/ + config + the manifest only. PC: 08_deploy --images (upload + manifest); GitHub Actions: --publish dev|main.
+  tiles_host: "r2"              # the only mode (T40); site/ never holds out/ files
+  data_kinds: [ui, life, light, towers, history]   # data dirs out/tiles/<district>_<kind>/ that are published (viewer loads these)
+  manifest: "config/published.json"   # folder -> hashed R2 folder + what the pages need from out/ (written by --images, in git)
+  manifest_list_max: 50         # folders with at most this many files list them in the manifest (pages check og.jpg, bg lo)
+  marker: "_tf.json"            # uploaded last into every R2 folder = folder complete (check workflow HEADs it)
+  r2_api_rps: 3.5               # R2 REST uploads per second (Cloudflare API limit 1200 / 5 min per user)
+  r2_retries: 5                 # per request (429 / 5xx / network), backoff doubles from 2 s
+  check_workers: 16             # parallel HEADs in pipeline/ci_check.py
+  cleanup_keep_days: 7          # r2_cleanup.py never deletes folders uploaded in the last N days (helpers' branches)
   pages_project: "tinyfrankfurt"   # <project>.pages.dev; custom domain tinyfrankfurt.de set in the dashboard
-  pages_branch: "main"          # production branch
+  pages_branch: "main"          # production branch (git main -> tinyfrankfurt.de)
+  noindex_branches: [dev]       # Pages branch builds sent with X-Robots-Tag: noindex (dev.tinyfrankfurt.de)
+  wrangler_version: "4.156.2"   # npx wrangler@<this> when no local wrangler (CI)
   pages_max_files: 20000        # Cloudflare Pages free: files per deployment
   pages_max_file_mib: 25        # Cloudflare Pages: max size of one file
   pages_warn_frac: 0.8          # warn (switch to r2) above this share of pages_max_files
   r2_bucket: "tinyfrankfurt-tiles"
   r2_public_url: "https://tiles.tinyfrankfurt.de"   # bucket custom domain (dashboard, docs/DEPLOY.md)
-  r2_workers: 8                 # parallel `wrangler r2 object put` calls
-  cors_origins: ["https://tinyfrankfurt.de", "https://www.tinyfrankfurt.de", "https://tinyfrankfurt.pages.dev"]
-  hash_len: 8                   # style pyramid dirs get a content hash (<d>_<s>-<hash>) -> safe to cache forever
-  cache_tiles: "public, max-age=31536000, immutable"   # hashed pyramids
+  r2_workers: 4                 # parallel R2 REST uploads (paced by r2_api_rps)
+  cors_origins: ["https://tinyfrankfurt.de", "https://www.tinyfrankfurt.de", "https://tinyfrankfurt.pages.dev",
+                 "https://dev.tinyfrankfurt.de", "https://dev.tinyfrankfurt.pages.dev"]   # set on the bucket by --images
+  hash_len: 8                   # every published folder gets a content hash (<name>-<hash>) -> safe to cache forever
+  cache_tiles: "public, max-age=31536000, immutable"   # every R2 object (hashed folders)
   # #7b cache busting: pages.py adds ?v=<content hash> to every JS/CSS/font/icon/data URL (data dirs: one hash per dir,
   # config.json "v"), so those can be cached forever; HTML + config.json are always revalidated. Same in 07_serve.
   cache_versioned: "public, max-age=31536000, immutable"   # web/*.js, vendor/, tiles/<d>_ui|life/ (always loaded with ?v=)

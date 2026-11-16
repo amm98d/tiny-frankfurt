@@ -1,0 +1,28 @@
+# Gate for every commit (DECISIONS T40): python compiles + config/manifest load, node --check web JS,
+# every manifest folder complete on tiles.tinyfrankfurt.de, site builds from web/ + config + manifest.
+# dev / main pushes run it through publish-dev / publish-live (workflow_call), so not here.
+name: check
+on:
+  push:
+    branches-ignore: [dev, main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: pip install "pyyaml>=6.0"
+      - name: check
+        working-directory: pipeline
+        run: python ci_check.py
