@@ -478,6 +478,17 @@ addEventListener("DOMContentLoaded", async () => {
     flyTo(v[0], [v[1], v[2]], ms, () => { if (glide) flyHome(FV.pan_ms || 1500, end); });
   };
   window.tinyHome = () => { glide = false; after = null; flyHome(reduced ? 1 : cfg.ui_recenter.duration_ms); };
+  // owner 2026-11-16, phones (touch or narrow): toggled layers (life, lines, history) start loading only once the first
+  // view is complete (opening glide over + the tiles in view loaded; cap ui.perf.layers_wait_max_ms after the handoff),
+  // so they never compete with the first seconds. Desktop: TF.settled = TF.ready (unchanged timing).
+  const phoneLike = TF.phone || TF.isPhone();
+  TF.settled = !phoneLike ? TF.ready : TF.ready.then(() => new Promise(r => {
+    const t0 = performance.now(), cap = PF.layers_wait_max_ms ?? 8000;
+    const iv = setInterval(() => { if ((!glide && !fly && map.fullyLoaded) || performance.now() - t0 > cap) { clearInterval(iv); TF.mark("settled"); r(); } }, 150);
+  }));
+  const after1st = p => phoneLike ? TF.settled.then(() => p) : p;
+  // phones never restore layer toggles from storage (always the defaults); desktop remembers. Clicks are still saved.
+  const saved = k => { if (phoneLike) return null; try { return localStorage.getItem(k); } catch (e) { return null; } };
   const sharp = () => { TF.mark("sharp"); TF.markSharp(); };
   // #6 owner: the loader always shows and the tram finishes at least min_passes passes before the handoff
   // (reduced motion: no ride, the card shows reduced_show_ms from navigation start)
@@ -562,7 +573,7 @@ addEventListener("DOMContentLoaded", async () => {
     return { ready: a => { apply = v => { want = v; a(v); toggle(btn, v, kind, false); }; apply(want); },
              fail: () => { btn.hidden = true; } };
   };
-  const labelsB = layerBtn("labelsBtn", "labels", "tf_labels", (params.get("labels") ?? localStorage.getItem("tf_labels") ?? "1") !== "0");
+  const labelsB = layerBtn("labelsBtn", "labels", "tf_labels", (params.get("labels") ?? saved("tf_labels") ?? "1") !== "0");
   const labelsP = (OFF.has("labels") ? Promise.reject("off") : TF.ready).then(() => getJSON(`${uiBase}/poi.json${uiQ}`)).then(d => {
     const labels = window.tinyLabels = TinyLabels.init(d, map, { layout: UL, isPhone: TF.isPhone });
     watchCard($id("card"));
@@ -574,20 +585,20 @@ addEventListener("DOMContentLoaded", async () => {
   // #23 history (web/history.js, data from pipeline/19_history.py): landmark cards always get the checked history block;
   // the "history" toggle (off by default, remembered; ?history=1|0) opens the year slider, whose textures load only while
   // it is on. Script + data load after the sharp view (never compete with map tiles).
-  const historyB = layerBtn("historyBtn", "history", "tf_history", (params.get("history") ?? localStorage.getItem("tf_history") ?? "0") === "1");
+  const historyB = layerBtn("historyBtn", "history", "tf_history", (params.get("history") ?? saved("tf_history") ?? "0") === "1");
   const hb = `tiles/${cfg.district}_history`;
   if (cfg.v && cfg.v[hb]) TF.ready.then(() => {   // #phone-first: even the script waits for the handoff (first view first)
     const hq = ver(hb), sc = document.createElement("script");
     sc.src = "history.js" + hq;
-    sc.onload = () => Promise.all([TF.sharp.then(() => getJSON(`${hb}/history.json${hq}`)), labelsP])
+    sc.onload = () => Promise.all([after1st(TF.sharp).then(() => getJSON(`${hb}/history.json${hq}`)), labelsP])
       .then(([d, labels]) => { const h = window.tinyHistory = TinyHistory.init(d, map, { base: hb, q: hq, labels }); historyB.ready(v => h.set(v)); })
       .catch(e => { console.warn("no history:", e); historyB.fail(); });
     document.head.append(sc);
   }); else historyB.fail();
   // #14 transit lines (web/lines.js, data from pipeline/14_lines.py): OFF by default (lines.ui.default_on); ?lines=1|0;
   // the choice is remembered. Data (~45 KB) loads after the sharp view (TF.sharp), never competes with map tiles.
-  const linesB = layerBtn("linesBtn", "lines", "tf_lines", (params.get("lines") ?? localStorage.getItem("tf_lines") ?? (cfg.lines_default_on ? "1" : "0")) !== "0");
-  (OFF.has("lines") ? Promise.reject("off") : TF.sharp).then(() => getJSON(`${uiBase}/lines.json${uiQ}`)).then(d => {
+  const linesB = layerBtn("linesBtn", "lines", "tf_lines", (params.get("lines") ?? saved("tf_lines") ?? (cfg.lines_default_on ? "1" : "0")) !== "0");
+  (OFF.has("lines") ? Promise.reject("off") : after1st(TF.sharp)).then(() => getJSON(`${uiBase}/lines.json${uiQ}`)).then(d => {
     const lines = window.tinyLines = TinyLines.init(d, map, { halo: cfg.halo_px || 0, phonePx: UL.phone_px });
     watchCard($id("linecard"));
     linesB.ready(v => lines.set(v));
@@ -711,11 +722,12 @@ addEventListener("DOMContentLoaded", async () => {
   // until it is turned on.
   const lifeBtn = document.getElementById("life");
   if (OFF.has("life")) lifeBtn.hidden = true;
-  let lifeWant = !OFF.has("life") && (params.get("life") ?? localStorage.getItem("tf_life") ?? (TF.phone && !PF.life_phone_default ? "0" : "1")) !== "0";
+  let lifeWant = !OFF.has("life") && (params.get("life") ?? saved("tf_life") ?? (TF.phone && !PF.life_phone_default ? "0" : "1")) !== "0";
   let life = null, lifeLoad = null;
   const lifeShow = () => toggle(lifeBtn, lifeWant, "life", !(life && life.on));
   const lifeGo = () => (lifeLoad = lifeLoad || (async () => {
     const base = `tiles/${cfg.district}_life`, q = ver(base);
+    if (phoneLike) await TF.settled;   // phones: nothing of life loads before the first view is complete
     const res = await fetch(`${base}/life.json${q}`, { priority: "low" });
     if (!res.ok) throw new Error(res.status);
     const data = await res.json();

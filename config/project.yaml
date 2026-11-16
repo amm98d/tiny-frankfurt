@@ -2135,6 +2135,7 @@ ui:
     life_margin_phone_px: 160   # phones: life canvas reaches this far (CSS px) past each screen edge, so a pan only moves it
                                 # (no redraw) until the view leaves it; then it re-anchors (one full redraw)
     life_phone_default: false   # #18 f: phones start with street life off (nothing loads until turned on); desktop always on
+    layers_wait_max_ms: 8000    # owner 2026-11-16, phones: toggled layers load after the first view (glide over + tiles in), at most this long after the handoff
     life_fade_ms: 300           # #18 g: life fades in / out instead of popping
     life_slice_ms: 6            # #18 g: life setup runs in idle slices of at most this long (map stays smooth while it loads)
     life_still_wait_ms: 3000    # #18 g: zoom-dependent setup (masks, sprites) waits until the view holds (intro glide), at most this long
