@@ -435,7 +435,10 @@ addEventListener("DOMContentLoaded", async () => {
   // the map). Same start (fitted x start_zoom), same glide; desktop / landscape / no param = the fitted map as before.
   // ?first=d<N> (N >= 10, owner 2026-11-16): d with the end zoom N % closer (d2/d3/d4 = config aliases for 15/30/45)
   const PV = IN.portrait || {}, fq = params.get("first") || "", dn = /^d(\d{2,3})$/.exec(fq);
-  const FV = dn && PV.d ? { ...PV.d, fill_h: PV.d.fill_h * (1 + dn[1] / 100) } : PV[fq] || null;
+  // ?first=custom&view=x,y,f (owner picks with ?pick=1): centre = x, y share of the map, map height = f x screen height
+  const cv = fq === "custom" ? (params.get("view") || "").split(",").map(Number) : [];
+  const FV = cv.length === 3 && cv.every(v => v > 0 && v < 100) ? { fill_h: cv[2], at: [cv[0], cv[1]], start_at: true }
+    : dn && PV.d ? { ...PV.d, fill_h: PV.d.fill_h * (1 + dn[1] / 100) } : PV[fq] || null;
   const portrait = () => !!FV && TF.isPhone() && map.vh > map.vw;
   // view with the map height = f x fill_h x screen height, centred on at (constrained); d/e (towers at the centre):
   // d starts the glide already on at (start_zoom x the end zoom), e glides to via first, then pans to at (pan_ms)
@@ -486,6 +489,25 @@ addEventListener("DOMContentLoaded", async () => {
     const t0 = performance.now(), cap = PF.layers_wait_max_ms ?? 8000;
     const iv = setInterval(() => { if ((!glide && !fly && map.fullyLoaded) || performance.now() - t0 > cap) { clearInterval(iv); TF.mark("settled"); r(); } }, 150);
   }));
+  // ?pick=1 (owner 2026-11-16): small box under the top bar with the current view (x, y share of the map, map height /
+  // screen height) + "copy" = a link that opens on exactly this view on portrait phones (?first=custom&view=...)
+  if (params.get("pick") === "1") {
+    const box = document.createElement("div"), out = document.createElement("span"), btn = document.createElement("button");
+    box.style.cssText = "position:fixed;left:50%;top:calc(58px + env(safe-area-inset-top));transform:translateX(-50%);z-index:50;"
+      + "display:flex;gap:6px;align-items:center;padding:3px 6px;background:rgba(255,250,240,.92);border:2px solid #222;font:12px monospace;white-space:nowrap";
+    btn.textContent = "copy"; btn.style.cssText = "font:12px monospace;padding:4px 8px;border:2px solid #222;background:#fff;color:#222";
+    const cur = () => [map.cx / W, map.cy / H, map.s * H / map.vh].map(v => v.toFixed(3)).join(",");
+    const link = () => `${location.origin}${location.pathname}?first=custom&view=${cur()}`;
+    const upd = () => { out.textContent = cur(); };
+    btn.onclick = () => {   // a tap = user gesture (iOS Safari clipboard); fallback: hidden textarea + execCommand, then prompt
+      const u = link(), ok = () => { btn.textContent = "copied"; setTimeout(() => { btn.textContent = "copy"; }, 1500); };
+      const old = () => { const t = document.createElement("textarea"); t.value = u; t.setAttribute("readonly", ""); t.style.cssText = "position:fixed;top:0;opacity:0";
+        document.body.append(t); t.select(); t.setSelectionRange(0, u.length); let r = false; try { r = document.execCommand("copy"); } catch (e) {} t.remove();
+        if (r) ok(); else prompt("copy this link", u); };
+      if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(u).then(ok, old); else old();
+    };
+    box.append(out, btn); document.body.append(box); map.on("change", upd); upd();
+  }
   const after1st = p => phoneLike ? TF.settled.then(() => p) : p;
   // phones never restore layer toggles from storage (always the defaults); desktop remembers. Clicks are still saved.
   const saved = k => { if (phoneLike) return null; try { return localStorage.getItem(k); } catch (e) { return null; } };
