@@ -1547,6 +1547,13 @@ ai_redraw:
     cloud-like clusters with ink outlines, light grey streets and paved squares with thin white lane markings, calm muted
     natural colours with a warm tone. There is no water in this image: no river, no pond, no lake, no fountain pool.
     No text, no labels.
+  prompt_forest: >-
+    Redraw this image as a detailed hand-drawn isometric illustration with pen-and-ink linework of a dense forest.
+    Keep the exact same layout, camera angle and position of every tree, clearing, path and building.
+    This is woodland: almost all of it is tree canopy, drawn as rounded dark-green and light-green cloud-like
+    clusters with ink outlines, packed tightly. Do not add any houses, streets, roofs or city blocks where the image
+    shows trees. Only the few buildings and roads that are visible stay, with fine ink outlines. Calm muted natural
+    colours with a warm tone. No water, no text, no labels.
   variants:                     # name: [ref or null, denoise, prompt key]
     berlin_d100: [berlin, 1.0, prompt]
     berlin_d075: [berlin, 0.75, prompt]
@@ -1613,6 +1620,11 @@ ai_map:
     edge_block_min: 0.08        # input edge density for a block to count
     edge_block_recall: 0.3      # block "lost" when output keeps fewer input edges
     lost_blocks_max: 0.12
+    green_a_max: -0.02          # #24: tree / lawn green = Oklab a below this
+    green_in_min: 0.2           # #24 forest: window input with at least this green share (of regenerated px) ...
+    green_keep_min: 0.5         # ... must keep this share of it, else not ok (the AI invented a town over the Stadtwald)
+  forest_prompt: prompt_forest  # #24: windows that fail the green check get forest_attempts more tries with this prompt
+  forest_attempts: [10, 11, 12]  # seed offsets for those tries; the best (score) of all tries is kept
   water_rgb: [92, 112, 126]     # AI water mean colour (T5C ink river); every tile's water is shifted to it
   water_final: {erode_px: 2, feather_px: 2, texture: 0.35, texture_max: 8, src_rgb: [50, 60, 73], near_px: 48}   # last pass, whole mosaic; src_rgb = Z4b water
   water_fill_density: 0.5       # OSM water painted over as land (dense) -> water_rgb
