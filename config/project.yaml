@@ -467,6 +467,7 @@ viewer:
     tile_cache_mb_phone: 96
     tile_cache_mb_hidpi: 80      # devicePixelRatio >= tile_cache_hidpi_dpr (Retina): keeps all WebGL textures well under qa_perf.rules.gpu_mb
     tile_cache_hidpi_dpr: 2
+    look_tile_cache_mb: 112      # #19 night / sunset on: tile cache (map + look tiles, 2 textures per tile) at most this (on-screen tiles never evicted)
     parallel_loads: 6            # tile downloads at once (centre first)
     uploads_per_frame: 4         # decoded tiles turned into textures per frame (decode itself is off the main thread) ...
     upload_ms: 2                 # ... and no more than this many ms of uploads per frame (at least one tile)
@@ -487,6 +488,11 @@ viewer:
       life_mb: 48                # atlas (life_atlas_px^2 x pages x 4 = 16) + life_mask_mb (+ the chunks on screen, never evicted)
       history_mb: 36             # lo (~3 MB) + hi_max_blocks x 2 MB
       towers_mb: 4               # hand-made tower sprites (16_towers, small, always resident)
+      # #19 night / sunset (DECISIONS T40): the look's own tile per map tile (2 textures per tile on screen; the cache shrinks
+      # to look_tile_cache_mb). Measured 2026-11-16 centre: tiles max 113 MB desk, 184 MB at 2560 x 1400 DPR 2
+      look_tiles_mb: {dpr1: 192, dpr2: 240}
+      time_mb: 36                # night: heights (R8 pyramid) + the render-sun shadow target
+      sunset_mb: 6               # sunset: sun2 light on the tower sprites (own small atlases)
     quality:                     # adaptive quality WHILE MOVING (sharp again at rest), same rule on every browser
       window_frames: 60          # judged over this many moving frames
       over: 1.6                  # p95 frame time > over x the screen's frame interval -> one step down
@@ -2138,7 +2144,7 @@ ui:
     life_slice_ms: 6            # #18 g: life setup runs in idle slices of at most this long (map stays smooth while it loads)
     life_still_wait_ms: 3000    # #18 g: zoom-dependent setup (masks, sprites) waits until the view holds (intro glide), at most this long
   toggles:                      # #18 layer buttons (bottom right): dot (red = on, muted = off) + name, same on phone and desktop
-    names: {life: "life", labels: "labels", lines: "lines", sunset: "sunset"}
+    names: {life: "life", labels: "labels", lines: "lines", sunset: "sunset", night: "night"}
   recenter:                     # #6 owner: button in the zoom stack (also on phones) + "0" key: back to the exact start view
     title: "back to start"      # tooltip + aria-label
     duration_ms: 700            # one eased move (zoom + centre together)
@@ -2511,7 +2517,7 @@ light:
   style: AIC3                   # overlays repaint this style's pixels (other styles: not drawn)
   block_px: 512                 # hotfix 2026-11-13: light.json lists the blocks of this size with visible px; only those become GPU textures
   view:                         # #27 per-view GPU memory (DECISIONS T38): light.js draws these layers from per-view files (15_light: <stem>_b/ blocks, <stem>_lo.png)
-    layers: ["towers_", "golden_", "water_", "spr_"]   # name prefixes (the parked sun_ / ss_ mockup layers keep the old whole-layer upload)
+    layers: ["towers_", "golden_", "water_", "spr_", "ss_", "sun_warm_"]   # name prefixes (#19 sunset button: ss_ + sun_warm_ too; sun_cool_ mockups keep the whole-layer upload)
     cell_px: 128                # visible-px squares packed into atlas pages (the overlays are ~3 % opaque: 512 blocks were 97 % air)
     lo_factor: 4                # zoomed out (mip >= 2 = 1/4): one low-res copy of the whole layer, packed the same way (1/8 made from it)
     page_px: 1024               # atlas page size (4 MB); pages are LRU, freed off-screen
@@ -2921,6 +2927,13 @@ qa_perf:
     desk_nolife: {w: 2560, h: 1400, dpr: 2, cpu: 1, q: "?life=0"}
     desk_all:    {w: 2560, h: 1400, dpr: 2, cpu: 1, q: "?life=1&history=1"}   # #27 GPU budget: every layer on (history slider open)
     phone_cpu4:  {w: 412, h: 915, dpr: 2.625, cpu: 4, q: ""}
+    # #19 night / sunset buttons on (DECISIONS T40): same cases with the look on (needs the district's _aux / _sunset tiles)
+    desk_night:     {w: 1600, h: 900, dpr: 1, cpu: 1, q: "?night=1"}
+    desk_sunset:    {w: 1600, h: 900, dpr: 1, cpu: 1, q: "?sunset=1"}
+    hidpi_night:    {w: 2560, h: 1400, dpr: 2, cpu: 1, q: "?night=1"}
+    hidpi_sunset:   {w: 2560, h: 1400, dpr: 2, cpu: 1, q: "?sunset=1"}
+    phone_night:    {w: 412, h: 915, dpr: 2.625, cpu: 4, q: "?night=1"}
+    phone_sunset:   {w: 412, h: 915, dpr: 2.625, cpu: 4, q: "?sunset=1"}
   engines:                      # T28 round 3 (owner on Firefox + Safari, Mac Retina): Playwright browsers (python -m playwright install firefox webkit)
     # headed = real GPU (a window opens briefly). Old OSD viewer 2026-11-12: pinch p50 62 ms, 52-75 long frames. #27 one-canvas
     # viewer: ~17 ms (60 Hz). Budget = 2 frames at 60 Hz: headed Firefox on the dev PC is noisy (runs swing 17 <-> 31 ms).
@@ -3209,3 +3222,90 @@ local_test:
   port: 8141
   strip_side_px: 768            # batch border strip: Modal context left/right of the PC window
   strip_h_px: 512
+
+# #19 time of day in the map's one GL canvas (docs/plans/19_time_weather.md, DECISIONS T38).
+# pipeline/19_aux.py -> out/tiles/<d>_aux/ (light-data pyramid, same DZI grid as the colour tiles) + heights.png +
+# aux.json; web/time.js draws the night look (tile shader + render-sun shadow pass). Owner 2026-11-14: snow + rain dropped;
+# 2026-11-16: time of day dropped too, only the night + sunset buttons (time.toggles).
+time:
+  district: centre
+  style: AIC3roads5             # colour mosaic the windows are found on (same as qa.time_weather)
+  strip_px: 512                 # 19_aux works in strips of this many rows
+  height_max_m: 255             # aux B = height above ground in m (1 m steps, capped)
+  window: {r: 5, dark: 0.05, storey_m: 3.3, bay_m: 2.6}   # = qa.time_weather.window (lit rank per storey x bay cell)
+  lamp: {share: 0.012, r: 5}    # lamp px = this share of footpath px next to roads; full-res glow box radius (px)
+  glow:                         # coarse levels: A>>3 = glow density (lit windows at ref_share + lamps), pre-blurred
+    ref_share: 0.4
+    w_window: 1.0
+    w_lamp: 6.0
+    blur_px: 1                  # box radius per coarse level (level px)
+    e_max: 0.5                  # density mapped to 0..31 by sqrt(e / e_max)
+  heights: {cell_m: 1.5, close_cells: 1}   # top-down height grid (shadow casting): cell size, hole closing
+  runtime:                      # copied into aux.json for web/time.js
+    lat: 50.11
+    lon: 8.68
+    tz: Europe/Berlin
+    shadow: {steps: 96, max_m: 420, bias_m: 1.6, wall_push_m: 2.2, gain: 0.55, amb: 1.0, ratio_min: 0.45, ratio_max: 1.9,
+             cool: "#8fa3d9", cool_a: 0.25, warm: "#ffd9a8", warm_low: "#ff9a4a"}   # sun relight: direct light gain vs ambient; old (render) sun = render.sun_*
+    blue_hour_el: [-7, 1]       # sun elevation (deg): below the first = full night, above the second = day
+    looks:
+      d:                        # plan look D (qa.time_weather.phases.night.D)
+        amb: 0.30
+        moon: 0.40
+        moon_az: 150
+        moon_el: 35
+        tint: "#6f86d9"
+        desat: 0.45
+        unbake: 0.5
+        win_share: 0.35
+        win_cool_share: 0.25
+        win_glow: 0.5
+        lamp: 1.0
+        far_gain: 4.0
+        water: [0.02, 0.04, 0.09]
+        water_keep: 0.5
+        ui_tint: "#3a4670"      # overlays (life, lines, background) multiplied by this at full night
+      d2:                       # brighter: stronger warm glow at default zoom, river + main streets readable
+        amb: 0.36
+        moon: 0.42
+        moon_az: 150
+        moon_el: 35
+        tint: "#7d92e0"
+        desat: 0.35
+        unbake: 0.5
+        win_share: 0.4
+        win_cool_share: 0.2
+        win_glow: 0.6
+        lamp: 1.6
+        far_gain: 4.5
+        street_lift: 0.24       # roads: a faint warm sodium wash (main streets read as lit lines)
+        water: [0.05, 0.10, 0.22]
+        water_keep: 0.35
+        water_sheen: 0.18       # river: lamp reflections shimmer (static)
+        ui_tint: "#5a6aa0"
+    mast: {hex: "#ff3b2f", period_ms: 1500, on_ms: 350, css_px: 3, map_px: 1.6}
+  # ambient time (viewer config.json "time_ambient", read live by web/time.js; no 19_aux run needed)
+  # #19 owner 2026-11-16 (DECISIONS T40): no time of day (intro / idle cycle dropped); two buttons instead, "night" and
+  # "sunset": at most one on, off by default (not remembered), short fade. Viewer config.json "time_toggles". Each look
+  # draws the map tiles with its own tile set (map.js look), fetched only while on, freed after the fade out.
+  # URL: ?night=1 / ?sunset=1 = start with that look on.
+  toggles:
+    fade_s: 0.8                 # fade in / out (eased); the map redraws every frame only while it fades
+    wait_s: 15                  # look tiles of the view not in after this: give up (button back to off)
+    night:                      # web/time.js + tiles/<d>_aux (19_aux.py)
+      look: d2                  # night look (runtime.looks)
+      zoom_soft: {from_css_px: 0.35, to_css_px: 1.5, keep: 0.5}   # night darkening x keep when zoomed in to to_css_px (eased from from_css_px)
+      # tower overlays (light / tower sprites) at night (owner: flat + dark): tint partly undone (lift) + lit windows found on
+      # the art's own glass px (lum between glass_lum), one per bay x storey cell (m), window = part of the cell (x, y)
+      tower_night: {cell_m: [2.6, 3.3], min_dev_px: 2, lit_share: 0.36, cool_share: 0.15, window: [0.6, 0.5], glass_lum: [0.18, 0.9],
+                    warm: "#ffb040", cool: "#bcd4ff", strength: 0.85, lift: 0.18}
+      shadow:
+        cell_dev_px: 2.0        # render-sun shadow grid: coarser levels (max of 2x2 heights) while one cell is below this many device px
+        max_level: 3            # coarsest level = 2^3 cells
+        grow: 0.5               # the shadow pass covers the view + this share of its size on each side (panning reuses it)
+    sunset:                     # web/sunset.js + tiles/<d>_sunset (20_sunset.py): the #26 ?sunset=1 look the owner liked (2026-11-11)
+      at_min: -6                # moment on light.sunset.timeline (minutes vs sunset) baked into the tiles
+      towers: mix3              # tower overlay baked in (= the default ?towers look); light.js fades it out while sunset is on
+      style: AIC3roads5         # colour mosaic (live style)
+      strip_px: 512             # 20_sunset works in strips of this many rows
+      ui_tint: "#fff0e0"        # overlays (life, lines, background) x this at full sunset

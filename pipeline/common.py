@@ -213,6 +213,7 @@ def viewer_page_config(cfg: dict[str, Any], district: str, style: str,
             "gestures": v["gestures"], "ui_background": u["background"],
             "ui_loader": u["loader"], "ui_intro": u["intro"], "ui_recenter": u["recenter"], "ui_layout": u["layout"], "ui_perf": u.get("perf", {}),
             "ui_toggles": u.get("toggles", {}), "ui_inview": u.get("inview", {}),
+            "time_toggles": cfg.get("time", {}).get("toggles"),   # #19 night + sunset buttons (web/time.js, web/sunset.js)
             "lines_default_on": cfg["lines"]["ui"]["default_on"],   # #18 fix: lines button state before lines.json is in
             # #11 dice: + map px per metre of height (tall buildings: zoom so chip to ground fits)
             "ui_dice": {**u.get("dice", {}), "px_per_m": math.cos(math.radians(cfg["camera"]["pitch_deg"])) / m_per_px(cfg)},

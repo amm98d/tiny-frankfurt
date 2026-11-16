@@ -74,6 +74,7 @@ window.TinyLight = (() => {
       },
       has(t) { return pages.some(q => q.t === t); },
       lost() { pages.length = 0; slots.clear(); },
+      free() { for (const q of pages) gl.deleteTexture(q.t); pages.length = 0; slots.clear(); },   // #19 sunset sprites: freed with the look
     };
   }
 
@@ -151,6 +152,11 @@ window.TinyLight = (() => {
     loadLo();
     return {
       lost() { gen++; lo[0] = lo[1] = null; blocks.clear(); queue.length = 0; loading = 0; loadLo(); },
+      free() {   // #19: drop every texture of this layer (the look that owns it went off)
+        gen++; for (const P of lo) if (P) map.gl.deleteTexture(P.t); lo[0] = lo[1] = null;
+        for (const b of blocks.values()) if (b.bm && b.bm.close) b.bm.close();
+        blocks.clear(); queue.length = 0; loading = 0;
+      },
       draw(R, opt) {
         const v = R.view, k = v.sDev, [x0, y0] = L.box;
         let m = 0; while (m < maxM && k * s * 2 ** (m + 1) <= 1.01) m++;
@@ -204,10 +210,12 @@ window.TinyLight = (() => {
   function drawMap(R, list) {
     const k = R.view.sDev;
     for (const L of list) {
-      if (L.alpha !== undefined && L.alpha < 0.004) continue;
+      // #19 sunset: the tower overlay is baked into the sunset tiles, so its live copy fades out (R.overlayHide = k)
+      const al = (L.alpha ?? 1) * (L.overlay && R.overlayHide ? 1 - R.overlayHide : 1);
+      if (al < 0.004) continue;
       if (L.vl) {
-        const soft = L.blend === "soft-light";
-        L.vl.draw(R, { fade: true, alpha: (L.alpha ?? 1) * (soft ? 0.5 : 1), blend: soft ? null : L.blend });
+        const soft = L.blend === "soft-light", nt = L.tower && R.towerNight;   // #19 night: tower windows (quad shader mode 6)
+        L.vl.draw(R, { fade: true, alpha: al * (soft ? 0.5 : 1), blend: soft ? null : L.blend, mode: nt ? 6 : 0, uni: nt ? R.towerNight : undefined });
         continue;
       }
       if (!L.lv) continue;
@@ -215,7 +223,10 @@ window.TinyLight = (() => {
       let m = 0; while (m < L.lv.length - 1 && k * s * 2 ** (m + 1) <= 1.01) m++;
       const im = L.lv[m], f = s * 2 ** m;   // map px per mip px
       const soft = L.blend === "soft-light";
-      R.image(im, [x0, y0, x0 + im.w * f, y0 + im.h * f], { fade: true, alpha: (L.alpha ?? 1) * (soft ? 0.5 : 1), blend: soft ? null : L.blend });
+      // #19 night (web/time.js sets R.towerNight): tower px keep more light + lit windows (quad shader mode 6)
+      const nt = L.tower && R.towerNight;
+      R.image(im, [x0, y0, x0 + im.w * f, y0 + im.h * f], { fade: true, alpha: al * (soft ? 0.5 : 1), blend: soft ? null : L.blend,
+        mode: nt ? 6 : 0, uni: nt ? R.towerNight : undefined });
     }
   }
 
@@ -234,9 +245,9 @@ window.TinyLight = (() => {
                 Atlas(map, VP, cell / 2, (GB.light_mid_mb ?? 8) * 1048576, GB.idle_ms ?? 3000)];
     const loadAll = () => Promise.all(names.map(async n => {
       const L = data.layers[n];
-      if (L.view) return { ...L, vl: viewLayer(map, L, o, AT) };
+      if (L.view) return { ...L, tower: n.startsWith("towers_"), overlay: n.startsWith("towers_"), vl: viewLayer(map, L, o, AT) };
       const im = await load(`${o.base}/${L.file}${o.q}`);
-      return { ...L, lv: await pictures(map, im, L.blocks) };
+      return { ...L, tower: n.startsWith("towers_"), overlay: n.startsWith("towers_"), lv: await pictures(map, im, L.blocks) };
     }));
     let layers = await loadAll();
     map.onRestore(() => {
@@ -315,5 +326,5 @@ window.TinyLight = (() => {
       } });
     return { layers, atlases: AT };
   }
-  return { init, drawMap, mips, load, pictures };
+  return { init, drawMap, mips, load, pictures, Atlas, viewLayer };
 })();

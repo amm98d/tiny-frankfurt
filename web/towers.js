@@ -11,7 +11,7 @@ window.TinyTowers = (() => {
     // o.only = sprite keys to show (?towers=mix: just the Commerzbank); their mast lights = the lights inside their boxes
     // (?towers=sprite: all base sprites, no variant looks like commerzbank_mix2)
     const keep = data.layers.filter(L => o.only ? o.only.includes(L.file.replace(/\.png$/, "")) : !L.variant);
-    const loadAll = () => Promise.all(keep.map(async L => ({ ...L, scale: 1, lv: await TinyLight.pictures(map, await load(`${o.base}/${L.file}${o.q}`)) })));
+    const loadAll = () => Promise.all(keep.map(async L => ({ ...L, scale: 1, tower: true, lv: await TinyLight.pictures(map, await load(`${o.base}/${L.file}${o.q}`)) })));
     const layers = await loadAll();
     map.onRestore(() => { layers.forEach(L => { L.lv = null; }); loadAll().then(ls => { layers.splice(0, layers.length, ...ls); map.redraw(); }); });
     map.add({ z: 12, name: "towers", draw(R) { TinyLight.drawMap(R, layers); } });   // after light.js (11), before sprite light (13)

@@ -1,135 +1,75 @@
-// #26 ?sunset=1: golden sun2 as a living thing. Real time: Frankfurt's sunset from a small solar formula (NOAA, no API);
-// the look follows light.sunset.timeline (minutes vs sunset -> warm, sun = shadow state, shade, dusk) and is re-checked
-// every realtime_every_s (redraw only when it changed). Toggle: plays the timeline anim.from_min..to_min in anim.seconds
-// (redraws capped at anim.fps), then holds at dusk; tap again = short fade back to real time. Tower mast lights
-// (towers.js, light.js) ask TF.towerLights(): on only at dusk / night. ?now=HH:MM (Frankfurt time) or ?now=s-30 /
-// s+10 (minutes vs sunset) = test clock, ticking from there.
-// Layers (pipeline/15_light.py, lazy: loaded only near sunset or on the first tap): ss_cool (walls + roofs, multiply),
-// ss_shadow_<state> (ground + river shadows per sun height, cross-faded), sun2 warm + river sheen, sun2 sprite light.
-// #27: drawn by the map's one GL canvas (web/map.js) like light.js; the dusk grade = one multiply fill. Parked (#19).
+// #19 sunset button (owner 2026-11-16, DECISIONS T40): the #26 ?sunset=1 look the owner liked (sun2 warm walls, cool
+// long shadows, river sheen, a touch of dusk) at one moment (config time.toggles.sunset.at_min), baked into its own tile
+// pyramid by pipeline/20_sunset.py (tiles/<d>_sunset, same grid as the map tiles). Drawn as a map look (web/map.js):
+// each map tile is mixed with its sunset tile by the strength k, so the GPU holds the sunset tiles of the view only
+// while the button is on (freed after the fade out; no cost when off). The tower overlay is baked in, so light.js
+// fades its live copy out (R.overlayHide); the tower sprites stay live with their sun2 light (spr_ layers, light.json).
 "use strict";
 window.TinySunset = (() => {
-  const R = Math.PI / 180;
-  // sunrise / sunset of day-of-year n in UTC minutes (NOAA approximation, ~1 min)
-  function sunUTC(n, lat, lon, zen) {
-    const g = 2 * Math.PI / 365 * (n - 1), c = Math.cos, s = Math.sin;
-    const eq = 229.18 * (0.000075 + 0.001868 * c(g) - 0.032077 * s(g) - 0.014615 * c(2 * g) - 0.040849 * s(2 * g));
-    const de = 0.006918 - 0.399912 * c(g) + 0.070257 * s(g) - 0.006758 * c(2 * g) + 0.000907 * s(2 * g) - 0.002697 * c(3 * g) + 0.00148 * s(3 * g);
-    const ha = Math.acos(Math.max(-1, Math.min(1, c(zen * R) / (c(lat * R) * c(de)) - Math.tan(lat * R) * Math.tan(de)))) / R;
-    return { rise: 720 - 4 * (lon + ha) - eq, set: 720 - 4 * (lon - ha) - eq };
-  }
-  // local clock in tz: minute of day, UTC offset (min), day of year
-  function local(date, tz) {
-    const p = {};
-    for (const x of new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric",
-      hour: "numeric", minute: "numeric", second: "numeric" }).formatToParts(date)) p[x.type] = +x.value;
-    const utc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
-    return { min: p.hour * 60 + p.minute + p.second / 60, off: Math.round((utc - date.getTime()) / 60000),
-             doy: (Date.UTC(p.year, p.month - 1, p.day) - Date.UTC(p.year, 0, 1)) / 864e5 + 1 };
-  }
-  const KEYS = ["warm", "sun", "shade", "dusk"];
-  const lerp = (a, b, f) => a + (b - a) * f;
+  const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
+  const mix3 = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+  const FS = `#version 300 es
+precision highp float;
+in vec2 v_uv; in vec2 v_m;
+uniform sampler2D u_t; uniform sampler2D u_aux; uniform vec4 u_fade; uniform float u_a; uniform float u_k;
+out vec4 o;
+void main() {
+  vec4 c = texture(u_t, v_uv), s = texture(u_aux, v_uv);
+  float a = u_a;
+  if (u_fade.z > 0.0) { vec2 e = clamp(min(v_m, u_fade.xy - v_m) * u_fade.z, 0.0, 1.0); a *= e.x * e.y; }
+  o = vec4(mix(c.rgb, s.rgb, u_k) * c.a, c.a) * a;
+}`;
 
-  function init(data, map, o) {
-    const S = data.sunset, TL = S.timeline, A = S.anim, W = data.size[0];
-    // clock: minutes vs today's sunset / sunrise (Frankfurt). ?now= shifts it, then it ticks in real time.
-    const nw = o.now || "";
-    const sun = () => { const L = local(new Date(), S.tz), u = sunUTC(L.doy, S.lat, S.lon, S.zenith_deg); return { L, set: u.set + L.off, rise: u.rise + L.off }; };
-    let shift = 0;   // minutes added to the real local clock
-    { const { L, set } = sun(), hm = /^(\d{1,2}):(\d{2})$/.exec(nw), rel = /^s([+ -]\d+)$/.exec(nw);   // "s+10" in a URL arrives as "s 10"
-      if (hm) shift = +hm[1] * 60 + +hm[2] - L.min; else if (rel) shift = set + +rel[1].replace(" ", "+") - L.min; }
-    const clock = () => {
-      const { L, set, rise } = sun(), m = L.min + shift;
-      return { rel: m - set, relRise: m - rise, local: m };
-    };
-    const at = m => {   // timeline -> look (before the first key / after the last: their values)
-      if (m <= TL[0].t) return { ...TL[0] };
+  // o: { base (tiles/<d>_sunset), q, cfg (config time.toggles.sunset), light: {data, base, q} (15_light, for the sprite light) }
+  function init(map, o) {
+    const C = o.cfg || {}, dist = o.base.split("/").pop().replace(/_sunset$/, ""), tint = hex(C.ui_tint || "#ffffff");
+    let k = 0, spr = null, sprP = null;
+    const LOOK = { fs: FS, names: ["u_k"], aux: { base: `${o.base}/${dist}_sunset_files/`, fmt: "webp" },
+      fallback: () => mix3([1, 1, 1], tint, k),
+      bind(gl, U) { gl.uniform1f(U.u_k, k); } };
+    // sun2 light on the hand-made tower sprites (small per-view layers, own atlases: freed with the look)
+    const L = o.light, S = L && L.data.sunset;
+    const st = (() => {   // the timeline at at_min (= 20_sunset.timeline_at): cool = shade, warm = warm
+      const TL = S ? S.timeline : [], m = C.at_min ?? 0;
+      if (!TL.length) return { warm: 0, shade: 0 };
+      if (m <= TL[0].t) return TL[0];
       for (let i = 1; i < TL.length; i++) if (m <= TL[i].t) {
-        const a = TL[i - 1], b = TL[i], f = (m - a.t) / (b.t - a.t), r = {};
-        for (const k of KEYS) r[k] = lerp(a[k], b[k], f);
-        return r;
+        const a = TL[i - 1], b = TL[i], f = (m - a.t) / (b.t - a.t);
+        return { warm: a.warm + (b.warm - a.warm) * f, shade: a.shade + (b.shade - a.shade) * f };
       }
-      return { ...TL[TL.length - 1] };
-    };
-    const realLights = c => c.rel >= S.lights.on_after_min || c.relRise <= -S.lights.off_before_sunrise_min;
-    const real = () => { const c = clock(); return { ...at(c.rel), lights: realLights(c), rel: c.rel }; };
-
-    // --- layers (lazy) ----------------------------------------------------------------------------------------------
-    const names = [S.cool, ...S.shadows, S.warm, S.water, ...S.spr_cool, ...S.spr_warm].filter(n => data.layers[n]);
-    let L = null, loading = null;
-    const ensure = () => loading || (loading = Promise.all(names.map(async n => {
-      const D = data.layers[n], im = await TinyLight.load(`${o.base}/${D.file}${o.q}`);
-      return [n, { ...D, lv: await TinyLight.pictures(map, im, D.blocks), alpha: 0 }];
-    })).then(e => { L = Object.fromEntries(e); setAlphas(); map.redraw(); }));
-    const base = () => [S.cool, ...S.shadows, S.warm, S.water].filter(n => L[n]).map(n => L[n]);
-    const spr = () => [...S.spr_cool, ...S.spr_warm].filter(n => L[n]).map(n => L[n]);
-    let cur = { warm: 0, sun: 0, shade: 0, dusk: 0, lights: false };
-    const setAlphas = () => {
-      if (!L) return;
-      const n = S.shadows.length - 1, s = Math.max(0, Math.min(n, cur.sun)), i = Math.min(n - 1, Math.floor(s)), f = s - i;
-      S.shadows.forEach((k, j) => { if (L[k]) L[k].alpha = cur.shade * (j === i ? 1 - f : j === i + 1 ? f : 0); });
-      if (L[S.cool]) L[S.cool].alpha = cur.shade;
-      for (const k of [S.warm, S.water, ...S.spr_warm]) if (L[k]) L[k].alpha = cur.warm;
-      for (const k of S.spr_cool) if (L[k]) L[k].alpha = cur.shade;
-    };
-    const dk = S.dusk, hx = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
-    map.add({ z: 11.5, name: "sunset", draw(R) { if (L && (cur.warm > 0.004 || cur.shade > 0.004)) TinyLight.drawMap(R, base()); } });   // after light.js, before the sprites
-    map.add({ z: 13.5, name: "sunset-top", draw(R) {   // light on the sprites + the dusk grade over the map
-      if (L) TinyLight.drawMap(R, spr());
-      if (cur.dusk >= 0.004) R.fill([0, 0, map.W, map.H], [...hx(dk.hex), 1], { alpha: dk.a * cur.dusk, blend: dk.blend, fade: true });
+      return TL[TL.length - 1];
+    })();
+    const sprNames = S ? [...S.spr_cool, ...S.spr_warm].filter(n => L.data.layers[n] && L.data.layers[n].view) : [];
+    const loadSpr = () => sprP || (sprP = (async () => {
+      const GB = o.gpu || {}, at = [TinyLight.Atlas(map, GB.light_page_px || 1024, 128, 4 * 1048576, GB.idle_ms ?? 3000),
+        TinyLight.Atlas(map, GB.light_page_px || 1024, 64, 1048576, GB.idle_ms ?? 3000)];
+      const ls = sprNames.map(n => { const D = L.data.layers[n];
+        return { ...D, vl: TinyLight.viewLayer(map, D, L, at), cool: S.spr_cool.includes(n) }; });
+      spr = { at, ls };
+      map.redraw();
+    })());
+    const freeSpr = () => { if (!spr) return; spr.ls.forEach(x => x.vl.free()); spr.at.forEach(A => A.free()); spr = null; sprP = null; };
+    map.add({ z: 13, name: "sunset-sprites", draw(R) {   // after the sprites (12): only their light (cool / warm by k)
+      if (!spr || k < 0.004) return;
+      spr.at.forEach(A => A.tick());
+      for (const x of spr.ls) x.alpha = k * (x.cool ? st.shade : st.warm);
+      TinyLight.drawMap(R, spr.ls);
     } });
-    TF.towerLights = () => cur.lights;
-
-    let last = "", draws = 0;
-    const apply = st => {   // redraw the map only when the look moved by a step (redraw_step: few redraws, CPU phones)
-      const key = KEYS.map(k => Math.round(st[k] / S.redraw_step)).join("|") + (L ? "L" : "");
-      cur.lights = st.lights;
-      if (key === last) return;
-      last = key; cur = st; setAlphas(); map.redraw(); draws++;
+    return {
+      on() { map.setLook(LOOK); map.useLook(true); if (sprNames.length) loadSpr(); },
+      get ready() { return map.lookOn && map.look === LOOK && map.auxReady; },
+      apply(v) {
+        k = v;
+        map.R.tint = mix3([1, 1, 1], tint, k);   // overlays (life, lines, background) a little warmer
+        map.R.overlayHide = k;                    // the live tower overlay fades out (baked into the sunset tiles)
+        map.redraw();
+      },
+      off() {
+        k = 0; if (map.look === LOOK) { map.useLook(false); map.setLook(null); }
+        freeSpr(); map.R.tint = [1, 1, 1]; map.R.overlayHide = 0; map.redraw();
+      },
+      get k() { return k; },
     };
-
-    // --- real time ----------------------------------------------------------------------------------------------
-    let mode = "real";   // real | anim | hold | back
-    const tick = () => {
-      if (mode !== "real") return;
-      const st = real();
-      if (st.rel >= TL[0].t - S.preload_min && st.rel <= TL[TL.length - 1].t) ensure();
-      apply(st);
-    };
-    setInterval(tick, S.realtime_every_s * 1000);
-    tick();
-
-    // --- the 60 s toggle ------------------------------------------------------------------------------------------
-    let raf = 0, tA = 0, lastF = 0, from = null, tB = 0;
-    const frame = now => {
-      raf = 0;
-      if (mode !== "anim" && mode !== "back") return;
-      if (now - lastF >= 1000 / A.fps - 2) {
-        lastF = now;
-        if (mode === "anim") {
-          const u = Math.min(1, (now - tA) / (A.seconds * 1000)), m = lerp(A.from_min, A.to_min, u);
-          apply({ ...at(m), lights: m >= S.lights.on_after_min });
-          if (u >= 1) { mode = "hold"; return; }
-        } else {
-          const u = Math.min(1, (now - tB) / (A.back_s * 1000)), to = real(), st = {};
-          for (const k of KEYS) st[k] = lerp(from[k], to[k], u);
-          apply({ ...st, lights: u < 1 ? from.lights && to.lights : to.lights });
-          if (u >= 1) { mode = "real"; return; }
-        }
-      }
-      raf = 1; TF.frame.request(frame, "sunset");   // one shared frame loop (DECISIONS T28)
-    };
-    const set = async on => {
-      if (on) {
-        await ensure();
-        mode = "anim"; tA = performance.now(); lastF = 0;
-      } else {
-        if (mode === "real") return;
-        mode = "back"; from = { ...cur }; tB = performance.now(); lastF = 0;
-      }
-      if (!raf) { raf = 1; TF.frame.request(frame, "sunset"); }
-    };
-    return { set, ensure, clock, real, get mode() { return mode; }, get state() { return { ...cur }; }, get ready() { return !!L; }, get draws() { return draws; } };
   }
-  return { init, sunUTC, local };
+  return { init };
 })();
