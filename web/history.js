@@ -87,7 +87,7 @@ window.TinyHistory = (() => {
       html.ph.sheet #hslider { display: none; }
       #hslider .top { display: flex; align-items: center; gap: 8px; min-height: 26px; }
       #hslider .yr { font: 700 20px/1 var(--tf-body, ui-monospace, monospace); min-width: 2.7em; font-variant-numeric: tabular-nums; }
-      #hslider .ev { flex: 1; min-width: 0; font-size: 12px; line-height: 1.2; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+      #hslider .ev { flex: 1; min-width: 0; font-size: 12px; line-height: 1.2; }   /* full text, never cut (owner 2026-11-17) */
       #hslider button { flex: none; width: 30px; height: 26px; font: 13px/1 var(--tf-body, ui-monospace, monospace); border: 2px solid ${C.ink}; background: ${C.paper};
         color: ${C.ink}; padding: 0; cursor: pointer; box-shadow: 2px 2px 0 rgba(20,22,28,.55); }
       #hslider button:active:not(:disabled) { transform: translate(2px, 2px); box-shadow: none; }
