@@ -475,6 +475,7 @@ viewer:
     retry_ms: 1500               # ... after this
     max_texture_px: 4096         # big pictures (background, overlays) are cut into pieces of at most this
     life_mask_mb: 24             # GPU memory for street-life occlusion + bridge-deck mask chunks (1 byte per px since #27 / T38; was 48 at 4 bytes)
+    context_reload_s: 4          # #phone-first: WebGL context lost (iOS low memory / background) and not given back this long while visible -> reload the page once
     gpu:                         # #27 per-view GPU memory (DECISIONS T38): byte budget per layer (MB). Memory depends on the view, never on the city size
       total_mb: {dpr1: 220, dpr2: 300}   # all WebGL textures together; qa_perf fails a case above the budget of its DPR (>= 2 -> dpr2)
       tiles_mb: {dpr1: 192, dpr2: 120}   # map tiles: the cache budget above (tile_cache_mb / _hidpi 80) + the tiles on screen, which are never evicted (2560 x 1400 at DPR 2 needs ~110)
@@ -504,6 +505,7 @@ viewer:
   # all cached tiles say "Google") + "Google Maps" (logo, or text when space is short) and say which part is Google's.
   credits: "Map data ©2026 Google · © OpenStreetMap contributors · Geobasisdaten © HVBG"   # short on-map line (legal minimum); full list on about.html#credits
   credits_link: "credits"
+  credits_short: "©2026 Google · © OSM · © HVBG"   # phones (owner 2026-11-16): one small line; + " · credits" link to about.html#credits
 
 # D1: districts. bbox = [min_x, min_y, max_x, max_y] in EPSG:25832, snapped to the grid.
 # Squares are derived from bbox + grid.
@@ -2181,6 +2183,20 @@ ui:
     start_zoom: 0.72            # x the default (home) zoom (>= viewer.gestures.min_zoom_ratio)
     delay_ms: 80                # after the handoff (the loader fades while the glide starts)
     duration_ms: 2000
+    # #phone-first: portrait phones: "default" (no ?first); other keys = QA via ?first=<key> (?pick=1 + ?first=custom). The glide and the
+    # recenter button end with the map height = fill_h x the screen height, centred on at = [x, y] share of the map.
+    portrait:
+      default: {fill_h: 0.999, at: [0.472, 0.527], start_at: true}   # owner pick 2026-11-16: THE portrait-phone opening (no ?first)
+      a: {fill_h: 0.5, at: [0.5, 0.5]}                         # wider band: whole centre, less empty paper
+      b: {fill_h: 1.0, at: [0.47, 0.5]}                        # map fills the screen height: skyline to Altstadt
+      c: {fill_h: 1.7, at: [0.42, 0.47], duration_ms: 2600}    # close on the banking towers + the Main
+      # owner 2026-11-16: A's zoom, but the banking towers (Opernturm .. Commerzbank, tops to feet) at the screen centre
+      d: {fill_h: 0.5, at: [0.385, 0.445], start_at: true}      # starts framed on the towers, normal glide (zoom only)
+      d2: {fill_h: 0.575, at: [0.385, 0.445], start_at: true}   # owner 2026-11-16: d, ~15% closer
+      d3: {fill_h: 0.65, at: [0.385, 0.445], start_at: true}    # d, ~30% closer (c = 1.7: far closer)
+      d4: {fill_h: 0.725, at: [0.385, 0.445], start_at: true}   # owner 2026-11-16 (d3 good): d, ~45% closer
+      # any ?first=d<N> (N = 10..999) = d with fill_h x (1 + N/100) (web/index.html); d2/d3/d4 above stay as aliases
+      e: {fill_h: 0.5, at: [0.385, 0.445], via: [0.5, 0.5], pan_ms: 1500}   # glide as A, then a gentle pan to the towers
   # #6 background beyond the map edge (web/background.js). style = default; ?bg=<name> overrides in the browser.
   # Assets of sketch/night/atlas: pipeline/12_sketch.py -> out/tiles/<district>_ui/bg_<name>.png (OSM around the map).
   background:
@@ -2928,12 +2944,16 @@ qa_perf:
   warm_s: 8                     # after the loader: intro glide, life + background picture in
   phase_s: 4
   long_ms: 50                   # a frame longer than this = a visible hitch
-  cases:                        # w, h, dpr, cpu = CPU throttle (4 = mid-range phone), q = URL query
+  cases:                        # w, h, dpr, cpu = CPU throttle (4 = mid-range phone), touch = phone page, q = URL query
     desk:        {w: 1600, h: 900, dpr: 1, cpu: 1, q: ""}
     desk_hidpi:  {w: 2560, h: 1400, dpr: 2, cpu: 1, q: ""}
     desk_nolife: {w: 2560, h: 1400, dpr: 2, cpu: 1, q: "?life=0"}
     desk_all:    {w: 2560, h: 1400, dpr: 2, cpu: 1, q: "?life=1&history=1"}   # #27 GPU budget: every layer on (history slider open)
     phone_cpu4:  {w: 412, h: 915, dpr: 2.625, cpu: 4, q: ""}
+    # #phone-first: real phone pages (touch = mobile emulation + coarse pointer, so TF.phone is on), LinkedIn / X visitors.
+    # JS budget a bit wider: CPU 4-6x on a shared dev PC swings 2-4 ms per frame between runs of the same code
+    iphone_cpu4:  {w: 390, h: 844, dpr: 3, cpu: 4, touch: true, q: "", budget: {js_ms_per_frame: 5, job_max_ms: 40}}
+    android_cpu6: {w: 360, h: 800, dpr: 2.6, cpu: 6, touch: true, q: "", budget: {js_ms_per_frame: 5, job_max_ms: 40}}
   engines:                      # T28 round 3 (owner on Firefox + Safari, Mac Retina): Playwright browsers (python -m playwright install firefox webkit)
     # headed = real GPU (a window opens briefly). Old OSD viewer 2026-11-12: pinch p50 62 ms, 52-75 long frames. #27 one-canvas
     # viewer: ~17 ms (60 Hz). Budget = 2 frames at 60 Hz: headed Firefox on the dev PC is noisy (runs swing 17 <-> 31 ms).

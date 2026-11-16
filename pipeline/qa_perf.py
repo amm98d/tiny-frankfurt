@@ -377,6 +377,9 @@ def main() -> int:
             b = Browser(Q["browser"], c["w"], c["h"], c["dpr"], Q["cdp_port"])
             try:
                 b.call("Page.enable"); b.call("Runtime.enable")
+                if c.get("touch"):   # #phone-first: a real phone page (coarse pointer -> TF.phone: life off, phone tile cache, ...)
+                    b.call("Emulation.setDeviceMetricsOverride", {"width": c["w"], "height": c["h"], "deviceScaleFactor": c["dpr"], "mobile": True})
+                    b.call("Emulation.setTouchEmulationEnabled", {"enabled": True, "maxTouchPoints": 5})
                 b.call("Page.addScriptToEvaluateOnNewDocument", {"source": FRAMES + TEXMEM})
                 b.call("Page.navigate", {"url": url + c.get("q", "")})
                 t0 = time.time()

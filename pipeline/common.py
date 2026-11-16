@@ -215,7 +215,7 @@ def viewer_page_config(cfg: dict[str, Any], district: str, style: str,
     v, u = cfg["viewer"], cfg["ui"]
     styles = list(allowed or [style])
     return {"style": style, "district": district, "styles": styles,
-            "credits": v["credits"], "credits_link": v.get("credits_link", ""), "max_zoom_pixel_ratio": v["max_zoom_pixel_ratio"],
+            "credits": v["credits"], "credits_link": v.get("credits_link", ""), "credits_short": v.get("credits_short", ""), "max_zoom_pixel_ratio": v["max_zoom_pixel_ratio"],
             "min_pixel_ratio": v["min_pixel_ratio"], "render": v.get("render", {}),
             "gestures": v["gestures"], "ui_background": u["background"],
             "ui_loader": u["loader"], "ui_intro": u["intro"], "ui_recenter": u["recenter"], "ui_layout": u["layout"], "ui_perf": u.get("perf", {}),
