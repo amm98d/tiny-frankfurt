@@ -611,6 +611,7 @@ districts:
               x18_y26, x19_y26, x20_y26, x21_y26, x22_y26, x23_y26, x24_y26]
     landmark: [476350, 5555950]   # centre of its densest square (x20_y23)
     ai_base: [north, northwest]   # finished neighbours = fixed AI context
+    union_crop: true    # #24: keep every square's own area (3 corner squares missing from the rect), as east/northwest
     ai_base_seam_px: 96
     measure_seams: false
     modal_serve_timeout_s: 4200   # 05b --modal hard stop (~80 s/square x 1.5; L40S ~$2.46/h -> <= $2.87)
