@@ -12,7 +12,7 @@
 window.TinyLight = (() => {
   const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
   const rgba = (h, a) => [...hex(h).map(v => v / 255), a];
-  const load = src => new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = no; im.src = src; });
+  const load = src => new Promise((ok, no) => { const im = new Image(); im.crossOrigin = "anonymous"; im.onload = () => ok(im); im.onerror = no; im.src = src; });   // data may sit on the R2 tile host (CORS)
 
   // mip chain (1, 1/2, 1/4, 1/8), made once (smooth downscale): zoomed out, the big overlays are drawn from a small copy
   function mips(im) {
