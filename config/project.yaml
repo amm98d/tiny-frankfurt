@@ -1739,7 +1739,7 @@ life:
     min_scale: {car: 0.05, tram: 0.05, walk: 0.35, crowd: 0.05, bike: 0.05, boat: 0.05, glint: 0.05, shimmer: 0.05}   # screen px per map px below which a kind is hidden
     full_scale: {car: 0.14, tram: 0.06, walk: 1.5, crowd: 0.12, bike: 0.12, boat: 0.06, glint: 0.5, shimmer: 0.06}  # ... and from which all are drawn (thinned out between)
     caps: {car: 700, tram: 30, walk: 2000, crowd: 190, bike: 260, boat: 16, glint: 1200, shimmer: 40}
-    outside_boost: {car: 1.6, walk: 1.7, crowd: 1.5, bike: 1.6}   # density x this outside the centre (life.zone); centre = 1. Per km2 the centre stays busiest (more streets + plaza crowds)
+    outside_boost: {car: 2.5, walk: 2.7, crowd: 2.3, bike: 2.5}   # density x this outside the centre (life.zone); centre = 1. Per km2 the centre stays busiest (more streets + plaza crowds)
     spawn_vis: 0.15             # density x (spawn_vis + (1 - spawn_vis) x share of the path not hidden by buildings): life goes where it is seen
     # game scale: sprites grow when zoomed out. G = clamp((ref_scale / screen px per map px) ^ power, 1, max); G = 1 = true size.
     game: {ref_scale: 1.2, power: 0.8, max: 4}
