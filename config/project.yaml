@@ -3271,4 +3271,4 @@ sunset_button:
   # page memory as compressed files (no decode, no GPU; at most keep_kb, oldest dropped), at low priority, centre first,
   # `parallel` at once; skipped with Save-Data / 2g / 3g and on phones with phone: false. max_kb per run: a DPR 2 laptop /
   # DPR 3 phone view = ~2.7 MB (was 1500: half the view). Memory, not the HTTP cache: WebKit did not reuse that.
-  prefetch: {idle_ms: 1500, max_kb: 4500, keep_kb: 8000, parallel: 4, phone: true}
+  prefetch: {idle_ms: 1500, max_kb: 4500, keep_kb: 8000, parallel: 4, phone: false}   # phones off: ~2.6 MB per view on mobile data for a button most never tap
