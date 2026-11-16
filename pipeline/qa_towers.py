@@ -48,11 +48,21 @@ def listening(port: int) -> bool:
 class Truth:
     """The map as the files say: deepest DZI level + overlays (light layer of the tower look, then its sprites)."""
 
-    def __init__(self, cfg: dict[str, Any], district: str, style: str, look: str) -> None:
+    def __init__(self, cfg: dict[str, Any], district: str, style: str, look: str, city: str | None = None) -> None:
         tiles = path(cfg, "tiles")
         self.dzi = tiles / f"{district}_{style}" / f"{district}_{style}_files"
+        self.ts, self.px, self.py, self.dx, self.dy = 256, 0, 0, 0, 0   # tile size, pyramid origin + district offset (map px)
+        if city:   # #24 city mode (DECISIONS T34): the city pyramid (map px = global px - anchor origin)
+            key = f"{city}_{style}"
+            man = json.loads((tiles / key / f"{key}.json").read_text("utf-8"))
+            d = next((x for x in man["districts"] if x["name"] == district), None)
+            if d is None:
+                raise SystemExit(f"{district} is not in the city {city}")
+            anchor = json.loads((path(cfg, "mosaic") / f"{man['anchor']}_{style}.json").read_text("utf-8"))["origin_px"]
+            self.dzi, self.ts = tiles / key / f"{key}_files", man["tile"]
+            self.px, self.py = man["frame"][0] - anchor[0], man["frame"][1] - anchor[1]
+            self.dx, self.dy = d["origin"]
         self.level = max(int(p.name) for p in self.dzi.iterdir() if p.name.isdigit())
-        self.ts = 256
         self.layers: list[tuple[Image.Image, list[int]]] = []
         lj = json.loads((tiles / f"{district}_light" / "light.json").read_text("utf-8"))
         L = lj["layers"].get(f"towers_{look}")
@@ -72,14 +82,16 @@ class Truth:
     def crop(self, x0: int, y0: int, w: int, h: int) -> tuple[np.ndarray, np.ndarray]:
         """RGB (h, w, 3) of map px [x0, x0 + w) x [y0, y0 + h) and a mask of the px an overlay covers opaquely."""
         im = Image.new("RGBA", (w, h), (0, 0, 0, 255))
-        ts = self.ts
-        for ty in range(max(0, y0 // ts), (y0 + h - 1) // ts + 1):
-            for tx in range(max(0, x0 // ts), (x0 + w - 1) // ts + 1):
+        ts, qx, qy = self.ts, x0 - self.px, y0 - self.py   # pyramid px of the crop
+        for ty in range(max(0, qy // ts), (qy + h - 1) // ts + 1):
+            for tx in range(max(0, qx // ts), (qx + w - 1) // ts + 1):
                 f = self.dzi / str(self.level) / f"{tx}_{ty}.webp"
                 if f.exists():
-                    im.paste(Image.open(f).convert("RGBA"), (tx * ts - x0, ty * ts - y0))
+                    t = Image.open(f).convert("RGBA")
+                    im.paste(t, (tx * ts - qx, ty * ts - qy), t)   # city tiles may be see-through outside every district
         cover = np.zeros((h, w), bool)
         for ov, (bx, by, _, _) in self.layers:
+            bx, by = bx + self.dx, by + self.dy
             part = ov.crop((x0 - bx, y0 - by, x0 - bx + w, y0 - by + h))   # outside the image = transparent
             im.alpha_composite(part)
             cover |= np.asarray(part)[..., 3] == 255
@@ -87,8 +99,9 @@ class Truth:
 
     def points(self, n: int) -> list[tuple[str, float, float]]:
         """(name, map x, map y): sprite towers (box centre) first, then light towers (a bit below the top)."""
-        out = [(t["key"], (t["box"][0] + t["box"][2]) / 2, (t["box"][1] + t["box"][3]) / 2) for t in self.sprites]
-        out += [(t["name"], t["top"][0], t["top"][1] + 150) for t in self.towers]
+        dx, dy = self.dx, self.dy
+        out = [(t["key"], (t["box"][0] + t["box"][2]) / 2 + dx, (t["box"][1] + t["box"][3]) / 2 + dy) for t in self.sprites]
+        out += [(t["name"], t["top"][0] + dx, t["top"][1] + 150 + dy) for t in self.towers]
         seen: set[str] = set()
         return [p for p in out if not (p[0] in seen or seen.add(p[0]))][:n]
 
@@ -142,6 +155,7 @@ def main() -> int:
     ap.add_argument("--url", help="viewer base URL instead of starting 07_serve")
     ap.add_argument("--engines", help="comma list of qa_towers.engines to run (default: all)")
     ap.add_argument("--selftest", action="store_true", help="also check that half-transparent overlays fail")
+    ap.add_argument("--city", help="#24: the viewer is a city site (08_deploy city build) with this city name (e.g. city)")
     args = ap.parse_args()
     if not args.district:
         print("qa_towers needs --district")
@@ -149,7 +163,7 @@ def main() -> int:
     cfg = load_config()
     Q = cfg["qa_towers"]
     style = cfg["deploy"]["styles"][0]
-    truth = Truth(cfg, args.district, style, Q["look"])
+    truth = Truth(cfg, args.district, style, Q["look"], args.city)
     pts = truth.points(Q["max_towers"])
     if not pts:
         print("no towers (run 15_light / 16_towers)")
