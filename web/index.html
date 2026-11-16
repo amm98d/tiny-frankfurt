@@ -131,6 +131,7 @@
   #nogl .nm { display: block; margin-bottom: 6px; font-weight: 700; font-size: 15px; }
   @media (prefers-reduced-motion: reduce) { #loader .scene .tram { animation: none; transform: translateX(44px); } #loader .dots { animation: none; } }
 </style>
+<template id="tfjs"><script data-n="hud" src="hud.js"></script><script data-n="history" src="history.js"></script><script data-n="light" src="light.js"></script><script data-n="sunset" src="sunset.js"></script><script data-n="towers" src="towers.js"></script></template>
 <script>
 // #6 fast first view (round 3 + loader v2), #27 one-canvas viewer (DECISIONS T29). Runs in <head>, before the (deferred)
 // scripts: fetches config.json at once and starts the downloads of (1) a tiny preview of the whole map (a coarse DZI
@@ -140,12 +141,14 @@
 // TF.marks = timings in ms (QA).
 window.TF = (() => {
   const q = new URLSearchParams(location.search);
-  const T = { tiles: 0, got: 0, source: null, level: null, pvLevel: null, pvTiles: 0, marks: {}, done: false, pre: new Map(), lo: null, dir: d => d };
+  // scripts loaded later: their versioned URL (pages.py adds ?v=<hash> to the src in <template id="tfjs">)
+  const js = n => { const t = document.getElementById("tfjs"), e = t && t.content.querySelector(`script[data-n="${n}"]`); return e ? e.getAttribute("src") : n + ".js"; };
+  const T = { js, tiles: 0, got: 0, source: null, level: null, pvLevel: null, pvTiles: 0, marks: {}, done: false, pre: new Map(), lo: null, dir: d => d };
   // speed lab (/lab/, T28): ?off=all | ?off=life,lines,labels,light,bg,edge,sunset = those overlays off (not saved);
   // ?hud=1 = frame-time HUD (web/hud.js). Default: nothing off, no HUD.
   const OFFS = ["life", "lines", "labels", "light", "bg", "edge", "sunset"], off = (q.get("off") || "").split(",");
   T.off = new Set(off.includes("all") ? OFFS : off.filter(k => OFFS.includes(k)));
-  if (q.get("hud") === "1") { const s = document.createElement("script"); s.src = "hud.js"; document.head.append(s); }
+  if (q.get("hud") === "1") { const s = document.createElement("script"); s.src = js("hud"); document.head.append(s); }
   // #6 mobile perf: phone = touch-first small screen (config ui.perf)
   T.phone = matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) < 600;
   T.mark = k => { if (T.marks[k] == null) T.marks[k] = Math.round(performance.now()); };
@@ -554,7 +557,7 @@ addEventListener("DOMContentLoaded", async () => {
   const hd = `tiles/${cfg.district}_history`, hb = TF.dir(hd);
   if (cfg.v && cfg.v[hd]) {
     const hq = ver(hd), sc = document.createElement("script");
-    sc.src = "history.js" + hq;
+    sc.src = TF.js("history");
     sc.onload = () => Promise.all([TF.sharp.then(() => getJSON(`${hb}/history.json${hq}`)), labelsP])
       .then(([d, labels]) => { const h = window.tinyHistory = TinyHistory.init(d, map, { base: hb, q: hq, labels }); historyB.ready(v => h.set(v)); })
       .catch(e => { console.warn("no history:", e); historyB.fail(); });
@@ -739,12 +742,12 @@ addEventListener("DOMContentLoaded", async () => {
   // pipeline/16_towers.py): ?towers=a|b|c|sprite|mix|mix2|mix3 (default mix3), ?golden=gentle|strong|sun|sun2.
   if (tv || golden) {
     const dir = `tiles/${cfg.district}_light`, base = TF.dir(dir), q = ver(dir);
-    const sc = document.createElement("script"); sc.src = "light.js" + q;
+    const sc = document.createElement("script"); sc.src = TF.js("light");
     sc.onload = () => getJSON(`${base}/light.json${q}`).then(d => d.style === ovStyle ? TinyLight.init(d, map, { base, q, towers: tv, golden, gpu: (cfg.render || {}).gpu })
       .then(L => {
         window.tinyLight = L;
         if (!sunsetOn || !d.sunset) return;
-        const s2 = document.createElement("script"); s2.src = "sunset.js" + q;
+        const s2 = document.createElement("script"); s2.src = TF.js("sunset");
         s2.onload = () => TF.sunset(TinySunset.init(d, map, { base, q, now: params.get("now") }));
         document.head.append(s2);
       }) : null).catch(e => console.warn("no light:", e));
@@ -754,7 +757,7 @@ addEventListener("DOMContentLoaded", async () => {
   if (tv === "sprite" || mixV) {
     const dir = `tiles/${cfg.district}_towers`, base = TF.dir(dir), q = ver(dir), lb = `tiles/${cfg.district}_light`;
     const only = mixV ? getJSON(`${TF.dir(lb)}/light.json${ver(lb)}`).then(d => (d.towers_cfg[tv] || {}).sprites || []) : Promise.resolve(null);
-    const sc = document.createElement("script"); sc.src = "towers.js" + q;
+    const sc = document.createElement("script"); sc.src = TF.js("towers");
     sc.onload = () => Promise.all([getJSON(`${base}/towers.json${q}`), only])
       .then(([d, o]) => d.style === ovStyle ? TinyTowers.init(d, map, { base, q, only: o }) : null)
       .then(T => { window.tinyTowers = T; }).catch(e => console.warn("no towers:", e));
