@@ -738,7 +738,7 @@ fetch:
 # 01 sends ONE Overpass query per fetch area (union of the squares' scene extents + margin_m) and caches the
 # raw JSON in data/raw/osm/ (index.json = file -> bbox); re-runs reuse it unless --force.
 osm:
-  overpass_urls: ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter", "https://overpass.kumi.systems/api/interpreter"]   # tried in order (busy -> 429/504)
+  overpass_urls: ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter", "https://overpass.kumi.systems/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter"]   # tried in order (busy -> 429/504)
   user_agent: "tiny-frankfurt/0.1 (hobby map, one query per district; github.com/amm98d/tiny-frankfurt)"
   timeout_s: 300
   margin_m: 50
