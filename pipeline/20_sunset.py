@@ -1,4 +1,4 @@
-"""#19 sunset button (owner 2026-11-16, DECISIONS T40): the #26 living-sunset look baked into its own tile pyramid.
+"""#19 sunset button (owner 2026-11-16, DECISIONS T41): the #26 living-sunset look baked into its own tile pyramid.
 
 Reads the live mosaic out/mosaic/<d>_<style>.tif + the 15_light layers (out/tiles/<d>_light/: tower overlay, ss_cool,
 ss_shadow_*, sun2 warm + river sheen) and composites them exactly as the viewer drew ?sunset=1 (web/light.js +

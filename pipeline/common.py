@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 import math
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -25,9 +26,15 @@ def load_config() -> dict[str, Any]:
         return yaml.safe_load(f)
 
 
+def data_root() -> Path:
+    """#24: checkout that holds data/ + out/ (env TF_DATA_ROOT, e.g. the main checkout when working in a worktree)."""
+    r = os.environ.get("TF_DATA_ROOT")
+    return Path(r) if r else ROOT
+
+
 def path(cfg: dict[str, Any], key: str) -> Path:
-    """Absolute path for a key in cfg['paths']."""
-    return ROOT / cfg["paths"][key]
+    """Absolute path for a key in cfg['paths'] (web/ always from this checkout, data from data_root())."""
+    return (ROOT if key == "web" else data_root()) / cfg["paths"][key]
 
 
 def base_args(description: str) -> argparse.ArgumentParser:

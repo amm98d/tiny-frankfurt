@@ -5,7 +5,7 @@
 // only while TF.towerLights() (dusk / night with ?sunset=1); the map is woken only at blink edges.
 "use strict";
 window.TinyTowers = (() => {
-  const load = src => new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = no; im.src = src; });
+  const load = src => new Promise((ok, no) => { const im = new Image(); im.crossOrigin = "anonymous"; im.onload = () => ok(im); im.onerror = no; im.src = src; });   // data may sit on the R2 tile host (CORS)
 
   async function init(data, map, o) {
     // o.only = sprite keys to show (?towers=mix: just the Commerzbank); their mast lights = the lights inside their boxes

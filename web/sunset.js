@@ -1,4 +1,4 @@
-// #19 sunset button (owner 2026-11-16, DECISIONS T40 / T41): the #26 ?sunset=1 look the owner liked (sun2 warm walls,
+// #19 sunset button (owner 2026-11-16, DECISIONS T41): the #26 ?sunset=1 look the owner liked (sun2 warm walls,
 // cool long shadows, river sheen, a touch of dusk) at one moment (config sunset_button.at_min), baked into its own tile
 // pyramid by pipeline/20_sunset.py (tiles/<d>_sunset, same grid as the map tiles). Drawn as a map look (web/map.js):
 //   col = mix(map tile x warm grade (g), sunset tile, k)
@@ -23,14 +23,14 @@ void main() {
   o = vec4(mix(c.rgb * u_gr, s.rgb, u_k) * c.a, c.a) * a;
 }`;
 
-  // o: { base (tiles/<d>_sunset), q (content version), cfg (config sunset_button), light: () => {data, base, q} | null
+  // o: { base (tiles/<d>_sunset or its published URL), name (<d>_sunset), q (content version), cfg (config sunset_button), light: () => {data, base, q} | null
   //      (15_light, for the sprite light), gpu (viewer.render.gpu) }
   function init(map, o) {
-    const C = o.cfg || {}, dist = o.base.split("/").pop().replace(/_sunset$/, "");
+    const C = o.cfg || {};
     const tint = hex(C.ui_tint || "#ffffff"), grade = hex(C.grade || "#ffffff");
     let k = 0, g = 0, spr = null, sprP = null;
     const gr = () => mix3([1, 1, 1], grade, g * (1 - k));   // the grade gives way to the real look
-    const LOOK = { fs: FS, names: ["u_k", "u_gr"], aux: { base: `${o.base}/${dist}_sunset_files/`, fmt: "webp", q: o.q },
+    const LOOK = { fs: FS, names: ["u_k", "u_gr"], aux: { base: `${o.base}/${o.name}_files/`, fmt: "webp", q: o.q },
       fallback: () => gr(),
       bind(gl, U) { gl.uniform1f(U.u_k, k); gl.uniform3fv(U.u_gr, gr()); } };
     // sun2 light on the hand-made tower sprites (small per-view layers, own atlases: freed with the look)
