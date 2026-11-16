@@ -92,6 +92,7 @@ class SiteHandler(SimpleHTTPRequestHandler):
         if cc is None:
             cc = "public, max-age=31536000, immutable" if "v" in urllib.parse.parse_qs(u.query) else "no-cache"
         self.send_header("Cache-Control", cc)
+        self.send_header("Access-Control-Allow-Origin", "*")   # T41: a local --mirror tile host (CORS images, WebGL)
         super().end_headers()
 
     def log_message(self, fmt: str, *a: Any) -> None:
@@ -100,8 +101,8 @@ class SiteHandler(SimpleHTTPRequestHandler):
 
 
 def serve_site(site: Path, port: int, cfg: dict[str, Any]) -> int:
-    if not (site / "index.html").exists():
-        print(f"no site in {site}: run 08_deploy.py --dry-run first")
+    if not ((site / "index.html").exists() or (site / "published.json").exists()):   # a site or an --images --mirror
+        print(f"no site in {site}: run 08_deploy.py --site first")
         return 1
     rules, key = [], None
     hf = site / "_headers"

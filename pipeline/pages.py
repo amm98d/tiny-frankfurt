@@ -6,6 +6,8 @@ file still works (defaults) and rendering twice gives the same result. Used live
 Text in config may use **bold** and [text](url).
 #7b: every local src/href/url() to a file (JS, CSS, fonts, icons, tiles/<d>_ui images) gets ?v=<content hash>, so a
 new deploy can never mix a new page with old cached scripts (HTML itself is always revalidated).
+CI/CD (DECISIONS T40): 08_deploy sets PUB = the manifest (config/published.json); tiles/<folder>/<file> refs then point
+to the folder's hashed copy on the R2 tile host (no ?v=: the folder name carries the hash) and nothing is read from out/.
 """
 from __future__ import annotations
 
@@ -23,6 +25,7 @@ MARK = re.compile(r"<!--tf:(\w+)-->.*?<!--/tf-->", re.S)
 ATTR_MARK = re.compile(r"(=\"[^\"<>]*)<!--tf:(\w+)-->[^\"]*?<!--/tf-->")
 PAGES = ("index.html", "about.html", "impressum.html", "datenschutz.html")
 LEGAL = {"impressum.html": "impressum", "datenschutz.html": "datenschutz"}   # page -> ui.legal.pages key
+PUB: dict[str, Any] | None = None   # 08_deploy --site: published manifest (config/published.json)
 REF = re.compile(r"""((?:src|href)=")([^"#?:]+)(")|(url\()([^)"'?:]+)(\))""")   # local refs only (no scheme, no query yet)
 
 
@@ -34,12 +37,31 @@ def inline(text: str) -> str:
                   lambda m: f'<a href="{html.escape(m[2])}" target="_blank" rel="noopener">{m[1]}</a>', t)
 
 
+def pub_url(ref: str) -> str | None:
+    """Published mode: tiles/<folder>/<file> -> its URL on the R2 tile host (None: not published / not in the folder)."""
+    if not PUB or not ref.startswith("tiles/"):
+        return None
+    name, _, rest = ref[len("tiles/"):].partition("/")
+    f = PUB["folders"].get(name)
+    if not f or ("list" in f and rest not in f["list"]):
+        return None
+    return f"{PUB['base'].rstrip('/')}/{f['dir']}/{rest}"
+
+
+def tile_exists(cfg: dict[str, Any], ref: str) -> bool:
+    """tiles/<folder>/<file> exists: in the manifest (published mode) or in out/tiles."""
+    return pub_url(ref) is not None if PUB else (path(cfg, "tiles") / ref[len("tiles/"):]).is_file()
+
+
 def version_refs(cfg: dict[str, Any], text: str) -> str:
     """#7b: local refs to existing files (not pages) get ?v=<content hash>; tiles/... = out/tiles, rest = web/."""
     web, tiles, n = path(cfg, "web"), path(cfg, "tiles"), cfg["deploy"]["hash_len"]
 
     def sub(m: re.Match[str]) -> str:
         pre, ref, post = (m[1], m[2], m[3]) if m[1] else (m[4], m[5], m[6])
+        if PUB and ref.startswith("tiles/"):
+            u = pub_url(ref)
+            return f"{pre}{u}{post}" if u else m[0]
         f = (tiles / ref[len("tiles/"):]) if ref.startswith("tiles/") else web / ref
         if ref.endswith(".html") or not f.is_file():
             return m[0]
@@ -87,6 +109,8 @@ def made_by(a: dict[str, Any]) -> str:
 
 
 def progress_data(cfg: dict[str, Any], district: str) -> dict[str, Any] | None:
+    if PUB:
+        return PUB.get("progress")
     f = path(cfg, "tiles") / f"{district}_ui" / "progress.json"
     return json.loads(f.read_text(encoding="utf-8")) if f.exists() else None
 
@@ -135,8 +159,11 @@ def head(cfg: dict[str, Any], district: str, page: str, bg_ui: str | None = None
     title = a["title"] if page == "index.html" else legal["pages"][LEGAL[page]]["title"] if page in LEGAL else a["page_title"]
     url = site + "/" + ("" if page == "index.html" else page)
     rel, og_file = og_rel(cfg, district)
-    ver = hashlib.sha1(og_file.read_bytes()).hexdigest()[:8] if og_file.exists() else "0"
-    img = f"{site}/{rel}?v={ver}"
+    if PUB:   # hashed folder on the tile host
+        img = pub_url(rel) or f"{site}/{rel}"
+    else:
+        ver = hashlib.sha1(og_file.read_bytes()).hexdigest()[:8] if og_file.exists() else "0"
+        img = f"{site}/{rel}?v={ver}"
     w, h = sh["og"]["size"]
     e = lambda s: html.escape(str(s))  # noqa: E731
     tags = [
@@ -169,19 +196,20 @@ def head(cfg: dict[str, Any], district: str, page: str, bg_ui: str | None = None
     if page == "index.html":   # #6 first frame: page colour of the default background + its low-res picture right away
         img = bg["styles"][bg["style"]].get("image")
         ui = bg_ui or f"{district}_ui"   # #24 city mode: the city-wide picture (T39)
-        lo = path(cfg, "tiles") / ui / f"bg_{img}_lo.webp"
+        lo = f"tiles/{ui}/bg_{img}_lo.webp"
         tags.append(f'<style>html, body {{ background: {e(bg_col if bg_col.startswith("#") else "#ece6d4")}; }}</style>')
-        if img and lo.exists():   # TF (index.html) takes this exact URL (incl. ?v=) for #bglo
-            tags.append(f'<link rel="preload" as="image" href="tiles/{ui}/{lo.name}" fetchpriority="high" data-tf="bglo">')
+        if img and tile_exists(cfg, lo):   # TF (index.html) takes this exact URL (incl. ?v=) for #bglo
+            co = " crossorigin=\"anonymous\"" if PUB else ""   # tile host: CORS image (WebGL texture), same mode as TF's <img>
+            tags.append(f'<link rel="preload" as="image" href="{lo}" fetchpriority="high"{co} data-tf="bglo">')
     return "\n" + "\n".join(tags) + "\n"
 
 
 def about_body(cfg: dict[str, Any], district: str, progress_ui: str | None = None) -> str:
     a = cfg["ui"]["about"]
     pr = progress_data(cfg, progress_ui or district)   # #24 city mode: the city's progress (tiles/<city>_ui)
-    rel, og_file = og_rel(cfg, district)
+    rel, _ = og_rel(cfg, district)
     out = [f'<p class="back"><a href="./">{html.escape(a["back"])}</a></p>']
-    if og_file.exists():
+    if tile_exists(cfg, rel):
         w, h = cfg["ui"]["share"]["og"]["size"]
         out.append(f'<img class="hero" src="{rel}" width="{w}" height="{h}" alt="{html.escape(a["hero_alt"])}">')
     out.append(f'<h1>{html.escape(a["title"])}</h1>')
