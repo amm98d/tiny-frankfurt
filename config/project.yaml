@@ -2166,7 +2166,7 @@ ui:
     life_atlas_pages: 4         # up to this many atlas pages (other zoom steps) before it is cleared and refilled
     life_margin_phone_px: 160   # phones: life canvas reaches this far (CSS px) past each screen edge, so a pan only moves it
                                 # (no redraw) until the view leaves it; then it re-anchors (one full redraw)
-    life_outside_boost_phone: false   # 2026-11-16: life.view.outside_boost on phones too? Off: +1-2 ms JS per frame (qa_perf, CPU 4x). ?outside=1|0 overrides
+    life_outside_boost_phone: true    # life.view.outside_boost on phones too? Owner 2026-11-17: on (costs +1-2 ms JS per frame, qa_perf CPU 4x). ?outside=1|0 overrides
     life_phone_default: false   # #18 f: phones start with street life off (nothing loads until turned on); desktop always on
     life_fade_ms: 300           # #18 g: life fades in / out instead of popping
     life_slice_ms: 6            # #18 g: life setup runs in idle slices of at most this long (map stays smooth while it loads)
