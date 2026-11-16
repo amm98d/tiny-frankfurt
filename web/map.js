@@ -385,8 +385,11 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     async function loadAux(key, l, x, y) {
       auxLoading.add(key); const g = auxGen;
       try {
-        const r = await fetch(auxUrl(l, x, y), { ...fetchOpts, priority: "high" }); if (!r.ok) throw new Error(r.status);   // the look was just asked for
-        const abm = await decodeRaw(await r.blob());
+        // prefetched (o.lookPre: url -> Blob, kept in memory: Safari / WebKit did not reuse the HTTP-cache prefetch)
+        const u = auxUrl(l, x, y), pb = o.lookPre && o.lookPre.get(u);
+        let blob = pb;
+        if (!blob) { const r = await fetch(u, { ...fetchOpts, priority: "high" }); if (!r.ok) throw new Error(r.status); blob = await r.blob(); }   // the look was just asked for
+        const abm = await decodeRaw(blob);
         if (g !== auxGen) { if (abm.close) abm.close(); } else { auxDecoded.push({ key, abm }); auxQueued.add(key); auxFailed.delete(key); }
       } catch (e) { auxFailed.set(key, (auxFailed.get(key) || 0) + 1); }
       auxLoading.delete(key); request();
@@ -957,12 +960,15 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       get look() { return look; },
       useLook(on) { on = !!(on && AUX && look); if (on === auxOn) return; auxOn = on; if (!on) auxFree(); else auxMissing = 1; redraw(); },
       get lookOn() { return auxOn; },
-      // #19 sunset prefetch: URLs of the look tiles for the tiles drawn now at the wanted level (with a look tile set lk)
+      // #19 sunset prefetch: URLs of the look tiles for the tiles drawn now at the wanted level (with a look tile set lk),
+      // nearest the screen centre first
       lookUrls(lk) {
         const out = [];
-        for (const e of cache.values()) if (e.l === lastLevel && e.used >= drawNo - 1)
-          out.push(`${lk.base}${e.l}/${e.x}_${e.y}.${lk.fmt || FMT}${lk.q || ""}`);
-        return out;
+        for (const e of cache.values()) if (e.l === lastLevel && e.used >= drawNo - 1) {
+          const f = 2 ** (MAXL - e.l), dx = (e.x + 0.5) * TS * f - cx, dy = (e.y + 0.5) * TS * f - cy;
+          out.push([dx * dx + dy * dy, `${lk.base}${e.l}/${e.x}_${e.y}.${lk.fmt || FMT}${lk.q || ""}`]);
+        }
+        return out.sort((a, b) => a[0] - b[0]).map(o => o[1]);
       },
       get auxReady() { return auxOn && complete && !decoded.length && auxMissing === 0 && !auxDecoded.length; },
       auxDbg: () => ({   // QA: look tile loading state

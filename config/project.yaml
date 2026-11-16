@@ -468,8 +468,8 @@ viewer:
     tile_cache_mb_hidpi: 80      # devicePixelRatio >= tile_cache_hidpi_dpr (Retina): keeps all WebGL textures well under qa_perf.rules.gpu_mb
     tile_cache_hidpi_dpr: 2
     look_tile_cache_mb: 112      # #19 sunset on: tile cache (map + look tiles, 2 textures per tile) at most this (on-screen tiles never evicted)
-    look_parallel_loads: 10      # #19 sunset tiles fetched at once after a tap (high fetch priority)
-    look_uploads_per_frame: 8    # ... and uploaded per frame (own limit, beside uploads_per_frame)
+    look_parallel_loads: 48      # #19 sunset tiles fetched at once after a tap (high fetch priority; was 10: a DPR 2 laptop view = ~90 tiles, from the cache too)
+    look_uploads_per_frame: 32   # ... and uploaded per frame (own limit, beside uploads_per_frame; 256 px tiles, was 8)
     parallel_loads: 6            # tile downloads at once (centre first)
     uploads_per_frame: 4         # decoded tiles turned into textures per frame (decode itself is off the main thread) ...
     upload_ms: 2                 # ... and no more than this many ms of uploads per frame (at least one tile)
@@ -3268,5 +3268,7 @@ sunset_button:
   fade_out_s: 0.3
   wait_s: 15                    # sunset tiles of the view not in after this: give up (button back to off)
   # quiet prefetch: once the map rests (idle_ms after the last move) the sunset tiles of the view are fetched into the
-  # HTTP cache only (no decode, no GPU), at low priority; skipped with Save-Data / 2g / 3g and on phones with phone: false
-  prefetch: {idle_ms: 2500, max_kb: 1500, phone: true}
+  # page memory as compressed files (no decode, no GPU; at most keep_kb, oldest dropped), at low priority, centre first,
+  # `parallel` at once; skipped with Save-Data / 2g / 3g and on phones with phone: false. max_kb per run: a DPR 2 laptop /
+  # DPR 3 phone view = ~2.7 MB (was 1500: half the view). Memory, not the HTTP cache: WebKit did not reuse that.
+  prefetch: {idle_ms: 1500, max_kb: 4500, keep_kb: 8000, parallel: 4, phone: true}
