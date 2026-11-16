@@ -1,0 +1,99 @@
+"""CI gate (check workflow, every push / PR; DECISIONS T40): "every dev commit works".
+
+1. every pipeline/*.py compiles; config/project.yaml loads; the manifest (deploy.manifest) loads and has every
+   public style (deploy.styles);
+2. node --check on web JS (files + inline <script> blocks of web/*.html; vendor/ skipped);
+3. every manifest folder is complete on the tile host: HEAD <base>/<dir>/<deploy.marker> (+ the style .dzi);
+4. the site builds (08_deploy --site) from web/ + config + manifest only.
+No arguments needed (the whole repo is the input); --skip-remote leaves out step 3 (offline).
+"""
+from __future__ import annotations
+
+import argparse
+import py_compile
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from common import ROOT, load_config, path
+from r2 import head_ok, load_manifest
+
+SCRIPT = re.compile(r"<script(?P<attrs>[^>]*)>(?P<body>.*?)</script>", re.S | re.I)
+
+
+def py_ok() -> list[str]:
+    bad = []
+    for f in sorted((ROOT / "pipeline").rglob("*.py")):
+        try:
+            py_compile.compile(str(f), cfile=str(Path(tempfile.gettempdir()) / "tf_ci_check.pyc"), doraise=True)
+        except py_compile.PyCompileError as e:
+            bad.append(f"python: {e.msg.strip()}")
+    return bad
+
+
+def js_ok(web: Path, skip_dirs: set[str]) -> list[str]:
+    node = shutil.which("node")
+    if not node:
+        return ["node not found"]
+    files = [f for f in sorted(web.rglob("*.js")) if not set(f.relative_to(web).parts[:-1]) & skip_dirs]
+    bad = []
+    with tempfile.TemporaryDirectory() as tmp:
+        for h in sorted(web.rglob("*.html")):
+            if set(h.relative_to(web).parts[:-1]) & skip_dirs:
+                continue
+            for i, m in enumerate(SCRIPT.finditer(h.read_text(encoding="utf-8"))):
+                a = m["attrs"].lower()
+                if "src=" in a or not m["body"].strip() or ("type=" in a and not re.search(r"type=\"(text/javascript|module)\"", a)):
+                    continue
+                ext = ".mjs" if "module" in a else ".js"
+                f = Path(tmp) / f"{h.relative_to(web).as_posix().replace('/', '__')}__script{i}{ext}"
+                f.write_text(m["body"], encoding="utf-8")
+                files.append(f)
+        for f in files:
+            r = subprocess.run([node, "--check", str(f)], capture_output=True, text=True, encoding="utf-8", errors="replace")
+            if r.returncode != 0:
+                bad.append(f"js {f.name}: {(r.stderr or r.stdout).strip()[-400:]}")
+    return bad
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--skip-remote", action="store_true", help="do not HEAD the tile host")
+    args = ap.parse_args()
+    problems = py_ok()
+    print(f"python compile: {'ok' if not problems else len(problems)} ")
+    cfg = load_config()
+    dep = cfg["deploy"]
+    man = load_manifest(ROOT / dep["manifest"])
+    miss = [s for s in dep["styles"] if s not in man["styles"]]
+    if miss:
+        problems.append(f"manifest lacks public style(s) {miss}: run 08_deploy.py --images --district {man['district']}")
+    if man["base"].rstrip("/") != dep["r2_public_url"].rstrip("/"):
+        problems.append(f"manifest base {man['base']} != deploy.r2_public_url")
+    print(f"config + manifest: {'ok' if not problems else 'see below'} ({len(man['folders'])} folders, district {man['district']})")
+    js = js_ok(path(cfg, "web"), set(dep.get("skip_dirs", [])) | {"vendor"})
+    problems += js
+    print(f"node --check: {'ok' if not js else f'{len(js)} failed'}")
+    if not args.skip_remote:
+        base = man["base"].rstrip("/")
+        urls = [f"{base}/{f['dir']}/{dep['marker']}" for f in man["folders"].values()]
+        urls += [f"{base}/{man['folders'][n]['dir']}/{n}.dzi" for n in man["styles"].values()]
+        with ThreadPoolExecutor(dep["check_workers"]) as ex:
+            gone = [u for u, ok in zip(urls, ex.map(head_ok, urls)) if not ok]
+        problems += [f"missing on tile host: {u}" for u in gone]
+        print(f"tile host: {len(urls) - len(gone)}/{len(urls)} ok")
+    r = subprocess.run([sys.executable, str(ROOT / "pipeline" / "08_deploy.py"), "--site", "--branch", "check"], cwd=ROOT)
+    if r.returncode != 0:
+        problems.append("site build failed (08_deploy.py --site)")
+    for p in problems:
+        print("FAIL", p)
+    print("all ok" if not problems else f"{len(problems)} problem(s)")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
