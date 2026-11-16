@@ -322,7 +322,11 @@ window.TinyHistory = (() => {
       };
       const h0 = panel.offsetHeight || 80;
       const bottoms = [edge, ...rects.map(r => innerHeight - r.top + gap)].filter(b => b < innerHeight * 0.6).sort((a, b) => a - b);
-      for (const b of bottoms) {
+      // owner 2026-11-17: prefer the lowest spot where the box can sit centred on the screen (e.g. just above the credits
+      // line); else the lowest free spot, as close to the centre as it allows
+      const cw = Math.min(maxW, innerWidth - 2 * edge), cx0 = (innerWidth - cw) / 2;
+      const centred = bottoms.find(b => { const v = tryAt(b, h0); return v && v[0] <= cx0 && v[1] >= cx0 + cw; });
+      for (const b of centred !== undefined ? [centred, ...bottoms] : bottoms) {
         let iv = tryAt(b, h0);
         if (!iv) continue;
         const w = Math.min(maxW, iv[1] - iv[0]);
