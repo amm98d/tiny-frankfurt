@@ -104,7 +104,7 @@ window.TinyHistory = (() => {
       html.ph #hslider { padding: 4px 6px 3px; } html.ph #hslider small { display: none; }
       /* owner 2026-11-17: phones = the moment text gets its own full-width line under the buttons + year (was clipped) */
       html.ph #hslider .top { flex-wrap: wrap; row-gap: 4px; }
-      html.ph #hslider .ev { flex: 1 0 100%; font-size: 13px; line-height: 1.25; -webkit-line-clamp: 3; min-height: 2.5em; }`;
+      html.ph #hslider .ev { flex: 1 0 100%; font-size: 13px; line-height: 1.25; display: block; overflow: visible; -webkit-line-clamp: unset; min-height: 3.75em; }   /* full text, never cut (owner) */`;
     document.head.append(css);
 
     const L = o.labels;
