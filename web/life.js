@@ -96,7 +96,7 @@ window.TinyLife = (() => {
     // ---- build paths + agents (counts from density per km, capped; deterministic) ----
     // outside the centre (it.z = share outside, 09_life zone) density x view.outside_boost; the cap scale comes from the
     // plain densities, so the centre keeps its numbers and the neighbourhoods get busier
-    const OB = V.outside_boost || {};
+    const OB = opts.outside === false ? {} : V.outside_boost || {};
     function populate(kind, list, perKm, make, minLen = 0) {
       list = list.filter(it => it.p.len >= minLen);
       const total = list.reduce((s, it) => s + it.p.len / 1000 * perKm(it), 0);
