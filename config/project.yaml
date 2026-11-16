@@ -1723,12 +1723,23 @@ life:
     glint_pad_m: 3
     glints_per_km: 150          # per km of glint lane
     shimmer_per_km: 4           # slow light bands along the river (per km of glint lane)
+  # owner 2026-11-16: neighbourhoods looked thin, the centre perfect. Cause: view.caps scale every street down alike
+  # (cars to ~36 %, walkers ~18 %, bikes ~23 %, crowds ~16 %); the centre only reads busy because its streets + plazas are
+  # dense. Fix: each path gets its share outside this centre outline (0 = inside .. 1 = fade_m or more outside, sampled
+  # every sample_m) -> life.json "zone"; the viewer multiplies density there by view.outside_boost. The caps still set
+  # the scale from the plain densities, so the centre keeps exactly today's numbers (and stays the busiest).
+  zone:
+    centre: [[476545, 5550446], [476118, 5550859], [476084, 5551304], [476336, 5551670], [476837, 5551756], [477409, 5551754],
+             [477872, 5551574], [478192, 5551128], [478248, 5550772], [477332, 5550620]]   # EPSG:25832: Altstadt + Innenstadt inside the Anlagenring, Bankenviertel towers, north bank (river middle)
+    fade_m: 150                 # soft edge: full boost from this far outside the outline
+    sample_m: 20
   # Drawn by web/index.html (copied into life.json). Scale: 1 m E-W = 2.8 px, N-S = 1.5 px, up = 2.5 px.
   view:
     # #15: must read at the DEFAULT view (whole pilot: desktop ~0.3, phone ~0.09 screen px per map px), so nothing is hidden there
     min_scale: {car: 0.05, tram: 0.05, walk: 0.35, crowd: 0.05, bike: 0.05, boat: 0.05, glint: 0.05, shimmer: 0.05}   # screen px per map px below which a kind is hidden
     full_scale: {car: 0.14, tram: 0.06, walk: 1.5, crowd: 0.12, bike: 0.12, boat: 0.06, glint: 0.5, shimmer: 0.06}  # ... and from which all are drawn (thinned out between)
     caps: {car: 700, tram: 30, walk: 2000, crowd: 190, bike: 260, boat: 16, glint: 1200, shimmer: 40}
+    outside_boost: {car: 1.6, walk: 1.7, crowd: 1.5, bike: 1.6}   # density x this outside the centre (life.zone); centre = 1. Per km2 the centre stays busiest (more streets + plaza crowds)
     spawn_vis: 0.15             # density x (spawn_vis + (1 - spawn_vis) x share of the path not hidden by buildings): life goes where it is seen
     # game scale: sprites grow when zoomed out. G = clamp((ref_scale / screen px per map px) ^ power, 1, max); G = 1 = true size.
     game: {ref_scale: 1.2, power: 0.8, max: 4}
@@ -2155,6 +2166,7 @@ ui:
     life_atlas_pages: 4         # up to this many atlas pages (other zoom steps) before it is cleared and refilled
     life_margin_phone_px: 160   # phones: life canvas reaches this far (CSS px) past each screen edge, so a pan only moves it
                                 # (no redraw) until the view leaves it; then it re-anchors (one full redraw)
+    life_outside_boost_phone: false   # 2026-11-16: life.view.outside_boost on phones too? Off: +1-2 ms JS per frame (qa_perf, CPU 4x). ?outside=1|0 overrides
     life_phone_default: false   # #18 f: phones start with street life off (nothing loads until turned on); desktop always on
     life_fade_ms: 300           # #18 g: life fades in / out instead of popping
     life_slice_ms: 6            # #18 g: life setup runs in idle slices of at most this long (map stays smooth while it loads)

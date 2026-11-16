@@ -785,6 +785,7 @@ addEventListener("DOMContentLoaded", async () => {
     const data = await res.json();
     const L = TinyLife.init(data, map, { base, q, stats: params.get("life") === "stats",
       halo: cfg.halo_px || 0, fps: TF.phone ? PF.life_fps_phone || 0 : 0,
+      outside: (params.get("outside") ?? (TF.phone && !PF.life_outside_boost_phone ? "0" : "1")) !== "0",   // busier neighbourhoods (life.view.outside_boost)
       redrawPx: PF.life_redraw_px || 0, fpsMin: PF.life_fps_min || 15, atlas: PF.life_atlas_px || 1024, atlasPages: PF.life_atlas_pages || 4,
       fadeMs: PF.life_fade_ms ?? 300, maskMb: (cfg.render || {}).life_mask_mb || 48, zoomFps: PF.life_zoom_fps || 20, frameBusyMs: PF.life_frame_busy_ms || 6 });
     // ?life=stats: a bench of 60 full frames written to <body data-life-bench> (headless --dump-dom)

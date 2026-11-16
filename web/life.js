@@ -94,13 +94,17 @@ window.TinyLife = (() => {
     const dirOf = h => ((Math.round(h / (2 * Math.PI / ND)) % ND) + ND) % ND;
 
     // ---- build paths + agents (counts from density per km, capped; deterministic) ----
+    // outside the centre (it.z = share outside, 09_life zone) density x view.outside_boost; the cap scale comes from the
+    // plain densities, so the centre keeps its numbers and the neighbourhoods get busier
+    const OB = opts.outside === false ? {} : V.outside_boost || {};
     function populate(kind, list, perKm, make, minLen = 0) {
       list = list.filter(it => it.p.len >= minLen);
       const total = list.reduce((s, it) => s + it.p.len / 1000 * perKm(it), 0);
       const scale = Math.min(1, V.caps[kind] / Math.max(total, 1e-6));
+      const ob = (OB[kind] ?? 1) - 1;
       let acc = R();
       for (const it of list) {
-        acc += it.p.len / 1000 * perKm(it) * scale;
+        acc += it.p.len / 1000 * perKm(it) * scale * (1 + ob * (it.z || 0));
         const n = Math.floor(acc);
         acc -= n;
         for (let j = 0; j < n; j++) {
@@ -113,8 +117,8 @@ window.TinyLife = (() => {
       }
       paths[kind] = paths[kind].concat(list.map(it => it.p));
     }
-    const car = V.car;
-    populate("car", data.roads.map((r, i) => ({ p: makePath(r.slice(1), Ainv, A), c: data.road_classes[r[0]], w: seen(vis.roads, i) })),
+    const car = V.car, zn = data.zone || {};
+    populate("car", data.roads.map((r, i) => ({ p: makePath(r.slice(1), Ainv, A), c: data.road_classes[r[0]], w: seen(vis.roads, i), z: (zn.roads || [])[i] })),
       it => it.c.per_km * it.w,
       (it, d) => ({ d, v0: it.c.kmh / 3.6 * (1 + car.speed_jitter * (2 * R() - 1)), ph: R() * 6.28, ci: Math.floor(R() * car.colours.length), len: car.len_m }));
     const tram = V.tram;
@@ -123,12 +127,12 @@ window.TinyLife = (() => {
     const wk = V.walk;
     const person = () => ({ skin: pick(wk.skin), shirt: pick(wk.shirt), legs: pick(wk.legs), ph: R() * 6.28 });
     const flags = data.walk_flags || [];
-    const walkers = data.walks.map((t, i) => ({ p: makePath(t, Ainv, A), w: seen(vis.walks, i), crowd: flags[i] >= 1 }));
+    const walkers = data.walks.map((t, i) => ({ p: makePath(t, Ainv, A), w: seen(vis.walks, i), crowd: flags[i] >= 1, z: (zn.walks || [])[i] }));
     populate("walk", walkers, it => data.walk_cfg.per_km * it.w,
       (it, d) => ({ d, v0: (wk.speed_ms[0] + R() * (wk.speed_ms[1] - wk.speed_ms[0])) * (R() < 0.5 ? -1 : 1), ...person(), len: 0 }));
     const cr = data.walk_cfg.crowd;
     if (cr) {  // groups strolling / standing on plazas + the river promenade (own path objects: no queueing with walkers)
-      const cw = walkers.filter(it => it.crowd).map(it => ({ p: makePath(data.walks[walkers.indexOf(it)], Ainv, A), w: it.w }));
+      const cw = walkers.filter(it => it.crowd).map(it => ({ p: makePath(data.walks[walkers.indexOf(it)], Ainv, A), w: it.w, z: it.z }));
       populate("crowd", cw, it => cr.per_km * it.w, (it, d) => {
         const n = cr.size[0] + Math.floor(R() * (cr.size[1] - cr.size[0] + 1)), m = [];
         for (let j = 0; j < n; j++) {
@@ -142,7 +146,7 @@ window.TinyLife = (() => {
     }
     // #16 cyclists: OSM cycleways, bike lanes, promenade (one direction per path, no queueing)
     const bcl = (data.bikes_cfg || {}).classes || [];
-    populate("bike", (data.bikes || []).map((b, i) => ({ p: makePath(b.slice(1), Ainv, A), c: bcl[b[0]], w: seen(vis.bikes, i) })),
+    populate("bike", (data.bikes || []).map((b, i) => ({ p: makePath(b.slice(1), Ainv, A), c: bcl[b[0]], w: seen(vis.bikes, i), z: (zn.bikes || [])[i] })),
       it => it.c.per_km * it.w, (it, d) => ({ d, v0: it.c.kmh / 3.6 * (0.8 + 0.4 * R()), ...person(), bike: pick(PP.bike), len: 0 }));
     const btypes = Object.entries(V.boat.types).map(([k, t]) => ({ k, ...t }));
     const bshare = btypes.reduce((s, t) => s + t.share, 0);

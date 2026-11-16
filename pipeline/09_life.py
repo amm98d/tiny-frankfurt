@@ -594,17 +594,65 @@ def qa_png(cfg: dict[str, Any], data: dict[str, Any], mosaic_tif: Path, out_dir:
     return qa
 
 
+def zone(cfg: dict[str, Any], pr: Proj, data: dict[str, Any]) -> dict[str, list[float]]:
+    """Per path: share outside the centre outline (life.zone), 0 = inside .. 1 = fade_m or more outside (mean of samples)."""
+    zc = cfg["life"]["zone"]
+    centre, fade, step = Polygon(zc["centre"]), float(zc["fade_m"]), float(zc["sample_m"])
+    out: dict[str, list[float]] = {}
+    for k, skip in (("roads", 1), ("walks", 0), ("bikes", 1)):
+        ws = []
+        for c in data[k]:
+            line = LineString(pr.world(np.array(c[skip:], float).reshape(-1, 2)))
+            n = max(2, int(line.length / step) + 1)
+            pts = shapely.points(np.array([line.interpolate(t, normalized=True).coords[0] for t in np.linspace(0, 1, n)]))
+            ws.append(round(float(np.clip(shapely.distance(centre, pts) / fade, 0, 1).mean()), 2))
+        out[k] = ws
+    return out
+
+
+def cfg_part(lc: dict[str, Any]) -> dict[str, Any]:
+    """The parts of life.json that come straight from config (no geometry)."""
+    return {
+        "road_classes": [{"name": k, **v} for k, v in lc["roads"]["classes"].items()],
+        "trams_cfg": {k: v for k, v in lc["trams"].items() if k != "railways"},
+        "walk_cfg": {k: lc["walk"][k] for k in ("per_km", "crowd")},
+        "river_cfg": {k: lc["river"][k] for k in ("boats_per_km", "glints_per_km", "shimmer_per_km")},
+        "bikes_cfg": {"classes": lc["bikes"]["classes"]},
+        "view": lc["view"],
+    }
+
+
+def view_only(cfg: dict[str, Any], district: str) -> int:
+    """--view-only: new densities / view / zone into an existing life.json (paths, masks, key kept: a full run still
+    rebuilds once the key differs). Only for config that does not change geometry."""
+    out_json = path(cfg, "tiles") / f"{district}_life" / "life.json"
+    if not out_json.exists():
+        print(f"no {out_json}: run without --view-only first")
+        return 1
+    data = json.loads(out_json.read_text("utf-8"))
+    data.update(cfg_part(cfg["life"]))
+    data["zone"] = zone(cfg, Proj(cfg, data["origin_px"]), data)
+    txt = json.dumps(data, separators=(",", ":"))
+    out_json.write_text(txt, "utf-8")
+    print(f"  refreshed config parts + zone in {out_json} ({len(txt) / 1024:.0f} KB)")
+    return 0
+
+
 # --- main --------------------------------------------------------------------------------------------------------
 def main() -> int:
     ap = base_args(__doc__.splitlines()[0])
     ap.add_argument("--qa", action="store_true", help="also write out/qa/life_align.png (paths on the stitched map)")
     ap.add_argument("--style", default="Z4b", help="mosaic used for --qa (default Z4b)")
+    ap.add_argument("--view-only", action="store_true",
+                    help="refresh only the config parts (densities, life.view, zone) of an existing life.json, keep the paths + masks")
     args = ap.parse_args()
     if not args.district:
         print("09_life needs --district (output is per district mosaic)")
         return 1
     cfg = load_config()
     lc = cfg["life"]
+    if args.view_only:
+        return view_only(cfg, args.district)
     squares = resolve_squares(cfg, args)
     metas = sorted(path(cfg, "mosaic").glob(f"{args.district}_*.json"))
     js = (json.loads(p.read_text("utf-8")) for p in metas)   # skip non-mosaic JSONs (e.g. 17_roads bike masks: lists)
@@ -645,12 +693,7 @@ def main() -> int:
     data: dict[str, Any] = {
         "v": 3, "key": key, "district": args.district, "size": size, "origin_px": origin,
         "A": np.round(pr.A, 6).tolist(), "up_px_per_m": round(-pr.uz, 6), "seed": cfg["seed"],
-        "road_classes": [{"name": k, **v} for k, v in lc["roads"]["classes"].items()],
-        "trams_cfg": {k: v for k, v in lc["trams"].items() if k != "railways"},
-        "walk_cfg": {k: lc["walk"][k] for k in ("per_km", "crowd")},
-        "river_cfg": {k: lc["river"][k] for k in ("boats_per_km", "glints_per_km", "shimmer_per_km")},
-        "bikes_cfg": {"classes": lc["bikes"]["classes"]},
-        "view": lc["view"],
+        **cfg_part(lc),
         "roads": roads(b, osm), "trams": trams(b, osm), "walks": walk_paths, "walk_flags": walk_flags,
         "bikes": bikes(b, osm, proms),
         "boats": rv.get("boats", []), "glints": rv.get("glints", []), "water": rv.get("water", []),
@@ -659,6 +702,7 @@ def main() -> int:
     data["mask"], mask = write_mask(b, out_dir, size)
     data["decks"] = deck_mask(b, out_dir, size)
     data["vis"] = {k: [visible(mask, c[1:] if k in ("roads", "bikes") else c) for c in data[k]] for k in ("roads", "trams", "walks", "bikes")}
+    data["zone"] = zone(cfg, pr, data)
     txt = json.dumps(data, separators=(",", ":"))
     out_json.write_text(txt, "utf-8")
     print(f"  roads {len(data['roads'])} lanes, bikes {len(data['bikes'])}, trams {len(data['trams'])}, walks {len(data['walks'])}, boats {len(data['boats'])},"
