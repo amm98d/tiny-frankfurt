@@ -121,10 +121,10 @@ window.TinyHistory = (() => {
     const pf = data.code_years[2][0], lutP = new Float32Array(128);
     for (let j = 1; j < 128; j++) lutP[j] = S.T(pf + (j - 1) * 10 + 5);
     const tWar = S.T(U.destroyed + 0.5);
-    // key moments (pipeline: config ui.moments + camera boxes): the slider opens at the first one, ready for ▶ / next
-    // (was a fixed 1850 from the first mockup)
+    // key moments (pipeline: config ui.moments + camera boxes); owner 2026-11-16: the slider opens at its first year
+    // (left end), ▶ / next then go to the first moment
     const moms = (data.moments || []).map(m => ({ ...m, t: S.T(m.at + 0.5) }));
-    const st = { t: moms.length ? moms[0].t : S.T(1850), play: false, playT: 0 };
+    const st = { t: 0, play: false, playT: 0 };
     // GPU memory (DECISIONS T37): lo = the whole city at 1 px = lo_factor code px, cut into one piece per block (~3 MB);
     // full-res blocks (512 x 512 RG8, 0.5 MB) only for visible blocks once zoomed in, at most hi_max_blocks (least
     // recently drawn go first). Everything is freed when the slider closes.
@@ -236,7 +236,7 @@ window.TinyHistory = (() => {
       // key-moment buttons: off at the ends
       prevBtn.disabled = !moms.some(x => x.t < st.t - 1e-4);
       nextBtn.disabled = !moms.some(x => x.t > st.t + 1e-4);
-      ev.textContent = e && st.t < 1 ? e.text : st.t >= 1 ? "Drag back in time, or press play." : "";
+      ev.textContent = e && st.t < 1 ? e.text : st.t >= 1 ? "Drag back in time, or press play." : "Press play or ▶| to travel through the key moments.";
       map.redraw();
     }
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
