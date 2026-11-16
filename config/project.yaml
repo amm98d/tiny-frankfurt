@@ -467,6 +467,9 @@ viewer:
     tile_cache_mb_phone: 96
     tile_cache_mb_hidpi: 80      # devicePixelRatio >= tile_cache_hidpi_dpr (Retina): keeps all WebGL textures well under qa_perf.rules.gpu_mb
     tile_cache_hidpi_dpr: 2
+    look_tile_cache_mb: 112      # #19 sunset on: tile cache (map + look tiles, 2 textures per tile) at most this (on-screen tiles never evicted)
+    look_parallel_loads: 10      # #19 sunset tiles fetched at once after a tap (high fetch priority)
+    look_uploads_per_frame: 8    # ... and uploaded per frame (own limit, beside uploads_per_frame)
     parallel_loads: 6            # tile downloads at once (centre first)
     uploads_per_frame: 4         # decoded tiles turned into textures per frame (decode itself is off the main thread) ...
     upload_ms: 2                 # ... and no more than this many ms of uploads per frame (at least one tile)
@@ -488,6 +491,10 @@ viewer:
       life_mb: 48                # atlas (life_atlas_px^2 x pages x 4 = 16) + life_mask_mb (+ the chunks on screen, never evicted)
       history_mb: 36             # lo (~3 MB) + hi_max_blocks x 2 MB
       towers_mb: 4               # hand-made tower sprites (16_towers, small, always resident)
+      # #19 sunset (DECISIONS T41): its own tile per map tile (2 textures per tile on screen; the cache shrinks to
+      # look_tile_cache_mb). Measured 2026-11-16 centre: tiles max 113 MB desk, 173 MB at 2560 x 1400 DPR 2
+      look_tiles_mb: {dpr1: 192, dpr2: 240}
+      sunset_mb: 6               # sunset: sun2 light on the tower sprites (own small atlases)
     quality:                     # adaptive quality WHILE MOVING (sharp again at rest), same rule on every browser
       window_frames: 60          # judged over this many moving frames
       over: 1.6                  # p95 frame time > over x the screen's frame interval -> one step down
@@ -1776,7 +1783,7 @@ deploy:
   # CI/CD (DECISIONS T40, docs/DEPLOY.md): every generated folder is on R2 under <name>-<content hash>/; the site on Pages
   # is web/ + config + the manifest only. PC: 08_deploy --images (upload + manifest); GitHub Actions: --publish dev|main.
   tiles_host: "r2"              # the only mode (T40); site/ never holds out/ files
-  data_kinds: [ui, life, light, towers, history]   # data dirs out/tiles/<district>_<kind>/ that are published (viewer loads these)
+  data_kinds: [ui, life, light, towers, history, sunset]   # data dirs out/tiles/<district>_<kind>/ that are published (viewer loads these)
   manifest: "config/published.json"   # folder -> hashed R2 folder + what the pages need from out/ (written by --images, in git)
   manifest_list_max: 50         # folders with at most this many files list them in the manifest (pages check og.jpg, bg lo)
   marker: "_tf.json"            # uploaded last into every R2 folder = folder complete (check workflow HEADs it)
@@ -2540,7 +2547,7 @@ light:
   style: AIC3                   # overlays repaint this style's pixels (other styles: not drawn)
   block_px: 512                 # hotfix 2026-11-13: light.json lists the blocks of this size with visible px; only those become GPU textures
   view:                         # #27 per-view GPU memory (DECISIONS T38): light.js draws these layers from per-view files (15_light: <stem>_b/ blocks, <stem>_lo.png)
-    layers: ["towers_", "golden_", "water_", "spr_"]   # name prefixes (the parked sun_ / ss_ mockup layers keep the old whole-layer upload)
+    layers: ["towers_", "golden_", "water_", "spr_", "ss_", "sun_warm_"]   # name prefixes (#19 sunset button: ss_ + sun_warm_ too; sun_cool_ mockups keep the whole-layer upload)
     cell_px: 128                # visible-px squares packed into atlas pages (the overlays are ~3 % opaque: 512 blocks were 97 % air)
     lo_factor: 4                # zoomed out (mip >= 2 = 1/4): one low-res copy of the whole layer, packed the same way (1/8 made from it)
     page_px: 1024               # atlas page size (4 MB); pages are LRU, freed off-screen
@@ -2954,6 +2961,10 @@ qa_perf:
     # JS budget a bit wider: CPU 4-6x on a shared dev PC swings 2-4 ms per frame between runs of the same code
     iphone_cpu4:  {w: 390, h: 844, dpr: 3, cpu: 4, touch: true, q: "", budget: {js_ms_per_frame: 5, job_max_ms: 40}}
     android_cpu6: {w: 360, h: 800, dpr: 2.6, cpu: 6, touch: true, q: "", budget: {js_ms_per_frame: 5, job_max_ms: 40}}
+    # #19 sunset button on (DECISIONS T41): same cases with the look on (needs the district's _sunset tiles)
+    desk_sunset:    {w: 1600, h: 900, dpr: 1, cpu: 1, q: "?sunset_qa=1"}
+    hidpi_sunset:   {w: 2560, h: 1400, dpr: 2, cpu: 1, q: "?sunset_qa=1"}
+    phone_sunset:   {w: 412, h: 915, dpr: 2.625, cpu: 4, q: "?sunset_qa=1"}
   engines:                      # T28 round 3 (owner on Firefox + Safari, Mac Retina): Playwright browsers (python -m playwright install firefox webkit)
     # headed = real GPU (a window opens briefly). Old OSD viewer 2026-11-12: pinch p50 62 ms, 52-75 long frames. #27 one-canvas
     # viewer: ~17 ms (60 Hz). Budget = 2 frames at 60 Hz: headed Firefox on the dev PC is noisy (runs swing 17 <-> 31 ms).
@@ -3242,3 +3253,20 @@ local_test:
   port: 8141
   strip_side_px: 768            # batch border strip: Modal context left/right of the PC window
   strip_h_px: 512
+
+# #19 sunset button (owner 2026-11-16, DECISIONS T41): the #26 sun2 sunset at one moment, baked into its own tile
+# pyramid (pipeline/20_sunset.py -> out/tiles/<d>_sunset/), drawn by web/sunset.js as a map look. Viewer config.json
+# "sunset_button". Always off on every page load (never remembered). ?sunset_qa=1 = on at load (qa_perf only).
+sunset_button:
+  at_min: -6                    # moment on light.sunset.timeline (minutes vs sunset) baked into the tiles
+  towers: mix3                  # tower overlay baked in (= the default ?towers look); light.js fades it out while sunset is on
+  style: AIC3roads5             # colour mosaic (live style)
+  strip_px: 512                 # 20_sunset works in strips of this many rows
+  # tap (owner 2026-11-16: no tint / glow, no slow fades): the button changes at once, the sunset tiles of the view load
+  # (top priority, prefetched when the map rested), then one short eased fade in / out
+  fade_s: 0.3
+  fade_out_s: 0.3
+  wait_s: 15                    # sunset tiles of the view not in after this: give up (button back to off)
+  # quiet prefetch: once the map rests (idle_ms after the last move) the sunset tiles of the view are fetched into the
+  # HTTP cache only (no decode, no GPU), at low priority; skipped with Save-Data / 2g / 3g and on phones with phone: false
+  prefetch: {idle_ms: 2500, max_kb: 1500, phone: true}

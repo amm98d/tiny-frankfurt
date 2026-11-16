@@ -313,7 +313,7 @@ window.TF = (() => {
 <button class="tb" id="linesBtn" title="U-Bahn, S-Bahn, tram and bus lines on/off"></button>
 <button class="tb" id="labelsBtn" title="map labels on/off"></button>
 <button class="tb" id="historyBtn" title="history: year slider on/off"></button>
-<button class="tb" id="sunsetBtn" title="play the sunset" hidden></button>
+<button class="tb" id="sunsetBtn" title="sunset on/off" hidden></button>
 </div></div>
 <button class="tb sq wait" id="dice" title="<!--tf:dice_title-->random spot<!--/tf--> (r)" aria-label="<!--tf:dice_title-->random spot<!--/tf-->" aria-disabled="true"><svg width="18" height="18" viewBox="0 0 9 9" aria-hidden="true"><path d="M1 0h7v1h-7zM1 8h7v1h-7zM0 1h1v7h-1zM8 1h1v7h-1zM2 2h1v1h-1zM6 2h1v1h-1zM4 4h1v1h-1zM2 6h1v1h-1zM6 6h1v1h-1z" fill="currentColor"/></svg></button>
 <div id="zoom"><button class="tb sq" id="zin" title="zoom in (+)" aria-label="zoom in">+</button><button class="tb sq" id="zout" title="zoom out (-)" aria-label="zoom out">&minus;</button><button class="tb sq" id="home" title="<!--tf:recenter_title-->back to start<!--/tf--> (0)" aria-label="<!--tf:recenter_title-->back to start<!--/tf-->"><svg width="18" height="18" viewBox="0 0 9 9" aria-hidden="true"><path id="homeIco" d="M0 0h3v1h-3zM0 1h1v2h-1zM6 0h3v1h-3zM8 1h1v2h-1zM0 8h3v1h-3zM0 6h1v2h-1zM6 8h3v1h-3zM8 6h1v2h-1z" fill="currentColor"/></svg></button></div></div>
@@ -792,23 +792,11 @@ addEventListener("DOMContentLoaded", async () => {
   };
   lifeShow();
   if (lifeWant) lifeSync();
-  // #26 ?sunset=1 (implies ?towers=mix): living sun2 (web/sunset.js): real time + "sunset" toggle (plays 60 s, holds at
-  // dusk; tap again = back). Mast lights wait for it (TF.towerLights: dusk / night only). ?now=HH:MM | s-30 = test clock.
-  // towers=mix3 is the default look (owner 2026-11-12: + IG Metall sprite; mix = checkpoint). Mast lights only with sunset (dusk/night).
-  const sunsetOn = !OFF.has("sunset") && params.get("sunset") === "1", tv = OFF.has("light") ? null : params.get("towers") || "mix3";
+  // towers=mix3 is the default look (owner 2026-11-12: + IG Metall sprite; mix = checkpoint). No mast lights.
+  const tv = OFF.has("light") ? null : params.get("towers") || "mix3";
   const golden = OFF.has("light") ? null : params.get("golden");
-  if (!sunsetOn) TF.towerLights = () => false;
-  if (sunsetOn) {
-    TF.towerLights = () => false;   // no blink in daylight while sunset.js loads
-    const btn = $id("sunsetBtn"); let want = false, ss = null, busy = false;
-    const show = () => toggle(btn, want, "sunset", busy);
-    btn.hidden = false; show();
-    btn.onclick = () => {
-      want = !want; busy = want && !(ss && ss.ready); show();
-      if (ss) ss.set(want).then(() => { busy = false; show(); });
-    };
-    TF.sunset = s => { ss = window.tinySunset = s; if (want) ss.set(true).then(() => { busy = false; show(); }); };
-  }
+  TF.towerLights = () => false;
+  let lightData = null;   // #19 sunset: 15_light data (sprite light layers)
   // #26 towers / golden light (web/light.js, data from pipeline/15_light.py) and landmark tower sprites (web/towers.js,
   // pipeline/16_towers.py): ?towers=a|b|c|sprite|mix|mix2|mix3 (default mix3), ?golden=gentle|strong|sun|sun2.
   // #phone-first: scripts + data load after the handoff (on Slow 4G they took ~150 KB from the first view's tiles) and
@@ -820,13 +808,7 @@ addEventListener("DOMContentLoaded", async () => {
     const base = TF.dir(lb), q = ver(lb);
     const sc = document.createElement("script"); sc.src = TF.js("light");
     sc.onload = () => lightJSON().then(d => d.style === ovStyle ? TinyLight.init(d, map, { base, q, towers: tv, golden, gpu: (cfg.render || {}).gpu })
-      .then(L => {
-        window.tinyLight = L;
-        if (!sunsetOn || !d.sunset) return;
-        const s2 = document.createElement("script"); s2.src = TF.js("sunset");
-        s2.onload = () => TF.sunset(TinySunset.init(d, map, { base, q, now: params.get("now") }));
-        document.head.append(s2);
-      }) : null).catch(e => console.warn("no light:", e));
+      .then(L => { window.tinyLight = L; lightData = { data: d, base, q }; }) : null).catch(e => console.warn("no light:", e));
     document.head.append(sc);
   });
   const mixV = tv === "mix" || tv === "mix2" || tv === "mix3";
@@ -842,6 +824,78 @@ addEventListener("DOMContentLoaded", async () => {
   // #13 minimap (PARKED, owner liked b best): mock only with ?minimap=b|c (web/minimap_mock.js; nothing loads without it)
   if (/^[bc]$/.test(params.get("minimap") || "")) {
     const sc = document.createElement("script"); sc.src = "minimap_mock.js?t=" + Date.now(); document.head.append(sc);
+  }
+  // #19 sunset button (owner 2026-11-16, DECISIONS T41; config sunset_button): a map look drawn with its own tile
+  // set (tiles/<d>_sunset, 20_sunset.py; web/sunset.js). ALWAYS off on every page load, desktop and phone (never
+  // remembered; ?sunset_qa=1 = on at load, qa_perf only). Tap -> the button changes at once (the feedback); the sunset
+  // tiles of the view load at top priority (prefetched when the map rested), then the look fades in (fade_s, short, no
+  // tint in between). Tap again = short fade out, everything freed. Script loads once the map is sharp.
+  {
+    const SB = cfg.sunset_button, btn = $id("sunsetBtn"), dir = `tiles/${cfg.district}_sunset`, base = TF.dir(dir);
+    if (OFF.has("sunset") || !SB || !(cfg.v && cfg.v[dir]) || !tv) btn.hidden = true;
+    else {
+      const ease = u => u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2;
+      const X = window.tinyLooks = { sunset: { want: false, state: "off", api: null } }, x = X.sunset;   // QA: tinyLooks.sunset.state
+      let p = null, k0 = 0, t0 = 0, tw = 0;
+      const show = () => toggle(btn, x.want, "sunset", false);
+      const load = () => p || (p = new Promise((ok, no) => {
+        const sc = document.createElement("script"); sc.src = "sunset.js" + ver(dir); sc.onload = ok; sc.onerror = no; document.head.append(sc);
+      }).then(() => { x.api = window.tinySunset = TinySunset.init(map, { base, name: `${cfg.district}_sunset`, q: ver(dir), cfg: SB, light: () => lightData, gpu: (cfg.render || {}).gpu }); return x.api; }));
+      // states: off | wait (sunset tiles of the view loading, map unchanged) | in (fading in) | on | out (fading out)
+      map.add({ z: 9.7, name: "sunset-fade", draw() {}, update(now) {
+        const a = x.api;
+        if (!a || x.state === "off" || x.state === "on") return false;
+        if (x.state === "wait") {
+          if (a.ready) { x.state = "in"; t0 = now; k0 = a.k; TF.marks.sunset_in = now - tw; }
+          else if (now - tw > (SB.wait_s ?? 15) * 1000) { console.warn("sunset: tiles too slow"); x.want = false; show(); a.off(); x.state = "off"; return false; }
+          else return now + 50;
+        }
+        const out = x.state === "out", u = Math.min(1, (now - t0) / ((out ? SB.fade_out_s ?? 0.3 : SB.fade_s ?? 0.3) * 1000)), e = ease(u);
+        a.set(out ? k0 * (1 - e) : k0 + (1 - k0) * e);
+        if (u < 1) return now + 1;
+        if (out) { a.off(); x.state = "off"; } else { x.state = "on"; TF.marks.sunset_on = now - tw; }
+        return false;
+      } });
+      const go = () => {   // move toward x.want from wherever the fade is
+        const a = x.api, now = performance.now();
+        if (!a) return;
+        if (x.want && (x.state === "off" || x.state === "out")) {
+          if (x.state === "off") { a.on(); x.state = "wait"; tw = now; } else { x.state = "in"; t0 = now; k0 = a.k; }
+        } else if (!x.want && x.state === "wait") { a.off(); x.state = "off"; }
+        else if (!x.want && (x.state === "in" || x.state === "on")) { x.state = "out"; t0 = now; k0 = a.k; }
+        map.redraw();
+      };
+      btn.hidden = false; show();
+      btn.onclick = () => {
+        x.want = !x.want; show(); TF.track("sunset", { state: x.want ? "on" : "off" });
+        if (x.api) go(); else load().then(go).catch(e => { console.warn("no sunset:", e); btn.hidden = true; });
+      };
+      TF.sharp.then(() => load()).catch(() => {});   // script + init (shader compile) early: a tap never waits for them
+      if (params.get("sunset_qa") === "1") TF.ready.then(() => btn.onclick());
+      // quiet prefetch of the view's sunset tiles into the HTTP cache (no decode, no GPU) once the map rests
+      const PF = SB.prefetch, cn = navigator.connection || {};
+      const pfOk = PF && !cn.saveData && !/(^|-)(2g|3g)$/.test(cn.effectiveType || "") && (PF.phone !== false || !TF.phone);
+      if (pfOk) {
+        const got = new Set(); let tm = 0, busy = false;
+        window.__sunsetPrefetch = { bytes: 0, files: 0 };
+        const run = async () => {
+          if (busy || x.state !== "off" || !x.api || map.animating) return;
+          busy = true; let kb = 0;
+          try {
+            for (const u of map.lookUrls(x.api.aux)) {
+              if (got.has(u) || x.state !== "off" || kb > PF.max_kb) continue;
+              got.add(u);
+              const r = await fetch(u, { priority: "low", ...(cfg.cross_origin ? { mode: "cors", credentials: "omit" } : {}) }); const n = (await r.arrayBuffer()).byteLength;
+              kb += n / 1024; __sunsetPrefetch.bytes += n; __sunsetPrefetch.files++;
+            }
+          } catch (e) { /* offline etc.: the tap loads them */ }
+          busy = false;
+        };
+        const arm = () => { clearTimeout(tm); tm = setTimeout(run, PF.idle_ms ?? 2500); };
+        map.on("change", arm);
+        TF.sharp.then(arm);
+      }
+    }
   }
   $id("ctrl").classList.add("ready");   // #18 fix: all buttons filled -> the column shows at once
   // #10 analytics (config analytics, web/stats.js, docs/ANALYTICS.md): only on the deployed hosts or with ?umami=1
