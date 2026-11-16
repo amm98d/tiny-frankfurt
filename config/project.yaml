@@ -625,8 +625,9 @@ districts:
               x29_y26, x30_y26, x31_y26, x32_y26, x33_y26,
               x30_y27, x31_y27]
     landmark: [481250, 5553850]   # centre of its densest square (x27_y20)
-    ai_base: [north, east, north2]   # finished neighbours = fixed AI context
+    ai_base: [north, east]   # finished neighbours = fixed AI context (driver adds north2 if its AI is done by then)
     ai_base_seam_px: 96
+    union_crop: true    # #24: ragged batch (stair edges east + south): keep all 52 squares, as east/northwest
     measure_seams: false
     modal_serve_timeout_s: 6300   # 05b --modal hard stop (~80 s/square x 1.5; L40S ~$2.46/h -> <= $4.30)
   west2:      # Roedelheim, Griesheim, Nied, Hoechst, Sossenheim; rect cols 6-13 x rows 13-19; 50 squares, 4 nearly empty
