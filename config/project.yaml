@@ -614,7 +614,7 @@ districts:
     union_crop: true    # #24: keep every square's own area (3 corner squares missing from the rect), as east/northwest
     ai_base_seam_px: 96
     measure_seams: false
-    modal_serve_timeout_s: 4200   # 05b --modal hard stop (~80 s/square x 1.5; L40S ~$2.46/h -> <= $2.87)
+    modal_serve_timeout_s: 2600   # 05b --modal hard stop; run 2 (48 left + 2 pale): ~$1.78 (run 1 hit 4200 s = $2.87)
   northeast:  # Seckbach, Bergen-Enkheim, Fechenheim-Nord; rect cols 26-33 x rows 19-27; 52 squares, 3 nearly empty
     squares: [x26_y19, x27_y19, x28_y19, x29_y19, x30_y19,
               x26_y20, x27_y20, x28_y20, x29_y20, x30_y20, x31_y20, x32_y20,
