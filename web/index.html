@@ -348,9 +348,9 @@ addEventListener("DOMContentLoaded", async () => {
   const OFF = TF.off;   // ?off= (speed lab): overlays left out
   // credits: full line (desktop) + owner 2026-11-16 short line (phones, html.ph: config credits_short), both end on the link
   { const cr = document.getElementById("credits"), sp = (c, t) => { const e = document.createElement("span"); e.className = c; e.textContent = t; return e; };
-    cr.append(sp("cl", cfg.credits), sp("cs", cfg.credits_short || cfg.credits));
+    const rt = document.createElement("span"); rt.append(sp("cl", cfg.credits), sp("cs", cfg.credits_short || cfg.credits)); cr.append(rt);
     if (cfg.credits_link) { const a = document.createElement("a"); a.href = "about.html#credits"; a.textContent = cfg.credits_link;
-      a.style.color = "inherit"; cr.append(" · ", a); }
+      a.style.color = "inherit"; rt.append(" · ", a); }
     // owner 2026-11-17 (phones): the legal links move from the about box to the left end of the credits strip
     const lg = document.querySelector("#title .lg"), cl = document.createElement("span"); cl.className = "clg";
     if (lg) { for (const n of lg.childNodes) if (n.nodeName !== "B") cl.append(n.cloneNode(true)); cl.querySelectorAll("a").forEach(x => x.style.color = "inherit"); cr.prepend(cl); } }
