@@ -748,49 +748,42 @@ addEventListener("DOMContentLoaded", async () => {
   }
   // #19 sunset button (owner 2026-11-16, DECISIONS T41; config sunset_button): a map look drawn with its own tile
   // set (tiles/<d>_sunset, 20_sunset.py; web/sunset.js). ALWAYS off on every page load, desktop and phone (never
-  // remembered; ?sunset_qa=1 = on at load, qa_perf only). Tap -> at once the button is on and a warm grade fades over the
-  // map (grade_ms); the sunset tiles of the view load at top priority, then the real look fades in (fade_s). Tap again =
-  // grade + look fade out (fade_out_s), everything freed. Script (~5 KB) loads once the map is sharp, so a tap never
-  // waits for it; once the map rests the sunset tiles of the view are quietly prefetched into the HTTP cache (prefetch).
+  // remembered; ?sunset_qa=1 = on at load, qa_perf only). Tap -> the button changes at once (the feedback); the sunset
+  // tiles of the view load at top priority (prefetched when the map rested), then the look fades in (fade_s, short, no
+  // tint in between). Tap again = short fade out, everything freed. Script loads once the map is sharp.
   {
     const SB = cfg.sunset_button, btn = $id("sunsetBtn"), dir = `tiles/${cfg.district}_sunset`, base = TF.dir(dir);
     if (OFF.has("sunset") || !SB || !(cfg.v && cfg.v[dir]) || !tv) btn.hidden = true;
     else {
       const ease = u => u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2;
       const X = window.tinyLooks = { sunset: { want: false, state: "off", api: null } }, x = X.sunset;   // QA: tinyLooks.sunset.state
-      let p = null, g0 = 0, k0 = 0, tg = 0, tk = 0, tw = 0;
-      const show = () => toggle(btn, x.want, "sunset", false);   // on at once: the warm grade is the feedback, no loading dots
+      let p = null, k0 = 0, t0 = 0, tw = 0;
+      const show = () => toggle(btn, x.want, "sunset", false);
       const load = () => p || (p = new Promise((ok, no) => {
         const sc = document.createElement("script"); sc.src = "sunset.js" + ver(dir); sc.onload = ok; sc.onerror = no; document.head.append(sc);
       }).then(() => { x.api = window.tinySunset = TinySunset.init(map, { base, name: `${cfg.district}_sunset`, q: ver(dir), cfg: SB, light: () => lightData, gpu: (cfg.render || {}).gpu }); return x.api; }));
-      // states: off | wait (grade up, sunset tiles loading) | in (look fading in) | on | out (both fading out)
+      // states: off | wait (sunset tiles of the view loading, map unchanged) | in (fading in) | on | out (fading out)
       map.add({ z: 9.7, name: "sunset-fade", draw() {}, update(now) {
         const a = x.api;
         if (!a || x.state === "off" || x.state === "on") return false;
-        if (x.state === "out") {
-          const u = Math.min(1, (now - tg) / ((SB.fade_out_s ?? 0.5) * 1000)), e = ease(u);
-          a.set(g0 * (1 - e), k0 * (1 - e));
-          if (u < 1) return now + 1;
-          a.off(); x.state = "off"; return false;
-        }
-        const ug = Math.min(1, (now - tg) / (SB.grade_ms ?? 120)), gv = g0 + (1 - g0) * ug;
         if (x.state === "wait") {
-          if (a.ready) { x.state = "in"; tk = now; k0 = a.k; TF.marks.sunset_in = now - tw; }
-          else if (now - tw > (SB.wait_s ?? 15) * 1000) { console.warn("sunset: tiles too slow"); x.want = false; show(); x.state = "out"; tg = now; g0 = a.g; k0 = a.k; return now + 1; }
-          else { a.set(gv, a.k); return ug < 1 ? now + 1 : now + 50; }
+          if (a.ready) { x.state = "in"; t0 = now; k0 = a.k; TF.marks.sunset_in = now - tw; }
+          else if (now - tw > (SB.wait_s ?? 15) * 1000) { console.warn("sunset: tiles too slow"); x.want = false; show(); a.off(); x.state = "off"; return false; }
+          else return now + 50;
         }
-        const uk = Math.min(1, (now - tk) / ((SB.fade_s ?? 0.45) * 1000));
-        a.set(gv, k0 + (1 - k0) * ease(uk));
-        if (uk < 1 || ug < 1) return now + 1;
-        x.state = "on"; TF.marks.sunset_on = now - tw; return false;
+        const out = x.state === "out", u = Math.min(1, (now - t0) / ((out ? SB.fade_out_s ?? 0.3 : SB.fade_s ?? 0.3) * 1000)), e = ease(u);
+        a.set(out ? k0 * (1 - e) : k0 + (1 - k0) * e);
+        if (u < 1) return now + 1;
+        if (out) { a.off(); x.state = "off"; } else { x.state = "on"; TF.marks.sunset_on = now - tw; }
+        return false;
       } });
       const go = () => {   // move toward x.want from wherever the fade is
         const a = x.api, now = performance.now();
         if (!a) return;
         if (x.want && (x.state === "off" || x.state === "out")) {
-          if (x.state === "off") a.on();
-          g0 = a.g; k0 = a.k; tg = now; tw = now; x.state = a.k > 0 ? "in" : "wait"; tk = now;
-        } else if (!x.want && x.state !== "off" && x.state !== "out") { x.state = "out"; tg = now; g0 = a.g; k0 = a.k; }
+          if (x.state === "off") { a.on(); x.state = "wait"; tw = now; } else { x.state = "in"; t0 = now; k0 = a.k; }
+        } else if (!x.want && x.state === "wait") { a.off(); x.state = "off"; }
+        else if (!x.want && (x.state === "in" || x.state === "on")) { x.state = "out"; t0 = now; k0 = a.k; }
         map.redraw();
       };
       btn.hidden = false; show();

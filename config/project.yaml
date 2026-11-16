@@ -3242,13 +3242,10 @@ sunset_button:
   towers: mix3                  # tower overlay baked in (= the default ?towers look); light.js fades it out while sunset is on
   style: AIC3roads5             # colour mosaic (live style)
   strip_px: 512                 # 20_sunset works in strips of this many rows
-  ui_tint: "#fff0e0"            # overlays (life, lines, background) x this at full sunset
-  # tap feedback (owner 2026-11-16: tap felt stuck): at once a warm grade over the map (multiply, grade_ms), then the
-  # sunset tiles of the view load (top priority) and fade in (fade_s, eased); off = both fade out in fade_out_s
-  grade: "#ffd2a6"
-  grade_ms: 120
-  fade_s: 0.45
-  fade_out_s: 0.5
+  # tap (owner 2026-11-16: no tint / glow, no slow fades): the button changes at once, the sunset tiles of the view load
+  # (top priority, prefetched when the map rested), then one short eased fade in / out
+  fade_s: 0.3
+  fade_out_s: 0.3
   wait_s: 15                    # sunset tiles of the view not in after this: give up (button back to off)
   # quiet prefetch: once the map rests (idle_ms after the last move) the sunset tiles of the view are fetched into the
   # HTTP cache only (no decode, no GPU), at low priority; skipped with Save-Data / 2g / 3g and on phones with phone: false
