@@ -3,7 +3,7 @@
 Reads the live mosaic out/mosaic/<d>_<style>.tif + the 15_light layers (out/tiles/<d>_light/: tower overlay, ss_cool,
 ss_shadow_*, sun2 warm + river sheen) and composites them exactly as the viewer drew ?sunset=1 (web/light.js +
 web/sunset.js: GL blends normal / multiply / screen, soft-light = half-strength normal, dusk = multiply fill) at ONE
-moment of the sunset timeline (config time.toggles.sunset.at_min, minutes vs sunset; timeline = light.sunset).
+moment of the sunset timeline (config sunset_button.at_min, minutes vs sunset; timeline = light.sunset).
 Writes out/tiles/<d>_sunset/<d>_sunset.dzi + _files/ (same DZI grid + WebP settings as 06_tile). The viewer draws it
 as a map look (web/sunset.js): a second tile per map tile, only while the button is on (no extra GPU memory when off,
 memory per view like the map tiles, DECISIONS T38). Tower sprites + their sun2 light stay live layers.
@@ -80,7 +80,7 @@ def main() -> int:
         return 1
     cfg = load_config()
     d, T = args.district, cfg["tiles"]
-    TS = cfg["time"]["toggles"]["sunset"]
+    TS = cfg["sunset_button"]
     style = TS.get("style") or cfg["deploy"]["styles"][0]
     tif = path(cfg, "mosaic") / f"{d}_{style}.tif"
     lb = path(cfg, "tiles") / f"{d}_light"

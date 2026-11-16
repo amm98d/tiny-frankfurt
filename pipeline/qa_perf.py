@@ -53,7 +53,7 @@ FRAMES = "window.__f=[];(function l(t){__f.push(t);requestAnimationFrame(l)})(0)
 # #27 GPU budget: __texL = bytes per layer (the outermost web/<layer>.js in the upload's JS stack, before the first async frame:
 # Firefox lists who asked for the frame there; none = map tiles)
 TEXMEM = """(()=>{const P=WebGL2RenderingContext.prototype,tb=new WeakMap(),t4=new WeakMap(),tl=new WeakMap();let cur=null;window.__tex=0;window.__tex4=0;window.__texL={};
-const LAY=/\\/(towers|light|sunset|time|background|life|history|lines|labels|hud)\\.js/g;
+const LAY=/\\/(towers|light|sunset|background|life|history|lines|labels|hud)\\.js/g;
 const who=()=>{const s=(new Error().stack||'').split(/\\n/),i=s.findIndex(l=>l.includes('async')),m=[...(i<0?s:s.slice(0,i)).join('\\n').matchAll(LAY)];return m.length?m[m.length-1][1]:'tiles'};
 const ob=P.bindTexture;P.bindTexture=function(t,x){cur=x;return ob.call(this,t,x)};
 window.__texLmax={};const add=(b,b4=b)=>{__tex+=b;__tex4+=b4;const l=who();__texL[l]=(__texL[l]||0)+b;__texLmax[l]=Math.max(__texLmax[l]||0,__texL[l]);if(cur){tb.set(cur,(tb.get(cur)||0)+b);t4.set(cur,(t4.get(cur)||0)+b4);tl.set(cur,l)}};
@@ -77,12 +77,12 @@ def dark_share(png: bytes) -> float:
 
 # #27 per-view GPU memory (DECISIONS T38): layer (web/<layer>.js, "tiles" = map.js) -> its viewer.render.gpu budget keys
 GPU_KEYS = {"tiles": ["tiles_mb"], "light": ["light_mb", "light_mid_mb", "light_lo_mb"], "background": ["background_mb"],
-            "life": ["life_mb"], "history": ["history_mb"], "towers": ["towers_mb"], "time": ["time_mb"], "sunset": ["sunset_mb"]}
+            "life": ["life_mb"], "history": ["history_mb"], "towers": ["towers_mb"], "sunset": ["sunset_mb"]}
 
 
 def gpu_budget(cfg: dict[str, Any], dpr: float, look: bool = False) -> dict[str, Any]:
     """{"total": MB for this DPR, "layers": {layer: MB}} from viewer.render.gpu (total: dpr1 below 2, else dpr2).
-    look = a #19 night / sunset case: map tiles hold 2 textures per tile (tiles budget = look_tiles_mb)."""
+    look = a #19 sunset case: map tiles hold 2 textures per tile (tiles budget = look_tiles_mb)."""
     G = dict(cfg["viewer"].get("render", {}).get("gpu", {}))
     if look and "look_tiles_mb" in G:
         G["tiles_mb"] = G["look_tiles_mb"]
@@ -389,9 +389,8 @@ def main() -> int:
                         break
                 b.pump(Q["warm_s"])
                 looks = b.ev("window.tinyLooks ? Object.fromEntries(Object.entries(tinyLooks).map(([k, x]) => [k, x.state])) : {}") or {}
-                for lk in ("night", "sunset"):   # #19 ?night=1 / ?sunset=1 cases: the look must be on before measuring
-                    if f"{lk}=1" in c.get("q", "") and looks.get(lk) != "on":
-                        print(f"  {lk} look not on after warm-up: {looks}"); fails.append(f"{name}/{lk}")
+                if "sunset_qa=1" in c.get("q", "") and looks.get("sunset") != "on":   # #19 sunset cases: the look must be on
+                    print(f"  sunset look not on after warm-up: {looks}"); fails.append(f"{name}/sunset")
                 if c.get("cpu", 1) != 1:
                     b.call("Emulation.setCPUThrottlingRate", {"rate": c["cpu"]})
                 b.pump(1)
@@ -405,7 +404,7 @@ def main() -> int:
                     b.call("Emulation.setCPUThrottlingRate", {"rate": 1})
                 mc = map_check(b.ev, lambda ms: b.pump(ms / 1000),
                                lambda: base64.b64decode(b.call("Page.captureScreenshot", {"format": "png"})["result"]["data"]), Q["rules"],
-                               gpu_budget(cfg, c["dpr"], "night=1" in c.get("q", "") or "sunset=1" in c.get("q", "")))
+                               gpu_budget(cfg, c["dpr"], "sunset_qa=1" in c.get("q", "")))
                 out[name] = {"case": c, **res, "errors": errs, "rules": rules, "map": mc}
                 if rules["canvases"] != Q["rules"]["canvases"] or rules["bad"]:
                     fails.append(f"{name}/rules")

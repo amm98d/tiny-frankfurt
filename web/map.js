@@ -29,25 +29,9 @@ uniform sampler2D u_t; uniform vec4 u_c; uniform vec4 u_c2; uniform vec4 u_g; un
 uniform int u_mode; uniform float u_ch; uniform sampler2D u_pal; uniform vec3 u_tint;
 uniform vec4 u_lut[64]; uniform vec4 u_lut2[32]; uniform vec4 u_hp; uniform vec4 u_h2; uniform vec4 u_h3;
 out vec4 o;
-float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 void main() {
-  vec4 c; vec3 tn = u_tint, em = vec3(0.0);
+  vec4 c; vec3 tn = u_tint;
   if (u_mode == 0) c = texture(u_t, v_uv);
-  else if (u_mode == 6) {   // #19 tower overlays at night (web/time.js): lifted tint + lit windows (emissive, after the tint).
-    // u_c = warm window rgb + strength, u_c2 = cool window rgb + lift (share of the night tint undone), u_g = window cell
-    // (map px x, y), lit share, cool share; u_hp = window part of a cell (x, y), glass lum range (lo, hi)
-    c = texture(u_t, v_uv);
-    tn = mix(u_tint, vec3(1.0), u_c2.a);
-    vec3 cu = c.rgb;   // straight alpha (premultiplied at the end)
-    float lum = dot(cu, vec3(0.2126, 0.7152, 0.0722));
-    float glass = smoothstep(u_hp.z, u_hp.z + 0.08, lum) * (1.0 - smoothstep(u_hp.w, u_hp.w + 0.08, lum))
-      * (1.0 - smoothstep(0.04, 0.12, cu.g - max(cu.r, cu.b)));   // not outlines, not pure white, not greenery
-    vec2 q = v_m / u_g.xy, cell = floor(q), f = fract(q);
-    float h = hash(cell);
-    float lit = step(h, u_g.z) * step(f.x, u_hp.x) * step(f.y, u_hp.y);
-    vec3 wc = hash(cell + 17.0) < u_g.w ? u_c2.rgb : u_c.rgb;
-    em = wc * u_c.a * lit * glass * (0.75 + 0.5 * h / max(u_g.z, 1e-3));
-  }
   else if (u_mode == 1) c = u_c;
   else if (u_mode == 4) {   // #23 history slider (web/history.js). Code texture RG8: r = year bucket of the standing building
     // (0 none, 1 unknown, 2..), g = plot code (an earlier building here from then until the war; 0 none) + 128 if the year is
@@ -95,7 +79,7 @@ void main() {
   }
   float a = u_a;
   if (u_fade.z > 0.0) { vec2 e = clamp(min(v_m, u_fade.xy - v_m) * u_fade.z, 0.0, 1.0); a *= e.x * e.y; }
-  o = vec4((c.rgb * tn + em) * c.a, c.a) * a;
+  o = vec4(c.rgb * tn * c.a, c.a) * a;
 }`;
   // instanced sprites / rects on an integer pixel grid (street life, light dots). Per instance: a_m = map px anchor
   // (snapped here: floor(a_m * k + 0.5)), a_r = offset + size (sprite px), a_t = atlas texel x, y, page, k it was made
@@ -371,7 +355,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     let AUX = null, auxGen = 0, progGen = 0;
     const auxLoading = new Set(), auxFailed = new Map(), auxDecoded = [], auxQueued = new Set();
     let auxOn = false, auxMissing = 0;
-    const auxUrl = (l, x, y) => `${AUX.base}${l}/${x}_${y}.${AUX.fmt || FMT}`;
+    const auxUrl = (l, x, y) => `${AUX.base}${l}/${x}_${y}.${AUX.fmt || FMT}${AUX.q || ""}`;   // q = content version (cached forever)
     const decodeRaw = async blob => createImageBitmap(blob, { premultiplyAlpha: "none", colorSpaceConversion: "none" });
     const fetchOpts = o.crossOrigin ? { mode: "cors", credentials: "omit" } : {};
     async function blobOf(u) {
@@ -398,7 +382,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     async function loadAux(key, l, x, y) {
       auxLoading.add(key); const g = auxGen;
       try {
-        const r = await fetch(auxUrl(l, x, y), fetchOpts); if (!r.ok) throw new Error(r.status);
+        const r = await fetch(auxUrl(l, x, y), { ...fetchOpts, priority: "high" }); if (!r.ok) throw new Error(r.status);   // the look was just asked for
         const abm = await decodeRaw(await r.blob());
         if (g !== auxGen) { if (abm.close) abm.close(); } else { auxDecoded.push({ key, abm }); auxQueued.add(key); auxFailed.delete(key); }
       } catch (e) { auxFailed.set(key, (auxFailed.get(key) || 0) + 1); }
@@ -423,7 +407,8 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         cache.set(d.key, e); bytes += e.w * e.h * 4 * e.n; dirty = true; made.push(d.key);
         emit("tile", d.l);
       }
-      while (auxDecoded.length && n-- > 0) {   // aux tiles: same per-frame upload limit
+      let na = RC.look_uploads_per_frame || 8;
+      while (auxDecoded.length && na-- > 0) {   // look tiles: own per-frame upload limit (a tap waits on them)
         const d = auxDecoded.shift(), e = cache.get(d.key); auxQueued.delete(d.key);
         if (lost || !auxOn || !e || e.a) { if (d.abm.close) d.abm.close(); continue; }
         e.a = texture(d.abm, gl.NEAREST); e.n = 2; bytes += e.w * e.h * 4; if (d.abm.close) d.abm.close(); dirty = true;
@@ -513,9 +498,9 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       }
       if (!qn) return;
       qUpload();
-      if (P.t && auxOn) {   // #19 time look: tiles with their aux tile use the look program, the rest plain (in order)
+      if (P.t && auxOn) {   // #19 look (sunset): tiles with their aux tile use the look program, the rest plain (in order)
         auxMissing = 0;
-        const par = RC.parallel_loads || 6;
+        const par = RC.look_parallel_loads || 10;
         // only the tiles of the level wanted now get a look tile (coarser stand-ins under them draw with the flat
         // fallback tint): GPU memory = the view at one level, as the map tiles (DECISIONS T38)
         for (const [e] of all) if (!e.a && e.l === lastLevel) {
@@ -663,7 +648,6 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         if (!runs.length) return;
         qUpload();
         R.quadState(R.xf, opt);
-        if (opt.uni) opt.uni(gl, P.q);   // extra uniforms for a mode (#19 tower night)
         for (const [t, a, n] of runs) { gl.bindTexture(gl.TEXTURE_2D, t); gl.drawArrays(gl.TRIANGLES, a * 6, n * 6); }
         R.blend();
       },
@@ -947,7 +931,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       unpin(blend) { pin = null; blendMs = blend || 0; mark(); },
       get fullyLoaded() { return complete && !decoded.length; },
       onRestore(f) { restores.push(f); },
-      // #19 tile look (L.aux = its tile set): setLook(L) compiles it once (null = none); useLook(on) draws with it
+      // #19 tile look (L.aux = its tile set {base, fmt, q}): setLook(L) compiles it once (null = none); useLook(on) draws with it
       // + fetches the aux tiles of the view (off: aux textures freed, plain tiles again). auxReady = every drawn tile has its aux.
       setLook(L) {
         if (L === look) return;
@@ -957,6 +941,13 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       get look() { return look; },
       useLook(on) { on = !!(on && AUX && look); if (on === auxOn) return; auxOn = on; if (!on) auxFree(); else auxMissing = 1; redraw(); },
       get lookOn() { return auxOn; },
+      // #19 sunset prefetch: URLs of the look tiles for the tiles drawn now at the wanted level (with a look tile set lk)
+      lookUrls(lk) {
+        const out = [];
+        for (const e of cache.values()) if (e.l === lastLevel && e.used >= drawNo - 1)
+          out.push(`${lk.base}${e.l}/${e.x}_${e.y}.${lk.fmt || FMT}${lk.q || ""}`);
+        return out;
+      },
       get auxReady() { return auxOn && complete && !decoded.length && auxMissing === 0 && !auxDecoded.length; },
       auxDbg: () => ({   // QA: look tile loading state
         missing: auxMissing, loading: auxLoading.size, decoded: auxDecoded.length, failed: auxFailed.size, budget: Math.round(budget / 1048576) }),

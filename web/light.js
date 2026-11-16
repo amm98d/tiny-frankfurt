@@ -214,8 +214,8 @@ window.TinyLight = (() => {
       const al = (L.alpha ?? 1) * (L.overlay && R.overlayHide ? 1 - R.overlayHide : 1);
       if (al < 0.004) continue;
       if (L.vl) {
-        const soft = L.blend === "soft-light", nt = L.tower && R.towerNight;   // #19 night: tower windows (quad shader mode 6)
-        L.vl.draw(R, { fade: true, alpha: al * (soft ? 0.5 : 1), blend: soft ? null : L.blend, mode: nt ? 6 : 0, uni: nt ? R.towerNight : undefined });
+        const soft = L.blend === "soft-light";
+        L.vl.draw(R, { fade: true, alpha: al * (soft ? 0.5 : 1), blend: soft ? null : L.blend });
         continue;
       }
       if (!L.lv) continue;
@@ -223,10 +223,7 @@ window.TinyLight = (() => {
       let m = 0; while (m < L.lv.length - 1 && k * s * 2 ** (m + 1) <= 1.01) m++;
       const im = L.lv[m], f = s * 2 ** m;   // map px per mip px
       const soft = L.blend === "soft-light";
-      // #19 night (web/time.js sets R.towerNight): tower px keep more light + lit windows (quad shader mode 6)
-      const nt = L.tower && R.towerNight;
-      R.image(im, [x0, y0, x0 + im.w * f, y0 + im.h * f], { fade: true, alpha: al * (soft ? 0.5 : 1), blend: soft ? null : L.blend,
-        mode: nt ? 6 : 0, uni: nt ? R.towerNight : undefined });
+      R.image(im, [x0, y0, x0 + im.w * f, y0 + im.h * f], { fade: true, alpha: al * (soft ? 0.5 : 1), blend: soft ? null : L.blend });
     }
   }
 
@@ -245,9 +242,9 @@ window.TinyLight = (() => {
                 Atlas(map, VP, cell / 2, (GB.light_mid_mb ?? 8) * 1048576, GB.idle_ms ?? 3000)];
     const loadAll = () => Promise.all(names.map(async n => {
       const L = data.layers[n];
-      if (L.view) return { ...L, tower: n.startsWith("towers_"), overlay: n.startsWith("towers_"), vl: viewLayer(map, L, o, AT) };
+      if (L.view) return { ...L, overlay: n.startsWith("towers_"), vl: viewLayer(map, L, o, AT) };
       const im = await load(`${o.base}/${L.file}${o.q}`);
-      return { ...L, tower: n.startsWith("towers_"), overlay: n.startsWith("towers_"), lv: await pictures(map, im, L.blocks) };
+      return { ...L, overlay: n.startsWith("towers_"), lv: await pictures(map, im, L.blocks) };
     }));
     let layers = await loadAll();
     map.onRestore(() => {
