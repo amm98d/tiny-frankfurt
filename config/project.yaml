@@ -2175,6 +2175,9 @@ ui:
       a: {fill_h: 0.5, at: [0.5, 0.5]}                         # wider band: whole centre, less empty paper
       b: {fill_h: 1.0, at: [0.47, 0.5]}                        # map fills the screen height: skyline to Altstadt
       c: {fill_h: 1.7, at: [0.42, 0.47], duration_ms: 2600}    # close on the banking towers + the Main
+      # owner 2026-11-16: A's zoom, but the banking towers (Opernturm .. Commerzbank, tops to feet) at the screen centre
+      d: {fill_h: 0.5, at: [0.385, 0.445], start_at: true}      # starts framed on the towers, normal glide (zoom only)
+      e: {fill_h: 0.5, at: [0.385, 0.445], via: [0.5, 0.5], pan_ms: 1500}   # glide as A, then a gentle pan to the towers
   # #6 background beyond the map edge (web/background.js). style = default; ?bg=<name> overrides in the browser.
   # Assets of sketch/night/atlas: pipeline/12_sketch.py -> out/tiles/<district>_ui/bg_<name>.png (OSM around the map).
   background:

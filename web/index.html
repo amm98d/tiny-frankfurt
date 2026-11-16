@@ -430,19 +430,22 @@ addEventListener("DOMContentLoaded", async () => {
   loaderEl.style.transitionDuration = LD.fade_ms + "ms";
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let glide = IN.enabled && !reduced && !hasAt && params.get("intro") !== "0", fly = null, hidden = false, after = null;
-  // #phone-first ?first=a|b|c (config ui.intro.portrait, owner picks from live links): on a portrait phone the opening
+  // #phone-first ?first=a..e (config ui.intro.portrait, owner picks from live links): on a portrait phone the opening
   // glide and the recenter button end on another view: map height = fill_h x screen height, centred on at (share of
   // the map). Same start (fitted x start_zoom), same glide; desktop / landscape / no param = the fitted map as before.
   const FV = (IN.portrait || {})[params.get("first")] || null;
   const portrait = () => !!FV && TF.isPhone() && map.vh > map.vw;
-  const startView = () => {
-    if (!portrait()) return [map.homeS(), W / 2, H / 2];
-    const s1 = Math.min(map.maxS(), map.vh * FV.fill_h / H), c = map.constrain(s1, W * FV.at[0], H * FV.at[1]);
+  // view with the map height = f x fill_h x screen height, centred on at (constrained); d/e (towers at the centre):
+  // d starts the glide already on at (start_zoom x the end zoom), e glides to via first, then pans to at (pan_ms)
+  const viewAt = (f, a) => {
+    const s1 = Math.min(map.maxS(), map.vh * FV.fill_h * f / H), c = map.constrain(s1, W * a[0], H * a[1]);
     return [s1, c[0], c[1]];
   };
+  const startView = () => portrait() ? viewAt(1, FV.at) : [map.homeS(), W / 2, H / 2];
   const goStart = () => { const v = startView(); map.set(v[0], v[1], v[2]); };
   if (FV) document.documentElement.dataset.first = params.get("first");
   if (hasAt) map.set(at[2], at[0], at[1]);
+  else if (glide && portrait() && FV.start_at) { const v = viewAt(IN.start_zoom, FV.at); map.set(v[0], v[1], v[2]); }
   else if (glide) map.set(map.homeS() * IN.start_zoom, W / 2, H / 2);
   else goStart();
   const stopGlide = () => { glide = false; if (fly) { map.cancelNext(fly); fly = null; } const a = after; after = null; if (a) a(); };
@@ -465,7 +468,13 @@ addEventListener("DOMContentLoaded", async () => {
     fly = step; map.next(step);
   };
   const flyHome = (ms, done) => { const v = startView(); flyTo(v[0], [v[1], v[2]], ms, () => { goStart(); if (done) done(); }); };
-  const startGlide = () => { if (glide) flyHome(portrait() && FV.duration_ms || IN.duration_ms, () => { glide = false; document.body.dataset.intro = "done"; }); };
+  const startGlide = () => {
+    if (!glide) return;
+    const end = () => { glide = false; document.body.dataset.intro = "done"; }, ms = portrait() && FV.duration_ms || IN.duration_ms;
+    if (!portrait() || !FV.via) return flyHome(ms, end);
+    const v = viewAt(1, FV.via);
+    flyTo(v[0], [v[1], v[2]], ms, () => { if (glide) flyHome(FV.pan_ms || 1500, end); });
+  };
   window.tinyHome = () => { glide = false; after = null; flyHome(reduced ? 1 : cfg.ui_recenter.duration_ms); };
   const sharp = () => { TF.mark("sharp"); TF.markSharp(); };
   // #6 owner: the loader always shows and the tram finishes at least min_passes passes before the handoff
