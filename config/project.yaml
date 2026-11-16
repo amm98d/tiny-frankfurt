@@ -470,7 +470,7 @@ viewer:
     parallel_loads: 6            # tile downloads at once (centre first)
     uploads_per_frame: 4         # decoded tiles turned into textures per frame (decode itself is off the main thread) ...
     decode_worker: true          # #24 (T34): tiles decoded (+ split) in a Web Worker, never on the main thread
-    decode_img: true             # #24 (T34): decode with <img>.decode() (async off the main thread; Firefox's createImageBitmap(blob) decoded in the refresh tick) + upload parts straight from it
+    decode_img: firefox          # #24 (T34): (Firefox only: Chromium uploads from an <img> slowly, T41) decode with <img>.decode() (async off the main thread; Firefox's createImageBitmap(blob) decoded in the refresh tick) + upload parts straight from it
     file_keep_ms: 10000          # #24: a city file's decoded grid tiles nobody asked for yet are kept this long
     upload_ms: 2                 # ... and no more than this many ms of uploads per frame (at least one tile)
     fallback_levels: 4           # coarser levels drawn under missing / fading tiles (no holes)
@@ -618,6 +618,25 @@ districts:
     ai_base_seam_px: 96
     measure_seams: false
     modal_serve_timeout_s: 2600   # 05b --modal hard stop; run 2 (48 left + 2 pale): ~$1.78 (run 1 hit 4200 s = $2.87)
+  # #24 city gap fills (T41): north, west and centre were stitched with the old rectangle crop, so parts of their squares
+  # were never drawn (holes west/centre + east/centre in the city). A fill district = the squares whose own area has
+  # undrawn px; every finished district is ai_base (replayed), so only windows reaching into the holes are drawn.
+  # city_fill: 20_city keeps only its px no earlier district covers (+ feather_px), so finished districts stay as they are.
+  gapw:       # holes along west / centre / north (Gallus, Westend, Bockenheim edges); 21 squares
+    squares: [x14_y14, x15_y14, x17_y14, x17_y15, x14_y16, x17_y16, x14_y17, x14_y18, x18_y18, x14_y19, x17_y19,
+              x18_y15, x18_y16, x18_y17, x19_y18, x19_y19, x18_y19, x18_y20, x19_y20, x18_y21, x18_y22]
+    ai_base: [centre, north, west, south, northwest, north2, east]
+    ai_base_seam_px: 96
+    union_crop: true
+    city_fill: true
+    measure_seams: false
+  gape:       # holes along centre / east / north (Ostend, Nordend-Ost, Bornheim edges); 11 squares
+    squares: [x24_y15, x24_y16, x25_y19, x25_y20, x23_y21, x24_y21, x25_y21, x22_y22, x23_y22, x24_y22, x25_y22]
+    ai_base: [centre, north, east, north2, south, west, northwest]
+    ai_base_seam_px: 96
+    union_crop: true
+    city_fill: true
+    measure_seams: false
   northeast:  # Seckbach, Bergen-Enkheim, Fechenheim-Nord; rect cols 26-33 x rows 19-27; 52 squares, 3 nearly empty
     squares: [x26_y19, x27_y19, x28_y19, x29_y19, x30_y19,
               x26_y20, x27_y20, x28_y20, x29_y20, x30_y20, x31_y20, x32_y20,
@@ -733,7 +752,7 @@ districts:
 city:
   anchor: centre                # its mosaic origin = map px (0, 0); its _ui (background, progress) is the city's
   districts: [centre, north, west, east, south, northwest, north2, northeast, west2, southwest, farnorth_w, farnorth_e,
-              farwest, stadtwald, airport]   # merge order; only those with a finished <d>_<style> mosaic are used
+              farwest, stadtwald, airport, gapw, gape]   # merge order; only those with a finished <d>_<style> mosaic are used
   style: AIC3roads5             # style that is merged (= deploy.styles[0])
   name: city                    # tiles at out/tiles/<name>_<style>/, cache at out/city/<style>/
   frame_districts: all          # pyramid frame = bbox of every square of these districts (fixed, so adding one never moves tiles)
@@ -750,7 +769,7 @@ city:
   view:                         # viewer (web/city.js): per-district overlays load by view
     load_margin: 0.5            # a district's data loads when its box is within this share of the screen of the view
     unload_after_s: 30          # ... and is freed when it has been out of that range this long (GPU memory)
-    max_life: 2                 # street life of at most this many districts at once (nearest the view centre)
+    max_life: 1                 # street life of at most this many districts at once (the one under the screen centre; 2 = 54-66 MB > life_mb 48)
     grid_px: 256                # viewer tile grid: each 512 px file = 2 x 2 grid tiles (one fetch + decode, in a worker). A 512 px
                                 # grid made Firefox draw at 30 fps (twice the frames with holes -> fallback layers under most frames)
 # T1 + docs/DATA_SOURCES.md: Hessen open data download.

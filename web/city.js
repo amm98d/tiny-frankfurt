@@ -2,7 +2,7 @@
 // screen. config.json city.districts = [{name, box (map px), offset (its px -> map px), size, data: {life, light,
 // towers}}]. A district's data load when its box comes within view.load_margin screens of the view and are freed
 // (GPU memory) after view.unload_after_s out of that range; street life for at most view.max_life districts at once
-// (nearest the view centre). Each district's overlays run on map.sub(offset): their code and data stay as for one
+// (the one under the screen centre first). Each district's overlays run on map.sub(offset): their code and data stay as for one
 // district. Per-frame work: none here (a throttled check on view change); the overlays cull by view as before (T30).
 "use strict";
 window.TinyCity = (() => {
@@ -15,6 +15,7 @@ window.TinyCity = (() => {
       const b = d.box, x = Math.max(b[0] - map.cx, 0, map.cx - b[2]), y = Math.max(b[1] - map.cy, 0, map.cy - b[3]);
       return Math.hypot(x, y);
     };
+    const under = d => d.cover.some(c => c[0] <= map.cx && map.cx < c[2] && c[1] <= map.cy && map.cy < c[3]);
     const inRange = d => {
       const mw = map.vw / map.s * (0.5 + margin), mh = map.vh / map.s * (0.5 + margin), b = d.box;
       return b[0] < map.cx + mw && map.cx - mw < b[2] && b[1] < map.cy + mh && map.cy - mh < b[3];
@@ -49,8 +50,11 @@ window.TinyCity = (() => {
         if (inRange(d)) { d.out = 0; if (!d.loaded) load(d); want.push(d); }
         else if (d.loaded) { if (!d.out) d.out = now; else if (now - d.out > unloadMs) unload(d); }
       }
-      // street life: the max_life in-range districts nearest the view centre (others stop at once: GPU memory)
-      const lifeOn = lifeWant ? want.filter(d => d.data.life).sort((a, b) => near(a) - near(b)).slice(0, maxLife) : [];
+      // street life: the max_life in-range districts, the one under the screen centre first (a running one keeps its
+      // place while the centre stays on it: no flip-flop where districts overlap), then the nearest; others stop at once
+      // (GPU memory: one district's life ~40 MB of the 48 MB budget, T38)
+      const key = d => (under(d) ? (d.life || d.lifeP ? 0 : 1) : 2) * 1e9 + near(d);
+      const lifeOn = lifeWant ? want.filter(d => d.data.life).sort((a, b) => key(a) - key(b)).slice(0, maxLife) : [];
       for (const d of ds) if (!lifeOn.includes(d) && (d.life || d.lifeP)) stopLife(d);
       for (const d of lifeOn) startLife(d);
       const main = lifeOn[0];

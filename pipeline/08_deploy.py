@@ -18,7 +18,8 @@ anchor's ui and every merged district's deploy.city_data dirs (light: only the d
 carries the viewer's "city" block. --district = the anchor.
 Local test without R2: --images --mirror <dir> --base-url http://127.0.0.1:<port> puts the hashed folders into <dir>
 (hard links) + <dir>/published.json; --site --manifest <dir>/published.json builds the site from it; serve <dir> with
-07_serve.py --site <dir> --port <port> (CORS on).
+07_serve.py --site <dir> --port <port> (CORS on). One origin (preview through one tunnel): --base-url /r2, then
+07_serve.py --site out/site --r2 <dir> --port <port>.
 """
 from __future__ import annotations
 

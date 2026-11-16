@@ -30,7 +30,7 @@ from typing import Any
 import numpy as np
 import pyvips
 
-from common import Rect, base_args, city_frame, load_config, path
+from common import Rect, base_args, city_frame, load_config, merge_rects, path
 
 BIG = 1 << 30
 
@@ -57,6 +57,31 @@ def cover_of(meta: dict[str, Any]) -> list[Rect]:
         return [(ox + a, oy + b, ox + c, oy + e) for a, b, c, e in meta["cover_px"]]
     w, h = meta["size_px"]
     return [(ox, oy, ox + w, oy + h)]
+
+
+def fill_cover(own: list[Rect], others: list[Rect], grow: int, k: int = 8) -> list[Rect]:
+    """#24 city_fill district (T41): its own cover minus every other district's cover, grown by grow px (feather into
+    them), clipped to its own cover; on a k px grid, as row-band rects."""
+    x0, y0 = min(r[0] for r in own) // k * k, min(r[1] for r in own) // k * k
+    x1, y1 = max(r[2] for r in own), max(r[3] for r in own)
+    w, h = -(-(x1 - x0) // k), -(-(y1 - y0) // k)
+
+    def raster(rects: list[Rect]) -> np.ndarray:
+        m = np.zeros((h, w), bool)
+        for a, b, c, e in rects:
+            m[max(0, (b - y0) // k):max(0, -(-(e - y0) // k)), max(0, (a - x0) // k):max(0, -(-(c - x0) // k))] = True
+        return m
+    mine = raster(own)
+    hole = mine & ~raster(others)
+    g = -(-grow // k)   # grow = box dilation by g cells (separable max via cumulative sums)
+    c = np.pad(hole.astype(np.int32), ((g + 1, g), (g + 1, g))).cumsum(0).cumsum(1)
+    n = c[2 * g + 1:, 2 * g + 1:] - c[:-2 * g - 1, 2 * g + 1:] - c[2 * g + 1:, :-2 * g - 1] + c[:-2 * g - 1, :-2 * g - 1]
+    keep = (n > 0) & mine
+    out: list[Rect] = []
+    for y in range(h):
+        row = np.flatnonzero(np.diff(np.concatenate([[0], keep[y].astype(np.int8), [0]])))
+        out += [(int(x0 + a * k), y0 + y * k, int(x0 + b * k), y0 + (y + 1) * k) for a, b in zip(row[0::2], row[1::2])]
+    return merge_rects(out) if out else []
 
 
 def meets(r: Rect, rects: list[Rect]) -> bool:
@@ -418,6 +443,11 @@ def main() -> int:
             print(f"{d}: up to date")
             continue
         cover = cover_of(meta)
+        if cfg["districts"].get(d, {}).get("city_fill"):   # T41: only where no other district has px (+ feather)
+            others = [tuple(r) for o, st in ds.items() if o != d for r in st["cover"]]
+            cover = fill_cover(cover, others, c["feather_px"])
+            print(f"{d}: city_fill cover {sum((r[2] - r[0]) * (r[3] - r[1]) for r in cover) / 1e6:.1f} Mpx")
+            sig.append("fill:" + ",".join(sorted(o for o in ds if o != d)))
         if old:
             dirty += [tuple(r) for r in old["cover"]]
         dirty += cover

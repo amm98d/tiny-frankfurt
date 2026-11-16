@@ -379,11 +379,18 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     })() : null;
     // #24 (T34): decode_img = <img>.decode() (async, off the main thread in every engine; Firefox's createImageBitmap(blob)
     // decoded on the main thread inside the refresh tick) and upload each part straight from the image (UNPACK_SKIP_*)
+    // decode_img: true = every engine, "firefox" = Firefox only (Chromium: texImage2D from an <img> converts the picture
+    // on the main thread, ~6x the cost of an ImageBitmap from the decode worker: qa_perf js/frame 8 -> 2 ms)
+    const IMG = RC.decode_img === true || (RC.decode_img === "firefox" && /firefox/i.test(navigator.userAgent));
     async function imgParts(blob, sp) {
       const img = new Image(), u = URL.createObjectURL(blob);
       img.src = u;
       try { await img.decode(); } finally { URL.revokeObjectURL(u); }
-      const W2 = img.naturalWidth, H2 = img.naturalHeight, s2 = sp || Math.max(W2, H2), parts = [];
+      return shared(img, sp);
+    }
+    // #24 perf (T41): grid parts of one decoded file (<img> or ImageBitmap) = uv rects of ONE shared texture (upload)
+    function shared(img, sp) {
+      const W2 = img.naturalWidth || img.width, H2 = img.naturalHeight || img.height, s2 = sp || Math.max(W2, H2), parts = [];
       for (let oy = 0; oy < H2; oy += s2) for (let ox = 0; ox < W2; ox += s2) {
         const w = Math.min(s2, W2 - ox), h = Math.min(s2, H2 - oy);
         parts.push({ bm: { img, sx: ox, sy: oy }, ox, oy, w, h });
@@ -391,8 +398,8 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       return parts;
     }
     async function partsOf(blob, sp) {
-      if (RC.decode_img) return imgParts(blob, sp);
-      if (DW) return DW(blob, sp);
+      if (IMG) return imgParts(blob, sp);
+      if (DW) return sp ? shared((await DW(blob, 0))[0].bm, sp) : DW(blob, sp);   // T41: no per-part bitmaps (GPU-backed OffscreenCanvas parts uploaded slowly: 30-40 ms frames)
       const bm = await decode(blob);
       if (!sp || !bm.close || (bm.width <= sp && bm.height <= sp)) return [{ bm, ox: 0, oy: 0, w: bm.width, h: bm.height }];
       const parts = [];
@@ -440,7 +447,14 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       }
       loading.delete(key); request();
     }
-    const freeTile = e => { for (const p of e.ps) gl.deleteTexture(p.t); };
+    // #24 perf: a decoded <img> (city 512 px file) becomes ONE texture shared by its grid tiles (uv rect each); it was 4
+    // uploads of the whole image with UNPACK_SKIP_* (texImage2D from an <img> converts the whole picture every call:
+    // ~6 ms JS per frame while zooming). Freed when its last grid tile is.
+    let texGen = 0;
+    const freeTile = e => { for (const p of e.ps) {
+      if (!p.img) { gl.deleteTexture(p.t); continue; }
+      if (p.img.__g === texGen && --p.img.__r <= 0) { gl.deleteTexture(p.t); p.img.__t = null; }
+    } };
     function upload(now) {   // a few decoded tiles per frame -> textures
       let n = RC.uploads_per_frame || 4;
       const t0 = performance.now(), ms = RC.upload_ms || 2;   // and at most upload_ms (slow phones), but >= 1 per frame
@@ -450,13 +464,14 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         if (lost) { decoded.shift(); waiting.delete(d.key); for (const q of d.parts) if (q.bm.close) q.bm.close(); continue; }
         const q = d.parts[d.ps.length];   // one texture per upload slot
         let t;
-        if (q.bm.img) {   // a part of a decoded <img>: upload that rectangle only
-          t = texture(null, gl.NEAREST, 1, 1);
-          gl.pixelStorei(gl.UNPACK_ROW_LENGTH, q.bm.img.naturalWidth); gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, q.bm.sx); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, q.bm.sy);
-          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, q.w, q.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, q.bm.img);
-          gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0); gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+        let sh = null;
+        if (q.bm.img) {   // a part of a decoded <img>: the image's shared texture + this part's uv rect
+          const im = q.bm.img, W2 = im.naturalWidth || im.width, H2 = im.naturalHeight || im.height;
+          if (!im.__t || im.__g !== texGen) { im.__t = texture(im, gl.NEAREST); im.__g = texGen; im.__r = 0; }
+          t = im.__t; im.__r++;
+          sh = { img: im, uv: [q.bm.sx / W2, q.bm.sy / H2, (q.bm.sx + q.w) / W2, (q.bm.sy + q.h) / H2] };
         } else t = texture(q.bm, gl.NEAREST);
-        d.ps.push({ t, ox: q.ox, oy: q.oy, w: q.w, h: q.h });
+        d.ps.push({ t, ox: q.ox, oy: q.oy, w: q.w, h: q.h, ...sh });
         if (q.bm.close) q.bm.close();
         if (d.ps.length < d.parts.length) continue;
         decoded.shift(); waiting.delete(d.key);
@@ -541,7 +556,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       const all = under.concat(draws);
       for (const [e] of all) {
         const f = 2 ** (MAXL - e.l), px = (e.x * TS - (e.x ? OV : 0)) * f, py = (e.y * TS - (e.y ? OV : 0)) * f;
-        e.q = e.ps.map(p => qPush(px + p.ox * f + POX, py + p.oy * f + POY, Math.min(PW, px + (p.ox + p.w) * f) + POX, Math.min(PH, py + (p.oy + p.h) * f) + POY));
+        e.q = e.ps.map(p => qPush(px + p.ox * f + POX, py + p.oy * f + POY, Math.min(PW, px + (p.ox + p.w) * f) + POX, Math.min(PH, py + (p.oy + p.h) * f) + POY, ...(p.uv || [])));
         e.used = drawNo; cache.delete(`${e.l}/${e.x}_${e.y}`); cache.set(`${e.l}/${e.x}_${e.y}`, e);   // LRU order
       }
       if (!qn) return;
@@ -930,7 +945,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     const restores = [];
     cv.addEventListener("webglcontextlost", e => { e.preventDefault(); lost = true; });
     cv.addEventListener("webglcontextrestored", () => {
-      lost = false; P = {}; cache.clear(); bytes = 0; decoded.length = 0; waiting.clear(); setup();
+      lost = false; texGen++; P = {}; cache.clear(); bytes = 0; decoded.length = 0; waiting.clear(); setup();
       for (const f of restores) { try { f(); } catch (e) { console.error(e); } }
       mark();
     });
