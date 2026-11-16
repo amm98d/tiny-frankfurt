@@ -25,7 +25,7 @@ from pyproj import Transformer
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import linemerge, polygonize, polylabel, unary_union
 
-from common import ROOT, base_args, load_config, path, render_frame, resolve_squares, union_bbox
+from common import ROOT, base_args, load_config, path, render_frame, resolve_squares, union_bbox, planned_crop, district_squares
 
 life = importlib.import_module("09_life")
 fetch = importlib.import_module("01_fetch_data")
@@ -36,13 +36,18 @@ def mosaic_crop(cfg: dict[str, Any], district: str) -> tuple[list[int], list[int
     metas = sorted(path(cfg, "mosaic").glob(f"{district}_*.json"))
     js = (json.loads(p.read_text("utf-8")) for p in metas)   # skip non-mosaic JSONs (e.g. 17_roads bike masks: lists)
     crops = {(tuple(j["origin_px"]), tuple(j["size_px"])) for j in js if isinstance(j, dict) and "origin_px" in j}
+    if not crops and district in cfg["districts"]:   # #24: no mosaic yet -> the crop 05_stitch will use
+        pc = planned_crop(cfg, district_squares(cfg, district))
+        if pc:
+            print(f"{district}: no mosaic yet, crop from the render windows {pc}")
+        return pc
     if len(crops) != 1:
         return None
     (o, s), = crops
     return list(o), list(s)
 
 
-def load_elements(src: Path, crs: str) -> list[dict[str, Any]]:
+def load_elements(src: Path, crs: str, seen: set[tuple[str, Any]] | None = None) -> list[dict[str, Any]]:
     """Overpass JSON -> [{tags, type, geom}] in EPSG:25832 (nodes = Point, closed ways = Polygon, relations = area)."""
     tr = Transformer.from_crs("EPSG:4326", crs, always_xy=True)
 
@@ -53,6 +58,10 @@ def load_elements(src: Path, crs: str) -> list[dict[str, Any]]:
 
     out = []
     for e in json.loads(src.read_text("utf-8"))["elements"]:
+        if seen is not None:   # #24 city sketch: chunked queries overlap -> each OSM element once
+            if (e["type"], e.get("id")) in seen:
+                continue
+            seen.add((e["type"], e.get("id")))
         tags = e.get("tags", {})
         geom = None
         if e["type"] == "node":

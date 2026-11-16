@@ -53,6 +53,7 @@ from __future__ import annotations
 
 import json
 import sys
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -73,16 +74,36 @@ M2 = np.array([[0.2104542553, 0.7936177850, -0.0040720468], [1.9779984951, -2.42
                [0.0259040371, 0.7827717662, -0.8086757660]], np.float32)
 
 
-def oklab(rgb: np.ndarray) -> np.ndarray:
+CHUNK_ROWS = 512  # #24: per-pixel colour maths in row chunks (city-batch mosaics: 200+ Mpx, temporaries per chunk)
+
+
+def _oklab(rgb: np.ndarray) -> np.ndarray:
     c = rgb.astype(np.float32) / 255.0
     lin = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
     return np.cbrt(lin @ M1.T) @ M2.T
 
 
-def to_rgb(lab: np.ndarray) -> np.ndarray:
+def _to_rgb(lab: np.ndarray) -> np.ndarray:
     lin = np.clip(((lab @ np.linalg.inv(M2).T.astype(np.float32)) ** 3) @ np.linalg.inv(M1).T.astype(np.float32), 0, 1)
     s = np.where(lin <= 0.0031308, lin * 12.92, 1.055 * lin ** (1 / 2.4) - 0.055)
     return np.clip(s * 255 + 0.5, 0, 255).astype(np.uint8)
+
+
+def _rows(f: Any, a: np.ndarray, dtype: Any) -> np.ndarray:
+    if a.ndim < 3 or a.shape[0] <= CHUNK_ROWS:
+        return f(a)
+    out = np.empty(a.shape, dtype)
+    for y in range(0, a.shape[0], CHUNK_ROWS):
+        out[y:y + CHUNK_ROWS] = f(a[y:y + CHUNK_ROWS])
+    return out
+
+
+def oklab(rgb: np.ndarray) -> np.ndarray:
+    return _rows(_oklab, rgb, np.float32)
+
+
+def to_rgb(lab: np.ndarray) -> np.ndarray:
+    return _rows(_to_rgb, lab, np.uint8)
 
 
 def box(m: np.ndarray, r: int) -> np.ndarray:
@@ -498,7 +519,22 @@ def main() -> int:
         print(f"size mismatch {base.shape} != {src.shape}")
         return 1
     cls = class_mosaic(cfg, d, args.force)
-    if args.v2:
+    h, w = base.shape[:2]
+    if args.v2 and not args.mockup and h * w > rs.get("stripe_above_px", 1 << 62):
+        # #24 city-batch mosaics: v2 is local (small radii) -> row stripes with context rows, one stripe in RAM
+        sh, ov = rs["stripe_px"], rs["stripe_overlap_px"]
+        out = np.empty_like(base)
+        n_m = n_s = 0
+        for y0 in range(0, h, sh):
+            y1 = min(h, y0 + sh)
+            a, b = max(0, y0 - ov), min(h, y1 + ov)
+            m, smear = masks_v2(cfg, cls[a:b], base[a:b], src[a:b])
+            n_m += int(m[y0 - a:y1 - a].sum())
+            n_s += int(smear[y0 - a:y1 - a].sum())
+            out[y0:y1] = compose_v2(base[a:b], src[a:b], m, smear, settings, cls[a:b])[y0 - a:y1 - a]
+            print(f"  stripe rows {y0}-{y1}", flush=True)
+        print(f"stamp px {n_m}, smear px {n_s}")
+    elif args.v2:
         m, smear = masks_v2(cfg, cls, base, src)
         print(f"stamp px {int(m.sum())}, smear px {int(smear.sum())}")
         if args.mockup:
@@ -526,7 +562,8 @@ def main() -> int:
 def save_tif(cfg: dict[str, Any], out: np.ndarray, o_tif: Any) -> None:
     h, w = out.shape[:2]
     t = cfg["stitch"]["tiff"]
-    img = pyvips.Image.new_from_memory(np.ascontiguousarray(out).tobytes(), w, h, 3, "uchar")
+    img = pyvips.Image.new_from_memory(out if isinstance(out, np.memmap) else np.ascontiguousarray(out).tobytes(),
+                                       w, h, 3, "uchar")
     tmp = o_tif.with_suffix(".tmp.tif")
     img.copy(interpretation="srgb").tiffsave(str(tmp), compression=t["compression"], tile=True,
                                               tile_width=t["tile_px"], tile_height=t["tile_px"], bigtiff=True)
@@ -1160,14 +1197,41 @@ def run_v5(cfg: dict[str, Any], d: str, args: Any) -> int:
             v2_tif.stat().st_mtime, s_tif.stat().st_mtime):
         print("skip (up to date)")
         return 0
-    v2 = np.asarray(Image.open(v2_tif).convert("RGB"))
-    src = np.asarray(Image.open(s_tif).convert("RGB"))
+    bm = bike_mask5(cfg, d, args.force)  # first: its lane geometry needs RAM before the big mosaics are loaded
+    hdr = pyvips.Image.new_from_file(str(v2_tif))
+    h, w = hdr.height, hdr.width
+    del hdr
+    striped = not args.mockup and h * w > rs.get("stripe_above_px", 1 << 62)
+    if striped:  # #24: v2 / src rows read per stripe, output memory-mapped on the AI work drive (RAM)
+        def rows(f: Any, a: int, b: int) -> np.ndarray:
+            im = pyvips.Image.new_from_file(str(f))[0:3]
+            return np.ndarray(buffer=im.crop(0, a, w, b - a).write_to_memory(), dtype=np.uint8, shape=(b - a, w, 3))
+    else:
+        v2 = np.asarray(Image.open(v2_tif).convert("RGB"))
+        src = np.asarray(Image.open(s_tif).convert("RGB"))
     cls = class_mosaic(cfg, d, False)
     tree, deck = render_masks(cfg, d, False)
-    base, _ = compose_v3(v2, src, cls, tree, deck, cfg, z_strips=v4["keep_z4b_strips"])
-    bm = bike_mask5(cfg, d, args.force)
-    out, dbg = compose_v4(base, bm, cls, deck, cfg)
-    print(f"bike lane px {int(dbg['lane'].sum())} (edge {int(dbg['edge'].sum())})")
+    if striped:
+        sh, ov = rs["stripe_px"], rs["stripe_overlap_px"]
+        wd = Path(cfg["ai_map"]["workdir"]) / d
+        wd.mkdir(parents=True, exist_ok=True)
+        out = np.lib.format.open_memmap(wd / "_17_v5.npy", "w+", np.uint8, (h, w, 3))
+        n_l = n_e = 0
+        for y0 in range(0, h, sh):
+            y1 = min(h, y0 + sh)
+            a, b = max(0, y0 - ov), min(h, y1 + ov)
+            base, _ = compose_v3(rows(v2_tif, a, b), rows(s_tif, a, b), cls[a:b], tree[a:b], deck[a:b], cfg,
+                                 z_strips=v4["keep_z4b_strips"])
+            o, dbg = compose_v4(base, bm[a:b], cls[a:b], deck[a:b], cfg)
+            out[y0:y1] = o[y0 - a:y1 - a]
+            n_l += int(dbg["lane"][y0 - a:y1 - a].sum())
+            n_e += int(dbg["edge"][y0 - a:y1 - a].sum())
+            print(f"  stripe rows {y0}-{y1}", flush=True)
+        print(f"bike lane px {n_l} (edge {n_e})")
+    else:
+        base, _ = compose_v3(v2, src, cls, tree, deck, cfg, z_strips=v4["keep_z4b_strips"])
+        out, dbg = compose_v4(base, bm, cls, deck, cfg)
+        print(f"bike lane px {int(dbg['lane'].sum())} (edge {int(dbg['edge'].sum())})")
     if not (same and o_tif.exists()) or args.force or not args.mockup:
         save_tif(cfg, out, o_tif)
         meta = json.loads((mos / f"{d}_{rs['base_style']}.json").read_text("utf-8"))

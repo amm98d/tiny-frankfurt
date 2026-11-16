@@ -55,6 +55,11 @@ Never `--force`, never `--optional` unless the owner says so, never run 03 / goo
    load per visible chunk (DECISIONS T30/T31), and qa_perf `gpu_mb` 400 must hold city-wide.
 4. **Hosting**: ~46 tile files per square -> ~27k for the city > Pages 20k files -> R2 (`deploy.tiles_host: r2`,
    ~0.7 GB). Owner: create the R2 bucket (Cloudflare wants a payment method on file).
-5. **Per batch data**: 01 (23 LoD2 GMLs not yet on disk, Overpass often busy), then 09, 10, 14, 16, 15, 13, 12 as
-   for centre. Water: `water.zones` only covers the centre Main; batches on the Main/Nidda need zones.
+5. **Per batch data**: 01 (done by 19_fetch_batch), then 09, 10, 14, 16, 15, 13, 12 as for centre. Before the drawing:
+   09 / 10 / 14 / 19_history need only the render JSONs (crop = `common.planned_crop`, same rule as 05_stitch) + the
+   Google depth, so they run as soon as 03 + google_tiles are done. After the drawing: 15_light, 16_towers, 17_roads
+   (and 13_share for the og picture). Overpass is often full: rerun later, it skips what is cached.
+   Water: `water.zones` has Main / Nidda zones for north + west (from OSM river polygons); add zones for later batches.
+   Background: one city-wide picture (`12_sketch.py --district centre --city`, config `sketch.city`) instead of one
+   per district; viewer loads its blocks by view (DECISIONS T39).
 6. Render time per square is not measured yet (03 + google_tiles + style); measure on batch `north` first.

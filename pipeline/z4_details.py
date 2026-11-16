@@ -362,7 +362,10 @@ def models(c: Ctx) -> None:
     d = c.d
     step = d["model_step_m"]
     for pc in d["piers"]:
-        a, u, L, _ = bridge_axis(c.cfg, pc["bridge"], c.osm)
+        try:
+            a, u, L, _ = bridge_axis(c.cfg, pc["bridge"], c.osm)
+        except KeyError:  # #24: bridge not in this square's OSM area (squares away from the Main) -> not in view
+            continue
         n = np.array([-u[1], u[0]])
         tri = hexes(pc.get("hex", d["pier_hex"]))
         for s in pc["s_m"]:
@@ -386,7 +389,10 @@ def models(c: Ctx) -> None:
 
 
 def truss(c: Ctx, tr: dict[str, Any]) -> None:
-    a, u, L, w = bridge_axis(c.cfg, tr["bridge"], c.osm)
+    try:
+        a, u, L, w = bridge_axis(c.cfg, tr["bridge"], c.osm)
+    except KeyError:  # #24: bridge not in this square's OSM area -> not in view
+        return
     n = np.array([-u[1], u[0]])
     piers, z0 = sorted(tr["piers_s_m"]), tr["deck_z_m"]
     step = c.d["model_step_m"] / 2

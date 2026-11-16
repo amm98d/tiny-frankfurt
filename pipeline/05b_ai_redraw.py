@@ -18,6 +18,7 @@ District key `ai_base` (#1): the base district's finished windows (its work dir)
 fixed context at its place in this mosaic; only windows that reach outside it are drawn (checkerboard as usual),
 so the base map's AI pixels stay as they are and the new area joins them without a seam. #20: ai_base may be a list
 (later bases only fill px the earlier ones left, minus district ai_base_seam_px next to them, which is redrawn);
+#24: a base may also only partly overlap this mosaic (neighbour batch): its overlap is used;
 district measure_seams overrides ai_map.measure_seams.
 --lora (#16): same run with the trained style LoRA (lora_train.name, from the Modal weights volume / local loras) on top
 of Lightning, trigger words before the prompt, no ai_base (all windows drawn), own work dir <district>_<style> and
@@ -102,6 +103,17 @@ def windows(cfg: dict[str, Any], w: int, h: int) -> list[Win]:
 # --- checks + fixes ------------------------------------------------------------------------------
 
 
+def green_px(img: np.ndarray, c: dict[str, Any]) -> np.ndarray:
+    """#24 tree / lawn green: Oklab a below checks.green_a_max (the AI draws trees pale yellow-green, so an RGB
+    G-R rule missed them; Oklab a keeps them and drops to ~0 where the AI drew a town over the forest)."""
+    x = img.astype(np.float32) / 255.0
+    lin = np.where(x <= 0.04045, x / 12.92, ((x + 0.055) / 1.055) ** 2.4)
+    lms = np.cbrt(lin @ np.array([[0.4122214708, 0.5363325363, 0.0514459929], [0.2119034982, 0.6806995451, 0.1073969566],
+                                  [0.0883024619, 0.2817188376, 0.6299787005]], np.float32).T)
+    a = lms @ np.array([1.9779984951, -2.4285922050, 0.4505937099], np.float32)
+    return a < c["green_a_max"]
+
+
 def water_mask(img: np.ndarray, c: dict[str, Any]) -> np.ndarray:
     a = img.astype(np.int16)
     m = (a[..., 2] - a[..., 0] >= c["b_minus_r"]) & (a[..., 2] - a[..., 1] >= c["b_minus_g"])
@@ -128,12 +140,16 @@ def check(inp: np.ndarray, out: np.ndarray, cls: np.ndarray, regen: np.ndarray, 
             total += 1
             lost += (e & eo[y:y + b, x:x + b]).sum() / e.sum() < c["edge_block_recall"]
     inv, lb = invented.sum() / nreg, lost / max(total, 1)
-    green_in = float(((inp[..., 1].astype(int) - inp[..., 0] > 15) & regen).sum() / nreg)
-    green_out = float(((out[..., 1].astype(int) - out[..., 0] > 15) & regen).sum() / nreg)
+    green_in = float((green_px(inp, c) & regen).sum() / nreg)
+    green_out = float((green_px(out, c) & regen).sum() / nreg)
+    # #24 forest: the AI may draw a whole town over dense tree canopy -> a window must keep most of its green
+    need = c.get("green_keep_min", 0) * green_in if green_in >= c.get("green_in_min", 1.0) else 0.0
+    green_loss = max(0.0, need - green_out) / need if need > 0 else 0.0
     return {"invented_water": round(float(inv), 4), "lost_blocks": round(float(lb), 3),
-            "green_in": round(green_in, 3), "green_out": round(green_out, 3),
-            "ok": bool(inv <= c["invented_water_max"] and lb <= c["lost_blocks_max"]),
-            "score": float(inv / c["invented_water_max"] + lb / c["lost_blocks_max"]), "_invented": invented}
+            "green_in": round(green_in, 3), "green_out": round(green_out, 3), "green_ok": green_loss == 0,
+            "ok": bool(inv <= c["invented_water_max"] and lb <= c["lost_blocks_max"] and green_loss == 0),
+            "score": float(inv / c["invented_water_max"] + lb / c["lost_blocks_max"] + 4 * green_loss),
+            "_invented": invented}
 
 
 def fix_water(inp: np.ndarray, out: np.ndarray, cls: np.ndarray, regen: np.ndarray, invented: np.ndarray,
@@ -208,6 +224,37 @@ def submit(cfg: dict[str, Any], graph: dict[str, Any]) -> dict[str, Any]:
     raise TimeoutError("ComfyUI job timed out")
 
 
+def free_ram_gb() -> float:
+    """Available physical RAM (Windows API; elsewhere /proc/meminfo)."""
+    if sys.platform == "win32":
+        import ctypes
+
+        class MS(ctypes.Structure):
+            _fields_ = [("len", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [
+                (k, ctypes.c_ulonglong) for k in ("tot", "avail", "ptot", "pavail", "vtot", "vavail", "xavail")]
+        m = MS()
+        m.len = ctypes.sizeof(MS)
+        ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
+        return m.avail / 1e9
+    return int(next(ln for ln in open("/proc/meminfo") if ln.startswith("MemAvailable")).split()[1]) / 1e6
+
+
+def wait_resources(cfg: dict[str, Any]) -> None:
+    """#24 local runs: before each job wait until RAM + disk are free enough (ai_map.local_guard)."""
+    g = cfg["ai_map"].get("local_guard")
+    if not g or cfg.get("_modal"):
+        return
+    while True:
+        ram = free_ram_gb()
+        need = g["min_free_ram_gb_comfy"] if comfy_alive(cfg) else g["min_free_ram_gb"]
+        low = [f"{d} {shutil.disk_usage(d).free / 1e9:.1f} GB" for d in g["disks"]
+               if shutil.disk_usage(d).free / 1e9 < g["min_free_disk_gb"]]
+        if ram >= need and not low:
+            return
+        print(f"  waiting {g['wait_s']} s: free RAM {ram:.1f} GB, low disk {low}", flush=True)
+        time.sleep(g["wait_s"])
+
+
 class Session:
     """ComfyUI that restarts itself if it dies (counts crashes)."""
 
@@ -229,6 +276,7 @@ class Session:
 
     def run(self, make: Any) -> dict[str, Any]:
         for k in range(3):
+            wait_resources(self.cfg)
             self.ensure()
             try:
                 return submit(self.cfg, make())
@@ -365,13 +413,22 @@ def base_canvas(cfg: dict[str, Any], base: str) -> tuple[np.ndarray, np.ndarray,
     mos = path(cfg, "mosaic")
     src = np.asarray(Image.open(mos / f"{base}_{m['source_style']}.tif").convert("RGB"))
     work = Path(m["workdir"]) / base
-    bwins = json.loads((work / "meta.json").read_text("utf-8"))["windows"]
+    bmeta = json.loads((work / "meta.json").read_text("utf-8"))
+    bwins = bmeta["windows"]
+    origin = json.loads((mos / f"{base}_{m['source_style']}.json").read_text("utf-8"))["origin_px"]
+    if "origin_px" in bmeta and bmeta["origin_px"] != origin:  # #24: mosaic re-cut (05e) after the run: windows
+        (rx, ry), (rw, rh) = bmeta["origin_px"], bmeta["size_px"]  # are in the run's frame -> replay there
+        fr = np.zeros((rh, rw, 3), np.uint8)
+        ox, oy = origin[0] - rx, origin[1] - ry
+        sh, sw = src.shape[:2]
+        xa, ya, xb, yb = max(ox, 0), max(oy, 0), min(ox + sw, rw), min(oy + sh, rh)
+        fr[ya:yb, xa:xb] = src[ya - oy:yb - oy, xa - ox:xb - ox]
+        src, origin = fr, [rx, ry]
     h, w = src.shape[:2]
     canvas, known = src.copy(), np.zeros((h, w), bool)
-    origin = json.loads((mos / f"{base}_{m['source_style']}.json").read_text("utf-8"))["origin_px"]
     place_bases(cfg, canvas, known, origin, base_list(cfg, base))
     for wi in bwins:
-        if wi.get("base"):
+        if wi.get("base") or wi.get("empty"):  # #24: union-crop base: empty (black) windows were never drawn
             continue
         x0, y0 = wi["x0"], wi["y0"]
         k = known[y0:y0 + n, x0:x0 + n]
@@ -397,13 +454,18 @@ def place_bases(cfg: dict[str, Any], canvas: np.ndarray, known: np.ndarray, orig
         bc, bk, bo = base_canvas(cfg, b)
         bx, by = bo[0] - origin[0], bo[1] - origin[1]
         bh, bw = bc.shape[:2]
-        assert bx >= 0 and by >= 0 and bx + bw <= w and by + bh <= h, f"base mosaic {b} must lie inside this one"
-        old = known[by:by + bh, bx:bx + bw]
+        # #24: a neighbour batch's mosaic only partly overlaps this one -> use the overlap (was: must lie inside)
+        x0, y0, x1, y1 = max(bx, 0), max(by, 0), min(bx + bw, w), min(by + bh, h)
+        if x0 >= x1 or y0 >= y1:
+            print(f"ai_base {b}: no overlap with this mosaic", flush=True)
+            continue
+        bc, bk = bc[y0 - by:y1 - by, x0 - bx:x1 - bx], bk[y0 - by:y1 - by, x0 - bx:x1 - bx]
+        old = known[y0:y1, x0:x1]
         take = bk & ~old
         if seam_px and old.any():
             take &= ~(box(old, seam_px) > 0)
-        canvas[by:by + bh, bx:bx + bw][take] = bc[take]
-        known[by:by + bh, bx:bx + bw] |= take
+        canvas[y0:y1, x0:x1][take] = bc[take]
+        known[y0:y1, x0:x1] |= take
         print(f"ai_base {b}: at ({bx}, {by}), {int(take.sum())} px taken", flush=True)
 
 
@@ -411,6 +473,7 @@ def main() -> int:
     ap = base_args(__doc__.splitlines()[0])
     ap.add_argument("--limit", type=int, default=0, help="only the first N windows (test)")
     ap.add_argument("--modal", action="store_true", help="run ComfyUI on a Modal cloud GPU (tunnel)")
+    ap.add_argument("--redo-green", action="store_true", help="#24: redraw finished windows that fail the green check")
     ap.add_argument("--lora", action="store_true", help="#16: with the style LoRA -> lora_train.redraw.styles.AI")
     args = ap.parse_args()
     if not args.district:
@@ -479,11 +542,29 @@ def run(cfg: dict[str, Any], args: Any) -> int:
             k = known[wi["y0"]:wi["y0"] + n, wi["x0"]:wi["x0"] + n]
             wi["base"] = bool((box(k, blend) >= 0.999).all())
         print(f"ai_base {base}: {sum(wi['base'] for wi in wins)} of {len(wins)} windows taken from them")
-    draw = [wi for wi in wins if not wi.get("base")]
+    cover = json.loads((mos / f"{args.district}_{m['source_style']}.json").read_text("utf-8")).get("cover_px")
+    if cover:  # #24 union-crop mosaic: windows that touch no square's px stay black (not drawn)
+        cm = np.zeros((h, w), bool)
+        for a, b, c, d in cover:
+            cm[b:d, a:c] = True
+        for wi in wins:
+            wi["empty"] = not cm[wi["y0"]:wi["y0"] + n, wi["x0"]:wi["x0"] + n].any()
+        del cm
+        print(f"cover: {sum(wi['empty'] for wi in wins)} of {len(wins)} windows empty (black), not drawn")
+    draw = [wi for wi in wins if not wi.get("base") and not wi.get("empty")]
     ost = m["out_style"]
     work = Path(m["workdir"]) / (args.district if ost == "AI" else f"{args.district}_{ost}")
     for sub in ("in", "cond", "raw", "tiles", "indep", "logs"):
         (work / sub).mkdir(parents=True, exist_ok=True)
+    if m.get("mmap_px", 0) and h * w >= m["mmap_px"] and not cfg.get("_modal"):
+        # #24 local run on a big mosaic: the arrays live in files on the work drive (memory-mapped), so ComfyUI gets
+        # the RAM (16 GB PC: ComfyUI ran out of RAM next to ~2.5 GB of mosaic arrays)
+        def mm(a: np.ndarray, name: str, mode: str) -> np.ndarray:
+            f = work / f"_{name}.npy"
+            np.save(f, a)
+            return np.load(f, mmap_mode=mode)
+        src, cls, canvas = mm(src, "src", "r"), mm(cls, "cls", "r"), mm(canvas, "canvas", "r+")
+        print(f"mosaic arrays memory-mapped in {work}", flush=True)
     if args.force:
         for sub in ("cond", "raw", "tiles", "indep"):
             for f in (work / sub).iterdir():
@@ -491,6 +572,24 @@ def run(cfg: dict[str, Any], args: Any) -> int:
     meta_p = work / "meta.json"
     meta: dict[str, Any] = json.loads(meta_p.read_text("utf-8")) if meta_p.exists() and not args.force else {}
     meta.setdefault("tiles", {})
+    if args.redo_green:  # #24: windows whose kept try fails the green check (town over forest) are drawn again
+        ck = m["checks"]
+        redo = []
+        for tid in meta["tiles"]:  # measured again on the files (the stored numbers may use an older rule)
+            tp, ip, mp = work / "tiles" / f"{tid}.png", work / "in" / f"{tid}_canvas.png", work / "in" / f"{tid}_mask.png"
+            t = meta["tiles"][tid]
+            op = tp if tp.exists() else work / "raw" / f"{tid}_a{t['chosen']}.png"  # tile already deleted: its try
+            if not op.exists() or not ip.exists():
+                continue  # nothing to judge: drawn again the normal way
+            rg = np.asarray(Image.open(mp).convert("L")) > 127
+            nr = max(int(rg.sum()), 1)
+            gi = float((green_px(np.asarray(Image.open(ip).convert("RGB")), ck) & rg).sum() / nr)
+            go = float((green_px(np.asarray(Image.open(op).convert("RGB")), ck) & rg).sum() / nr)
+            if gi >= ck["green_in_min"] and go < ck["green_keep_min"] * gi:
+                redo.append(tid)
+                tp.unlink(missing_ok=True)
+        print(f"redo green: {len(redo)} windows {redo}", flush=True)
+        args.redo_set = set(redo)
     t_all = time.time()
     if not cfg.get("_modal"):
         install_node(cfg)
@@ -501,13 +600,18 @@ def run(cfg: dict[str, Any], args: Any) -> int:
     # session A: text encoder only -> conditioning per window (reference moved by pre_shift_px)
     sx, sy = m["pre_shift_px"]
     wmask = water_mask(cls, m["checks"]["water_in"])
+    gmin = m["checks"].get("green_in_min", 1.0)
     for wi in wins:
         wi["water"] = round(float(wmask[wi["y0"]:wi["y0"] + n, wi["x0"]:wi["x0"] + n].mean()), 4)
         wi["prompt"] = "prompt_dry" if wi["water"] < m["dry_water_max"] else m["prompt"]
+        win = src[wi["y0"]:wi["y0"] + n, wi["x0"]:wi["x0"] + n]
+        wi["green"] = round(float(green_px(np.asarray(win), m["checks"]).mean()), 3)  # same rule as check()
+        wi["forest"] = bool(m.get("forest_prompt")) and (wi["green"] >= gmin or wi["id"] in getattr(args, "redo_set", ()))
     cdir = PurePosixPath("/tmp/cond") if cfg.get("_modal") else work / "cond"  # Modal: .pt stay in the container
     todo = [wi for wi in draw if not (work / "tiles" / f"{wi['id']}.png").exists()]  # #20: finished windows need no encode
     if not cfg.get("_modal"):
-        todo = [wi for wi in todo if not (work / "cond" / f"{wi['id']}_dry.pt").exists()]
+        todo = [wi for wi in todo if not (work / "cond" / f"{wi['id']}_dry.pt").exists()
+                or (wi["forest"] and not (work / "cond" / f"{wi['id']}_forest.pt").exists())]
     if todo:
         s = sA = Session(cfg, work / "logs" / "comfy_A.log")
         t0 = time.time()
@@ -517,8 +621,12 @@ def run(cfg: dict[str, Any], args: Any) -> int:
                 ref = crop(src, wi["x0"] - sx, wi["y0"] - sy, n)
                 t = time.time()
                 rp = save_png(ref, work / "in" / f"{wi['id']}_ref.png")
-                for key, pt in ((wi["prompt"], cdir / f"{wi['id']}.pt"),
-                                ("prompt_dry", cdir / f"{wi['id']}_dry.pt")):
+                keys = [(wi["prompt"], cdir / f"{wi['id']}.pt"), ("prompt_dry", cdir / f"{wi['id']}_dry.pt")]
+                if wi["forest"]:
+                    keys.append((m["forest_prompt"], cdir / f"{wi['id']}_forest.pt"))
+                for key, pt in keys:
+                    if not cfg.get("_modal") and Path(pt).exists():
+                        continue
                     s.run(lambda: encode_graph(cfg, up(cfg, rp), pt, key))
                 times.append(round(time.time() - t, 1))
                 print(f"encode {wi['id']}: {times[-1]} s", flush=True)
@@ -553,10 +661,18 @@ def run(cfg: dict[str, Any], args: Any) -> int:
                 tries = []
                 best = None
                 dn = 1.0
-                for ai, so in enumerate(m["attempts"]):
+                plan = [(so, cond) for so in m["attempts"]]
+                if tid in getattr(args, "redo_set", ()):  # the normal tries (same seeds) already failed the green check
+                    plan, wi["forest"] = [], True
+                if wi["forest"]:  # #24: after the normal tries, forest-prompt tries (only while the green check fails)
+                    plan += [(so, cdir / f"{tid}_forest.pt") for so in m.get("forest_attempts", [])]
+                nn = len(plan) - len(m.get("forest_attempts", [])) if wi["forest"] else len(plan)  # normal tries
+                for ai, (so, cnd) in enumerate(plan):
+                    if ai >= nn and best is not None and best[1]["green_ok"]:
+                        break  # forest tries only fix the green loss
                     seed = cfg["seed"] + wi["index"] * 100 + so
                     t = time.time()
-                    out = fetch(cfg, s.run(lambda: sample_graph(cfg, cond, up(cfg, cp), up(cfg, mp), seed, dn)))
+                    out = fetch(cfg, s.run(lambda: sample_graph(cfg, cnd, up(cfg, cp), up(cfg, mp), seed, dn)))
                     jobs.append(round(time.time() - t, 1))
                     Image.fromarray(out).save(work / "raw" / f"{tid}_a{ai}.png")
                     dx, dy = shift_px(Image.fromarray(inp), Image.fromarray(out))
@@ -564,12 +680,15 @@ def run(cfg: dict[str, Any], args: Any) -> int:
                         out = crop(out, int(dx), int(dy), n)  # move content back by (dx, dy)
                     c = check(inp, out, cls[y0:y0 + n, x0:x0 + n], regen, cfg)
                     tries.append({"attempt": ai, "seed": seed, "denoise": dn, "seconds": jobs[-1],
+                                  "prompt": "forest" if ai >= nn else wi["prompt"],
                                   "shift": [dx, dy], **{k2: v for k2, v in c.items() if not k2.startswith("_")}})
                     print(f"{tid} r{wi['round']} a{ai}: {jobs[-1]} s, {tries[-1]}", flush=True)
                     if best is None or c["score"] < best[1]["score"]:
                         best = (out, c, ai)
                     if c["ok"]:
                         break
+                    if ai == nn - 1 and best[1]["green_ok"]:
+                        break  # failed for other reasons: no forest tries
                 out, c, ai = best
                 if not c["ok"] and c["_invented"].any():  # redraw only the made-up water, no-water prompt
                     fm = (box(c["_invented"], m["fix_grow_px"]) > 0) & regen
@@ -637,11 +756,19 @@ def run(cfg: dict[str, Any], args: Any) -> int:
         meta["seams"]["vs_base"] = vs
         meta["seams"]["vs_base_mean"] = round(float(np.mean(vs)), 2) if vs else None
     meta["windows"] = wins
+    meta["origin_px"] = json.loads((mos / f"{args.district}_{m['source_style']}.json").read_text("utf-8"))["origin_px"]
+    meta["size_px"] = [w, h]  # #24: the frame the windows are in (05e may re-cut the mosaics later)
     meta_p.write_text(json.dumps(meta, indent=1), "utf-8")
     if len(alone) == len(wins) and not base:
         Image.fromarray(naive_blend(wins, alone, h, w, m["min_overlap_px"] // 2)).save(work / "naive.png")
 
     canvas = osm_water(canvas, cls, src, cfg)
+    if cover:  # #24: the AI invents whole streets on the black px of edge windows -> black again outside the cover
+        cm = np.zeros((h, w), bool)
+        for a, b_, c, d in cover:
+            cm[b_:d, a:c] = True
+        canvas = np.where(cm[..., None], canvas, 0).astype(np.uint8)
+        del cm
     tif = mos / f"{args.district}_{ost}.tif"
     t = cfg["stitch"]["tiff"]
     img = pyvips.Image.new_from_memory(canvas.tobytes(), w, h, 3, "uchar").copy(interpretation="srgb")

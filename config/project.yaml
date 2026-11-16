@@ -377,6 +377,11 @@ water:
   zones:
     Main: [[476150, 5550017], [476200, 5550050], [476360, 5550162], [476460, 5550242], [476580, 5550380], [476700, 5550480], [476820, 5550542], [476950, 5550637], [477080, 5550710], [477200, 5550764], [477340, 5550800], [477460, 5550824], [477600, 5550837], [477760, 5550824], [477880, 5550787], [478000, 5550767], [478120, 5550744], [478280, 5550690], [478450, 5550657],
       [478450, 5550526], [478280, 5550542], [478120, 5550579], [478000, 5550592], [477880, 5550616], [477760, 5550649], [477600, 5550649], [477460, 5550654], [477340, 5550656], [477200, 5550604], [477080, 5550542], [476980, 5550476], [476820, 5550369], [476700, 5550282], [476580, 5550202], [476460, 5550039], [476320, 5549944], [476200, 5549829], [476150, 5549804]]
+    # #24 batches north + west: OSM river polygons (water=river) along the Main / Nidda, cut to the batch ground extent,
+    # +10 m, simplified 8 m (generated, not hand-traced; the photo test still decides per px)
+    Main_west: [[471324, 5548612], [471325, 5548749], [471356, 5548764], [471821, 5548729], [472196, 5548717], [472545, 5548724], [472695, 5548715], [472865, 5548680], [472921, 5548655], [473048, 5548635], [473227, 5548632], [473305, 5548639], [473387, 5548666], [473606, 5548708], [473938, 5548885], [474382, 5549151], [474635, 5549275], [474825, 5549347], [475018, 5549388], [475332, 5549482], [475416, 5549598], [475450, 5549625], [475628, 5549730], [475642, 5549723], [475640, 5549632], [475527, 5549555], [475629, 5549604], [475641, 5549598], [475642, 5549380], [475593, 5549345], [475509, 5549308], [475160, 5549205], [474994, 5549166], [474725, 5549124], [474529, 5549044], [474419, 5548994], [474398, 5548934], [474342, 5548920], [474000, 5548688], [473783, 5548582], [473610, 5548514], [473406, 5548474], [473235, 5548471], [472891, 5548498], [472864, 5548515], [472778, 5548533], [472513, 5548555], [472292, 5548544], [472069, 5548504], [472046, 5548512], [471639, 5548487], [471487, 5548495], [471474, 5548532], [471482, 5548556], [471818, 5548574], [471580, 5548580], [471508, 5548573], [471445, 5548550], [471357, 5548553], [471350, 5548604]]
+    Nidda_west: [[471324, 5551589], [471951, 5551967], [472084, 5552030], [472114, 5552089], [472136, 5552225], [472198, 5552325], [472244, 5552445], [472310, 5552483], [472420, 5552490], [472471, 5552551], [472473, 5552637], [472490, 5552665], [472573, 5552674], [472613, 5552751], [472682, 5552801], [472735, 5552864], [472806, 5553169], [472832, 5553219], [472908, 5553310], [472924, 5553400], [472867, 5553532], [472671, 5553881], [472665, 5553913], [472706, 5553915], [472946, 5553476], [472966, 5553396], [472949, 5553299], [472852, 5553156], [472772, 5552848], [472701, 5552768], [472643, 5552730], [472602, 5552625], [472504, 5552531], [472425, 5552433], [472321, 5552445], [472262, 5552410], [472216, 5552288], [472169, 5552213], [472157, 5552045], [472138, 5552021], [471331, 5551551]]
+    Nidda_north: [[474126, 5555301], [474252, 5555319], [474336, 5555367], [474395, 5555432], [474606, 5555752], [474651, 5555791], [474842, 5555887], [474963, 5556014], [475008, 5556012], [475008, 5555999], [474861, 5555844], [474638, 5555720], [474570, 5555629], [474430, 5555399], [474377, 5555341], [474314, 5555297], [474248, 5555269], [474128, 5555259]]
 
 # T10: reproducibility.
 seed: 42
@@ -386,6 +391,8 @@ seed: 42
 # The mosaic is cropped to the largest rectangle fully covered by windows (no stair-step edges).
 stitch:
   feather_px: 512
+  union_cover_margin_px: 256   # #24 union_crop: own area = square's ground outline on screen grown by this (tall buildings, overlap with neighbours)
+  union_band_px: 64            # #24 union_crop: own area as row bands this tall (multiple of 8)
   tiff: {compression: "deflate", tile_px: 256}
 
 # T6: Deep Zoom tiles.
@@ -543,7 +550,7 @@ districts:
     landmark: [479150, 5553150]   # centre of its densest square (x24_y19)
     ai_base: [centre]   # finished neighbours = fixed AI context
     measure_seams: false
-    modal_serve_timeout_s: 3600   # 05b --modal hard stop (~80 s/square x 1.5; L40S ~$2.46/h -> <= $2.46)
+    modal_serve_timeout_s: 2400   # 05b --modal hard stop (80 windows ~19 s each = ~1500 s; L40S ~$2.46/h -> <= $1.64 = plan budget)
   west:       # Gallus, Europaviertel, Messe-West, Bockenheim, Kuhwald, Rebstock; rect cols 14-18 x rows 14-19; 25 squares
     squares: [x14_y14, x15_y14, x16_y14, x17_y14,
               x14_y15, x15_y15, x16_y15, x17_y15,
@@ -555,7 +562,7 @@ districts:
     ai_base: [centre, north]   # finished neighbours = fixed AI context
     ai_base_seam_px: 96
     measure_seams: false
-    modal_serve_timeout_s: 3000   # 05b --modal hard stop (~80 s/square x 1.5; L40S ~$2.46/h -> <= $2.05)
+    modal_serve_timeout_s: 2100   # 05b --modal hard stop (L40S ~$2.46/h -> <= $1.44 = plan budget $1.46)
   east:       # Bornheim, Ostend, Osthafen, Hanauer Landstr., Riederwald, Fechenheim; rect cols 24-33 x rows 13-18; 34 squares, 1 nearly empty
     squares: [x24_y13, x25_y13, x26_y13, x27_y13, x28_y13,
               x24_y14, x25_y14, x26_y14, x27_y14, x28_y14,
@@ -566,6 +573,7 @@ districts:
     landmark: [479850, 5551050]   # centre of its densest square (x25_y16)
     ai_base: [centre, north]   # finished neighbours = fixed AI context
     ai_base_seam_px: 96
+    union_crop: true    # #24: L-shaped batch: the rectangle crop dropped 10 of 34 squares (= city.union_crop on t3/city-mode)
     measure_seams: false
     modal_serve_timeout_s: 4200   # 05b --modal hard stop (~80 s/square x 1.5; L40S ~$2.46/h -> <= $2.87)
   south:      # Sachsenhausen-Sued, Suedfriedhof, Niederrad, Buerostadt, Oberrad; rect cols 13-27 x rows 11-13; 37 squares, 10 nearly empty
@@ -573,10 +581,18 @@ districts:
               x13_y12, x14_y12, x15_y12, x16_y12, x17_y12, x18_y12, x19_y12, x20_y12, x21_y12, x22_y12, x23_y12, x24_y12, x25_y12, x26_y12, x27_y12,
               x13_y13, x14_y13, x15_y13, x16_y13, x17_y13, x18_y13, x19_y13]
     landmark: [474250, 5548250]   # centre of its densest square (x17_y12)
-    ai_base: [centre, west, east]   # finished neighbours = fixed AI context
+    ai_base: [south_strip, east, centre, west]   # #24 v2: first drawn strip (rectangle crop) reused, then finished neighbours
     ai_base_seam_px: 96
+    union_crop: true    # #24: the rectangle crop dropped 12 of 37 squares (x22-x27, rows 11-12)
     measure_seams: false
-    modal_serve_timeout_s: 4500   # 05b --modal hard stop (~80 s/square x 1.5; L40S ~$2.46/h -> <= $3.08)
+    modal_serve_timeout_s: 1650   # 05b --modal hard stop, v2 run (~$1.13; v1 strip $1.32 -> south total <= ~$2.45)
+  south_strip:  # #24: south's first AI run (rectangle crop, 25 squares), kept only as ai_base for south (not deployed).
+    # Work dir ai/south_strip (6 faulty windows dropped from its meta: lake on allotments, edge on DFB campus),
+    # mosaic south_strip_Z4b.tif. Squares = the 25 inside that crop.
+    squares: [x13_y11, x14_y11, x15_y11, x16_y11, x17_y11, x18_y11, x19_y11, x20_y11, x21_y11,
+              x13_y12, x14_y12, x15_y12, x16_y12, x17_y12, x18_y12, x19_y12, x20_y12, x21_y12,
+              x13_y13, x14_y13, x15_y13, x16_y13, x17_y13, x18_y13, x19_y13]
+    ai_base: [centre, west]
   northwest:  # Ginnheim, Hausen, Praunheim, Roedelheim-Nord; rect cols 11-17 x rows 20-24; 29 squares, 1 nearly empty
     squares: [x11_y20, x12_y20, x13_y20, x14_y20, x15_y20, x16_y20, x17_y20,
               x12_y21, x13_y21, x14_y21, x15_y21, x16_y21, x17_y21,
@@ -586,6 +602,7 @@ districts:
     landmark: [474250, 5553850]   # centre of its densest square (x17_y20)
     ai_base: [north, west]   # finished neighbours = fixed AI context
     ai_base_seam_px: 96
+    union_crop: true    # #24: stair-shaped batch (x11_y20, x12_y20/y24 stick out): keep all 29 squares, as east
     measure_seams: false
     modal_serve_timeout_s: 3600   # 05b --modal hard stop (~80 s/square x 1.5; L40S ~$2.46/h -> <= $2.46)
   north2:     # Eschersheim, Eckenheim, Preungesheim, Dornbusch-Nord; rect cols 18-26 x rows 23-26; 33 squares, 3 nearly empty
@@ -595,6 +612,7 @@ districts:
               x18_y26, x19_y26, x20_y26, x21_y26, x22_y26, x23_y26, x24_y26]
     landmark: [476350, 5555950]   # centre of its densest square (x20_y23)
     ai_base: [north, northwest]   # finished neighbours = fixed AI context
+    union_crop: true    # #24: keep every square's own area (3 corner squares missing from the rect), as east/northwest
     ai_base_seam_px: 96
     measure_seams: false
     modal_serve_timeout_s: 4200   # 05b --modal hard stop (~80 s/square x 1.5; L40S ~$2.46/h -> <= $2.87)
@@ -609,8 +627,9 @@ districts:
               x29_y26, x30_y26, x31_y26, x32_y26, x33_y26,
               x30_y27, x31_y27]
     landmark: [481250, 5553850]   # centre of its densest square (x27_y20)
-    ai_base: [north, east, north2]   # finished neighbours = fixed AI context
+    ai_base: [north, east]   # finished neighbours = fixed AI context (driver adds north2 if its AI is done by then)
     ai_base_seam_px: 96
+    union_crop: true    # #24: ragged batch (stair edges east + south): keep all 52 squares, as east/northwest
     measure_seams: false
     modal_serve_timeout_s: 6300   # 05b --modal hard stop (~80 s/square x 1.5; L40S ~$2.46/h -> <= $4.30)
   west2:      # Roedelheim, Griesheim, Nied, Hoechst, Sossenheim; rect cols 6-13 x rows 13-19; 50 squares, 4 nearly empty
@@ -887,6 +906,7 @@ scene:
   ground_m_per_px: 0.2          # DOP20 native
   ground_jpeg_quality: 90
   ground_jpeg_block_px: 16      # ground crop snaps to a global grid of 16 px (JPEG 4:2:0 block) -> seam-free
+  dop20_missing_rgb: [128, 128, 118]   # #24: DOP20 tile outside Frankfurt (east: Offenbach side) -> this flat ground colour
   materials:                    # CityGML surface -> OBJ material
     RoofSurface: "roof"
     WallSurface: "wall"
@@ -1530,6 +1550,13 @@ ai_redraw:
     cloud-like clusters with ink outlines, light grey streets and paved squares with thin white lane markings, calm muted
     natural colours with a warm tone. There is no water in this image: no river, no pond, no lake, no fountain pool.
     No text, no labels.
+  prompt_forest: >-
+    Redraw this image as a detailed hand-drawn isometric illustration with pen-and-ink linework of a dense forest.
+    Keep the exact same layout, camera angle and position of every tree, clearing, path and building.
+    This is woodland: almost all of it is tree canopy, drawn as rounded dark-green and light-green cloud-like
+    clusters with ink outlines, packed tightly. Do not add any houses, streets, roofs or city blocks where the image
+    shows trees. Only the few buildings and roads that are visible stay, with fine ink outlines. Calm muted natural
+    colours with a warm tone. No water, no text, no labels.
   variants:                     # name: [ref or null, denoise, prompt key]
     berlin_d100: [berlin, 1.0, prompt]
     berlin_d075: [berlin, 0.75, prompt]
@@ -1571,8 +1598,11 @@ ai_map:
   encode_workflow: "comfy/qwen_edit_encode.json"
   sample_workflow: "comfy/qwen_edit_inpaint.json"
   custom_node: "comfy/custom_nodes/tf_cond_io.py"   # copied into ComfyUI/custom_nodes
-  comfy_args: ["--disable-pinned-memory"]
+  comfy_args: ["--disable-pinned-memory", "--disable-dynamic-vram", "--reserve-vram", "2.5"]   # #24: = local_test (RTX 5060; old args crashed every 1-2 jobs)
+  local_guard: {min_free_ram_gb: 3, min_free_ram_gb_comfy: 1.5, min_free_disk_gb: 5, disks: ["C:/"], wait_s: 300}   # #24: local runs pause before a job while RAM/C: is short;
+                                # _comfy = while our ComfyUI holds the Qwen model (~6.6 GB): 3 GB free is never reached then (16 GB PC: 2.7 GB free)
   one_session: true             # encode all windows, POST /free, then diffuse all in the same ComfyUI
+  mmap_px: 100000000             # #24 local runs: mosaics this big (px) keep their arrays in memory-mapped files in the work dir
   prompt: prompt_ink            # key in ai_redraw
   window_px: 1024
   min_overlap_px: 224           # windows spread evenly over the mosaic, overlap >= this
@@ -1593,6 +1623,11 @@ ai_map:
     edge_block_min: 0.08        # input edge density for a block to count
     edge_block_recall: 0.3      # block "lost" when output keeps fewer input edges
     lost_blocks_max: 0.12
+    green_a_max: -0.02          # #24: tree / lawn green = Oklab a below this
+    green_in_min: 0.2           # #24 forest: window input with at least this green share (of regenerated px) ...
+    green_keep_min: 0.5         # ... must keep this share of it, else not ok (the AI invented a town over the Stadtwald)
+  forest_prompt: prompt_forest  # #24: windows that fail the green check get forest_attempts more tries with this prompt
+  forest_attempts: [10, 11, 12]  # seed offsets for those tries; the best (score) of all tries is kept
   water_rgb: [92, 112, 126]     # AI water mean colour (T5C ink river); every tile's water is shifted to it
   water_final: {erode_px: 2, feather_px: 2, texture: 0.35, texture_max: 8, src_rgb: [50, 60, 73], near_px: 48}   # last pass, whole mosaic; src_rgb = Z4b water
   water_fill_density: 0.5       # OSM water painted over as land (dense) -> water_rgb
@@ -1609,6 +1644,9 @@ ai_recolour:
   min_px: 60                    # smaller regions (lines, windows, specks) take nearby big regions' colour
   min_land: 0.5                 # region needs >= this share of non-water Z4b px (else filled from neighbours)
   fill_r: 8                     # box radius for that fill
+  stripe_above_px: 100000000    # #24: mosaics bigger than this (px) are recoloured in row stripes (RAM), outputs memory-mapped on E:
+  stripe_px: 1024
+  stripe_overlap_px: 512        # context rows above + below each stripe (regions, box filters)
   water: {tol: 22, density_r: 6, density: 0.6, grow_px: 1, feather_px: 1}   # AI px near ai_map.water_rgb keep the AI pixels
   variants:                     # lift = Oklab L added, chroma = Z4b a/b scale, k_ab = AI a/b detail kept
     AIC: {lift: 0.0, chroma: 1.0, k_ab: 0.3, ab_max: 0.03, detail_lo: -0.7, detail_hi: 0.12, l_max: 0.99}
@@ -2183,6 +2221,24 @@ sketch:
   window_share: 0.22            # night: share of lit window dots on building fronts
   glow: 0.8                     # night: strength of the soft glow around street lights
   hide_inset_px: 700            # buildings this far inside the map edge are skipped (hidden under the map)
+  city:                         # #24 12_sketch.py --district <anchor> --city: ONE background over the whole city frame
+    # (DECISIONS T34: bbox of the px windows of every square of these districts = the 584 city squares, + margin_px),
+    # placed in the anchor's map px. Made in strips of block_px rows (never the whole picture in RAM) and written as
+    # palette-index blocks (T38 format: gzip R8 indices + bg.json palette) that the viewer loads by view (GPU budget).
+    districts: [centre, north, west, east, south, northwest, north2, northeast, west2, southwest, farnorth_w, farnorth_e,
+                farwest, stadtwald, airport]   # = city.districts (T34)
+    out: city_ui                # out/tiles/<out>/: bg.json, bg_<style>_b/<bx>_<by>.bin, bg_<style>_lo.webp
+    osm_dir: out/city/sketch_osm   # Overpass cache, one sketch query per chunk (out/city = E: on the owner's PC)
+    chunk_m: 6000               # world chunk per Overpass query (whole city frame ~32 x 38 km; 8 km timed out on busy servers)
+    block_px: 512               # picture px per block (strip height too); one block = 256 KB of GPU memory
+    levels: [1, 4]              # block levels: full picture + 1/4 (box mean -> nearest palette colour); the viewer shows the
+                                # finest level whose blocks in view fit the budget (1/4: the whole city fits)
+    alpha_levels: 8             # edge-fade alpha steps; palette = (png_colours / alpha_levels) colours x alpha_levels
+    pad_px: 16                  # strip overlap for the night glow blur (no seams between strips)
+    min_free_ram_gb: 3          # stop (exit 3) when free RAM / disk at the output drop below these (PC shared with renders)
+    min_free_disk_gb: 5
+    lo_factor: 16               # zoomed-out picture bg_<style>_lo.webp = 1/lo_factor size, RGBA, always resident (~3.3 MB);
+                                # blocks resident at most (viewer.render.gpu.background_mb - lo) / block MB
   styles:
     sketch:                     # b: pencil drawing on paper
       bg: "#ece6d4"
@@ -2713,6 +2769,9 @@ tower_sprites:
 # road structure back onto AIC3 (lines + road tone), only on visible ground of our render (buildings, trees, bridges,
 # street objects in front stay). Writes out/mosaic/<d>_<out_style>.tif -> 06_tile.py --style <out_style> (compare only).
 roads_stamp:
+  stripe_above_px: 100000000    # #24: v2 / v5 on mosaics bigger than this (px) run in row stripes (RAM)
+  stripe_px: 256
+  stripe_overlap_px: 256        # context rows above + below (all v2 radii are far smaller)
   base_style: AIC3              # post-AI mosaic the layer goes on
   source_style: Z4b             # crisp road pixels (z4_details: kerbs, markings, rails, red cycle strips)
   out_style: AIC3roads          # separate style dir: out/tiles/<d>_AIC3roads (viewer ?style=AIC3roads)

@@ -380,7 +380,7 @@ def water_overlay(wm: np.ndarray, v: dict[str, Any], lc: dict[str, Any], seed: i
     H, W = wm.shape
     small = wm[:H - H % sc, :W - W % sc].reshape(H // sc, sc, W // sc, sc).all(axis=(1, 3))
     ys, xs = np.nonzero(small)
-    x0, y0, x1, y1 = xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
+    x0, y0, x1, y1 = (xs.min(), ys.min(), xs.max() + 1, ys.max() + 1) if len(xs) else (0, 0, 1, 1)   # #24: no river -> 1 px
     sm = small[y0:y1, x0:x1]
     h, w = sm.shape
     rng = np.random.default_rng(seed)
@@ -631,7 +631,8 @@ def sun2_layers(A: dict[str, np.ndarray], mos: np.ndarray, wm: np.ndarray, v: di
     yy, xx = np.mgrid[0:wsm.shape[0], 0:wsm.shape[1]].astype(np.float32)
     u = (xx * sx + yy * sy) / nr
     on = wsm > 0
-    u = (u - u[on].min()) / max(float(u[on].max() - u[on].min()), 1e-3)
+    if on.any():   # #24: a district without river water (north) has no sheen (a = 0 below via wsm)
+        u = (u - u[on].min()) / max(float(u[on].max() - u[on].min()), 1e-3)
     band = np.exp(-(((1 - u) - wa["center"]) / wa["width"]) ** 2)   # smooth lobe along the river towards the sun
     mid = np.clip((box_blur(box_blur(wsm, wa["bank_px"] // sc // 2), wa["bank_px"] // sc // 2) - wa["bank_lo"]) / (1 - wa["bank_lo"]), 0, 1)   # 0 bank .. 1 mid-stream
     lit_w = 1 - np.clip(shs, 0, 1)
@@ -644,7 +645,7 @@ def sun2_layers(A: dict[str, np.ndarray], mos: np.ndarray, wm: np.ndarray, v: di
     rgb = (hx(wa["base_hex"]) * (1 - t1) + hx(wa["edge_hex"]) * t1) * (1 - t2) + hx(wa["core_hex"]) * t2
     q = np.round(np.clip(a, 0, 1) * wa["levels"]) / wa["levels"]
     ys, xs = np.nonzero(q > 0)
-    x0, y0, x1, y1 = xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
+    x0, y0, x1, y1 = (xs.min(), ys.min(), xs.max() + 1, ys.max() + 1) if len(xs) else (0, 0, 1, 1)   # #24: no river -> 1 px, clear
     im = np.zeros((*wsm.shape, 4), np.uint8)
     im[..., :3] = np.clip(rgb + 0.5, 0, 255).astype(np.uint8)
     im[..., 3] = np.round(q * 255).astype(np.uint8)
@@ -687,7 +688,7 @@ def sunset_layers(A: dict[str, np.ndarray], mos: np.ndarray, wm: np.ndarray, lc:
         a = np.pad(a, ((0, -H % k), (0, -W % k))).reshape((H + -H % k) // k, k, (W + -W % k) // k, k).mean(axis=(1, 3))
         im = flat_layer(a, su["cool_hex"], su["levels"])
         ys, xs = np.nonzero(im[..., 3])
-        bx = [int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1]
+        bx = [int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1] if len(xs) else [0, 0, 1, 1]
         out[f"shadow_{name}"] = (im[bx[1]:bx[3], bx[0]:bx[2]], [c * k for c in bx])
         print(f"  sunset {name}: el {s2['elevation_deg']} deg, shadow {np.mean(new & ~old & ground):.1%} px")
     return out
@@ -812,7 +813,7 @@ def main() -> int:
     del A
     tdir = tiles / f"{args.district}_towers"   # hand-made sprites (16_towers) for ?towers=mix
     sprites = json.loads((tdir / "towers.json").read_text("utf-8"))["layers"] if (tdir / "towers.json").exists() else []
-    box = [int(tw.xs.min()), int(tw.ys.min()), int(tw.xs.max()) + 1, int(tw.ys.max()) + 1]
+    box = [int(tw.xs.min()), int(tw.ys.min()), int(tw.xs.max()) + 1, int(tw.ys.max()) + 1] if len(tw.xs) else [0, 0, 1, 1]   # #24: no towers
     data: dict[str, Any] = {"v": 1, "key": key, "district": args.district, "style": lc["style"], "size": size, "layers": {},
                             "twinkles": {}, "towers_cfg": {}, "golden_cfg": {}, "light": lc["lights"], "twinkle": lc["twinkle"]}
     lights = [[t["top"][0], t["top"][1] + 1, t["name"]] for t in towers if t["z"] > lc["lights"]["min_m"]]
