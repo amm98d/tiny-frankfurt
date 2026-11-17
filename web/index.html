@@ -546,7 +546,9 @@ addEventListener("DOMContentLoaded", async () => {
   else if (glide) map.set(map.homeS() * IN.start_zoom, BX0 + W / 2, BY0 + H / 2);
   else goStart();
   const stopGlide = () => { glide = false; if (fly) { map.cancelNext(fly); fly = null; } const a = after; after = null; if (a) a(); };
-  for (const t of ["pointerdown", "wheel", "touchstart", "keydown", "gesturestart"]) addEventListener(t, stopGlide, { capture: true, passive: true });
+  for (const t of ["pointerdown", "wheel", "touchstart", "gesturestart"]) addEventListener(t, stopGlide, { capture: true, passive: true });
+  // owner 2026-11-17: only keys that move the map stop the glide (Cmd / Ctrl / Shift, Cmd+Tab etc. must not)
+  addEventListener("keydown", e => { if (!(e.ctrlKey || e.metaKey || e.altKey) && /^(Arrow(Left|Right|Up|Down)|[-+=_0rR])$/.test(e.key)) stopGlide(); }, { capture: true, passive: true });
   const ease = t => t < .5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
   // fly to a view (s1 = CSS px per map px, c1 = map px centre): zoom (geometric) + centre together in one eased move.
   // Used by the intro glide, the recenter button / "0" key (#6 owner: back to the exact start view) and the dice (#11:
