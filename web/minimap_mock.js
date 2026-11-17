@@ -48,8 +48,20 @@
 
   // ---------------------------------------------------------------------------------------------- minimap
   // the district thumbnail as <image> tiles of one DZI level, in map px (viewBox = map px)
-  const thumbTiles = (g, cssW) => {
-    const S = TF.source; if (!S) return;
+  // #24 city mode: files of the sparse city pyramid (TF.city.pyr) over vb (map px); vbW = vb width in map px
+  const thumbTiles = (g, cssW, vb) => {
+    const S = TF.source, CY = TF.city; if (!S) return;
+    if (CY) {
+      const P = CY.pyr, B = CY.box, maxL = CY.levels - 1, FILE = CY.tile, FS = TF.fileSplit || 1;
+      const l = Math.max(0, Math.min(maxL, maxL + Math.ceil(Math.log2(cssW * (devicePixelRatio || 1) * 1.25 / vb[2]))));
+      const f = 2 ** (maxL - l), t = FILE * f, lw = Math.ceil(P.w / f), lh = Math.ceil(P.h / f);
+      for (let y = Math.floor((B[1] - P.oy) / t); y * t < B[3] - P.oy; y++) for (let x = Math.floor((B[0] - P.ox) / t); x * t < B[2] - P.ox; x++) {
+        const u = TF.tileUrl(l, x * FS, y * FS); if (u.endsWith("?v=0")) continue;   // no district there
+        g.append(sv("image", { href: u, x: P.ox + x * t, y: P.oy + y * t, width: Math.min(FILE, lw - x * FILE) * f, height: Math.min(FILE, lh - y * FILE) * f, preserveAspectRatio: "none" }));
+      }
+      return;
+    }
+    cssW *= S.w / vb[2];   // one district (no city): the district's share of vb
     const maxL = Math.ceil(Math.log2(Math.max(S.w, S.h)));
     const l = Math.max(0, Math.min(maxL, Math.ceil(Math.log2(cssW * (devicePixelRatio || 1) * 1.25 * 2 ** maxL / S.w))));
     const f = 2 ** (maxL - l), lw = Math.ceil(S.w / f), lh = Math.ceil(S.h / f), T = S.tile, ov = S.overlap;
@@ -89,21 +101,35 @@
     };
   };
 
+  // whole city (iso, map px): soon squares + city line + the tiles; vb = city outline + pad (b and c)
+  const citySvg = d => {
+    const xs = [], ys = [];
+    for (const r of d.city) for (let i = 0; i < r.length; i += 2) { xs.push(r[i]); ys.push(r[i + 1]); }
+    const pad = 600, vb = [Math.min(...xs, 0) - pad, Math.min(...ys, 0) - pad, 0, 0];
+    vb[2] = Math.max(...xs, map.W) + pad - vb[0]; vb[3] = Math.max(...ys, map.H) + pad - vb[1];
+    const svg = sv("svg", { class: "th", viewBox: vb.join(" ") });
+    svg.append(sv("path", { fill: K.todo, d: d.soon.map(p => "M" + p.join(" ").replace(/(\S+ \S+) /g, "$1L") + "z").join("") }));
+    const g = sv("g"); svg.append(g);
+    svg.append(sv("path", { fill: "none", stroke: "#8a806a", "stroke-width": 2, "vector-effect": "non-scaling-stroke", d: d.city.map(p => "M" + p.join(" ").replace(/(\S+ \S+) /g, "$1L") + "z").join("") }));
+    return { svg, g, vb };
+  };
+
   async function minimapB() {
     const d = await until(() => TF.progress), U = d.ui;
     $("prog").classList.add("mk-off");
     const box = el("div", { id: "mm", class: "box" });
-    const W = map.W, H = map.H, svg = sv("svg", { class: "th", viewBox: `0 0 ${W} ${H}` });
-    const g = sv("g"); svg.append(g);
+    const { svg, g, vb } = citySvg(d), W = vb[2], H = vb[3];
     const fill = t => t.replace("{done}", d.done).replace("{total}", d.total).replace("{pct}", d.pct);
     const pl = el("div", { class: "pl" }), bar = el("span", { class: "bar" }, `<i style="width:${Math.max(0, Math.min(100, +d.pct))}%"></i>`);
     box.append(svg, pl, bar); document.body.append(box);
+    // owner 2026-11-17: below the EN | DE switch (#langSw), never over it
     const size = () => { const w = isPh() ? 132 : 232; svg.setAttribute("width", w); svg.setAttribute("height", Math.round(w * H / W));
+      const ls = $("langSw"); if (ls && ls.offsetHeight) box.style.top = Math.round(ls.getBoundingClientRect().bottom + 6) + "px";
       pl.innerHTML = isPh() ? `<span>${fill(U.line_phone || U.line)}</span><span class="mk-hint">${d.done}/${d.total}</span>` : `<span>${fill(U.line)}</span><span class="mk-hint">${fill(U.line2 || "")}</span>`; };
-    size(); thumbTiles(g, isPh() ? 132 : 232);
+    size(); thumbTiles(g, isPh() ? 132 : 232, vb);
     box.title = U.sub;
-    const vb = [0, 0, W, H], marks = viewMarks(svg, 6);
-    const upd = () => marks(vb, [0, 0, W, H]);
+    const marks = viewMarks(svg, 6);
+    const upd = () => marks(vb, [vb[0], vb[1], vb[0] + W, vb[1] + H]);
     map.on("change", upd); upd();
     dragNav(svg, () => vb);
     addEventListener("resize", () => { size(); upd(); });
@@ -118,15 +144,7 @@
     $("labelsBtn").after(btn);
     const box = el("div", { id: "mm", class: "box", hidden: "" });
     box.innerHTML = `<div class="hd"><span>where in frankfurt</span><button class="mk-x" aria-label="close">×</button></div>`;
-    // whole city (iso, map px): soon squares + city line + the district thumbnail
-    const xs = [], ys = [];
-    for (const r of d.city) for (let i = 0; i < r.length; i += 2) { xs.push(r[i]); ys.push(r[i + 1]); }
-    const pad = 600, vb = [Math.min(...xs, 0) - pad, Math.min(...ys, 0) - pad, 0, 0];
-    vb[2] = Math.max(...xs, map.W) + pad - vb[0]; vb[3] = Math.max(...ys, map.H) + pad - vb[1];
-    const svg = sv("svg", { class: "th", viewBox: vb.join(" ") });
-    svg.append(sv("path", { fill: K.todo, d: d.soon.map(p => "M" + p.join(" ").replace(/(\S+ \S+) /g, "$1L") + "z").join("") }));
-    svg.append(sv("path", { fill: "none", stroke: "#8a806a", "stroke-width": 2, "vector-effect": "non-scaling-stroke", d: d.city.map(p => "M" + p.join(" ").replace(/(\S+ \S+) /g, "$1L") + "z").join("") }));
-    const g = sv("g"); svg.append(g);
+    const { svg, g, vb } = citySvg(d);
     box.append(svg);
     const legend = el("div", { class: "pl" }, `<span class="mk-hint"><span style="color:${K.red}">■</span> your view</span><span class="mk-hint">${d.done} of ${d.total} squares</span>`);
     box.append(legend);
@@ -137,7 +155,7 @@
     const marks = viewMarks(svg, 7, true);
     const upd = () => { if (!box.hidden) marks(vb, null); };
     const set = on => { box.hidden = !on; btn.classList.toggle("on", on); btn.setAttribute("aria-pressed", on);
-      if (on) { size(); if (!tiles) { tiles = true; thumbTiles(g, (isPh() ? 230 : 260) * map.W / vb[2]); } upd(); } uiChanged(); };
+      if (on) { size(); if (!tiles) { tiles = true; thumbTiles(g, isPh() ? 230 : 260, vb); } upd(); } uiChanged(); };
     btn.onclick = () => set(box.hidden);
     box.querySelector(".mk-x").onclick = () => set(false);
     map.on("change", upd);
