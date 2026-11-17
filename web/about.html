@@ -15,5 +15,15 @@
 </head>
 <body>
 <main><!--tf:about--><p class="back"><a href="./">← back to the map</a></p><h1>tiny frankfurt</h1><!--/tf--></main>
+<script>
+// T43 German mode: both languages are in the page (pipeline/pages.py); #credits = the list of the shown one
+TFL.apply();
+(function () {
+  var fix = function () { var a = document.querySelector(".l-en .credits"), b = document.querySelector(".l-de .credits"), d = TFL.lang === "de"; if (!a || !b) return;
+    a.removeAttribute("id"); b.removeAttribute("id"); (d ? b : a).id = "credits"; };
+  fix(); TFL.on(fix);
+  if (location.hash === "#credits") { var e = document.getElementById("credits"); if (e) e.scrollIntoView(); }
+})();
+</script>
 </body>
 </html>

@@ -29,6 +29,16 @@
   html.lleft #tools { right: calc(100% + var(--tf-gap, 6px)); bottom: 0; }
   html.lopen #tools { display: flex; flex-direction: column; } #tools .tb { box-shadow: none; }
   #layersBtn[aria-expanded="true"] { color: var(--tf-hot); }
+  /* T43 language switch (owner 2026-11-17: out of the layers menu, top right like most sites): EN | DE joined, the current
+     one filled ink; the loading chip sits right below it */
+  #langSw { position: fixed; top: max(var(--tf-edge, 10px), env(safe-area-inset-top)); right: var(--tf-edge, 10px); z-index: 5; display: flex;
+            border: 2px solid #20232b; box-shadow: 2px 2px 0 rgba(20,22,28,.55); }
+  #langSw button { flex: 1; margin: 0; padding: 0 8px 1px; height: calc(var(--tf-sq, 32px) - 4px); border: 0; border-radius: 0; background: #f6f0df;
+    color: #6b6a66; font: var(--tf-btn-fs, 13px)/1 "Pixelify Sans", ui-monospace, monospace; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+  #langSw button + button { border-left: 2px solid #20232b; }
+  #langSw button.on { background: #20232b; color: #f6f0df; cursor: default; }
+  @media (hover: hover) { #langSw button:not(.on):hover { color: var(--tf-hot); } }
+  #langSw button:focus-visible { outline: 2px dashed #20232b; outline-offset: -5px; }
   #layersBtn svg { width: 18px; height: 18px; }   /* 18 px grid icon: always 1 CSS px per cell (crisp at DPR 1 and 2) */
   .tb { position: relative; box-sizing: border-box; display: flex; align-items: center; gap: 6px; height: var(--tf-btn-h, 26px); margin: 0; padding: 0 var(--tf-btn-px, 9px) 1px;
         border: 2px solid #20232b; border-radius: 0; background: #f6f0df; color: #20232b; box-shadow: 2px 2px 0 rgba(20,22,28,.55);
@@ -85,6 +95,14 @@
   html.ph #card::before, html.ph #linecard::before { content: ""; position: absolute; left: 50%; top: 8px; width: 40px; height: 4px; margin-left: -20px; background: #cdc3ab; }
   html.ph #card .x, html.ph #linecard .x { top: 10px; right: 10px; }
   html.ph #card .arrow { display: none; }
+  /* owner 2026-11-17: phone sheets (cards, history panel, its year tab) slide up on open and down on close (TF.hideSheet);
+     none with "reduce motion" */
+  @keyframes tf-up { from { transform: translateY(100%); } to { transform: none; } }
+  @keyframes tf-down { from { transform: none; } to { transform: translateY(100%); } }
+  @media (prefers-reduced-motion: no-preference) {
+    html.ph #card:not([hidden]), html.ph #linecard:not([hidden]), html.ph #hslider:not([hidden]), html.ph #hpeek.on { animation: tf-up .2s ease-out; }
+    html.ph #card.tf-out, html.ph #linecard.tf-out, html.ph #hslider.tf-out { animation: tf-down .18s ease-in forwards; }
+  }
   /* phone with a sheet open: only the zoom block stays (floats above the sheet); about box + layer column + dice hide */
   html.ph.sheet #lwrap, html.ph.sheet #dice, html.ph.sheet #title { display: none; }
   /* About box bottom left (title + ?, made by, legal links: the legal line is small and quiet, only there for legal
@@ -106,7 +124,8 @@
   /* #7 impressum · datenschutz: own line, smaller + quieter than the rest (#18 owner: only there for legal reasons) */
   #title .lg { display: block; margin-top: 2px; font-size: .72em; line-height: 1.25; color: #9a9587; } #title .lg b { display: none; }
   #title .lg a { text-decoration-color: rgba(154,149,135,.5); }
-  #prog { top: max(var(--tf-edge, 10px), env(safe-area-inset-top)); right: var(--tf-edge, 10px); display: flex; gap: 8px; align-items: center; padding: 5px 8px 5px 6px; }
+  /* owner 2026-11-17: progress chip bottom left, right above the about box (top right is the language switch) */
+  #prog { left: var(--tf-edge, 10px); bottom: var(--tf-card-b, 80px); display: flex; gap: 8px; align-items: center; padding: 5px 8px 5px 6px; }
   #prog[hidden] { display: none; }
   #prog svg { display: block; flex: none; shape-rendering: crispEdges; }
   #prog .ln { display: block; white-space: nowrap; }
@@ -346,20 +365,32 @@ window.TF = (() => {
 <body>
 <div id="loader" role="status" aria-live="polite"><div class="card"><span class="nm"><!--tf:title-->tiny frankfurt<!--/tf--></span><span class="scene"><svg width="120" height="32" viewBox="0 0 60 16" aria-hidden="true"><g fill="#cdc3ab"><rect x="3" y="7" width="5" height="7"/><rect x="9" y="3" width="3" height="11"/><rect x="10" y="1" width="1" height="2"/><rect x="13" y="10" width="7" height="4"/><rect x="21" y="6" width="3" height="8"/><rect x="22" y="3" width="1" height="3"/><rect x="25" y="9" width="8" height="5"/><rect x="34" y="5" width="4" height="9"/><rect x="39" y="1" width="4" height="13"/><rect x="40" y="0" width="2" height="1"/><rect x="44" y="8" width="6" height="6"/><rect x="51" y="4" width="3" height="10"/><rect x="55" y="10" width="5" height="4"/></g><rect y="14" width="60" height="1" fill="#20232b"/><path d="M1 15h1v1h-1zM5 15h1v1h-1zM9 15h1v1h-1zM13 15h1v1h-1zM17 15h1v1h-1zM21 15h1v1h-1zM25 15h1v1h-1zM29 15h1v1h-1zM33 15h1v1h-1zM37 15h1v1h-1zM41 15h1v1h-1zM45 15h1v1h-1zM49 15h1v1h-1zM53 15h1v1h-1zM57 15h1v1h-1z" fill="#9d937b"/></svg><svg class="tram" style="animation-duration:<!--tf:loader_pass-->1300<!--/tf-->ms" width="32" height="14" viewBox="0 0 16 7" aria-hidden="true"><rect x="7" y="0" width="3" height="1" fill="#20232b"/><rect x="0" y="1" width="16" height="5" fill="#20232b"/><rect x="1" y="2" width="14" height="3" fill="#d8452f"/><path d="M2 2h2v1h-2zM5 2h2v1h-2zM9 2h2v1h-2zM12 2h2v1h-2z" fill="#f6f0df"/><rect x="7" y="2" width="1" height="3" fill="#20232b"/><path d="M2 6h2v1h-2zM12 6h2v1h-2z" fill="#20232b"/></svg></span><span class="tx"><!--tf:loader_text-->drawing frankfurt<!--/tf--><span class="dots">...</span></span></div></div>
 <div id="map"></div>
-<div id="nogl" hidden><p class="card"><span class="nm"><!--tf:title-->tiny frankfurt<!--/tf--></span>Your browser can't show the map &mdash; please use a recent Chrome, Firefox, Safari or Edge.</p></div>
+<div id="nogl" hidden><p class="card"><span class="nm"><!--tf:title-->tiny frankfurt<!--/tf--></span><span data-i18n="t">Your browser can't show the map &mdash; please use a recent Chrome, Firefox, Safari or Edge.</span></p></div>
 <link rel="preload" href="vendor/fonts/pixelify-sans.woff2" as="font" type="font/woff2" crossorigin>
-<div id="ctrl"><div id="lwrap"><div id="tools" role="group" aria-label="map layers">
-<button class="tb" id="life" title="animated street life on/off"></button>
-<button class="tb" id="labelsBtn" title="map labels on/off"></button>
-<button class="tb" id="sunsetBtn" title="sunset on/off" hidden></button>
-<button class="tb" id="linesBtn" title="U-Bahn, S-Bahn, tram and bus lines on/off"></button>
-<button class="tb" id="historyBtn" title="history: year slider on/off"></button>
-</div><button class="tb sq" id="layersBtn" title="map layers" aria-label="map layers" aria-haspopup="true" aria-expanded="false" aria-controls="tools"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path id="liconP" d="M8 2h2v1h-2zM6 3h6v1h-6zM4 4h4v1h-4zM10 4h4v1h-4zM2 5h4v1h-4zM12 5h4v1h-4zM0 6h4v1h-4zM14 6h4v1h-4zM2 7h4v1h-4zM12 7h4v1h-4zM4 8h4v1h-4zM10 8h4v1h-4zM6 9h6v1h-6zM8 10h2v1h-2zM2 12h4v1h-4zM12 12h4v1h-4zM4 13h4v1h-4zM10 13h4v1h-4zM6 14h6v1h-6zM8 15h2v1h-2z" fill="currentColor"/></svg></button></div>
-<button class="tb sq wait" id="dice" title="<!--tf:dice_title-->random spot<!--/tf--> (r)" aria-label="<!--tf:dice_title-->random spot<!--/tf-->" aria-disabled="true"><svg width="18" height="18" viewBox="0 0 9 9" aria-hidden="true"><path d="M1 0h7v1h-7zM1 8h7v1h-7zM0 1h1v7h-1zM8 1h1v7h-1zM2 2h1v1h-1zM6 2h1v1h-1zM4 4h1v1h-1zM2 6h1v1h-1zM6 6h1v1h-1z" fill="currentColor"/></svg></button>
-<div id="zoom"><button class="tb sq" id="zin" title="zoom in (+)" aria-label="zoom in">+</button><button class="tb sq" id="zout" title="zoom out (-)" aria-label="zoom out">&minus;</button><button class="tb sq" id="home" title="<!--tf:recenter_title-->back to start<!--/tf--> (0)" aria-label="<!--tf:recenter_title-->back to start<!--/tf-->"><svg width="18" height="18" viewBox="0 0 9 9" aria-hidden="true"><path id="homeIco" d="M0 0h3v1h-3zM0 1h1v2h-1zM6 0h3v1h-3zM8 1h1v2h-1zM0 8h3v1h-3zM0 6h1v2h-1zM6 8h3v1h-3zM8 6h1v2h-1z" fill="currentColor"/></svg></button></div></div>
+<div id="ctrl"><div id="lwrap"><div id="tools" role="group" aria-label="map layers" data-i18n>
+<button class="tb" id="life" data-i18n title="animated street life on/off"></button>
+<button class="tb" id="labelsBtn" data-i18n title="map labels on/off"></button>
+<button class="tb" id="sunsetBtn" data-i18n title="sunset on/off" hidden></button>
+<button class="tb" id="linesBtn" data-i18n title="U-Bahn, S-Bahn, tram and bus lines on/off"></button>
+<button class="tb" id="historyBtn" data-i18n title="history: year slider on/off"></button>
+</div><button class="tb sq" id="layersBtn" data-i18n title="map layers" aria-label="map layers" aria-haspopup="true" aria-expanded="false" aria-controls="tools"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path id="liconP" d="M8 2h2v1h-2zM6 3h6v1h-6zM4 4h4v1h-4zM10 4h4v1h-4zM2 5h4v1h-4zM12 5h4v1h-4zM0 6h4v1h-4zM14 6h4v1h-4zM2 7h4v1h-4zM12 7h4v1h-4zM4 8h4v1h-4zM10 8h4v1h-4zM6 9h6v1h-6zM8 10h2v1h-2zM2 12h4v1h-4zM12 12h4v1h-4zM4 13h4v1h-4zM10 13h4v1h-4zM6 14h6v1h-6zM8 15h2v1h-2z" fill="currentColor"/></svg></button></div>
+<button class="tb sq wait" id="dice" data-i18n title="<!--tf:dice_title-->random spot<!--/tf--> (r)" aria-label="<!--tf:dice_title-->random spot<!--/tf-->" aria-disabled="true"><svg width="18" height="18" viewBox="0 0 9 9" aria-hidden="true"><path d="M1 0h7v1h-7zM1 8h7v1h-7zM0 1h1v7h-1zM8 1h1v7h-1zM2 2h1v1h-1zM6 2h1v1h-1zM4 4h1v1h-1zM2 6h1v1h-1zM6 6h1v1h-1z" fill="currentColor"/></svg></button>
+<div id="zoom"><button class="tb sq" id="zin" data-i18n title="zoom in (+)" aria-label="zoom in">+</button><button class="tb sq" id="zout" data-i18n title="zoom out (-)" aria-label="zoom out">&minus;</button><button class="tb sq" id="home" data-i18n title="<!--tf:recenter_title-->back to start<!--/tf--> (0)" aria-label="<!--tf:recenter_title-->back to start<!--/tf-->"><svg width="18" height="18" viewBox="0 0 9 9" aria-hidden="true"><path id="homeIco" d="M0 0h3v1h-3zM0 1h1v2h-1zM6 0h3v1h-3zM8 1h1v2h-1zM0 8h3v1h-3zM0 6h1v2h-1zM6 8h3v1h-3zM8 6h1v2h-1z" fill="currentColor"/></svg></button></div></div>
+<div id="langSw" role="group" aria-label="language" data-i18n><button type="button" data-l="en" lang="en"><!--tf:lang_en-->EN<!--/tf--></button><button type="button" data-l="de" lang="de"><!--tf:lang_de-->DE<!--/tf--></button></div>
 <div id="credits"></div>
-<div id="title" class="box"><div class="hd"><a class="nm" href="about.html"><!--tf:title-->tiny frankfurt<!--/tf--></a><a class="q" href="about.html" title="<!--tf:chip_label-->about<!--/tf-->" aria-label="<!--tf:chip_label-->about<!--/tf-->"><!--tf:chip_about-->?<!--/tf--></a></div><span class="tag"><!--tf:tagline-->Frankfurt as a tiny pixel-art city, square by square.<!--/tf--></span><span class="by"><!--tf:made_by--><!--/tf--><span class="lg"><b> · </b><!--tf:legal_links--><a href="impressum.html">impressum</a> · <a href="datenschutz.html">datenschutz</a><!--/tf--></span></span></div>
+<div id="title" class="box"><div class="hd"><a class="nm" href="about.html"><!--tf:title-->tiny frankfurt<!--/tf--></a><a class="q" href="about.html" data-i18n title="<!--tf:chip_label-->about<!--/tf-->" aria-label="<!--tf:chip_label-->about<!--/tf-->"><!--tf:chip_about-->?<!--/tf--></a></div><span class="tag"><!--tf:tagline-->Frankfurt as a tiny pixel-art city, square by square.<!--/tf--></span><span class="by"><!--tf:made_by--><!--/tf--><span class="lg"><b> · </b><!--tf:legal_links--><a href="impressum.html">impressum</a> · <a href="datenschutz.html">datenschutz</a><!--/tf--></span></span></div>
 <div id="prog" class="box" hidden><svg aria-hidden="true"></svg><span class="pt"><span class="ln"></span><span class="ln2"></span><span class="ln3"></span><span class="bar"><i></i></span></span></div>
+<script>
+// T43 German mode (window.TFL from the head, pipeline/pages.py): static texts now (no flash), EN / DE switch top right
+TFL.apply();
+(function () {
+  var sw = document.getElementById("langSw"), bs = sw.querySelectorAll("button");
+  var mark = function () { for (var i = 0; i < bs.length; i++) { var on = bs[i].getAttribute("data-l") === TFL.lang; bs[i].className = on ? "on" : ""; bs[i].setAttribute("aria-pressed", on ? "true" : "false"); } };
+  sw.addEventListener("click", function (e) { var b = e.target.closest("button"); if (!b || b.getAttribute("data-l") === TFL.lang) return;
+    TFL.set(b.getAttribute("data-l")); if (window.TF && TF.track) TF.track("lang", { state: TFL.lang }); });
+  TFL.on(mark); mark();
+})();
+</script>
 <script defer src="map.js"></script>
 <script defer src="labels.js"></script>
 <script defer src="progress.js"></script>
@@ -384,12 +415,15 @@ addEventListener("DOMContentLoaded", async () => {
   const OFF = TF.off;   // ?off= (speed lab): overlays left out
   // credits: full line (desktop) + owner 2026-11-16 short line (phones, html.ph: config credits_short), both end on the link
   { const cr = document.getElementById("credits"), sp = (c, t) => { const e = document.createElement("span"); e.className = c; e.textContent = t; return e; };
-    const rt = document.createElement("span"); rt.append(sp("cl", cfg.credits), sp("cs", cfg.credits_short || cfg.credits)); cr.append(rt);
-    if (cfg.credits_link) { const a = document.createElement("a"); a.href = "about.html#credits"; a.textContent = cfg.credits_link;
-      a.style.color = "inherit"; rt.append(" · ", a); }
+    const rt = document.createElement("span"), c1 = sp("cl", ""), c2 = sp("cs", ""); rt.append(c1, c2); cr.append(rt);
+    let ca = null;
+    if (cfg.credits_link) { ca = document.createElement("a"); ca.href = "about.html#credits"; ca.style.color = "inherit"; rt.append(" · ", ca); }
+    const crT = () => { c1.textContent = TFL.t(cfg.credits); c2.textContent = TFL.t(cfg.credits_short || cfg.credits); if (ca) ca.textContent = TFL.t(cfg.credits_link); };
+    crT(); TFL.on(crT);
     // owner 2026-11-17 (phones): the legal links move from the about box to the left end of the credits strip
     const lg = document.querySelector("#title .lg"), cl = document.createElement("span"); cl.className = "clg";
-    if (lg) { for (const n of lg.childNodes) if (n.nodeName !== "B") cl.append(n.cloneNode(true)); cl.querySelectorAll("a").forEach(x => x.style.color = "inherit"); cr.prepend(cl); } }
+    if (lg) { for (const n of lg.childNodes) if (n.nodeName !== "B") cl.append(n.cloneNode(true)); cl.querySelectorAll("a").forEach(x => x.style.color = "inherit"); cr.prepend(cl); }
+    TFL.apply(); }   // T43: ?lang= on the new about links too
   // the pyramid (inline from config.json; else the .dzi file)
   let SRC = TF.source && style === TF.style ? TF.source : null;
   if (!SRC) {
@@ -461,7 +495,10 @@ addEventListener("DOMContentLoaded", async () => {
     const sh = openSheet();
     de.classList.toggle("sheet", !!sh);
     rs.setProperty("--tf-sheet-b", cb + "px");
-    rs.setProperty("--tf-ctrl-b", (sh ? Math.round(innerHeight - sh.getBoundingClientRect().top) + (L.group_gap_px ?? gap) : cb + (L.above_credits_px ?? edge)) + "px");
+    // owner 2026-11-17: phone history panel = bottom sheet too -> the control column sits above it
+    const hs = !sh && TF.isPhone() ? $id("hslider") : null, hsOn = hs && !hs.hidden && hs.offsetHeight;
+    const above = sh || (hsOn ? hs : null);
+    rs.setProperty("--tf-ctrl-b", (above ? Math.round(innerHeight - above.getBoundingClientRect().top) + (L.group_gap_px ?? gap) : cb + (L.above_credits_px ?? edge)) + "px");
     const ti = $id("title");
     // owner 2026-11-16: the about box sits at the page bottom (same margin as the right-side buttons' edge); lifted above
     // the credits line only when that line reaches under it (narrow screens)
@@ -470,6 +507,18 @@ addEventListener("DOMContentLoaded", async () => {
     rs.setProperty("--tf-card-w", Math.max(0, Math.min(UL.linecard_w_px ?? 320, (k.width ? k.left : innerWidth) - gap - edge)) + "px");
     rs.setProperty("--tf-card-b", Math.round(t.width ? innerHeight - t.top + gap : cb + edge) + "px");
     if (window.tinyLabels) tinyLabels.uiChanged();
+  };
+  TF.relayout = place;   // history.js: its phone sheet changed
+  // phone sheets: slide down, then done() hides for real (cancelled when the sheet opens again first)
+  const OUT_MS = 180, still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  TF.cancelHide = el => { if (el && el._tfOut) { clearTimeout(el._tfOut); el._tfOut = 0; el.classList.remove("tf-out"); document.documentElement.classList.remove("tf-closing"); } };
+  TF.hideSheet = (el, done) => {
+    TF.cancelHide(el);
+    if (!TF.isPhone() || still() || el.hidden || !el.offsetHeight) { done(); return; }
+    const pk = $id("hpeek"); if (pk && el.id !== "hslider") pk.classList.remove("on");
+    document.documentElement.classList.add("tf-closing");   // the history sheet under a closing card shows again at once
+    el.classList.add("tf-out");
+    el._tfOut = setTimeout(() => { el._tfOut = 0; el.classList.remove("tf-out"); document.documentElement.classList.remove("tf-closing"); done(); }, OUT_MS);
   };
   place(); addEventListener("resize", place); document.fonts.ready.then(place);
   addEventListener("orientationchange", () => setTimeout(place, 300));
@@ -516,7 +565,9 @@ addEventListener("DOMContentLoaded", async () => {
   else if (glide) map.set(map.homeS() * IN.start_zoom, BX0 + W / 2, BY0 + H / 2);
   else goStart();
   const stopGlide = () => { glide = false; if (fly) { map.cancelNext(fly); fly = null; } const a = after; after = null; if (a) a(); };
-  for (const t of ["pointerdown", "wheel", "touchstart", "keydown", "gesturestart"]) addEventListener(t, stopGlide, { capture: true, passive: true });
+  for (const t of ["pointerdown", "wheel", "touchstart", "gesturestart"]) addEventListener(t, stopGlide, { capture: true, passive: true });
+  // owner 2026-11-17: only keys that move the map stop the glide (Cmd / Ctrl / Shift, Cmd+Tab etc. must not)
+  addEventListener("keydown", e => { if (!(e.ctrlKey || e.metaKey || e.altKey) && /^(Arrow(Left|Right|Up|Down)|[-+=_0rR])$/.test(e.key)) stopGlide(); }, { capture: true, passive: true });
   const ease = t => t < .5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
   // fly to a view (s1 = CSS px per map px, c1 = map px centre): zoom (geometric) + centre together in one eased move.
   // Used by the intro glide, the recenter button / "0" key (#6 owner: back to the exact start view) and the dice (#11:
@@ -637,11 +688,14 @@ addEventListener("DOMContentLoaded", async () => {
   // #18 fix: every button is there from the start (no column jump); a layer whose data is not in yet shows 3 pixel dots in
   // place of its indicator while it is wanted on (loading); a click meanwhile only flips what is wanted.
   const toggle = (btn, on, kind, loading) => {
-    btn.innerHTML = loading && on ? '<span class="ld" aria-label="loading"><i></i><i></i><i></i></span>' : '<i class="dot"></i>';
-    btn.append(TN[kind] || kind);
+    btn._tg = [on, kind, loading];   // T43: drawn again on a language change
+    btn.innerHTML = loading && on ? '<span class="ld"><i></i><i></i><i></i></span>' : '<i class="dot"></i>';
+    if (loading && on) btn.firstChild.setAttribute("aria-label", TFL.t("loading"));
+    btn.append(TFL.t(TN[kind] || kind));
     btn.classList.toggle("on", on); btn.setAttribute("aria-pressed", on ? "true" : "false");
     btn.setAttribute("aria-busy", loading && on ? "true" : "false");
   };
+  TFL.on(() => document.querySelectorAll("#tools .tb").forEach(b => { if (b._tg) toggle(b, ...b._tg); }));
   // owner 2026-11-16 (round 2): one "layers" icon button (phone + desktop) opens / closes the toggle popup right above
   // it; a tap outside, Esc or the button again closes it. Keyboard: opened with Enter / Space -> focus on the first
   // toggle; Esc -> focus back on the button; tabbing out closes it. html.lleft: no room above it (short screens: it would
@@ -652,11 +706,12 @@ addEventListener("DOMContentLoaded", async () => {
     if (IC[k]) $id("liconP").setAttribute("d", IC[k]); }
   { const lb = $id("layersBtn"), de = document.documentElement, tools = $id("tools"), wrap = $id("lwrap");
     const isOpen = () => de.classList.contains("lopen");
+    TF.closeLayers = () => open(false);   // owner 2026-11-17: opening history closes the layers menu
     const open = (v, focus) => {
       if (v !== isOpen()) {
         de.classList.toggle("lopen", v); lb.setAttribute("aria-expanded", v ? "true" : "false");
         if (v) {
-          const L = TF.L(), pg = $id("prog"), top = Math.max(pg.hidden ? 0 : pg.getBoundingClientRect().bottom, 0) + (L.gap_px ?? 6);
+          const L = TF.L(), top = Math.max($id("langSw").getBoundingClientRect().bottom, 0) + (L.gap_px ?? 6);
           de.classList.remove("lleft"); if (tools.getBoundingClientRect().top < top) de.classList.add("lleft");
         }
       }
@@ -693,7 +748,7 @@ addEventListener("DOMContentLoaded", async () => {
     const hq = ver(hd), sc = document.createElement("script");
     sc.src = TF.js("history");
     sc.onload = () => Promise.all([TF.sharp.then(() => getJSON(`${hb}/history.json${hq}`)), labelsP])
-      .then(([d, labels]) => { const h = window.tinyHistory = TinyHistory.init(d, map, { base: hb, q: hq, labels }); historyB.ready(v => h.set(v)); })
+      .then(([d, labels]) => { const h = window.tinyHistory = TinyHistory.init(d, map, { base: hb, q: hq, labels }); historyB.ready(v => { h.set(v); if (v && TF.closeLayers) TF.closeLayers(); }); })
       .catch(e => { console.warn("no history:", e); historyB.fail(); });
     document.head.append(sc);
   }); else historyB.fail();
@@ -747,8 +802,8 @@ addEventListener("DOMContentLoaded", async () => {
       const L = TF.L(), edge = L.edge_px ?? 10, gap = L.gap_px ?? 6, r = i => { const e = $id(i); return e && !e.hidden && e.offsetWidth ? e.getBoundingClientRect() : null; };
       const hs = r("hslider"), hb = hs && hs.width ? hs.top - gap : innerHeight;   // #23 history slider panel: stay above it
       if (TF.isPhone()) {
-        const pg = r("prog"), iv = r("lstack"), cr = r("credits");
-        return { f: [0, Math.max(pg ? pg.bottom : 0, iv ? iv.bottom : 0) + gap, innerWidth, Math.min(hb, card ? card.top - gap : cr ? cr.top - gap : innerHeight)], fx: 0 };
+        const sw = r("langSw"), pg = r("prog"), iv = r("lstack"), cr = r("credits");
+        return { f: [0, Math.max(sw ? sw.bottom : 0, iv ? iv.bottom : 0) + gap, innerWidth, Math.min(hb, pg ? pg.top - gap : innerHeight, card ? card.top - gap : cr ? cr.top - gap : innerHeight)], fx: 0 };
       }
       const k = r("ctrl"), K = UL.card || {};
       return { f: [edge, edge, k ? k.left - gap : innerWidth - edge, Math.min(hb, innerHeight - edge)], fx: card ? ((K.gap_px ?? 18) + card.width) / 2 : 0 };
