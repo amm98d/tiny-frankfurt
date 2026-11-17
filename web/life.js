@@ -77,7 +77,8 @@ window.TinyLife = (() => {
 
   // #28 trains at the Hauptbahnhof (data: tiles/<d>_trains/trains.json from pipeline/21_trains.py, config trains; ?trains=1).
   // Routes run from a platform's stop point out to the map edge (metres d along them grow outwards). A timetable is made
-  // here from the local time of day (arrivals per hour by class, dwell, directions), deterministic per seed: every train
+  // here at one constant daytime-peak rate (owner: no time of day; arrivals per hour by class, dwell, directions),
+  // deterministic per seed; page load = a moment with trains moving and standing (config first_look): every train
   // arrives (cruise, then brakes to the stop point), waits, and reverses out (terminus). Platform + switch occupancy is
   // booked per train (switch ids + metres on each route), so two trains never use one switch / platform at once.
   // A train body spans [e, e + len] on its route (e = east end, the hall side): arriving e = front, departing e = tail.
@@ -156,7 +157,6 @@ window.TinyLife = (() => {
     const tOut = x => x <= Da ? Math.sqrt(2 * Math.max(x, 0) / ac) : v2 / ac + (x - Da) / v2;   // east end reaches x
     const eOut = tau => tau < v2 / ac ? ac * tau * tau / 2 : Da + v2 * (tau - v2 / ac);
     // ---- timetable ----
-    const hourOf = t => (((Math.floor(t / 3600) % 24) + 24) % 24);
     const pickW = obj => { const e = Object.entries(obj); let r = R() * e.reduce((s, x) => s + x[1], 0); for (const [k, w] of e) if ((r -= w) <= 0) return k; return e[e.length - 1][0]; };
     const sw = new Map();   // switch id -> [[from, to], ...]
     const mov = [];          // booked trains, sorted by tA (arrival start)
@@ -195,16 +195,15 @@ window.TinyLife = (() => {
       for (const [cls, ph] of Object.entries(C.per_hour)) {
         let t = t0 + R() * 3600 / Math.max(ph, 1e-3);
         for (let guard = 0; t < t1 && guard < 2000; guard++) {
-          const rate = ph * C.hours[hourOf(t)];
-          if (rate <= 0.01) { t += 900; continue; }
+          const rate = ph;
           evs.push({ t, cls });
           t += 3600 / rate * (0.55 + 0.9 * R());   // roughly even, like a timetable
         }
       }
       evs.sort((a, b) => a.t - b.t);
       for (const e of evs) {
-        const h = hourOf(e.t), cl = C.classes[e.cls];
-        const types = Object.entries(C.types).filter(([, t]) => t.class === e.cls && (!t.hours || (t.hours[0] > t.hours[1] ? h >= t.hours[0] || h < t.hours[1] : h >= t.hours[0] && h < t.hours[1])));
+        const cl = C.classes[e.cls];
+        const types = Object.entries(C.types).filter(([, t]) => t.class === e.cls);
         if (!types.length) continue;
         const tn = pickW(Object.fromEntries(types.map(([k, t]) => [k, t.share])));
         const tr = consist(C.types[tn]);
@@ -239,8 +238,20 @@ window.TinyLife = (() => {
       }
       return act;
     }
+    // page load (t = 0 of the timetable): the first moment within first_look.search_s with enough trains moving + standing
+    function firstLook() {
+      const F = C.first_look || {};
+      let best = 0, score = -1;
+      for (let t = 0; t <= (F.search_s || 0); t += F.step_s || 5) {
+        const a = active(t), mv = a.filter(x => t < x.m.tS || t >= x.m.tD).length, st = a.length - mv;
+        if (mv >= (F.moving || 0) && st >= (F.standing || 0)) return t;
+        const sc = Math.min(mv, F.moving || 0) * 100 + Math.min(st, F.standing || 0);
+        if (sc > score) { score = sc; best = t; }
+      }
+      return best;
+    }
     const routeBox = routes.reduce((b, r) => [Math.min(b[0], r.p.box[0]), Math.min(b[1], r.p.box[1]), Math.max(b[2], r.p.box[2]), Math.max(b[3], r.p.box[3])], [1e9, 1e9, -1e9, -1e9]);
-    return { models, active, box: routeBox, vmax: Math.max(v1, v2), fade: C.view.fade_m, mov, plats, dirs: TD.dirs, tally };
+    return { models, active, box: routeBox, vmax: Math.max(v1, v2), fade: C.view.fade_m, mov, plats, dirs: TD.dirs, tally, firstLook };
   }
 
   function init(data, map, opts) {
@@ -837,12 +848,10 @@ window.TinyLife = (() => {
       },
     };
 
-    // #28 trains: positions from the timetable at the local time of day (?trains_at=HH:MM fixes it) + life's clock; drawn
+    // #28 trains: positions from the timetable on life's clock (t = 0 at the first-look moment); drawn
     // first in the street layer (ground level: road bridges + their traffic stay on top), back to front per car
-    const TT0 = (() => {
-      if (opts.trainsAt) { const [h, mi] = String(opts.trainsAt).split(":").map(Number); return (h || 0) * 3600 + (mi || 0) * 60; }
-      const d = new Date(); return d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds();
-    })();
+    // minus the warm-up (life's first 40 steps of 0.75 s), so the first frame is the first-look moment
+    const TT0 = TRN ? TRN.firstLook() - 30 : 0;
     const TCAR = [];
     function drawTrains() {
       const [gL, gW] = GN.train, mg = 60, bx = TRN.box;

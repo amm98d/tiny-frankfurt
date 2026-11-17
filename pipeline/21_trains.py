@@ -6,7 +6,7 @@ for each platform the shortest turn-limited route (heading change <= trains.max_
 through a switch) to each main-line exit at the district's map edge, grouped into trains.directions. Routes are written in
 map (mosaic) px from the stop point outwards, lifted onto bridge decks (deck height from the Google depth, like 09_life),
 with the switches / crossings they pass (index + metres from the stop) so the viewer's timetable never sends two trains
-over one switch at once. The timetable itself is made in the browser (local time of day, config trains). --qa draws the
+over one switch at once. The timetable itself is made in the browser (one constant daytime-peak rate, config trains). --qa draws the
 routes + platform numbers on the mosaic: out/qa/trains_routes.png. Config: trains (config/project.yaml).
 """
 from __future__ import annotations
@@ -329,7 +329,7 @@ def main() -> int:
         "v": 1, "key": key, "district": district, "size": size, "origin_px": origin,
         "dirs": [{"key": k, "name": tc["directions"][k]["name"]} for k in dirs],
         "platforms": plats, "routes": routes, "switches": len(sw_ids),
-        "cfg": {k: tc[k] for k in ("view", "move", "gap_s", "platform_gap_s", "retry_s", "plan_back_s", "per_hour", "hours",
+        "cfg": {k: tc[k] for k in ("view", "move", "gap_s", "platform_gap_s", "retry_s", "plan_back_s", "per_hour", "first_look",
                                    "classes", "types", "cars", "liveries", "wid_m")},
     }
     out_dir.mkdir(parents=True, exist_ok=True)
