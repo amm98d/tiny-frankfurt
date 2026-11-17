@@ -85,7 +85,8 @@ window.TinyHistory = (() => {
       #hslider { position: fixed; z-index: 5; box-sizing: border-box; background: ${C.paper}; color: ${C.ink}; border: 2px solid ${C.ink};
         box-shadow: 2px 2px 0 rgba(20,22,28,.55); font: 12px/1.3 var(--tf-body, ui-monospace, monospace); padding: 5px 8px 4px; visibility: hidden; }
       #hslider.on { visibility: visible; }
-      html.ph.sheet #hslider { display: none; }
+      /* a card slides up over the sheet; it hides once covered (no slide-down/up of its own) and shows again while the card slides away */
+      html.ph.sheet:not(.tf-closing) #hslider { visibility: hidden; transition: visibility 0s .2s; }
       /* owner 2026-11-17: phones = the panel is a bottom sheet like the cards (full width, on the credits line, over the
          about box); a card opened in history mode covers it and a "◀ year" tab peeks out above the card (tap = back) */
       html.ph #hslider { left: 0 !important; width: auto !important; right: 0; bottom: var(--tf-sheet-b, 0px) !important; z-index: 7;
@@ -336,9 +337,9 @@ window.TinyHistory = (() => {
       const ph = TF.isPhone(), edge = ph ? 8 : 10, gap = 8, maxW = 560, minW = ph ? 220 : 300;
       if (ph) {   // bottom sheet (CSS); a card on top: the peek tab sits on the card's top edge
         const cd = document.querySelector("#card:not([hidden]), #linecard:not([hidden])"), de = document.documentElement;
-        const sheet = on && cd && de.classList.contains("sheet");
+        const sheet = on && cd && !cd.classList.contains("tf-out") && de.classList.contains("sheet");
         peek.classList.toggle("on", !!sheet);
-        if (sheet) de.style.setProperty("--hpeek-b", Math.round(innerHeight - cd.getBoundingClientRect().top) + "px");
+        if (sheet) de.style.setProperty("--hpeek-b", Math.round(innerHeight - cd.offsetTop) + "px");   // layout top (not mid-slide)
         panel.classList.add("on");
         drawTicks();
         const t = on && !sheet ? Math.round(panel.getBoundingClientRect().top) : -1;
@@ -394,7 +395,8 @@ window.TinyHistory = (() => {
     place();
     function set(v) {
       on = v;
-      panel.hidden = !v;
+      if (v) { if (TF.cancelHide) TF.cancelHide(panel); panel.hidden = false; }
+      else if (TF.hideSheet) TF.hideSheet(panel, () => { if (!on) { panel.hidden = true; place(); if (TF.relayout) TF.relayout(); } }); else panel.hidden = true;   // phone slide-down
       if (v) { load(); setT(st.t); place(); }
       else { stop(); free(); map.redraw(); place(); if (L) L.uiChanged(); }
     }

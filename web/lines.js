@@ -479,6 +479,7 @@ window.TinyLines = (() => {
       if (lc) lc.click();
       card.innerHTML = `<button class="x" aria-label="${tr(U.card.close)}" title="${tr(U.card.close)}">×</button>` + html;
       card.querySelector(".x").onclick = closeCard;
+      if (TF.cancelHide) TF.cancelHide(card);
       card.hidden = false;
       if (window.tinyLabels) tinyLabels.uiChanged();
     }
@@ -489,7 +490,7 @@ window.TinyLines = (() => {
     }
     function closeCard() {
       if (card.hidden) return;
-      card.hidden = true;
+      if (TF.hideSheet) TF.hideSheet(card, () => { card.hidden = true; if (window.tinyLabels) tinyLabels.uiChanged(); }); else card.hidden = true;   // phone slide-down
       if (window.tinyLabels) tinyLabels.uiChanged();
     }
 

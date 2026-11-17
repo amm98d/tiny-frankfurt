@@ -95,6 +95,14 @@
   html.ph #card::before, html.ph #linecard::before { content: ""; position: absolute; left: 50%; top: 8px; width: 40px; height: 4px; margin-left: -20px; background: #cdc3ab; }
   html.ph #card .x, html.ph #linecard .x { top: 10px; right: 10px; }
   html.ph #card .arrow { display: none; }
+  /* owner 2026-11-17: phone sheets (cards, history panel, its year tab) slide up on open and down on close (TF.hideSheet);
+     none with "reduce motion" */
+  @keyframes tf-up { from { transform: translateY(100%); } to { transform: none; } }
+  @keyframes tf-down { from { transform: none; } to { transform: translateY(100%); } }
+  @media (prefers-reduced-motion: no-preference) {
+    html.ph #card:not([hidden]), html.ph #linecard:not([hidden]), html.ph #hslider:not([hidden]), html.ph #hpeek.on { animation: tf-up .2s ease-out; }
+    html.ph #card.tf-out, html.ph #linecard.tf-out, html.ph #hslider.tf-out { animation: tf-down .18s ease-in forwards; }
+  }
   /* phone with a sheet open: only the zoom block stays (floats above the sheet); about box + layer column + dice hide */
   html.ph.sheet #lwrap, html.ph.sheet #dice, html.ph.sheet #title { display: none; }
   /* About box bottom left (title + ?, made by, legal links: the legal line is small and quiet, only there for legal
@@ -501,6 +509,17 @@ addEventListener("DOMContentLoaded", async () => {
     if (window.tinyLabels) tinyLabels.uiChanged();
   };
   TF.relayout = place;   // history.js: its phone sheet changed
+  // phone sheets: slide down, then done() hides for real (cancelled when the sheet opens again first)
+  const OUT_MS = 180, still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  TF.cancelHide = el => { if (el && el._tfOut) { clearTimeout(el._tfOut); el._tfOut = 0; el.classList.remove("tf-out"); document.documentElement.classList.remove("tf-closing"); } };
+  TF.hideSheet = (el, done) => {
+    TF.cancelHide(el);
+    if (!TF.isPhone() || still() || el.hidden || !el.offsetHeight) { done(); return; }
+    const pk = $id("hpeek"); if (pk && el.id !== "hslider") pk.classList.remove("on");
+    document.documentElement.classList.add("tf-closing");   // the history sheet under a closing card shows again at once
+    el.classList.add("tf-out");
+    el._tfOut = setTimeout(() => { el._tfOut = 0; el.classList.remove("tf-out"); document.documentElement.classList.remove("tf-closing"); done(); }, OUT_MS);
+  };
   place(); addEventListener("resize", place); document.fonts.ready.then(place);
   addEventListener("orientationchange", () => setTimeout(place, 300));
   const ro = window.ResizeObserver ? new ResizeObserver(() => place()) : null;

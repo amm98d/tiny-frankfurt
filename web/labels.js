@@ -200,7 +200,9 @@ window.TinyLabels = (() => {
 
     function close() {
       if (card.hidden && !sel) return;
-      card.hidden = true; ui = null; arrowSide = null;
+      const q = card._quiet; card._quiet = false;
+      if (q || !TF.hideSheet) card.hidden = true; else TF.hideSheet(card, () => { card.hidden = true; });   // owner 2026-11-17: phone slide-down
+      ui = null; arrowSide = null;
       if (sel) sel.el.classList.remove("sel");
       sel = null; req();
     }
@@ -219,7 +221,8 @@ window.TinyLabels = (() => {
       card.querySelector(".act").onclick = () => {
         map.animTo(Math.max(map.target().s, K.zoom_to), l.x, l.y);
       };
-      card.hidden = false; ui = null;
+      if (TF.cancelHide) TF.cancelHide(card);
+      card.hidden = false; ui = null; card._quiet = !!quiet;
       if (quiet) return;
       layout();   // place the card now (no frame with the card at its old place)
       // #18 phone: a landmark under the sheet (or under the top edge / off the side) is panned into the free map above it
