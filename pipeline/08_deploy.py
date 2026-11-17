@@ -39,7 +39,7 @@ from typing import Any
 
 import pages
 from common import ROOT, bg_info, dzi_info, load_config, path, viewer_page_config
-from pages import PAGES, render_page
+from pages import PAGES, cards_json, render_page
 from r2 import R2, cf_env, head_ok, load_manifest
 
 MIME = {".dzi": "application/xml", ".webp": "image/webp", ".js": "text/javascript", ".json": "application/json",
@@ -292,6 +292,7 @@ def build_site(cfg: dict[str, Any], man: dict[str, Any], branch: str) -> Path:
     # #7b: exact paths only (Pages joins the values of overlapping rules). Pages also serves /about for /about.html.
     no_cache = ["/", "/config.json"] + [f"/{pg}" for pg in PAGES] + [f"/{pg[:-5]}" for pg in PAGES if pg != "index.html"]
     forever = sorted({f"/{k}" for _, k in plan if "/" not in k and k.endswith((".js", ".css"))}) + ["/vendor/*"]
+    forever.append("/" + cfg["i18n"]["cards_file"])   # T43: loaded with ?v=<content hash>
     headers = "".join(f"{u}\n  Cache-Control: {dep['cache_html']}\n" for u in no_cache)
     headers += "".join(f"{u}\n  Cache-Control: {dep['cache_versioned']}\n" for u in forever)
     if branch in dep["noindex_branches"]:
@@ -303,6 +304,7 @@ def build_site(cfg: dict[str, Any], man: dict[str, Any], branch: str) -> Path:
         shutil.copy2(p, site / k)
     for pg, txt in rendered.items():
         (site / pg).write_text(txt, encoding="utf-8")
+    (site / cfg["i18n"]["cards_file"]).write_bytes(cards_json(cfg))
     (site / "config.json").write_text(json.dumps(page_cfg, ensure_ascii=False, indent=1), encoding="utf-8")
     (site / "_headers").write_text(headers, encoding="utf-8")
     fs = [p for p in site.rglob("*") if p.is_file()]

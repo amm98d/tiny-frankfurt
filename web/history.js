@@ -14,6 +14,7 @@ window.TinyHistory = (() => {
   const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
   const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
   const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
+  const tx = (s, v) => window.TFL ? TFL.t(s, v) : s;   // T43 German mode: English -> German (index.html head)
   // pixel icons (9x9 grid, crisp): previous key moment, play, pause, next key moment
   const ICON = { prev: "M1 1h1v7h-1zM7 1h1v7h-1zM6 2h1v5h-1zM5 3h1v3h-1zM4 4h1v1h-1z", play: "M2 1h1v7h-1zM3 2h1v5h-1zM4 3h1v3h-1zM5 4h1v1h-1z",
     pause: "M2 1h2v7h-2zM5 1h2v7h-2z", next: "M1 1h1v7h-1zM2 2h1v5h-1zM3 3h1v3h-1zM4 4h1v1h-1zM7 1h1v7h-1z" };
@@ -36,14 +37,14 @@ window.TinyHistory = (() => {
   // ---- landmark card block ------------------------------------------------------------------------------------------
   function cardBlock(h) {
     const box = el("div", "hist");
-    const yr = (y, ap) => (ap ? "around " : "") + y;
-    const line = h.o && h.o !== h.b ? `originally ${h.o} · rebuilt ${h.r || h.b}`
-      : h.r ? `built ${yr(h.b, h.ap)} · ${h.r}` : h.b ? `built ${yr(h.b, h.ap)}` : "history";
+    const yr = (y, ap) => ap ? tx("around {y}", { y }) : String(y);
+    const line = h.o && h.o !== h.b ? tx("originally {o} · rebuilt {r}", { o: h.o, r: h.r ? tx(h.r) : h.b })
+      : h.r ? tx("built {y} · {r}", { y: yr(h.b, h.ap), r: tx(h.r) }) : h.b ? tx("built {y}", { y: yr(h.b, h.ap) }) : tx("history");
     const hd = el("div", "hd");
     hd.append(el("b", null, cap(line)));
-    if (h.listed) hd.append(el("span", "tag", "listed monument"));
+    if (h.listed) hd.append(el("span", "tag", tx("listed monument")));
     box.append(hd);
-    if (h.note) box.append(el("p", null, h.note));
+    if (h.note) box.append(el("p", null, tx(h.note)));
     return box;
   }
 
@@ -216,32 +217,37 @@ window.TinyHistory = (() => {
     // ---- slider panel -----------------------------------------------------------------------------------------------
     const panel = el("div"); panel.id = "hslider";
     const top = el("div", "top"), playBtn = el("button"), yr = el("span", "yr"), ev = el("span", "ev");
-    playBtn.title = "play the years"; playBtn.setAttribute("aria-label", "play the years");
     const inp = el("input"); Object.assign(inp, { type: "range", min: 0, max: 1000, step: 1 });
-    inp.setAttribute("aria-label", "year");
     const ticks = el("div", "ticks");
     const cov = data.coverage, estd = Math.round(100 * cov.estimated_in_view / Math.max(1, cov.osm_buildings_in_view));
     const nav = el("span", "nav"), prevBtn = el("button"), nextBtn = el("button");
-    prevBtn.title = "previous key moment"; nextBtn.title = "next key moment";
     icon(prevBtn, "prev"); icon(nextBtn, "next"); icon(playBtn, "play");
-    prevBtn.setAttribute("aria-label", "previous key moment"); nextBtn.setAttribute("aria-label", "next key moment");
     nav.append(prevBtn, playBtn, nextBtn);
     top.append(nav, yr, ev);
-    panel.append(top, inp, ticks, el("small", null, `Outline = not built yet · pale = an earlier house stood here (until 1944) · `
-      + `${estd} % of years estimated from the district's building era (slow fade)`));
+    const note = el("small");
+    panel.append(top, inp, ticks, note);
+    // T43: every text of the panel (again on a language change)
+    const texts = () => {
+      const tip = (b, s) => { b.title = tx(s); b.setAttribute("aria-label", tx(s)); };
+      tip(playBtn, "play the years"); tip(prevBtn, "previous key moment"); tip(nextBtn, "next key moment");
+      inp.setAttribute("aria-label", tx("year"));
+      note.textContent = tx("Outline = not built yet · pale = an earlier house stood here (until 1944) · {p} % of years estimated from the district's building era (slow fade)", { p: estd });
+    };
+    texts();
     document.body.append(panel);
     function setT(t, fromPlay, pin) {
       st.t = Math.min(1, Math.max(0, t));
       if (!fromPlay || document.activeElement !== inp) inp.value = Math.round(st.t * 1000);
       const y = S.yearAt(st.t);
-      yr.textContent = st.t >= 1 ? "today" : String(y);
+      yr.textContent = st.t >= 1 ? tx("today") : String(y);
       const e = pin || [...moms].reverse().find(x => x.t <= st.t + 1e-6);
       // key-moment buttons: off at the ends
       prevBtn.disabled = !moms.some(x => x.t < st.t - 1e-4);
       nextBtn.disabled = !moms.some(x => x.t > st.t + 1e-4);
-      ev.textContent = e && st.t < 1 ? e.text : st.t >= 1 ? "Drag back in time, or press play." : "Press play or ▶| to travel through the key moments.";
+      ev.textContent = tx(e && st.t < 1 ? e.text : st.t >= 1 ? "Drag back in time, or press play." : "Press play or ▶| to travel through the key moments.");
       map.redraw();
     }
+    if (window.TFL) TFL.on(() => { texts(); setT(st.t, true); if (ticks.childElementCount) drawTicks(); });   // T43
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const stop = () => { st.play = false; clearTimeout(st.playT); st.glide = null; icon(playBtn, "play"); };
     inp.addEventListener("input", () => { stop(); setT(+inp.value / 1000); });
@@ -299,7 +305,7 @@ window.TinyHistory = (() => {
         if (lab === "today" && kept.length && x - last < min) kept.pop();
         kept.push([lab, x]); last = x;
       }
-      kept.forEach(([lab, x], i) => { const s = el("span", null, String(lab)); s.style.left = x + "px";
+      kept.forEach(([lab, x], i) => { const s = el("span", null, lab === "today" ? tx(lab) : String(lab)); s.style.left = x + "px";
         if (i === 0) s.style.transform = "translateX(-8px)"; else if (i === kept.length - 1) s.style.transform = "translateX(calc(-100% + 8px))";
         ticks.append(s); });
     }

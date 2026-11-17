@@ -425,6 +425,7 @@ window.TinyLines = (() => {
     }
 
     // ---- tip ----
+    const tr = s => window.TFL ? TFL.t(s) : s;   // T43 German mode
     const esc = t => String(t).replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
     const chip = l => `<span class="ch" style="${chipCss(l)}">${esc(l.ref)}</span>`;
     let pinned = false, tipAt = null, tipKey = "";   // tipAt: [map x, map y] (follows the map) or [screen x, y] (badge)
@@ -436,7 +437,7 @@ window.TinyLines = (() => {
         tipKey = key;
         const one = refs[0];
         tip.innerHTML = refs.length === 1
-          ? chip(one) + esc((TIP.sep ?? " · ").trimStart()) + esc([one.from, one.to].filter(Boolean).join(TIP.to ?? " – ") || data.modes[one.mode] || "")
+          ? chip(one) + esc((TIP.sep ?? " · ").trimStart()) + esc([one.from, one.to].filter(Boolean).join(TIP.to ?? " – ") || tr(data.modes[one.mode] || ""))
           : refs.map(chip).join("");
       }
       tip.hidden = false;
@@ -476,7 +477,7 @@ window.TinyLines = (() => {
     function show(html) {
       const lc = document.querySelector("#card:not([hidden]) .x");   // one card at a time (labels.js info card)
       if (lc) lc.click();
-      card.innerHTML = `<button class="x" aria-label="${U.card.close}" title="${U.card.close}">×</button>` + html;
+      card.innerHTML = `<button class="x" aria-label="${tr(U.card.close)}" title="${tr(U.card.close)}">×</button>` + html;
       card.querySelector(".x").onclick = closeCard;
       card.hidden = false;
       if (window.tinyLabels) tinyLabels.uiChanged();

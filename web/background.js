@@ -210,6 +210,8 @@ window.TinyBackground = (() => {
     // calm. Dark ink on a small paper backing, only a few, in squares near the map, never cut by the screen edge or
     // under a UI box (config ui.progress.soon_label). Placed on each view change (DOM transform only).
     let uiR = null, uiT = 0, measured = null, soonXY = null;
+    const soonText = () => (window.TFL ? TFL.t(U.soon) : U.soon).toUpperCase();   // T43 German mode
+    if (window.TFL) TFL.on(() => { if (!U) return; for (const e of pool) e.textContent = soonText(); measured = null; words(); });
     addEventListener("resize", () => { uiR = null; measured = null; words(); });
     function words() {
       if (!prog || !S.soon_text) return;
@@ -218,7 +220,7 @@ window.TinyBackground = (() => {
       while (pool.length < max) {
         const e = document.createElement("span");
         e.style.cssText = "position:absolute;left:0;top:0;display:none;white-space:nowrap;box-sizing:border-box;text-align:center";
-        e.textContent = U.soon.toUpperCase(); root.appendChild(e); pool.push(e);
+        e.textContent = soonText(); root.appendChild(e); pool.push(e);
       }
       if (measured !== fs) {
         measured = fs;

@@ -4,6 +4,7 @@
 // default view, more when zoomed in; greedy by rank, no overlaps. DOM overlay (one transform per label per view change).
 "use strict";
 window.TinyLabels = (() => {
+  const t = (s, v) => window.TFL ? TFL.t(s, v) : s;   // T43 German mode: English -> German (index.html head)
   function init(data, map, opts = {}) {
     const U = data.ui, C = U.colours, W = data.size[0];
     const root = document.createElement("div");
@@ -54,10 +55,10 @@ window.TinyLabels = (() => {
     const items = data.labels.map(l => {
       const el = document.createElement("div");
       el.className = "lb " + (l.k === "d" ? "ds" : "lm");
-      if (l.k === "d") el.textContent = l.n;
+      if (l.k === "d") el.textContent = t(l.n);
       else {
         el.innerHTML = `<span class="chip"></span>${TAIL}`;
-        el.firstChild.textContent = l.n;
+        el.firstChild.textContent = t(l.n);
         el.onclick = ev => { ev.stopPropagation(); open(it); TF.track("label", { poi: l.n }); };   // #10 analytics
       }
       root.appendChild(el);
@@ -208,9 +209,9 @@ window.TinyLabels = (() => {
       if (sel) sel.el.classList.remove("sel");
       sel = it; it.el.classList.add("sel"); arrowSide = null;
       const l = it.l, K = U.card;
-      card.innerHTML = `<button class="x" aria-label="${K.close}" title="${K.close}">×</button><h3></h3>${l.d ? "<p></p>" : ""}<div class="row"><button class="act">${K.zoom}</button>${l.w ? `<a target="_blank" rel="noopener">${K.wiki} ↗</a>` : ""}</div>`;
-      card.querySelector("h3").textContent = l.n;
-      if (l.d) card.querySelector("p").textContent = l.d;
+      card.innerHTML = `<button class="x" aria-label="${t(K.close)}" title="${t(K.close)}">×</button><h3></h3>${l.d ? "<p></p>" : ""}<div class="row"><button class="act">${t(K.zoom)}</button>${l.w ? `<a target="_blank" rel="noopener">${t(K.wiki)} ↗</a>` : ""}</div>`;
+      card.querySelector("h3").textContent = t(l.n);
+      if (l.d) card.querySelector("p").textContent = t(l.d);
       if (hooks.card) { const x = hooks.card(l); if (x) card.querySelector(".row").before(x); }   // #23 history block
       if (l.w) { const a = card.querySelector("a"); a.href = K.wiki_base + encodeURIComponent(l.w.replace(/ /g, "_"));
         a.addEventListener("click", () => TF.track("wiki", { poi: l.n })); }
@@ -242,6 +243,11 @@ window.TinyLabels = (() => {
     function set(v) { on = v; if (!on) close(); req(); }
     const F = document.fonts;  // re-measure once the pixel fonts are in (widths change)
     if (F) Promise.all([F.load(`14px "${U.fonts.label}"`), F.load(`16px "${U.fonts.district}"`)]).catch(() => 0).then(() => { phone = null; req(); });
+    // T43: language change -> label names (measured again) + the open card in the new language
+    if (window.TFL) TFL.on(() => {
+      for (const it of items) { if (it.l.k === "d") it.el.textContent = t(it.l.n); else it.el.firstChild.textContent = t(it.l.n); }
+      phone = null; if (sel && !card.hidden) open(sel, true); req();
+    });
     req();
     return { set, get on() { return on; }, open: (i, quiet) => open(lms[i], quiet), close, lms, layout, items, uiChanged, decorate };   // lms / close: #11 dice
   }

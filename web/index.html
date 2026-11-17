@@ -29,6 +29,14 @@
   html.lleft #tools { right: calc(100% + var(--tf-gap, 6px)); bottom: 0; }
   html.lopen #tools { display: flex; flex-direction: column; } #tools .tb { box-shadow: none; }
   #layersBtn[aria-expanded="true"] { color: var(--tf-hot); }
+  /* T43 language switch: last row of the layers popup, EN | DE joined, the current one filled ink */
+  #langSw { display: flex; margin-top: 2px; border: 2px solid #20232b; }
+  #langSw button { flex: 1; margin: 0; padding: 0 8px 1px; height: calc(var(--tf-btn-h, 26px) - 4px); border: 0; border-radius: 0; background: #f6f0df;
+    color: #6b6a66; font: var(--tf-btn-fs, 13px)/1 "Pixelify Sans", ui-monospace, monospace; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+  #langSw button + button { border-left: 2px solid #20232b; }
+  #langSw button.on { background: #20232b; color: #f6f0df; cursor: default; }
+  @media (hover: hover) { #langSw button:not(.on):hover { color: var(--tf-hot); } }
+  #langSw button:focus-visible { outline: 2px dashed #20232b; outline-offset: -5px; }
   #layersBtn svg { width: 18px; height: 18px; }   /* 18 px grid icon: always 1 CSS px per cell (crisp at DPR 1 and 2) */
   .tb { position: relative; box-sizing: border-box; display: flex; align-items: center; gap: 6px; height: var(--tf-btn-h, 26px); margin: 0; padding: 0 var(--tf-btn-px, 9px) 1px;
         border: 2px solid #20232b; border-radius: 0; background: #f6f0df; color: #20232b; box-shadow: 2px 2px 0 rgba(20,22,28,.55);
@@ -346,20 +354,32 @@ window.TF = (() => {
 <body>
 <div id="loader" role="status" aria-live="polite"><div class="card"><span class="nm"><!--tf:title-->tiny frankfurt<!--/tf--></span><span class="scene"><svg width="120" height="32" viewBox="0 0 60 16" aria-hidden="true"><g fill="#cdc3ab"><rect x="3" y="7" width="5" height="7"/><rect x="9" y="3" width="3" height="11"/><rect x="10" y="1" width="1" height="2"/><rect x="13" y="10" width="7" height="4"/><rect x="21" y="6" width="3" height="8"/><rect x="22" y="3" width="1" height="3"/><rect x="25" y="9" width="8" height="5"/><rect x="34" y="5" width="4" height="9"/><rect x="39" y="1" width="4" height="13"/><rect x="40" y="0" width="2" height="1"/><rect x="44" y="8" width="6" height="6"/><rect x="51" y="4" width="3" height="10"/><rect x="55" y="10" width="5" height="4"/></g><rect y="14" width="60" height="1" fill="#20232b"/><path d="M1 15h1v1h-1zM5 15h1v1h-1zM9 15h1v1h-1zM13 15h1v1h-1zM17 15h1v1h-1zM21 15h1v1h-1zM25 15h1v1h-1zM29 15h1v1h-1zM33 15h1v1h-1zM37 15h1v1h-1zM41 15h1v1h-1zM45 15h1v1h-1zM49 15h1v1h-1zM53 15h1v1h-1zM57 15h1v1h-1z" fill="#9d937b"/></svg><svg class="tram" style="animation-duration:<!--tf:loader_pass-->1300<!--/tf-->ms" width="32" height="14" viewBox="0 0 16 7" aria-hidden="true"><rect x="7" y="0" width="3" height="1" fill="#20232b"/><rect x="0" y="1" width="16" height="5" fill="#20232b"/><rect x="1" y="2" width="14" height="3" fill="#d8452f"/><path d="M2 2h2v1h-2zM5 2h2v1h-2zM9 2h2v1h-2zM12 2h2v1h-2z" fill="#f6f0df"/><rect x="7" y="2" width="1" height="3" fill="#20232b"/><path d="M2 6h2v1h-2zM12 6h2v1h-2z" fill="#20232b"/></svg></span><span class="tx"><!--tf:loader_text-->drawing frankfurt<!--/tf--><span class="dots">...</span></span></div></div>
 <div id="map"></div>
-<div id="nogl" hidden><p class="card"><span class="nm"><!--tf:title-->tiny frankfurt<!--/tf--></span>Your browser can't show the map &mdash; please use a recent Chrome, Firefox, Safari or Edge.</p></div>
+<div id="nogl" hidden><p class="card"><span class="nm"><!--tf:title-->tiny frankfurt<!--/tf--></span><span data-i18n="t">Your browser can't show the map &mdash; please use a recent Chrome, Firefox, Safari or Edge.</span></p></div>
 <link rel="preload" href="vendor/fonts/pixelify-sans.woff2" as="font" type="font/woff2" crossorigin>
-<div id="ctrl"><div id="lwrap"><div id="tools" role="group" aria-label="map layers">
-<button class="tb" id="life" title="animated street life on/off"></button>
-<button class="tb" id="labelsBtn" title="map labels on/off"></button>
-<button class="tb" id="sunsetBtn" title="sunset on/off" hidden></button>
-<button class="tb" id="linesBtn" title="U-Bahn, S-Bahn, tram and bus lines on/off"></button>
-<button class="tb" id="historyBtn" title="history: year slider on/off"></button>
-</div><button class="tb sq" id="layersBtn" title="map layers" aria-label="map layers" aria-haspopup="true" aria-expanded="false" aria-controls="tools"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path id="liconP" d="M8 2h2v1h-2zM6 3h6v1h-6zM4 4h4v1h-4zM10 4h4v1h-4zM2 5h4v1h-4zM12 5h4v1h-4zM0 6h4v1h-4zM14 6h4v1h-4zM2 7h4v1h-4zM12 7h4v1h-4zM4 8h4v1h-4zM10 8h4v1h-4zM6 9h6v1h-6zM8 10h2v1h-2zM2 12h4v1h-4zM12 12h4v1h-4zM4 13h4v1h-4zM10 13h4v1h-4zM6 14h6v1h-6zM8 15h2v1h-2z" fill="currentColor"/></svg></button></div>
-<button class="tb sq wait" id="dice" title="<!--tf:dice_title-->random spot<!--/tf--> (r)" aria-label="<!--tf:dice_title-->random spot<!--/tf-->" aria-disabled="true"><svg width="18" height="18" viewBox="0 0 9 9" aria-hidden="true"><path d="M1 0h7v1h-7zM1 8h7v1h-7zM0 1h1v7h-1zM8 1h1v7h-1zM2 2h1v1h-1zM6 2h1v1h-1zM4 4h1v1h-1zM2 6h1v1h-1zM6 6h1v1h-1z" fill="currentColor"/></svg></button>
-<div id="zoom"><button class="tb sq" id="zin" title="zoom in (+)" aria-label="zoom in">+</button><button class="tb sq" id="zout" title="zoom out (-)" aria-label="zoom out">&minus;</button><button class="tb sq" id="home" title="<!--tf:recenter_title-->back to start<!--/tf--> (0)" aria-label="<!--tf:recenter_title-->back to start<!--/tf-->"><svg width="18" height="18" viewBox="0 0 9 9" aria-hidden="true"><path id="homeIco" d="M0 0h3v1h-3zM0 1h1v2h-1zM6 0h3v1h-3zM8 1h1v2h-1zM0 8h3v1h-3zM0 6h1v2h-1zM6 8h3v1h-3zM8 6h1v2h-1z" fill="currentColor"/></svg></button></div></div>
+<div id="ctrl"><div id="lwrap"><div id="tools" role="group" aria-label="map layers" data-i18n>
+<button class="tb" id="life" data-i18n title="animated street life on/off"></button>
+<button class="tb" id="labelsBtn" data-i18n title="map labels on/off"></button>
+<button class="tb" id="sunsetBtn" data-i18n title="sunset on/off" hidden></button>
+<button class="tb" id="linesBtn" data-i18n title="U-Bahn, S-Bahn, tram and bus lines on/off"></button>
+<button class="tb" id="historyBtn" data-i18n title="history: year slider on/off"></button>
+<div id="langSw" role="group" aria-label="language" data-i18n><button type="button" data-l="en" lang="en"><!--tf:lang_en-->EN<!--/tf--></button><button type="button" data-l="de" lang="de"><!--tf:lang_de-->DE<!--/tf--></button></div>
+</div><button class="tb sq" id="layersBtn" data-i18n title="map layers" aria-label="map layers" aria-haspopup="true" aria-expanded="false" aria-controls="tools"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path id="liconP" d="M8 2h2v1h-2zM6 3h6v1h-6zM4 4h4v1h-4zM10 4h4v1h-4zM2 5h4v1h-4zM12 5h4v1h-4zM0 6h4v1h-4zM14 6h4v1h-4zM2 7h4v1h-4zM12 7h4v1h-4zM4 8h4v1h-4zM10 8h4v1h-4zM6 9h6v1h-6zM8 10h2v1h-2zM2 12h4v1h-4zM12 12h4v1h-4zM4 13h4v1h-4zM10 13h4v1h-4zM6 14h6v1h-6zM8 15h2v1h-2z" fill="currentColor"/></svg></button></div>
+<button class="tb sq wait" id="dice" data-i18n title="<!--tf:dice_title-->random spot<!--/tf--> (r)" aria-label="<!--tf:dice_title-->random spot<!--/tf-->" aria-disabled="true"><svg width="18" height="18" viewBox="0 0 9 9" aria-hidden="true"><path d="M1 0h7v1h-7zM1 8h7v1h-7zM0 1h1v7h-1zM8 1h1v7h-1zM2 2h1v1h-1zM6 2h1v1h-1zM4 4h1v1h-1zM2 6h1v1h-1zM6 6h1v1h-1z" fill="currentColor"/></svg></button>
+<div id="zoom"><button class="tb sq" id="zin" data-i18n title="zoom in (+)" aria-label="zoom in">+</button><button class="tb sq" id="zout" data-i18n title="zoom out (-)" aria-label="zoom out">&minus;</button><button class="tb sq" id="home" data-i18n title="<!--tf:recenter_title-->back to start<!--/tf--> (0)" aria-label="<!--tf:recenter_title-->back to start<!--/tf-->"><svg width="18" height="18" viewBox="0 0 9 9" aria-hidden="true"><path id="homeIco" d="M0 0h3v1h-3zM0 1h1v2h-1zM6 0h3v1h-3zM8 1h1v2h-1zM0 8h3v1h-3zM0 6h1v2h-1zM6 8h3v1h-3zM8 6h1v2h-1z" fill="currentColor"/></svg></button></div></div>
 <div id="credits"></div>
-<div id="title" class="box"><div class="hd"><a class="nm" href="about.html"><!--tf:title-->tiny frankfurt<!--/tf--></a><a class="q" href="about.html" title="<!--tf:chip_label-->about<!--/tf-->" aria-label="<!--tf:chip_label-->about<!--/tf-->"><!--tf:chip_about-->?<!--/tf--></a></div><span class="tag"><!--tf:tagline-->Frankfurt as a tiny pixel-art city, square by square.<!--/tf--></span><span class="by"><!--tf:made_by--><!--/tf--><span class="lg"><b> · </b><!--tf:legal_links--><a href="impressum.html">impressum</a> · <a href="datenschutz.html">datenschutz</a><!--/tf--></span></span></div>
+<div id="title" class="box"><div class="hd"><a class="nm" href="about.html"><!--tf:title-->tiny frankfurt<!--/tf--></a><a class="q" href="about.html" data-i18n title="<!--tf:chip_label-->about<!--/tf-->" aria-label="<!--tf:chip_label-->about<!--/tf-->"><!--tf:chip_about-->?<!--/tf--></a></div><span class="tag"><!--tf:tagline-->Frankfurt as a tiny pixel-art city, square by square.<!--/tf--></span><span class="by"><!--tf:made_by--><!--/tf--><span class="lg"><b> · </b><!--tf:legal_links--><a href="impressum.html">impressum</a> · <a href="datenschutz.html">datenschutz</a><!--/tf--></span></span></div>
 <div id="prog" class="box" hidden><svg aria-hidden="true"></svg><span class="pt"><span class="ln"></span><span class="ln2"></span><span class="ln3"></span><span class="bar"><i></i></span></span></div>
+<script>
+// T43 German mode (window.TFL from the head, pipeline/pages.py): static texts now (no flash), EN / DE switch in the layers menu
+TFL.apply();
+(function () {
+  var sw = document.getElementById("langSw"), bs = sw.querySelectorAll("button");
+  var mark = function () { for (var i = 0; i < bs.length; i++) { var on = bs[i].getAttribute("data-l") === TFL.lang; bs[i].className = on ? "on" : ""; bs[i].setAttribute("aria-pressed", on ? "true" : "false"); } };
+  sw.addEventListener("click", function (e) { var b = e.target.closest("button"); if (!b || b.getAttribute("data-l") === TFL.lang) return;
+    TFL.set(b.getAttribute("data-l")); if (window.TF && TF.track) TF.track("lang", { state: TFL.lang }); });
+  TFL.on(mark); mark();
+})();
+</script>
 <script defer src="map.js"></script>
 <script defer src="labels.js"></script>
 <script defer src="progress.js"></script>
@@ -384,12 +404,15 @@ addEventListener("DOMContentLoaded", async () => {
   const OFF = TF.off;   // ?off= (speed lab): overlays left out
   // credits: full line (desktop) + owner 2026-11-16 short line (phones, html.ph: config credits_short), both end on the link
   { const cr = document.getElementById("credits"), sp = (c, t) => { const e = document.createElement("span"); e.className = c; e.textContent = t; return e; };
-    const rt = document.createElement("span"); rt.append(sp("cl", cfg.credits), sp("cs", cfg.credits_short || cfg.credits)); cr.append(rt);
-    if (cfg.credits_link) { const a = document.createElement("a"); a.href = "about.html#credits"; a.textContent = cfg.credits_link;
-      a.style.color = "inherit"; rt.append(" · ", a); }
+    const rt = document.createElement("span"), c1 = sp("cl", ""), c2 = sp("cs", ""); rt.append(c1, c2); cr.append(rt);
+    let ca = null;
+    if (cfg.credits_link) { ca = document.createElement("a"); ca.href = "about.html#credits"; ca.style.color = "inherit"; rt.append(" · ", ca); }
+    const crT = () => { c1.textContent = TFL.t(cfg.credits); c2.textContent = TFL.t(cfg.credits_short || cfg.credits); if (ca) ca.textContent = TFL.t(cfg.credits_link); };
+    crT(); TFL.on(crT);
     // owner 2026-11-17 (phones): the legal links move from the about box to the left end of the credits strip
     const lg = document.querySelector("#title .lg"), cl = document.createElement("span"); cl.className = "clg";
-    if (lg) { for (const n of lg.childNodes) if (n.nodeName !== "B") cl.append(n.cloneNode(true)); cl.querySelectorAll("a").forEach(x => x.style.color = "inherit"); cr.prepend(cl); } }
+    if (lg) { for (const n of lg.childNodes) if (n.nodeName !== "B") cl.append(n.cloneNode(true)); cl.querySelectorAll("a").forEach(x => x.style.color = "inherit"); cr.prepend(cl); }
+    TFL.apply(); }   // T43: ?lang= on the new about links too
   // the pyramid (inline from config.json; else the .dzi file)
   let SRC = TF.source && style === TF.style ? TF.source : null;
   if (!SRC) {
@@ -637,11 +660,14 @@ addEventListener("DOMContentLoaded", async () => {
   // #18 fix: every button is there from the start (no column jump); a layer whose data is not in yet shows 3 pixel dots in
   // place of its indicator while it is wanted on (loading); a click meanwhile only flips what is wanted.
   const toggle = (btn, on, kind, loading) => {
-    btn.innerHTML = loading && on ? '<span class="ld" aria-label="loading"><i></i><i></i><i></i></span>' : '<i class="dot"></i>';
-    btn.append(TN[kind] || kind);
+    btn._tg = [on, kind, loading];   // T43: drawn again on a language change
+    btn.innerHTML = loading && on ? '<span class="ld"><i></i><i></i><i></i></span>' : '<i class="dot"></i>';
+    if (loading && on) btn.firstChild.setAttribute("aria-label", TFL.t("loading"));
+    btn.append(TFL.t(TN[kind] || kind));
     btn.classList.toggle("on", on); btn.setAttribute("aria-pressed", on ? "true" : "false");
     btn.setAttribute("aria-busy", loading && on ? "true" : "false");
   };
+  TFL.on(() => document.querySelectorAll("#tools .tb").forEach(b => { if (b._tg) toggle(b, ...b._tg); }));
   // owner 2026-11-16 (round 2): one "layers" icon button (phone + desktop) opens / closes the toggle popup right above
   // it; a tap outside, Esc or the button again closes it. Keyboard: opened with Enter / Space -> focus on the first
   // toggle; Esc -> focus back on the button; tabbing out closes it. html.lleft: no room above it (short screens: it would

@@ -7,18 +7,21 @@ window.TinyProgress = (() => {
     const U = data.ui, C = U.colours, CU = U.colours_ui;
     const phoneW = 600;   // = the phone breakpoint of .box in index.html
     const box = document.getElementById("prog");
-    const fill = t => t.replace("{done}", data.done).replace("{total}", data.total).replace("{pct}", data.pct);
-    const txt = fill(U.line), ln = box.querySelector(".ln");
+    const tr = s => window.TFL ? TFL.t(s) : s;   // T43 German mode
+    const fill = t => tr(t).replace("{done}", data.done).replace("{total}", data.total).replace("{pct}", data.pct);
+    const ln = box.querySelector(".ln"), ln2 = box.querySelector(".ln2"), ln3 = box.querySelector(".ln3");
     // desktop: 3 short lines (narrow chip): line, line2 (squares), line3 (muted, smaller); phone: line_phone only
-    const ln2 = box.querySelector(".ln2"), txt2 = U.line2 ? fill(U.line2) : "";
-    const ln3 = box.querySelector(".ln3"), txt3 = U.line3 ? fill(U.line3) : "";
+    let txt = "", txt2 = "", txt3 = "";
     const line = () => { const ph = innerWidth <= phoneW; ln.textContent = ph ? fill(U.line_phone || U.line) : txt;
       if (ln2) ln2.textContent = ph ? "" : txt2; if (ln3) ln3.textContent = ph ? "" : txt3; };
-    line();
-    box.querySelector(".bar i").style.width = Math.max(0, Math.min(100, +data.pct)) + "%";
-    box.title = U.sub;
+    const texts = () => {
+      txt = fill(U.line); txt2 = U.line2 ? fill(U.line2) : ""; txt3 = U.line3 ? fill(U.line3) : "";
+      line(); box.title = tr(U.sub);
+      box.setAttribute("aria-label", [txt, txt2, txt3, tr(U.sub)].filter(Boolean).join(". "));
+    };
     box.setAttribute("role", "img");
-    box.setAttribute("aria-label", [txt, txt2, txt3, U.sub].filter(Boolean).join(". "));
+    texts(); if (window.TFL) TFL.on(texts);
+    box.querySelector(".bar i").style.width = Math.max(0, Math.min(100, +data.pct)) + "%";
     box.hidden = false;
 
     // mini outline: one cell = cell_px CSS px, an SVG of crisp rects (#27: no canvas besides the map, DECISIONS T29)
