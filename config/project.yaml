@@ -2261,6 +2261,7 @@ ui:
     start_zoom: 0.72            # x the default (home) zoom (>= viewer.gestures.min_zoom_ratio)
     delay_ms: 80                # after the handoff (the loader fades while the glide starts)
     duration_ms: 2000
+    desktop_fit: 1.0            # desktop / landscape end view = the centre district fitted x this (owner 2026-11-17: city box zoomed out too far)
     # #phone-first: portrait phones: "default" (no ?first); other keys = QA via ?first=<key> (?pick=1 + ?first=custom). The glide and the
     # recenter button end with the map height = fill_h x the screen height, centred on at = [x, y] share of the map.
     portrait:
