@@ -12,7 +12,7 @@
 #7b cache rules: pages + config.json no-cache (always revalidated); scripts, CSS, vendor/ (fonts) are loaded with
 ?v=<content hash> (pages.py) -> cached forever; everything on R2 sits in hashed folders -> cached forever (immutable).
 New kinds of folders (e.g. city mode, #24): add them to publish_set(); the manifest + viewer (config.json "dirs") are generic.
-#24 city mode (deploy.city or --city, DECISIONS T34 + T41): --images publishes the city pyramid (20_city.py,
+#24 city mode (deploy.city or --city, DECISIONS T34 + T42): --images publishes the city pyramid (20_city.py,
 tiles/<city>_<style>/) as the style folder, the city ui (merged labels, lines, progress, city-wide background T39), the
 anchor's ui and every merged district's deploy.city_data dirs (light: only the deploy.city_light look); the manifest
 carries the viewer's "city" block. --district = the anchor.

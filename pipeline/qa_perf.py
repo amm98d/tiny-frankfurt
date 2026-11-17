@@ -77,12 +77,15 @@ def dark_share(png: bytes) -> float:
 
 # #27 per-view GPU memory (DECISIONS T38): layer (web/<layer>.js, "tiles" = map.js) -> its viewer.render.gpu budget keys
 GPU_KEYS = {"tiles": ["tiles_mb"], "light": ["light_mb", "light_mid_mb", "light_lo_mb"], "background": ["background_mb"],
-            "life": ["life_mb"], "history": ["history_mb"], "towers": ["towers_mb"]}
+            "life": ["life_mb"], "history": ["history_mb"], "towers": ["towers_mb"], "sunset": ["sunset_mb"]}
 
 
-def gpu_budget(cfg: dict[str, Any], dpr: float) -> dict[str, Any]:
-    """{"total": MB for this DPR, "layers": {layer: MB}} from viewer.render.gpu (total: dpr1 below 2, else dpr2)."""
-    G = cfg["viewer"].get("render", {}).get("gpu", {})
+def gpu_budget(cfg: dict[str, Any], dpr: float, look: bool = False) -> dict[str, Any]:
+    """{"total": MB for this DPR, "layers": {layer: MB}} from viewer.render.gpu (total: dpr1 below 2, else dpr2).
+    look = a #19 sunset case: map tiles hold 2 textures per tile (tiles budget = look_tiles_mb)."""
+    G = dict(cfg["viewer"].get("render", {}).get("gpu", {}))
+    if look and "look_tiles_mb" in G:
+        G["tiles_mb"] = G["look_tiles_mb"]
     tot = G.get("total_mb", {})
     per = lambda x: x.get("dpr2" if dpr >= 2 else "dpr1") if isinstance(x, dict) else x   # a number or {dpr1, dpr2}
     return {"total": tot.get("dpr2" if dpr >= 2 else "dpr1"),
@@ -377,6 +380,9 @@ def main() -> int:
             b = Browser(Q["browser"], c["w"], c["h"], c["dpr"], Q["cdp_port"])
             try:
                 b.call("Page.enable"); b.call("Runtime.enable")
+                if c.get("touch"):   # #phone-first: a real phone page (coarse pointer -> TF.phone: life off, phone tile cache, ...)
+                    b.call("Emulation.setDeviceMetricsOverride", {"width": c["w"], "height": c["h"], "deviceScaleFactor": c["dpr"], "mobile": True})
+                    b.call("Emulation.setTouchEmulationEnabled", {"enabled": True, "maxTouchPoints": 5})
                 b.call("Page.addScriptToEvaluateOnNewDocument", {"source": FRAMES + TEXMEM})
                 b.call("Page.navigate", {"url": url + c.get("q", "")})
                 t0 = time.time()
@@ -385,6 +391,9 @@ def main() -> int:
                     if b.ev(READY):
                         break
                 b.pump(Q["warm_s"])
+                looks = b.ev("window.tinyLooks ? Object.fromEntries(Object.entries(tinyLooks).map(([k, x]) => [k, x.state])) : {}") or {}
+                if "sunset_qa=1" in c.get("q", "") and looks.get("sunset") != "on":   # #19 sunset cases: the look must be on
+                    print(f"  sunset look not on after warm-up: {looks}"); fails.append(f"{name}/sunset")
                 if c.get("cpu", 1) != 1:
                     b.call("Emulation.setCPUThrottlingRate", {"rate": c["cpu"]})
                 b.pump(1)
@@ -398,7 +407,7 @@ def main() -> int:
                     b.call("Emulation.setCPUThrottlingRate", {"rate": 1})
                 mc = map_check(b.ev, lambda ms: b.pump(ms / 1000),
                                lambda: base64.b64decode(b.call("Page.captureScreenshot", {"format": "png"})["result"]["data"]), Q["rules"],
-                               gpu_budget(cfg, c["dpr"]))
+                               gpu_budget(cfg, c["dpr"], "sunset_qa=1" in c.get("q", "")))
                 out[name] = {"case": c, **res, "errors": errs, "rules": rules, "map": mc}
                 if rules["canvases"] != Q["rules"]["canvases"] or rules["bad"]:
                     fails.append(f"{name}/rules")

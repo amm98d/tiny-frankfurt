@@ -85,7 +85,7 @@ class SiteHandler(SimpleHTTPRequestHandler):
     tests compare like with like (no-cache tiles are revalidated on every load)."""
     extensions_map = Handler.extensions_map
     rules: list[tuple[str, str]] = []
-    r2: Path | None = None   # T41 preview: /r2/<hashed folder>/... served from this local mirror (one origin, one tunnel)
+    r2: Path | None = None   # T42 preview: /r2/<hashed folder>/... served from this local mirror (one origin, one tunnel)
 
     def translate_path(self, p: str) -> str:
         u = urllib.parse.urlsplit(p).path
@@ -102,7 +102,7 @@ class SiteHandler(SimpleHTTPRequestHandler):
         if cc is None:
             cc = "public, max-age=31536000, immutable" if "v" in urllib.parse.parse_qs(u.query) else "no-cache"
         self.send_header("Cache-Control", cc)
-        self.send_header("Access-Control-Allow-Origin", "*")   # T41: a local --mirror tile host (CORS images, WebGL)
+        self.send_header("Access-Control-Allow-Origin", "*")   # T42: a local --mirror tile host (CORS images, WebGL)
         super().end_headers()
 
     def log_message(self, fmt: str, *a: Any) -> None:
@@ -138,7 +138,7 @@ def main() -> int:
     ap.add_argument("--styles", help="comma list of styles to serve (default: all in viewer.ports)")
     ap.add_argument("--port", type=int, help="serve the first style on this port instead (tests next to a running server)")
     ap.add_argument("--site", help="#24: serve this built static site folder as it is (08_deploy --site output) on --port")
-    ap.add_argument("--r2", help="T41 preview: also serve this 08_deploy --images --mirror folder under /r2/ (build with --base-url /r2)")
+    ap.add_argument("--r2", help="T42 preview: also serve this 08_deploy --images --mirror folder under /r2/ (build with --base-url /r2)")
     args = ap.parse_args()
     if args.site:
         return serve_site(Path(args.site), args.port or 8131, load_config(), Path(args.r2) if args.r2 else None)

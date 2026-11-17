@@ -51,7 +51,7 @@ Never `--force`, never `--optional` unless the owner says so, never run 03 / goo
    districts, 05_stitch keeps the bbox of the squares' own areas (`union_crop`, black outside = cover_px), `20_city.py --district <batch>` merges each
    finished batch into one sparse city pyramid (only its own tiles + parents), overlays load per district by view.
    Per batch after its AIC3roads5 mosaic: `20_city.py --district <batch>`, then 08_deploy as usual.
-4. **Hosting**: R2 hashed folders (DECISIONS T40 + T41); 512 px city tiles, ~7.4k tile files + ~2.3k data files for all 584 squares.
+4. **Hosting**: R2 hashed folders (DECISIONS T40 + T42); 512 px city tiles, ~7.4k tile files + ~2.3k data files for all 584 squares.
 5. **Per batch data**: 01 (done by 19_fetch_batch), then 09, 10, 14, 16, 15, 13, 12 as for centre. Before the drawing:
    09 / 10 / 14 / 19_history need only the render JSONs (crop = `common.planned_crop`, same rule as 05_stitch) + the
    Google depth, so they run as soon as 03 + google_tiles are done. After the drawing: 15_light, 16_towers, 17_roads

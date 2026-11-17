@@ -180,6 +180,7 @@ def head(cfg: dict[str, Any], district: str, page: str, bg_ui: str | None = None
         f'<meta property="og:description" content="{e(sh["description"])}">',
         f'<meta property="og:url" content="{e(url)}">',
         f'<meta property="og:image" content="{e(img)}">',
+        f'<meta property="og:image:type" content="image/{"png" if rel.endswith(".png") else "jpeg"}">',
         f'<meta property="og:image:width" content="{w}">',
         f'<meta property="og:image:height" content="{h}">',
         f'<meta property="og:image:alt" content="{e(a["hero_alt"])}">',

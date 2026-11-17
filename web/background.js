@@ -170,7 +170,7 @@ window.TinyBackground = (() => {
       if (big && big.keepLo && !o.lo) lo = null;   // #24 block mode loads its own low-res picture again
       if (lo && o.lo) upload(o.lo.img, map.gl.LINEAR, o.lo.origin, o.lo.scale).then(p => { lo = p; map.mark(); });
       if (big) { big = null; loadBig().catch(() => 0); }
-      dash = null;
+      // dash buffers (grid, city line) are made again by R.drawDashes (map.js: new GL context generation)
     });
 
     // clouds: sprites placed once on a ring around the map edge (map px), drawn above the map edge

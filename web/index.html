@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <!--tf:head--><title>tiny frankfurt</title><!--/tf-->
 <style>
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #ece6d4; font-family: system-ui, sans-serif; }
+  html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: #ece6d4; font-family: system-ui, sans-serif; }
   /* #2: self-hosted pixel fonts (OFL, web/vendor/fonts) */
   @font-face { font-family: "Pixelify Sans"; src: url(vendor/fonts/pixelify-sans.woff2) format("woff2"); font-weight: 400 700; font-display: swap; }
   @font-face { font-family: "Silkscreen"; src: url(vendor/fonts/silkscreen-400.woff2) format("woff2"); font-weight: 400; font-display: swap; }
@@ -20,6 +20,16 @@
           align-items: flex-end; gap: var(--tf-group-gap, 16px); }
   #ctrl:not(.ready) { visibility: hidden; }   /* #18 fix: the whole column appears at once (main script fills it, then .ready) */
   #tools { display: flex; flex-direction: column; align-items: stretch; gap: var(--tf-gap, 6px); }
+  /* owner 2026-11-16 (round 2): ONE square "layers" icon button (stacked diamonds, like Google Maps) on phone AND desktop;
+     the toggles open in a small popup right above it (closes on a tap outside, Esc, or the button again). html.lleft =
+     not enough room above (landscape phones): the popup opens left of the button instead. */
+  #lwrap { position: relative; display: flex; flex-direction: column; align-items: flex-end; }
+  #tools { display: none; position: absolute; right: 0; bottom: calc(100% + var(--tf-gap, 6px)); padding: 6px; z-index: 6;
+           background: #f6f0df; border: 2px solid #20232b; box-shadow: 2px 2px 0 rgba(20,22,28,.55); }
+  html.lleft #tools { right: calc(100% + var(--tf-gap, 6px)); bottom: 0; }
+  html.lopen #tools { display: flex; flex-direction: column; } #tools .tb { box-shadow: none; }
+  #layersBtn[aria-expanded="true"] { color: var(--tf-hot); }
+  #layersBtn svg { width: 18px; height: 18px; }   /* 18 px grid icon: always 1 CSS px per cell (crisp at DPR 1 and 2) */
   .tb { position: relative; box-sizing: border-box; display: flex; align-items: center; gap: 6px; height: var(--tf-btn-h, 26px); margin: 0; padding: 0 var(--tf-btn-px, 9px) 1px;
         border: 2px solid #20232b; border-radius: 0; background: #f6f0df; color: #20232b; box-shadow: 2px 2px 0 rgba(20,22,28,.55);
         font: var(--tf-btn-fs, 13px)/1 "Pixelify Sans", ui-monospace, monospace; white-space: nowrap; cursor: pointer;
@@ -49,15 +59,21 @@
      (config ui.layout.press -> --tf-hot / --tf-hot-text / --tf-fade). Hover (mouse only): red icon / text, frame stays ink,
      toggles + dice lift 1 px (joined zoom block: no lift; toggle dot unchanged). Press: .fl (press script, works on touch +
      shortcut keys; toggles also while loading) = red fill, paper icon / text, pushed in; fades back to the real state. */
-  #tools .tb, #dice, #zoom > .tb { transition: background-color var(--tf-fade), color var(--tf-fade); }
-  @media (hover: hover) { #tools .tb:hover, #dice:not(.wait):hover, #zoom > .tb:hover { color: var(--tf-hot); }
-    #tools .tb:hover, #dice:not(.wait):hover { transform: translate(-1px, -1px); box-shadow: 3px 3px 0 rgba(20,22,28,.55); } }
-  #tools .tb.fl, #dice.fl:not(.wait), #zoom > .tb.fl { transition: none; background: var(--tf-hot); color: var(--tf-hot-text); }
-  #tools .tb.fl, #dice.fl:not(.wait) { transform: translate(2px, 2px); box-shadow: none; }
+  #tools .tb, #dice, #layersBtn, #zoom > .tb { transition: background-color var(--tf-fade), color var(--tf-fade); }
+  @media (hover: hover) { #tools .tb:hover, #dice:not(.wait):hover, #layersBtn:hover, #zoom > .tb:hover { color: var(--tf-hot); }
+    #tools .tb:hover { transform: translate(-1px, -1px); }
+    #dice:not(.wait):hover, #layersBtn:hover { transform: translate(-1px, -1px); box-shadow: 3px 3px 0 rgba(20,22,28,.55); } }
+  #tools .tb.fl, #dice.fl:not(.wait), #layersBtn.fl, #zoom > .tb.fl { transition: none; background: var(--tf-hot); color: var(--tf-hot-text); }
+  #tools .tb.fl, #dice.fl:not(.wait), #layersBtn.fl { transform: translate(2px, 2px); box-shadow: none; }
   #credits { position: fixed; right: 4px; bottom: max(2px, env(safe-area-inset-bottom)); z-index: 5; max-width: 90vw;
              padding: 2px 6px; border-radius: 0; background: rgba(32,35,43,.6); color: #eee; font-size: 10px; text-align: right; }
-  html.ph #credits { left: 0; right: 0; bottom: 0; max-width: none; padding: 2px var(--tf-edge, 12px) max(3px, env(safe-area-inset-bottom));
-                     text-align: left; font-size: 9px; background: rgba(32,35,43,.72); }
+  /* owner 2026-11-16: phones = one small line bottom right (short text, link to the full credits) */
+  #credits .cs, html.ph #credits .cl { display: none; } html.ph #credits .cs { display: inline; }
+  /* owner 2026-11-17: impressum · datenschutz live in the credits line (phone: left end of the strip; desktop: in front) */
+  #title span.lg { display: none; } #credits .clg::after { content: " · "; }
+  html.ph #credits { display: flex; justify-content: space-between; gap: 8px; } html.ph #credits .clg::after { content: none; }
+  html.ph #credits { left: 0; right: 0; bottom: 0; max-width: none; padding: 1px 6px;   /* owner 2026-11-17: thin full-width strip, no home-bar padding; the about box sits on it */
+                     white-space: nowrap; font-size: 8px; line-height: 10px; background: rgba(32,35,43,.6); }
   /* landmark card (labels.js #card) + station card (lines.js #linecard). Desktop: the landmark card is a popover placed by
      labels.js beside its label (left/top set there); the station card sits above the about box. Phone: both are a bottom
      sheet above the credits strip (credits stay visible). */
@@ -70,8 +86,7 @@
   html.ph #card .x, html.ph #linecard .x { top: 10px; right: 10px; }
   html.ph #card .arrow { display: none; }
   /* phone with a sheet open: only the zoom block stays (floats above the sheet); about box + layer column + dice hide */
-  html.ph.sheet #tools, html.ph.sheet #dice, html.ph.sheet #title { display: none; }
-  html.short #tools { flex-direction: row; }
+  html.ph.sheet #lwrap, html.ph.sheet #dice, html.ph.sheet #title { display: none; }
   /* About box bottom left (title + ?, made by, legal links: the legal line is small and quiet, only there for legal
      reasons); progress chip top right (mini outline, line, bar; filled by progress.js). */
   .box { position: fixed; z-index: 5; box-sizing: border-box; background: #f6f0df; color: #20232b; border: 2px solid #20232b;
@@ -79,7 +94,7 @@
          font: calc(13px * var(--tf-bs, 1))/calc(1.35 * var(--tf-lh, 1)) var(--tf-body, "Pixelify Sans", ui-monospace, monospace);
          font-size: round(calc(13px * var(--tf-bs, 1)), var(--tf-snap, .01px)); letter-spacing: var(--tf-ls, 0); }  /* body font vars: see about.html */
   .box a { color: inherit; }
-  #title { left: var(--tf-edge, 10px); bottom: var(--tf-title-b, 10px); max-width: min(var(--tf-title-max, 220px), calc(100vw - 24px)); padding: 3px 6px 4px; }
+  #title { left: var(--tf-edge, 10px); bottom: max(var(--tf-title-b, 10px), calc(env(safe-area-inset-bottom) + var(--tf-edge, 10px))); max-width: min(var(--tf-title-max, 220px), calc(100vw - 24px)); padding: 3px 6px 4px; }
   #title .hd { display: flex; align-items: center; gap: 10px; }
   #title .nm { flex: 1; font: 700 15px/1 "Pixelify Sans", ui-monospace, monospace; letter-spacing: .01em; text-decoration: none; white-space: nowrap; }
   #title .q { display: grid; place-items: center; flex: none; width: 18px; height: 18px; background: #20232b; color: #f6f0df; text-decoration: none;
@@ -102,7 +117,8 @@
   #prog .bar i { display: block; height: 100%; background: #d8452f; min-width: 2px; }
   /* phones: compact; the tagline stays on the about page */
   html.ph .box { font-size: calc(11px * var(--tf-bs, 1)); font-size: round(calc(11px * var(--tf-bs, 1)), var(--tf-snap, .01px)); }
-  html.ph #title { padding: 3px 4px 4px 6px; } html.ph #title .nm { font-size: 13px; } html.ph #title .by { margin-top: 2px; }
+  /* owner 2026-11-17: phones = about box down in the free bottom-left corner beside the credits (no home-bar lift) */
+  html.ph #title { padding: 3px 4px 4px 6px; bottom: var(--tf-title-b, 10px); } html.ph #title .nm { font-size: 13px; } html.ph #title .by { margin-top: 2px; }
   html.ph #prog { padding: 3px 6px 4px 4px; gap: 6px; } html.ph #prog .bar { margin-top: 3px; height: 5px; }
   /* #6 loader v2 (owner: the progress bar felt stuck at the end). An endless little pixel tram (CSS transform only, so it
      keeps moving while the page is busy) + "drawing frankfurt...". Always shown; the handoff waits for at least
@@ -131,6 +147,7 @@
   #nogl .nm { display: block; margin-bottom: 6px; font-weight: 700; font-size: 15px; }
   @media (prefers-reduced-motion: reduce) { #loader .scene .tram { animation: none; transform: translateX(44px); } #loader .dots { animation: none; } }
 </style>
+<template id="tfjs"><script data-n="hud" src="hud.js"></script><script data-n="history" src="history.js"></script><script data-n="light" src="light.js"></script><script data-n="sunset" src="sunset.js"></script><script data-n="towers" src="towers.js"></script></template>
 <script>
 // #6 fast first view (round 3 + loader v2), #27 one-canvas viewer (DECISIONS T29). Runs in <head>, before the (deferred)
 // scripts: fetches config.json at once and starts the downloads of (1) a tiny preview of the whole map (a coarse DZI
@@ -140,12 +157,14 @@
 // TF.marks = timings in ms (QA).
 window.TF = (() => {
   const q = new URLSearchParams(location.search);
-  const T = { tiles: 0, got: 0, source: null, level: null, pvLevel: null, pvTiles: 0, marks: {}, done: false, pre: new Map(), lo: null, dir: d => d };
+  // scripts loaded later: their versioned URL (pages.py adds ?v=<hash> to the src in <template id="tfjs">)
+  const js = n => { const t = document.getElementById("tfjs"), e = t && t.content.querySelector(`script[data-n="${n}"]`); return e ? e.getAttribute("src") : n + ".js"; };
+  const T = { js, tiles: 0, got: 0, source: null, level: null, pvLevel: null, pvTiles: 0, marks: {}, done: false, pre: new Map(), lo: null, dir: d => d };
   // speed lab (/lab/, T28): ?off=all | ?off=life,lines,labels,light,bg,edge,sunset = those overlays off (not saved);
   // ?hud=1 = frame-time HUD (web/hud.js). Default: nothing off, no HUD.
   const OFFS = ["life", "lines", "labels", "light", "bg", "edge", "sunset"], off = (q.get("off") || "").split(",");
   T.off = new Set(off.includes("all") ? OFFS : off.filter(k => OFFS.includes(k)));
-  if (q.get("hud") === "1") { const s = document.createElement("script"); s.src = "hud.js"; document.head.append(s); }
+  if (q.get("hud") === "1") { const s = document.createElement("script"); s.src = js("hud"); document.head.append(s); }
   // #6 mobile perf: phone = touch-first small screen (config ui.perf)
   T.phone = matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) < 600;
   T.mark = k => { if (T.marks[k] == null) T.marks[k] = Math.round(performance.now()); };
@@ -247,8 +266,10 @@ window.TF = (() => {
     if (!D) return cfg;
     const base = CY ? CY.base : url.replace(/\.dzi$/, "_files/");
     T.source = { base, fmt: D.fmt, overlap: D.overlap, tile: D.tile, w: D.w, h: D.h };
-    const get = u => {   // tile download (Blob), taken over by the viewer
-      if (!T.pre.has(u)) { const p = fetch(u, { priority: "high", ...(cfg.cross_origin ? { mode: "cors", credentials: "omit" } : {}) })
+    // tile download (Blob), taken over by the viewer. after = a promise the download waits for (#phone-first: the first
+    // view's tiles are in TF.pre from the start, so the viewer waits for them instead of fetching them a second time)
+    const get = (u, after) => {
+      if (!T.pre.has(u)) { const p = (after || Promise.resolve()).then(() => fetch(u, { priority: "high", ...(cfg.cross_origin ? { mode: "cors", credentials: "omit" } : {}) }))
         .then(r => r.ok ? r.blob() : Promise.reject(r.status)); p.catch(() => 0); T.pre.set(u, p); }
       return T.pre.get(u);
     };
@@ -299,10 +320,11 @@ window.TF = (() => {
     // so on slow links the small first-frame files come first.
     const g = grid(lv);
     T.tiles = g.length;
-    let started = false;
-    T.startTiles = () => { if (started) return; started = true;
-      for (const [x, y] of g)
-        get(tile(lv, x, y)).catch(() => {}).finally(() => { if (++T.got === T.tiles) T.mark("tiles"); }); };   // failed: the map fetches it again
+    let started = false, go = null;
+    const gate = new Promise(r => { go = r; });
+    for (const [x, y] of g)
+      get(tile(lv, x, y), gate).catch(() => {}).finally(() => { if (++T.got === T.tiles) T.mark("tiles"); });   // failed: the map fetches it again
+    T.startTiles = () => { if (started) return; started = true; go(); };
     if (shown) T.startTiles(); else setTimeout(T.startTiles, LD.bg_lo_wait_ms ?? 1500);
     return cfg;
   });
@@ -326,13 +348,13 @@ window.TF = (() => {
 <div id="map"></div>
 <div id="nogl" hidden><p class="card"><span class="nm"><!--tf:title-->tiny frankfurt<!--/tf--></span>Your browser can't show the map &mdash; please use a recent Chrome, Firefox, Safari or Edge.</p></div>
 <link rel="preload" href="vendor/fonts/pixelify-sans.woff2" as="font" type="font/woff2" crossorigin>
-<div id="ctrl"><div id="tools">
+<div id="ctrl"><div id="lwrap"><div id="tools" role="group" aria-label="map layers">
 <button class="tb" id="life" title="animated street life on/off"></button>
-<button class="tb" id="linesBtn" title="U-Bahn, S-Bahn, tram and bus lines on/off"></button>
 <button class="tb" id="labelsBtn" title="map labels on/off"></button>
+<button class="tb" id="sunsetBtn" title="sunset on/off" hidden></button>
+<button class="tb" id="linesBtn" title="U-Bahn, S-Bahn, tram and bus lines on/off"></button>
 <button class="tb" id="historyBtn" title="history: year slider on/off"></button>
-<button class="tb" id="sunsetBtn" title="play the sunset" hidden></button>
-</div>
+</div><button class="tb sq" id="layersBtn" title="map layers" aria-label="map layers" aria-haspopup="true" aria-expanded="false" aria-controls="tools"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path id="liconP" d="M8 2h2v1h-2zM6 3h6v1h-6zM4 4h4v1h-4zM10 4h4v1h-4zM2 5h4v1h-4zM12 5h4v1h-4zM0 6h4v1h-4zM14 6h4v1h-4zM2 7h4v1h-4zM12 7h4v1h-4zM4 8h4v1h-4zM10 8h4v1h-4zM6 9h6v1h-6zM8 10h2v1h-2zM2 12h4v1h-4zM12 12h4v1h-4zM4 13h4v1h-4zM10 13h4v1h-4zM6 14h6v1h-6zM8 15h2v1h-2z" fill="currentColor"/></svg></button></div>
 <button class="tb sq wait" id="dice" title="<!--tf:dice_title-->random spot<!--/tf--> (r)" aria-label="<!--tf:dice_title-->random spot<!--/tf-->" aria-disabled="true"><svg width="18" height="18" viewBox="0 0 9 9" aria-hidden="true"><path d="M1 0h7v1h-7zM1 8h7v1h-7zM0 1h1v7h-1zM8 1h1v7h-1zM2 2h1v1h-1zM6 2h1v1h-1zM4 4h1v1h-1zM2 6h1v1h-1zM6 6h1v1h-1z" fill="currentColor"/></svg></button>
 <div id="zoom"><button class="tb sq" id="zin" title="zoom in (+)" aria-label="zoom in">+</button><button class="tb sq" id="zout" title="zoom out (-)" aria-label="zoom out">&minus;</button><button class="tb sq" id="home" title="<!--tf:recenter_title-->back to start<!--/tf--> (0)" aria-label="<!--tf:recenter_title-->back to start<!--/tf-->"><svg width="18" height="18" viewBox="0 0 9 9" aria-hidden="true"><path id="homeIco" d="M0 0h3v1h-3zM0 1h1v2h-1zM6 0h3v1h-3zM8 1h1v2h-1zM0 8h3v1h-3zM0 6h1v2h-1zM6 8h3v1h-3zM8 6h1v2h-1z" fill="currentColor"/></svg></button></div></div>
 <div id="credits"></div>
@@ -360,9 +382,14 @@ addEventListener("DOMContentLoaded", async () => {
   const dzi = s => (cfg.dzi || {})[s] || `tiles/${cfg.district}_${s}/${cfg.district}_${s}.dzi`;
   const G = cfg.gestures, PF = cfg.ui_perf || {};
   const OFF = TF.off;   // ?off= (speed lab): overlays left out
-  { const cr = document.getElementById("credits"); cr.textContent = cfg.credits;
+  // credits: full line (desktop) + owner 2026-11-16 short line (phones, html.ph: config credits_short), both end on the link
+  { const cr = document.getElementById("credits"), sp = (c, t) => { const e = document.createElement("span"); e.className = c; e.textContent = t; return e; };
+    const rt = document.createElement("span"); rt.append(sp("cl", cfg.credits), sp("cs", cfg.credits_short || cfg.credits)); cr.append(rt);
     if (cfg.credits_link) { const a = document.createElement("a"); a.href = "about.html#credits"; a.textContent = cfg.credits_link;
-      a.style.color = "inherit"; cr.append(" · ", a); } }
+      a.style.color = "inherit"; rt.append(" · ", a); }
+    // owner 2026-11-17 (phones): the legal links move from the about box to the left end of the credits strip
+    const lg = document.querySelector("#title .lg"), cl = document.createElement("span"); cl.className = "clg";
+    if (lg) { for (const n of lg.childNodes) if (n.nodeName !== "B") cl.append(n.cloneNode(true)); cl.querySelectorAll("a").forEach(x => x.style.color = "inherit"); cr.prepend(cl); } }
   // the pyramid (inline from config.json; else the .dzi file)
   let SRC = TF.source && style === TF.style ? TF.source : null;
   if (!SRC) {
@@ -382,7 +409,7 @@ addEventListener("DOMContentLoaded", async () => {
     cfg: { gestures: G, render: cfg.render || {}, min_pixel_ratio: cfg.min_pixel_ratio },
     w: SRC.w, h: SRC.h, tile: SRC.tile, overlap: SRC.overlap, fmt: SRC.fmt, base: SRC.base, crossOrigin: !!cfg.cross_origin,
     ...(TF.city ? { box: TF.city.box, pyr: TF.city.pyr, has: (l, x, y) => TF.tileGen(l, x, y) > 0, url: TF.tileUrl, fileSplit: TF.fileSplit } : {}),
-    maxS: cfg.max_zoom_pixel_ratio, halo: cfg.halo_px || 0, clear, phone: TF.phone });
+    maxS: cfg.max_zoom_pixel_ratio, halo: cfg.halo_px || 0, clear, phone: TF.phone, lookPre: TF.lookPre = new Map() });
   if (!map) {   // no WebGL2 (old viewer removed 2026-11-14, DECISIONS T29): a static note, about box + credits stay
     document.getElementById("loader").remove(); document.getElementById("ctrl").style.display = "none";
     document.getElementById("nogl").hidden = false; document.documentElement.classList.add("nogl");
@@ -400,7 +427,7 @@ addEventListener("DOMContentLoaded", async () => {
   // #18 press feedback (config ui.layout.press): action buttons get .fl on press (pointerdown: :active is unreliable on iOS),
   // kept while held and at least flash_ms, then removed (CSS fades back). Keyboard: Enter / Space on a focused button and the
   // shortcut keys flash the matching button. Not map labels.
-  const FX = "#tools .tb, #dice, #zoom > .tb, #card a, #card button, #linecard button", flT = new WeakMap(), held = new Map();
+  const FX = "#tools .tb, #dice, #layersBtn, #zoom > .tb, #card a, #card button, #linecard button", flT = new WeakMap(), held = new Map();
   const flashOn = b => { if (!b || b.classList.contains("wait")) return; clearTimeout(flT.get(b)); b.classList.add("fl"); held.set(b, performance.now()); };
   const flashOff = b => { const t0 = held.get(b); held.delete(b);
     flT.set(b, setTimeout(() => b.classList.remove("fl"), Math.max(0, ((TF.layout.press || {}).flash_ms ?? 150) - (performance.now() - t0)))); };
@@ -429,18 +456,16 @@ addEventListener("DOMContentLoaded", async () => {
   const UL = TF.layout || {}, $id = i => document.getElementById(i);
   const openSheet = () => TF.isPhone() ? ["card", "linecard"].map($id).find(e => e && !e.hidden) : null;
   const place = () => {
-    const L = TF.L(), edge = L.edge_px ?? 10, gap = L.gap_px ?? 6, ph = TF.isPhone(), de = document.documentElement, rs = de.style;
+    const L = TF.L(), edge = L.edge_px ?? 10, gap = L.gap_px ?? 6, de = document.documentElement, rs = de.style;
     const c = $id("credits").getBoundingClientRect(), cb = c.width ? Math.max(0, Math.round(innerHeight - c.top)) : 0;
     const sh = openSheet();
     de.classList.toggle("sheet", !!sh);
     rs.setProperty("--tf-sheet-b", cb + "px");
     rs.setProperty("--tf-ctrl-b", (sh ? Math.round(innerHeight - sh.getBoundingClientRect().top) + (L.group_gap_px ?? gap) : cb + (L.above_credits_px ?? edge)) + "px");
-    // short screens (landscape phones): layer toggles in a row when the column would reach the progress chip
-    de.classList.remove("short");
-    const pg = $id("prog"), pr = pg.hidden ? null : pg.getBoundingClientRect();
-    if (pr && $id("ctrl").getBoundingClientRect().top < pr.bottom + gap) de.classList.add("short");
     const ti = $id("title");
-    rs.setProperty("--tf-title-b", (ph || (c.width && c.left < edge + ti.offsetWidth + gap) ? cb + edge : edge) + "px");
+    // owner 2026-11-16: the about box sits at the page bottom (same margin as the right-side buttons' edge); lifted above
+    // the credits line only when that line reaches under it (narrow screens)
+    rs.setProperty("--tf-title-b", (c.width && c.left < edge + ti.offsetWidth + gap ? cb + edge : edge) + "px");
     const t = ti.getBoundingClientRect(), k = $id("ctrl").getBoundingClientRect();
     rs.setProperty("--tf-card-w", Math.max(0, Math.min(UL.linecard_w_px ?? 320, (k.width ? k.left : innerWidth) - gap - edge)) + "px");
     rs.setProperty("--tf-card-b", Math.round(t.width ? innerHeight - t.top + gap : cb + edge) + "px");
@@ -465,9 +490,31 @@ addEventListener("DOMContentLoaded", async () => {
   loaderEl.style.transitionDuration = LD.fade_ms + "ms";
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let glide = IN.enabled && !reduced && !hasAt && params.get("intro") !== "0", fly = null, hidden = false, after = null;
+  // #phone-first (config ui.intro.portrait): portrait phones open on "default"; ?first=<key> = QA variants. The opening
+  // glide and the recenter button end on another view: map height = fill_h x screen height, centred on at (share of
+  // the map). Same start (fitted x start_zoom), same glide; desktop / landscape / no param = the fitted map as before.
+  // ?first=d<N> (N >= 10, owner 2026-11-16): d with the end zoom N % closer (d2/d3/d4 = config aliases for 15/30/45)
+  const PV = IN.portrait || {}, fq = params.get("first") || "default", dn = /^d(\d{2,3})$/.exec(fq);
+  // ?first=custom&view=x,y,f (owner picks with ?pick=1): centre = x, y share of the map, map height = f x screen height
+  const cv = fq === "custom" ? (params.get("view") || "").split(",").map(Number) : [];
+  const FV = cv.length === 3 && cv.every(v => v > 0 && v < 100) ? { fill_h: cv[2], at: [cv[0], cv[1]], start_at: true }
+    : dn && PV.d ? { ...PV.d, fill_h: PV.d.fill_h * (1 + dn[1] / 100) } : PV[fq] || null;
+  const portrait = () => !!FV && TF.isPhone() && map.vh > map.vw;
+  // view with the map height = f x fill_h x screen height, centred on at (constrained); d/e (towers at the centre):
+  // d starts the glide already on at (start_zoom x the end zoom), e glides to via first, then pans to at (pan_ms)
+  // #24 city mode: shares + height of the anchor district (centre, map px 0, 0), not of the whole city box
+  const AD = TF.city && (TF.city.districts || []).find(d => d.name === TF.city.anchor), AW = AD ? AD.size[0] : W, AH = AD ? AD.size[1] : H;
+  const viewAt = (f, a) => {
+    const s1 = Math.min(map.maxS(), map.vh * FV.fill_h * f / AH), c = map.constrain(s1, (AD ? 0 : BX0) + AW * a[0], (AD ? 0 : BY0) + AH * a[1]);
+    return [s1, c[0], c[1]];
+  };
+  const startView = () => portrait() ? viewAt(1, FV.at) : [map.homeS(), BX0 + W / 2, BY0 + H / 2];
+  const goStart = () => { const v = startView(); map.set(v[0], v[1], v[2]); };
+  if (FV) document.documentElement.dataset.first = fq;
   if (hasAt) map.set(at[2], at[0], at[1]);
+  else if (glide && portrait() && FV.start_at) { const v = viewAt(IN.start_zoom, FV.at); map.set(v[0], v[1], v[2]); }
   else if (glide) map.set(map.homeS() * IN.start_zoom, BX0 + W / 2, BY0 + H / 2);
-  else map.home(true);
+  else goStart();
   const stopGlide = () => { glide = false; if (fly) { map.cancelNext(fly); fly = null; } const a = after; after = null; if (a) a(); };
   for (const t of ["pointerdown", "wheel", "touchstart", "keydown", "gesturestart"]) addEventListener(t, stopGlide, { capture: true, passive: true });
   const ease = t => t < .5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
@@ -487,9 +534,35 @@ addEventListener("DOMContentLoaded", async () => {
     };
     fly = step; map.next(step);
   };
-  const flyHome = (ms, done) => flyTo(map.homeS(), [BX0 + W / 2, BY0 + H / 2], ms, () => { map.home(true); if (done) done(); });
-  const startGlide = () => { if (glide) flyHome(IN.duration_ms, () => { glide = false; document.body.dataset.intro = "done"; }); };
+  const flyHome = (ms, done) => { const v = startView(); flyTo(v[0], [v[1], v[2]], ms, () => { goStart(); if (done) done(); }); };
+  const startGlide = () => {
+    if (!glide) return;
+    const end = () => { glide = false; document.body.dataset.intro = "done"; }, ms = portrait() && FV.duration_ms || IN.duration_ms;
+    if (!portrait() || !FV.via) return flyHome(ms, end);
+    const v = viewAt(1, FV.via);
+    flyTo(v[0], [v[1], v[2]], ms, () => { if (glide) flyHome(FV.pan_ms || 1500, end); });
+  };
   window.tinyHome = () => { glide = false; after = null; flyHome(reduced ? 1 : cfg.ui_recenter.duration_ms); };
+  // owner 2026-11-16: layer toggles always start at their defaults (never restored from storage, phone or desktop)
+  // ?pick=1 (owner 2026-11-16): small box under the top bar with the current view (x, y share of the map, map height /
+  // screen height) + "copy" = a link that opens on exactly this view on portrait phones (?first=custom&view=...)
+  if (params.get("pick") === "1") {
+    const box = document.createElement("div"), out = document.createElement("span"), btn = document.createElement("button");
+    box.style.cssText = "position:fixed;left:50%;top:calc(58px + env(safe-area-inset-top));transform:translateX(-50%);z-index:50;"
+      + "display:flex;gap:6px;align-items:center;padding:3px 6px;background:rgba(255,250,240,.92);border:2px solid #222;font:12px monospace;white-space:nowrap";
+    btn.textContent = "copy"; btn.style.cssText = "font:12px monospace;padding:4px 8px;border:2px solid #222;background:#fff;color:#222";
+    const cur = () => [map.cx / W, map.cy / H, map.s * H / map.vh].map(v => v.toFixed(3)).join(",");
+    const link = () => `${location.origin}${location.pathname}?first=custom&view=${cur()}`;
+    const upd = () => { out.textContent = cur(); };
+    btn.onclick = () => {   // a tap = user gesture (iOS Safari clipboard); fallback: hidden textarea + execCommand, then prompt
+      const u = link(), ok = () => { btn.textContent = "copied"; setTimeout(() => { btn.textContent = "copy"; }, 1500); };
+      const old = () => { const t = document.createElement("textarea"); t.value = u; t.setAttribute("readonly", ""); t.style.cssText = "position:fixed;top:0;opacity:0";
+        document.body.append(t); t.select(); t.setSelectionRange(0, u.length); let r = false; try { r = document.execCommand("copy"); } catch (e) {} t.remove();
+        if (r) ok(); else prompt("copy this link", u); };
+      if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(u).then(ok, old); else old();
+    };
+    box.append(out, btn); document.body.append(box); map.on("change", upd); upd();
+  }
   const sharp = () => { TF.mark("sharp"); TF.markSharp(); };
   // #6 owner: the loader always shows and the tram finishes at least min_passes passes before the handoff
   // (reduced motion: no ride, the card shows reduced_show_ms from navigation start)
@@ -569,16 +642,40 @@ addEventListener("DOMContentLoaded", async () => {
     btn.classList.toggle("on", on); btn.setAttribute("aria-pressed", on ? "true" : "false");
     btn.setAttribute("aria-busy", loading && on ? "true" : "false");
   };
+  // owner 2026-11-16 (round 2): one "layers" icon button (phone + desktop) opens / closes the toggle popup right above
+  // it; a tap outside, Esc or the button again closes it. Keyboard: opened with Enter / Space -> focus on the first
+  // toggle; Esc -> focus back on the button; tabbing out closes it. html.lleft: no room above it (short screens: it would
+  // reach the progress chip / the top) -> the popup opens left of the button.
+  // owner 2026-11-16: icon like Google Maps' "Layers" (outline diamond + chevron of a second layer under it), pixel
+  // strokes on an 18 px grid. ?licon=a (closest to Google) | b (thicker strokes) | c (three layers, default: owner 2026-11-16)
+  { const IC = { a: "M8 2h2v1h-2zM6 3h6v1h-6zM4 4h4v1h-4zM10 4h4v1h-4zM2 5h4v1h-4zM12 5h4v1h-4zM0 6h4v1h-4zM14 6h4v1h-4zM2 7h4v1h-4zM12 7h4v1h-4zM4 8h4v1h-4zM10 8h4v1h-4zM6 9h6v1h-6zM8 10h2v1h-2zM2 12h4v1h-4zM12 12h4v1h-4zM4 13h4v1h-4zM10 13h4v1h-4zM6 14h6v1h-6zM8 15h2v1h-2z", b: "M8 2h2v1h-2zM6 3h6v1h-6zM4 4h10v1h-10zM2 5h5v1h-5zM11 5h5v1h-5zM0 6h5v1h-5zM13 6h5v1h-5zM2 7h5v1h-5zM11 7h5v1h-5zM4 8h10v1h-10zM6 9h6v1h-6zM8 10h2v1h-2zM2 13h5v1h-5zM11 13h5v1h-5zM4 14h10v1h-10zM6 15h6v1h-6zM8 16h2v1h-2z", c: "M8 0h2v1h-2zM6 1h6v1h-6zM4 2h4v1h-4zM10 2h4v1h-4zM2 3h4v1h-4zM12 3h4v1h-4zM0 4h4v1h-4zM14 4h4v1h-4zM2 5h4v1h-4zM12 5h4v1h-4zM4 6h4v1h-4zM10 6h4v1h-4zM6 7h6v1h-6zM8 8h2v1h-2zM2 9h4v1h-4zM12 9h4v1h-4zM4 10h4v1h-4zM10 10h4v1h-4zM6 11h6v1h-6zM8 12h2v1h-2zM2 13h4v1h-4zM12 13h4v1h-4zM4 14h4v1h-4zM10 14h4v1h-4zM6 15h6v1h-6zM8 16h2v1h-2z" }, k = params.get("licon") || "c";
+    if (IC[k]) $id("liconP").setAttribute("d", IC[k]); }
+  { const lb = $id("layersBtn"), de = document.documentElement, tools = $id("tools"), wrap = $id("lwrap");
+    const isOpen = () => de.classList.contains("lopen");
+    const open = (v, focus) => {
+      if (v !== isOpen()) {
+        de.classList.toggle("lopen", v); lb.setAttribute("aria-expanded", v ? "true" : "false");
+        if (v) {
+          const L = TF.L(), pg = $id("prog"), top = Math.max(pg.hidden ? 0 : pg.getBoundingClientRect().bottom, 0) + (L.gap_px ?? 6);
+          de.classList.remove("lleft"); if (tools.getBoundingClientRect().top < top) de.classList.add("lleft");
+        }
+      }
+      if (focus) { const f = v ? tools.querySelector(".tb:not([hidden])") : lb; if (f) f.focus(); }
+    };
+    lb.onclick = e => open(!isOpen(), e.detail === 0);   // detail 0 = keyboard (Enter / Space)
+    addEventListener("pointerdown", e => { if (isOpen() && !wrap.contains(e.target)) open(false); }, true);
+    addEventListener("keydown", e => { if (e.key === "Escape" && isOpen()) open(false, wrap.contains(document.activeElement)); });
+    wrap.addEventListener("focusout", e => { if (isOpen() && e.relatedTarget && !wrap.contains(e.relatedTarget)) open(false); }); }
   // pending layer button: want = wanted state (saved under key); ready(apply) = data in (apply(v) sets layer + button)
   const layerBtn = (id, kind, key, want) => {
     const btn = $id(id); let apply = null;
     const show = () => toggle(btn, want, kind, !apply);
-    btn.onclick = () => { want = !want; localStorage.setItem(key, want ? "1" : "0"); if (apply) apply(want); else show(); TF.track(kind, { state: want ? "on" : "off" }); };
+    btn.onclick = () => { want = !want; if (apply) apply(want); else show(); TF.track(kind, { state: want ? "on" : "off" }); };
     show();
     return { ready: a => { apply = v => { want = v; a(v); toggle(btn, v, kind, false); }; apply(want); },
              fail: () => { btn.hidden = true; } };
   };
-  const labelsB = layerBtn("labelsBtn", "labels", "tf_labels", (params.get("labels") ?? localStorage.getItem("tf_labels") ?? "1") !== "0");
+  const labelsB = layerBtn("labelsBtn", "labels", "tf_labels", (params.get("labels") ?? "1") !== "0");
   const labelsP = (OFF.has("labels") ? Promise.reject("off") : TF.ready).then(() => getJSON(`${cityUi}/poi.json${cityQ}`)).then(d => {
     const labels = window.tinyLabels = TinyLabels.init(d, map, { layout: UL, isPhone: TF.isPhone });
     watchCard($id("card"));
@@ -588,21 +685,21 @@ addEventListener("DOMContentLoaded", async () => {
     return labels;
   }).catch(e => { console.warn("no labels:", e); labelsB.fail(); $id("dice").hidden = true; return null; });
   // #23 history (web/history.js, data from pipeline/19_history.py): landmark cards always get the checked history block;
-  // the "history" toggle (off by default, remembered; ?history=1|0) opens the year slider, whose textures load only while
+  // the "history" toggle (off by default; ?history=1|0) opens the year slider, whose textures load only while
   // it is on. Script + data load after the sharp view (never compete with map tiles).
-  const historyB = layerBtn("historyBtn", "history", "tf_history", (params.get("history") ?? localStorage.getItem("tf_history") ?? "0") === "1");
+  const historyB = layerBtn("historyBtn", "history", "tf_history", (params.get("history") ?? "0") === "1");
   const hd = `tiles/${cfg.district}_history`, hb = TF.dir(hd);
-  if (cfg.v && cfg.v[hd]) {
+  if (cfg.v && cfg.v[hd]) TF.ready.then(() => {   // #phone-first: even the script waits for the handoff (first view first)
     const hq = ver(hd), sc = document.createElement("script");
-    sc.src = "history.js" + hq;
+    sc.src = TF.js("history");
     sc.onload = () => Promise.all([TF.sharp.then(() => getJSON(`${hb}/history.json${hq}`)), labelsP])
       .then(([d, labels]) => { const h = window.tinyHistory = TinyHistory.init(d, map, { base: hb, q: hq, labels }); historyB.ready(v => h.set(v)); })
       .catch(e => { console.warn("no history:", e); historyB.fail(); });
     document.head.append(sc);
-  } else historyB.fail();
+  }); else historyB.fail();
   // #14 transit lines (web/lines.js, data from pipeline/14_lines.py): OFF by default (lines.ui.default_on); ?lines=1|0;
-  // the choice is remembered. Data (~45 KB) loads after the sharp view (TF.sharp), never competes with map tiles.
-  const linesB = layerBtn("linesBtn", "lines", "tf_lines", (params.get("lines") ?? localStorage.getItem("tf_lines") ?? (cfg.lines_default_on ? "1" : "0")) !== "0");
+  // Data (~45 KB) loads after the sharp view (TF.sharp), never competes with map tiles.
+  const linesB = layerBtn("linesBtn", "lines", "tf_lines", (params.get("lines") ?? (cfg.lines_default_on ? "1" : "0")) !== "0");
   (OFF.has("lines") ? Promise.reject("off") : TF.sharp).then(() => getJSON(`${cityUi}/lines.json${cityQ}`)).then(d => {
     // city: merged lines are in content-box px (lines.js grids start at 0) -> a sub-map at the box's top left
     const lm = TF.city && (BX0 || BY0) ? map.sub(BX0, BY0, W, H) : map;
@@ -723,13 +820,13 @@ addEventListener("DOMContentLoaded", async () => {
   }
 
   // #9 street life (web/life.js, data from pipeline/09_life.py): a GL layer of the map. ?life=0|1 overrides; a click is
-  // remembered. #18 g: the button shows at once (pixel dots while life loads); setup runs in idle slices (life.prep), then
+  // owner 2026-11-16: never remembered. #18 g: the button shows at once (pixel dots while life loads); setup runs in idle slices (life.prep), then
   // life fades in. #18 h: life starts at page load, in parallel with the map tiles (low fetch priority); it shows at the
   // handoff (or as soon as it is ready). #18 f: phones start with life off (ui.perf.life_phone_default) and load nothing
   // until it is turned on.
   const lifeBtn = document.getElementById("life");
   if (OFF.has("life")) lifeBtn.hidden = true;
-  let lifeWant = !OFF.has("life") && (params.get("life") ?? localStorage.getItem("tf_life") ?? (TF.phone && !PF.life_phone_default ? "0" : "1")) !== "0";
+  let lifeWant = !OFF.has("life") && (params.get("life") ?? (TF.phone && !PF.life_phone_default ? "0" : "1")) !== "0";
   // one district's street life on map m (the map itself, or a #24 city sub-map in that district's px)
   const makeLife = async (district, m) => {
     const dir = `tiles/${district}_life`, base = TF.dir(dir), q = ver(dir);
@@ -738,6 +835,7 @@ addEventListener("DOMContentLoaded", async () => {
     const data = await res.json();
     const L = TinyLife.init(data, m, { base, q, stats: params.get("life") === "stats",
       halo: cfg.halo_px || 0, fps: TF.phone ? PF.life_fps_phone || 0 : 0,
+      outside: (params.get("outside") ?? (TF.phone && !PF.life_outside_boost_phone ? "0" : "1")) !== "0",   // busier neighbourhoods (life.view.outside_boost)
       redrawPx: PF.life_redraw_px || 0, fpsMin: PF.life_fps_min || 15, atlas: PF.life_atlas_px || 1024, atlasPages: PF.life_atlas_pages || 4,
       fadeMs: PF.life_fade_ms ?? 300, maskMb: (cfg.render || {}).life_mask_mb || 48, zoomFps: PF.life_zoom_fps || 20, frameBusyMs: PF.life_frame_busy_ms || 6 });
     // ?life=stats: a bench of 60 full frames written to <body data-life-bench> (headless --dump-dom)
@@ -750,59 +848,41 @@ addEventListener("DOMContentLoaded", async () => {
     await TF.ready;   // under the loader there is nothing to see: first frame + fade-in at the handoff
     return L;
   };
-  // #26 ?sunset=1 (implies ?towers=mix): living sun2 (web/sunset.js): real time + "sunset" toggle (plays 60 s, holds at
-  // dusk; tap again = back). Mast lights wait for it (TF.towerLights: dusk / night only). ?now=HH:MM | s-30 = test clock.
-  // towers=mix3 is the default look (owner 2026-11-12: + IG Metall sprite; mix = checkpoint). Mast lights only with sunset (dusk/night).
-  const sunsetOn = !OFF.has("sunset") && params.get("sunset") === "1" && !TF.city, tv = OFF.has("light") ? null : params.get("towers") || "mix3";
+  // towers=mix3 is the default look (owner 2026-11-12: + IG Metall sprite; mix = checkpoint). No mast lights.
+  const tv = OFF.has("light") ? null : params.get("towers") || "mix3";
   const golden = OFF.has("light") ? null : params.get("golden");
-  if (!sunsetOn) TF.towerLights = () => false;
-  if (sunsetOn) {
-    TF.towerLights = () => false;   // no blink in daylight while sunset.js loads
-    const btn = $id("sunsetBtn"); let want = false, ss = null, busy = false;
-    const show = () => toggle(btn, want, "sunset", busy);
-    btn.hidden = false; show();
-    btn.onclick = () => {
-      want = !want; busy = want && !(ss && ss.ready); show();
-      if (ss) ss.set(want).then(() => { busy = false; show(); });
-    };
-    TF.sunset = s => { ss = window.tinySunset = s; if (want) ss.set(true).then(() => { busy = false; show(); }); };
-  }
+  TF.towerLights = () => false;
+  let lightData = null;   // #19 sunset: 15_light data (sprite light layers)
   // #26 towers / golden light (web/light.js, data from pipeline/15_light.py) and landmark tower sprites (web/towers.js,
   // pipeline/16_towers.py): ?towers=a|b|c|sprite|mix|mix2|mix3 (default mix3), ?golden=gentle|strong|sun|sun2.
+  // #phone-first: scripts + data load after the handoff (on Slow 4G they took ~150 KB from the first view's tiles).
   // The scripts load once; makeExtras(district, m) makes one district's layers on map m (#24: a city sub-map).
   const mixV = tv === "mix" || tv === "mix2" || tv === "mix3";
   const script = (() => { const got = {}; return src => got[src] || (got[src] = new Promise((res, rej) => {
     const sc = document.createElement("script"); sc.src = src; sc.onload = res; sc.onerror = rej; document.head.append(sc); })); })();
   const makeExtras = async (district, m) => {
-    const out = { light: null, towers: null }, ld = `tiles/${district}_light`, lb = TF.dir(ld), lq = ver(ld);
-    const lightJ = (tv || golden) ? script("light.js" + lq).then(() => getJSON(`${lb}/light.json${lq}`)) : Promise.resolve(null);
+    await TF.ready;
+    const out = { light: null, towers: null, data: null }, ld = `tiles/${district}_light`, lb = TF.dir(ld), lq = ver(ld);
+    const lightJ = (tv || golden) ? getJSON(`${lb}/light.json${lq}`) : Promise.resolve(null);   // fetched once for both
     const jobs = [];
-    if (tv || golden) jobs.push(lightJ.then(d => d && d.style === ovStyle ? TinyLight.init(d, m, { base: lb, q: lq, towers: tv, golden, gpu: (cfg.render || {}).gpu }).then(L => {
-      out.light = L;
-      if (!sunsetOn || !d.sunset) return;
-      script("sunset.js" + lq).then(() => TF.sunset(TinySunset.init(d, m, { base: lb, q: lq, now: params.get("now") })));
-    }) : null));
+    if (tv || golden) jobs.push(Promise.all([script(TF.js("light")), lightJ]).then(([, d]) => d && d.style === ovStyle
+      ? TinyLight.init(d, m, { base: lb, q: lq, towers: tv, golden, gpu: (cfg.render || {}).gpu }).then(L => { out.light = L; out.data = { data: d, base: lb, q: lq }; }) : null));
     if (tv === "sprite" || mixV) {
       const td = `tiles/${district}_towers`, base = TF.dir(td), q = ver(td);
       const only = mixV ? lightJ.then(d => d ? (d.towers_cfg[tv] || {}).sprites || [] : []) : Promise.resolve(null);
-      jobs.push(script("towers.js" + q).then(() => Promise.all([getJSON(`${base}/towers.json${q}`), only]))
+      jobs.push(script(TF.js("towers")).then(() => Promise.all([getJSON(`${base}/towers.json${q}`), only]))
         .then(([d, o]) => d.style === ovStyle ? TinyTowers.init(d, m, { base, q, only: o }) : null).then(T => { out.towers = T; }));
     }
     await Promise.all(jobs.map(j => j.catch(e => console.warn("no light / towers:", district, e))));
     return out;
   };
-  // #9 street life (web/life.js, data from pipeline/09_life.py): a GL layer of the map. ?life=0|1 overrides; a click is
-  // remembered. #18 g: the button shows at once (pixel dots while life loads); setup runs in idle slices (life.prep), then
-  // life fades in. #18 h: life starts at page load, in parallel with the map tiles (low fetch priority); it shows at the
-  // handoff (or as soon as it is ready). #18 f: phones start with life off (ui.perf.life_phone_default) and load nothing
-  // until it is turned on.
   if (TF.city) {
     // #24 city mode: life + towers / light per district, by view (web/city.js)
     const city = window.tinyCity = TinyCity.init(map, TF.city, { life: (d, m) => makeLife(d.name, m),
       extras: (d, m) => makeExtras(d.name, m), onChange: () => lifeShow() });
     const lifeShow = () => toggle(lifeBtn, lifeWant, "life", lifeWant && !city.lifeReady);
     lifeBtn.onclick = () => {
-      lifeWant = !lifeWant; localStorage.setItem("tf_life", lifeWant ? "1" : "0"); TF.track("life", { state: lifeWant ? "on" : "off" });
+      lifeWant = !lifeWant; TF.track("life", { state: lifeWant ? "on" : "off" });
       city.setLife(lifeWant); lifeShow();
     };
     city.setLife(lifeWant); lifeShow();
@@ -813,17 +893,101 @@ addEventListener("DOMContentLoaded", async () => {
     const lifeSync = () => lifeGo().then(() => { if (life.on !== lifeWant) life.set(lifeWant); lifeShow(); })
       .catch(e => { console.warn("no street life:", e); lifeBtn.hidden = true; });
     lifeBtn.onclick = () => {
-      lifeWant = !lifeWant; localStorage.setItem("tf_life", lifeWant ? "1" : "0"); TF.track("life", { state: lifeWant ? "on" : "off" });
+      lifeWant = !lifeWant; TF.track("life", { state: lifeWant ? "on" : "off" });
       if (life) life.set(lifeWant); else if (lifeWant) lifeSync();
       lifeShow();
     };
     lifeShow();
     if (lifeWant) lifeSync();
-    if (tv || golden) makeExtras(cfg.district, map).then(r => { window.tinyLight = r.light; window.tinyTowers = r.towers; });
+    if (tv || golden) makeExtras(cfg.district, map).then(r => { window.tinyLight = r.light; window.tinyTowers = r.towers; lightData = r.data; });
   }
   // #13 minimap (PARKED, owner liked b best): mock only with ?minimap=b|c (web/minimap_mock.js; nothing loads without it)
   if (/^[bc]$/.test(params.get("minimap") || "")) {
     const sc = document.createElement("script"); sc.src = "minimap_mock.js?t=" + Date.now(); document.head.append(sc);
+  }
+  // #19 sunset button (owner 2026-11-16, DECISIONS T41; config sunset_button): a map look drawn with its own tile
+  // set (tiles/<d>_sunset, 20_sunset.py; web/sunset.js). ALWAYS off on every page load, desktop and phone (never
+  // remembered; ?sunset_qa=1 = on at load, qa_perf only). Tap -> the button changes at once (the feedback); the sunset
+  // tiles of the view load at top priority (prefetched when the map rested), then the look fades in (fade_s, short, no
+  // tint in between). Tap again = short fade out, everything freed. Script loads once the map is sharp.
+  {
+    const SB = cfg.sunset_button, btn = $id("sunsetBtn"), dir = `tiles/${cfg.district}_sunset`, base = TF.dir(dir);
+    if (OFF.has("sunset") || !SB || !(cfg.v && cfg.v[dir]) || !tv || TF.city) btn.hidden = true;   // #24: no city sunset tiles yet
+    else {
+      const ease = u => u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2;
+      const X = window.tinyLooks = { sunset: { want: false, state: "off", api: null } }, x = X.sunset;   // QA: tinyLooks.sunset.state
+      let p = null, k0 = 0, t0 = 0, tw = 0;
+      // owner 2026-11-16: the button shows the loading dots from the tap until the look is fully in (end of the fade)
+      const show = () => toggle(btn, x.want, "sunset", x.want && x.state !== "on");
+      const load = () => p || (p = new Promise((ok, no) => {
+        const sc = document.createElement("script"); sc.src = "sunset.js" + ver(dir); sc.onload = ok; sc.onerror = no; document.head.append(sc);
+      }).then(() => { x.api = window.tinySunset = TinySunset.init(map, { base, name: `${cfg.district}_sunset`, q: ver(dir), cfg: SB, light: () => lightData, gpu: (cfg.render || {}).gpu }); return x.api; }));
+      // states: off | wait (sunset tiles of the view loading, map unchanged) | in (fading in) | on | out (fading out)
+      map.add({ z: 9.7, name: "sunset-fade", draw() {}, update(now) {
+        const a = x.api;
+        if (!a || x.state === "off" || x.state === "on") return false;
+        if (x.state === "wait") {
+          if (a.ready) { x.state = "in"; t0 = now; k0 = a.k; TF.marks.sunset_in = now - tw; }
+          else if (now - tw > (SB.wait_s ?? 15) * 1000) { console.warn("sunset: tiles too slow"); x.want = false; a.off(); x.state = "off"; show(); return false; }
+          else return true;   // checked every frame while waiting (was every 50 ms: up to 50 ms lost before the fade)
+        }
+        const out = x.state === "out", u = Math.min(1, (now - t0) / ((out ? SB.fade_out_s ?? 0.3 : SB.fade_s ?? 0.3) * 1000)), e = ease(u);
+        a.set(out ? k0 * (1 - e) : k0 + (1 - k0) * e);
+        if (u < 1) return now + 1;
+        if (out) { a.off(); x.state = "off"; } else { x.state = "on"; TF.marks.sunset_on = now - tw; show(); }
+        return false;
+      } });
+      const go = () => {   // move toward x.want from wherever the fade is
+        const a = x.api, now = performance.now();
+        if (!a) return;
+        if (x.want && (x.state === "off" || x.state === "out")) {
+          if (x.state === "off") { a.on(); x.state = "wait"; tw = now; } else { x.state = "in"; t0 = now; k0 = a.k; }
+        } else if (!x.want && x.state === "wait") { a.off(); x.state = "off"; }
+        else if (!x.want && (x.state === "in" || x.state === "on")) { x.state = "out"; t0 = now; k0 = a.k; }
+        show(); map.redraw();
+      };
+      btn.hidden = false; show();
+      btn.onclick = () => {
+        x.want = !x.want; show(); TF.track("sunset", { state: x.want ? "on" : "off" });
+        if (x.api) go(); else load().then(go).catch(e => { console.warn("no sunset:", e); btn.hidden = true; });
+      };
+      TF.sharp.then(() => load()).catch(() => {});   // script + init (shader compile) early: a tap never waits for them
+      if (params.get("sunset_qa") === "1") TF.ready.then(() => btn.onclick());
+      // quiet prefetch of the view's sunset tiles once the map rests: kept as compressed Blobs in memory (TF.lookPre, the
+      // map's look loader takes them: no fetch on the tap; WebKit did not reuse the HTTP cache), at most PF.keep_kb (oldest
+      // dropped); no decode, no GPU. Centre first, PF.parallel at once (low priority), up to PF.max_kb per run
+      // (2026-11-16: 1500 KB covered only half a DPR 2 laptop view, the rest loaded cold on the tap)
+      const PF = SB.prefetch, cn = navigator.connection || {};
+      const pfOk = PF && !cn.saveData && !/(^|-)(2g|3g)$/.test(cn.effectiveType || "") && (PF.phone !== false || !TF.phone);
+      if (pfOk) {
+        const got = new Set(); let tm = 0, busy = false, again = false, held = 0;
+        window.__sunsetPrefetch = { bytes: 0, files: 0 };
+        const run = async () => {
+          if (busy || x.state !== "off" || !x.api || map.animating) return;
+          busy = true; let kb = 0;
+          const todo = map.lookUrls(x.api.aux).filter(u => !got.has(u));
+          const one = async () => {
+            for (let u; (u = todo.shift()) && x.state === "off" && kb <= PF.max_kb;) {
+              got.add(u);
+              try {
+                const r = await fetch(u, { priority: "low", ...(cfg.cross_origin ? { mode: "cors", credentials: "omit" } : {}) });
+                if (!r.ok) { got.delete(u); continue; }
+                const bl = await r.blob(), n = bl.size;
+                TF.lookPre.set(u, bl); held += n;
+                for (const [k, v] of TF.lookPre) { if (held <= (PF.keep_kb ?? 8000) * 1024) break; TF.lookPre.delete(k); got.delete(k); held -= v.size; }
+                kb += n / 1024; __sunsetPrefetch.bytes += n; __sunsetPrefetch.files++;
+              } catch (e) { got.delete(u); }   // offline etc.: the tap loads it
+            }
+          };
+          await Promise.all(Array.from({ length: PF.parallel ?? 4 }, one));
+          busy = false;
+          if (again) { again = false; arm(); }   // the view moved meanwhile: its new tiles next
+        };
+        const arm = () => { if (busy) again = true; clearTimeout(tm); tm = setTimeout(run, PF.idle_ms ?? 2500); };
+        map.on("change", arm);
+        TF.sharp.then(arm);
+      }
+    }
   }
   $id("ctrl").classList.add("ready");   // #18 fix: all buttons filled -> the column shows at once
   // #10 analytics (config analytics, web/stats.js, docs/ANALYTICS.md): only on the deployed hosts or with ?umami=1

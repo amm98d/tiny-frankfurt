@@ -32,10 +32,10 @@
    ]
   },
   "centre_life": {
-   "dir": "centre_life-9a2c20cc",
+   "dir": "centre_life-80ea6e6b",
    "kind": "life",
    "files": 122,
-   "bytes": 2354817
+   "bytes": 2402212
   },
   "centre_light": {
    "dir": "centre_light-c43c7a8c",
@@ -63,6 +63,12 @@
    "kind": "history",
    "files": 93,
    "bytes": 2469867
+  },
+  "centre_sunset": {
+   "dir": "centre_sunset-a75e8050",
+   "kind": "sunset",
+   "files": 1881,
+   "bytes": 43143720
   }
  },
  "config": {

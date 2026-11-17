@@ -60,7 +60,7 @@ def cover_of(meta: dict[str, Any]) -> list[Rect]:
 
 
 def fill_cover(own: list[Rect], others: list[Rect], grow: int, k: int = 8) -> list[Rect]:
-    """#24 city_fill district (T41): its own cover minus every other district's cover, grown by grow px (feather into
+    """#24 city_fill district (T42): its own cover minus every other district's cover, grown by grow px (feather into
     them), clipped to its own cover; on a k px grid, as row-band rects."""
     x0, y0 = min(r[0] for r in own) // k * k, min(r[1] for r in own) // k * k
     x1, y1 = max(r[2] for r in own), max(r[3] for r in own)
@@ -443,7 +443,7 @@ def main() -> int:
             print(f"{d}: up to date")
             continue
         cover = cover_of(meta)
-        if cfg["districts"].get(d, {}).get("city_fill"):   # T41: only where no other district has px (+ feather)
+        if cfg["districts"].get(d, {}).get("city_fill"):   # T42: only where no other district has px (+ feather)
             others = [tuple(r) for o, st in ds.items() if o != d for r in st["cover"]]
             cover = fill_cover(cover, others, c["feather_px"])
             print(f"{d}: city_fill cover {sum((r[2] - r[0]) * (r[3] - r[1]) for r in cover) / 1e6:.1f} Mpx")

@@ -87,7 +87,7 @@ window.TinyHistory = (() => {
       html.ph.sheet #hslider { display: none; }
       #hslider .top { display: flex; align-items: center; gap: 8px; min-height: 26px; }
       #hslider .yr { font: 700 20px/1 var(--tf-body, ui-monospace, monospace); min-width: 2.7em; font-variant-numeric: tabular-nums; }
-      #hslider .ev { flex: 1; min-width: 0; font-size: 12px; line-height: 1.2; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+      #hslider .ev { flex: 1; min-width: 0; font-size: 12px; line-height: 1.2; }   /* full text, never cut (owner 2026-11-17) */
       #hslider button { flex: none; width: 30px; height: 26px; font: 13px/1 var(--tf-body, ui-monospace, monospace); border: 2px solid ${C.ink}; background: ${C.paper};
         color: ${C.ink}; padding: 0; cursor: pointer; box-shadow: 2px 2px 0 rgba(20,22,28,.55); }
       #hslider button:active:not(:disabled) { transform: translate(2px, 2px); box-shadow: none; }
@@ -101,7 +101,10 @@ window.TinyHistory = (() => {
       #hslider .ticks span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
       #hslider .ticks span::before { content: ""; position: absolute; left: 50%; top: -3px; width: 1px; height: 3px; background: ${C.muted}; }
       #hslider small { display: block; color: ${C.muted}; font-size: 10px; line-height: 1.25; margin-top: 1px; }
-      html.ph #hslider { padding: 4px 6px 3px; } html.ph #hslider small { display: none; }`;
+      html.ph #hslider { padding: 4px 6px 3px; } html.ph #hslider small { display: none; }
+      /* owner 2026-11-17: phones = the moment text gets its own full-width line under the buttons + year (was clipped) */
+      html.ph #hslider .top { flex-wrap: wrap; row-gap: 4px; }
+      html.ph #hslider .ev { flex: 1 0 100%; font-size: 13px; line-height: 1.25; display: block; overflow: visible; -webkit-line-clamp: unset; min-height: 3.75em; }   /* full text, never cut (owner) */`;
     document.head.append(css);
 
     const L = o.labels;
@@ -121,10 +124,10 @@ window.TinyHistory = (() => {
     const pf = data.code_years[2][0], lutP = new Float32Array(128);
     for (let j = 1; j < 128; j++) lutP[j] = S.T(pf + (j - 1) * 10 + 5);
     const tWar = S.T(U.destroyed + 0.5);
-    // key moments (pipeline: config ui.moments + camera boxes): the slider opens at the first one, ready for ▶ / next
-    // (was a fixed 1850 from the first mockup)
+    // key moments (pipeline: config ui.moments + camera boxes); owner 2026-11-16: the slider opens at its first year
+    // (left end), ▶ / next then go to the first moment
     const moms = (data.moments || []).map(m => ({ ...m, t: S.T(m.at + 0.5) }));
-    const st = { t: moms.length ? moms[0].t : S.T(1850), play: false, playT: 0 };
+    const st = { t: 0, play: false, playT: 0 };
     // GPU memory (DECISIONS T37): lo = the whole city at 1 px = lo_factor code px, cut into one piece per block (~3 MB);
     // full-res blocks (512 x 512 RG8, 0.5 MB) only for visible blocks once zoomed in, at most hi_max_blocks (least
     // recently drawn go first). Everything is freed when the slider closes.
@@ -236,7 +239,7 @@ window.TinyHistory = (() => {
       // key-moment buttons: off at the ends
       prevBtn.disabled = !moms.some(x => x.t < st.t - 1e-4);
       nextBtn.disabled = !moms.some(x => x.t > st.t + 1e-4);
-      ev.textContent = e && st.t < 1 ? e.text : st.t >= 1 ? "Drag back in time, or press play." : "";
+      ev.textContent = e && st.t < 1 ? e.text : st.t >= 1 ? "Drag back in time, or press play." : "Press play or ▶| to travel through the key moments.";
       map.redraw();
     }
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -319,14 +322,19 @@ window.TinyHistory = (() => {
       };
       const h0 = panel.offsetHeight || 80;
       const bottoms = [edge, ...rects.map(r => innerHeight - r.top + gap)].filter(b => b < innerHeight * 0.6).sort((a, b) => a - b);
-      for (const b of bottoms) {
+      // owner 2026-11-17: prefer the lowest spot where the box can sit centred on the screen (e.g. just above the credits
+      // line); else the lowest free spot, as close to the centre as it allows
+      const cw = Math.min(maxW, innerWidth - 2 * edge), cx0 = (innerWidth - cw) / 2;
+      const centred = bottoms.find(b => { const v = tryAt(b, h0); return v && v[0] <= cx0 && v[1] >= cx0 + cw; });
+      for (const b of centred !== undefined ? [centred, ...bottoms] : bottoms) {
         let iv = tryAt(b, h0);
         if (!iv) continue;
         const w = Math.min(maxW, iv[1] - iv[0]);
         panel.style.width = w + "px";
         const h = panel.offsetHeight;
         if (h > h0 && !(iv = tryAt(b, h))) continue;
-        panel.style.left = Math.round(iv[0] + (iv[1] - iv[0] - w) / 2) + "px";
+        // owner 2026-11-17: centred on the screen when that spot is free, else as close to it as the free gap allows
+        panel.style.left = Math.round(Math.min(Math.max((innerWidth - w) / 2, iv[0]), iv[1] - w)) + "px";
         panel.style.bottom = Math.round(b) + "px";
         panel.classList.add("on");
         drawTicks();

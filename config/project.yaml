@@ -467,10 +467,13 @@ viewer:
     tile_cache_mb_phone: 96
     tile_cache_mb_hidpi: 80      # devicePixelRatio >= tile_cache_hidpi_dpr (Retina): keeps all WebGL textures well under qa_perf.rules.gpu_mb
     tile_cache_hidpi_dpr: 2
+    look_tile_cache_mb: 112      # #19 sunset on: tile cache (map + look tiles, 2 textures per tile) at most this (on-screen tiles never evicted)
+    look_parallel_loads: 48      # #19 sunset tiles fetched at once after a tap (high fetch priority; was 10: a DPR 2 laptop view = ~90 tiles, from the cache too)
+    look_uploads_per_frame: 32   # ... and uploaded per frame (own limit, beside uploads_per_frame; 256 px tiles, was 8)
     parallel_loads: 6            # tile downloads at once (centre first)
     uploads_per_frame: 4         # decoded tiles turned into textures per frame (decode itself is off the main thread) ...
     decode_worker: true          # #24 (T34): tiles decoded (+ split) in a Web Worker, never on the main thread
-    decode_img: firefox          # #24 (T34): (Firefox only: Chromium uploads from an <img> slowly, T41) decode with <img>.decode() (async off the main thread; Firefox's createImageBitmap(blob) decoded in the refresh tick) + upload parts straight from it
+    decode_img: firefox          # #24 (T34): (Firefox only: Chromium uploads from an <img> slowly, T42) decode with <img>.decode() (async off the main thread; Firefox's createImageBitmap(blob) decoded in the refresh tick) + upload parts straight from it
     file_keep_ms: 10000          # #24: a city file's decoded grid tiles nobody asked for yet are kept this long
     upload_ms: 2                 # ... and no more than this many ms of uploads per frame (at least one tile)
     fallback_levels: 4           # coarser levels drawn under missing / fading tiles (no holes)
@@ -478,6 +481,7 @@ viewer:
     retry_ms: 1500               # ... after this
     max_texture_px: 4096         # big pictures (background, overlays) are cut into pieces of at most this
     life_mask_mb: 24             # GPU memory for street-life occlusion + bridge-deck mask chunks (1 byte per px since #27 / T38; was 48 at 4 bytes)
+    context_reload_s: 4          # #phone-first: WebGL context lost (iOS low memory / background) and not given back this long while visible -> reload the page once
     gpu:                         # #27 per-view GPU memory (DECISIONS T38): byte budget per layer (MB). Memory depends on the view, never on the city size
       total_mb: {dpr1: 220, dpr2: 300}   # all WebGL textures together; qa_perf fails a case above the budget of its DPR (>= 2 -> dpr2)
       tiles_mb: {dpr1: 192, dpr2: 120}   # map tiles: the cache budget above (tile_cache_mb / _hidpi 80) + the tiles on screen, which are never evicted (2560 x 1400 at DPR 2 needs ~110)
@@ -490,6 +494,10 @@ viewer:
       life_mb: 48                # atlas (life_atlas_px^2 x pages x 4 = 16) + life_mask_mb (+ the chunks on screen, never evicted)
       history_mb: 36             # lo (~3 MB) + hi_max_blocks x 2 MB
       towers_mb: 4               # hand-made tower sprites (16_towers, small, always resident)
+      # #19 sunset (DECISIONS T41): its own tile per map tile (2 textures per tile on screen; the cache shrinks to
+      # look_tile_cache_mb). Measured 2026-11-16 centre: tiles max 113 MB desk, 173 MB at 2560 x 1400 DPR 2
+      look_tiles_mb: {dpr1: 192, dpr2: 240}
+      sunset_mb: 6               # sunset: sun2 light on the tower sprites (own small atlases)
     quality:                     # adaptive quality WHILE MOVING (sharp again at rest), same rule on every browser
       window_frames: 60          # judged over this many moving frames
       over: 1.6                  # p95 frame time > over x the screen's frame interval -> one step down
@@ -507,6 +515,7 @@ viewer:
   # all cached tiles say "Google") + "Google Maps" (logo, or text when space is short) and say which part is Google's.
   credits: "Map data ©2026 Google · © OpenStreetMap contributors · Geobasisdaten © HVBG"   # short on-map line (legal minimum); full list on about.html#credits
   credits_link: "credits"
+  credits_short: "©2026 Google · © OSM · © HVBG"   # phones (owner 2026-11-16): one small line; + " · credits" link to about.html#credits
 
 # D1: districts. bbox = [min_x, min_y, max_x, max_y] in EPSG:25832, snapped to the grid.
 # Squares are derived from bbox + grid.
@@ -618,7 +627,7 @@ districts:
     ai_base_seam_px: 96
     measure_seams: false
     modal_serve_timeout_s: 2600   # 05b --modal hard stop; run 2 (48 left + 2 pale): ~$1.78 (run 1 hit 4200 s = $2.87)
-  # #24 city gap fills (T41): north, west and centre were stitched with the old rectangle crop, so parts of their squares
+  # #24 city gap fills (T42): north, west and centre were stitched with the old rectangle crop, so parts of their squares
   # were never drawn (holes west/centre + east/centre in the city). A fill district = the squares whose own area has
   # undrawn px; every finished district is ai_base (replayed), so only windows reaching into the holes are drawn.
   # city_fill: 20_city keeps only its px no earlier district covers (+ feather_px), so finished districts stay as they are.
@@ -1769,12 +1778,23 @@ life:
     glint_pad_m: 3
     glints_per_km: 150          # per km of glint lane
     shimmer_per_km: 4           # slow light bands along the river (per km of glint lane)
+  # owner 2026-11-16: neighbourhoods looked thin, the centre perfect. Cause: view.caps scale every street down alike
+  # (cars to ~36 %, walkers ~18 %, bikes ~23 %, crowds ~16 %); the centre only reads busy because its streets + plazas are
+  # dense. Fix: each path gets its share outside this centre outline (0 = inside .. 1 = fade_m or more outside, sampled
+  # every sample_m) -> life.json "zone"; the viewer multiplies density there by view.outside_boost. The caps still set
+  # the scale from the plain densities, so the centre keeps exactly today's numbers (and stays the busiest).
+  zone:
+    centre: [[476545, 5550446], [476118, 5550859], [476084, 5551304], [476336, 5551670], [476837, 5551756], [477409, 5551754],
+             [477872, 5551574], [478192, 5551128], [478248, 5550772], [477332, 5550620]]   # EPSG:25832: Altstadt + Innenstadt inside the Anlagenring, Bankenviertel towers, north bank (river middle)
+    fade_m: 150                 # soft edge: full boost from this far outside the outline
+    sample_m: 20
   # Drawn by web/index.html (copied into life.json). Scale: 1 m E-W = 2.8 px, N-S = 1.5 px, up = 2.5 px.
   view:
     # #15: must read at the DEFAULT view (whole pilot: desktop ~0.3, phone ~0.09 screen px per map px), so nothing is hidden there
     min_scale: {car: 0.05, tram: 0.05, walk: 0.35, crowd: 0.05, bike: 0.05, boat: 0.05, glint: 0.05, shimmer: 0.05}   # screen px per map px below which a kind is hidden
     full_scale: {car: 0.14, tram: 0.06, walk: 1.5, crowd: 0.12, bike: 0.12, boat: 0.06, glint: 0.5, shimmer: 0.06}  # ... and from which all are drawn (thinned out between)
     caps: {car: 700, tram: 30, walk: 2000, crowd: 190, bike: 260, boat: 16, glint: 1200, shimmer: 40}
+    outside_boost: {car: 4.0, walk: 4.3, crowd: 3.7, bike: 4.0}   # density x this outside the centre (life.zone); centre = 1. Per km2 the centre stays busiest (more streets + plaza crowds)
     spawn_vis: 0.15             # density x (spawn_vis + (1 - spawn_vis) x share of the path not hidden by buildings): life goes where it is seen
     # game scale: sprites grow when zoomed out. G = clamp((ref_scale / screen px per map px) ^ power, 1, max); G = 1 = true size.
     game: {ref_scale: 1.2, power: 0.8, max: 4}
@@ -1829,7 +1849,7 @@ deploy:
   # CI/CD (DECISIONS T40, docs/DEPLOY.md): every generated folder is on R2 under <name>-<content hash>/; the site on Pages
   # is web/ + config + the manifest only. PC: 08_deploy --images (upload + manifest); GitHub Actions: --publish dev|main.
   tiles_host: "r2"              # the only mode (T40); site/ never holds out/ files
-  data_kinds: [ui, life, light, towers, history]   # data dirs out/tiles/<district>_<kind>/ that are published (viewer loads these)
+  data_kinds: [ui, life, light, towers, history, sunset]   # data dirs out/tiles/<district>_<kind>/ that are published (viewer loads these)
   manifest: "config/published.json"   # folder -> hashed R2 folder + what the pages need from out/ (written by --images, in git)
   manifest_list_max: 50         # folders with at most this many files list them in the manifest (pages check og.jpg, bg lo)
   marker: "_tf.json"            # uploaded last into every R2 folder = folder complete (check workflow HEADs it)
@@ -1837,7 +1857,7 @@ deploy:
   r2_retries: 5                 # per request (429 / 5xx / network), backoff doubles from 2 s
   check_workers: 16             # parallel HEADs in pipeline/ci_check.py
   cleanup_keep_days: 7          # r2_cleanup.py never deletes folders uploaded in the last N days (helpers' branches)
-  city: false                   # #24 city mode (DECISIONS T34, T41: folders on R2 like every other): true = the site is every district merged by 20_city.py (owner flips it; --city forces it)
+  city: false                   # #24 city mode (DECISIONS T34, T42: folders on R2 like every other): true = the site is every district merged by 20_city.py (owner flips it; --city forces it)
   city_data: [life, light, towers, history]   # per-district data dirs a city site ships (life/light/towers by view, web/city.js; history: anchor only for now)
   city_light: {towers: mix3, golden: null}   # #24: a city site ships only this look's light files (= index.html default ?towers / ?golden)
   pages_project: "tinyfrankfurt"   # <project>.pages.dev; custom domain tinyfrankfurt.de set in the dashboard
@@ -2204,6 +2224,7 @@ ui:
     life_atlas_pages: 4         # up to this many atlas pages (other zoom steps) before it is cleared and refilled
     life_margin_phone_px: 160   # phones: life canvas reaches this far (CSS px) past each screen edge, so a pan only moves it
                                 # (no redraw) until the view leaves it; then it re-anchors (one full redraw)
+    life_outside_boost_phone: true    # life.view.outside_boost on phones too? Owner 2026-11-17: on (costs +1-2 ms JS per frame, qa_perf CPU 4x). ?outside=1|0 overrides
     life_phone_default: false   # #18 f: phones start with street life off (nothing loads until turned on); desktop always on
     life_fade_ms: 300           # #18 g: life fades in / out instead of popping
     life_slice_ms: 6            # #18 g: life setup runs in idle slices of at most this long (map stays smooth while it loads)
@@ -2239,6 +2260,20 @@ ui:
     start_zoom: 0.72            # x the default (home) zoom (>= viewer.gestures.min_zoom_ratio)
     delay_ms: 80                # after the handoff (the loader fades while the glide starts)
     duration_ms: 2000
+    # #phone-first: portrait phones: "default" (no ?first); other keys = QA via ?first=<key> (?pick=1 + ?first=custom). The glide and the
+    # recenter button end with the map height = fill_h x the screen height, centred on at = [x, y] share of the map.
+    portrait:
+      default: {fill_h: 0.999, at: [0.472, 0.527], start_at: true}   # owner pick 2026-11-16: THE portrait-phone opening (no ?first)
+      a: {fill_h: 0.5, at: [0.5, 0.5]}                         # wider band: whole centre, less empty paper
+      b: {fill_h: 1.0, at: [0.47, 0.5]}                        # map fills the screen height: skyline to Altstadt
+      c: {fill_h: 1.7, at: [0.42, 0.47], duration_ms: 2600}    # close on the banking towers + the Main
+      # owner 2026-11-16: A's zoom, but the banking towers (Opernturm .. Commerzbank, tops to feet) at the screen centre
+      d: {fill_h: 0.5, at: [0.385, 0.445], start_at: true}      # starts framed on the towers, normal glide (zoom only)
+      d2: {fill_h: 0.575, at: [0.385, 0.445], start_at: true}   # owner 2026-11-16: d, ~15% closer
+      d3: {fill_h: 0.65, at: [0.385, 0.445], start_at: true}    # d, ~30% closer (c = 1.7: far closer)
+      d4: {fill_h: 0.725, at: [0.385, 0.445], start_at: true}   # owner 2026-11-16 (d3 good): d, ~45% closer
+      # any ?first=d<N> (N = 10..999) = d with fill_h x (1 + N/100) (web/index.html); d2/d3/d4 above stay as aliases
+      e: {fill_h: 0.5, at: [0.385, 0.445], via: [0.5, 0.5], pan_ms: 1500}   # glide as A, then a gentle pan to the towers
   # #6 background beyond the map edge (web/background.js). style = default; ?bg=<name> overrides in the browser.
   # Assets of sketch/night/atlas: pipeline/12_sketch.py -> out/tiles/<district>_ui/bg_<name>.png (OSM around the map).
   background:
@@ -2582,7 +2617,7 @@ light:
   style: AIC3                   # overlays repaint this style's pixels (other styles: not drawn)
   block_px: 512                 # hotfix 2026-11-13: light.json lists the blocks of this size with visible px; only those become GPU textures
   view:                         # #27 per-view GPU memory (DECISIONS T38): light.js draws these layers from per-view files (15_light: <stem>_b/ blocks, <stem>_lo.png)
-    layers: ["towers_", "golden_", "water_", "spr_"]   # name prefixes (the parked sun_ / ss_ mockup layers keep the old whole-layer upload)
+    layers: ["towers_", "golden_", "water_", "spr_", "ss_", "sun_warm_"]   # name prefixes (#19 sunset button: ss_ + sun_warm_ too; sun_cool_ mockups keep the whole-layer upload)
     cell_px: 128                # visible-px squares packed into atlas pages (the overlays are ~3 % opaque: 512 blocks were 97 % air)
     lo_factor: 4                # zoomed out (mip >= 2 = 1/4): one low-res copy of the whole layer, packed the same way (1/8 made from it)
     page_px: 1024               # atlas page size (4 MB); pages are LRU, freed off-screen
@@ -2986,12 +3021,20 @@ qa_perf:
   warm_s: 8                     # after the loader: intro glide, life + background picture in
   phase_s: 4
   long_ms: 50                   # a frame longer than this = a visible hitch
-  cases:                        # w, h, dpr, cpu = CPU throttle (4 = mid-range phone), q = URL query
+  cases:                        # w, h, dpr, cpu = CPU throttle (4 = mid-range phone), touch = phone page, q = URL query
     desk:        {w: 1600, h: 900, dpr: 1, cpu: 1, q: ""}
     desk_hidpi:  {w: 2560, h: 1400, dpr: 2, cpu: 1, q: ""}
     desk_nolife: {w: 2560, h: 1400, dpr: 2, cpu: 1, q: "?life=0"}
     desk_all:    {w: 2560, h: 1400, dpr: 2, cpu: 1, q: "?life=1&history=1"}   # #27 GPU budget: every layer on (history slider open)
     phone_cpu4:  {w: 412, h: 915, dpr: 2.625, cpu: 4, q: ""}
+    # #phone-first: real phone pages (touch = mobile emulation + coarse pointer, so TF.phone is on), LinkedIn / X visitors.
+    # JS budget a bit wider: CPU 4-6x on a shared dev PC swings 2-4 ms per frame between runs of the same code
+    iphone_cpu4:  {w: 390, h: 844, dpr: 3, cpu: 4, touch: true, q: "", budget: {js_ms_per_frame: 5, job_max_ms: 40}}
+    android_cpu6: {w: 360, h: 800, dpr: 2.6, cpu: 6, touch: true, q: "", budget: {js_ms_per_frame: 5, job_max_ms: 40}}
+    # #19 sunset button on (DECISIONS T41): same cases with the look on (needs the district's _sunset tiles)
+    desk_sunset:    {w: 1600, h: 900, dpr: 1, cpu: 1, q: "?sunset_qa=1"}
+    hidpi_sunset:   {w: 2560, h: 1400, dpr: 2, cpu: 1, q: "?sunset_qa=1"}
+    phone_sunset:   {w: 412, h: 915, dpr: 2.625, cpu: 4, q: "?sunset_qa=1"}
   engines:                      # T28 round 3 (owner on Firefox + Safari, Mac Retina): Playwright browsers (python -m playwright install firefox webkit)
     # headed = real GPU (a window opens briefly). Old OSD viewer 2026-11-12: pinch p50 62 ms, 52-75 long frames. #27 one-canvas
     # viewer: ~17 ms (60 Hz). Budget = 2 frames at 60 Hz: headed Firefox on the dev PC is noisy (runs swing 17 <-> 31 ms).
@@ -3280,3 +3323,22 @@ local_test:
   port: 8141
   strip_side_px: 768            # batch border strip: Modal context left/right of the PC window
   strip_h_px: 512
+
+# #19 sunset button (owner 2026-11-16, DECISIONS T41): the #26 sun2 sunset at one moment, baked into its own tile
+# pyramid (pipeline/20_sunset.py -> out/tiles/<d>_sunset/), drawn by web/sunset.js as a map look. Viewer config.json
+# "sunset_button". Always off on every page load (never remembered). ?sunset_qa=1 = on at load (qa_perf only).
+sunset_button:
+  at_min: -6                    # moment on light.sunset.timeline (minutes vs sunset) baked into the tiles
+  towers: mix3                  # tower overlay baked in (= the default ?towers look); light.js fades it out while sunset is on
+  style: AIC3roads5             # colour mosaic (live style)
+  strip_px: 512                 # 20_sunset works in strips of this many rows
+  # tap (owner 2026-11-16: no tint / glow, no slow fades): the button changes at once, the sunset tiles of the view load
+  # (top priority, prefetched when the map rested), then one short eased fade in / out
+  fade_s: 0.3
+  fade_out_s: 0.3
+  wait_s: 15                    # sunset tiles of the view not in after this: give up (button back to off)
+  # quiet prefetch: once the map rests (idle_ms after the last move) the sunset tiles of the view are fetched into the
+  # page memory as compressed files (no decode, no GPU; at most keep_kb, oldest dropped), at low priority, centre first,
+  # `parallel` at once; skipped with Save-Data / 2g / 3g and on phones with phone: false. max_kb per run: a DPR 2 laptop /
+  # DPR 3 phone view = ~2.7 MB (was 1500: half the view). Memory, not the HTTP cache: WebKit did not reuse that.
+  prefetch: {idle_ms: 1500, max_kb: 4500, keep_kb: 8000, parallel: 4, phone: false}   # phones off: ~2.6 MB per view on mobile data for a button most never tap
