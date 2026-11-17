@@ -702,7 +702,7 @@ addEventListener("DOMContentLoaded", async () => {
   const bg = OFF.has("bg") || !BS ? null : window.tinyBackground = TinyBackground.init(map, B, TF.bgName, bgBase, bgQ, { after: TF.sharp, lo: TF.lo, bgInfo: cfg.bg_info });
   // loader v2: labels + progress data wait for the handoff (TF.ready), so the first view gets the whole connection
   TF.ready.then(() => getJSON(`${cityUi}/progress.json${cityQ}`)).then(d => {
-    window.tinyProgress = TinyProgress.init(d); TF.progress = d;   // TF.progress: #13 minimap mock (parked)
+    window.tinyProgress = TinyProgress.init(d); TF.progress = d;
     if (bg) bg.progress(d);
   }).catch(e => console.warn("no progress:", e));
   // #18 layer toggles (life, labels, lines): dot (red = on, muted = off) + name (ui.toggles.names); same on phone and desktop
@@ -977,10 +977,6 @@ addEventListener("DOMContentLoaded", async () => {
     lifeShow();
     if (lifeWant) lifeSync();
     if (tv || golden) makeExtras(cfg.district, map).then(r => { window.tinyLight = r.light; window.tinyTowers = r.towers; lightData = r.data; });
-  }
-  // #13 minimap (PARKED, owner liked b best): mock only with ?minimap=b|c (web/minimap_mock.js; nothing loads without it)
-  if (/^[bc]$/.test(params.get("minimap") || "")) {
-    const sc = document.createElement("script"); sc.src = "minimap_mock.js?t=" + Date.now(); document.head.append(sc);
   }
   // #19 sunset button (owner 2026-11-16, DECISIONS T41; config sunset_button): a map look drawn with its own tile
   // set (tiles/<d>_sunset, 20_sunset.py; web/sunset.js). ALWAYS off on every page load, desktop and phone (never
