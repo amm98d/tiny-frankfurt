@@ -487,7 +487,10 @@ addEventListener("DOMContentLoaded", async () => {
     const sh = openSheet();
     de.classList.toggle("sheet", !!sh);
     rs.setProperty("--tf-sheet-b", cb + "px");
-    rs.setProperty("--tf-ctrl-b", (sh ? Math.round(innerHeight - sh.getBoundingClientRect().top) + (L.group_gap_px ?? gap) : cb + (L.above_credits_px ?? edge)) + "px");
+    // owner 2026-11-17: phone history panel = bottom sheet too -> the control column sits above it
+    const hs = !sh && TF.isPhone() ? $id("hslider") : null, hsOn = hs && !hs.hidden && hs.offsetHeight;
+    const above = sh || (hsOn ? hs : null);
+    rs.setProperty("--tf-ctrl-b", (above ? Math.round(innerHeight - above.getBoundingClientRect().top) + (L.group_gap_px ?? gap) : cb + (L.above_credits_px ?? edge)) + "px");
     const ti = $id("title");
     // owner 2026-11-16: the about box sits at the page bottom (same margin as the right-side buttons' edge); lifted above
     // the credits line only when that line reaches under it (narrow screens)
@@ -497,6 +500,7 @@ addEventListener("DOMContentLoaded", async () => {
     rs.setProperty("--tf-card-b", Math.round(t.width ? innerHeight - t.top + gap : cb + edge) + "px");
     if (window.tinyLabels) tinyLabels.uiChanged();
   };
+  TF.relayout = place;   // history.js: its phone sheet changed
   place(); addEventListener("resize", place); document.fonts.ready.then(place);
   addEventListener("orientationchange", () => setTimeout(place, 300));
   const ro = window.ResizeObserver ? new ResizeObserver(() => place()) : null;
@@ -681,6 +685,7 @@ addEventListener("DOMContentLoaded", async () => {
     if (IC[k]) $id("liconP").setAttribute("d", IC[k]); }
   { const lb = $id("layersBtn"), de = document.documentElement, tools = $id("tools"), wrap = $id("lwrap");
     const isOpen = () => de.classList.contains("lopen");
+    TF.closeLayers = () => open(false);   // owner 2026-11-17: opening history closes the layers menu
     const open = (v, focus) => {
       if (v !== isOpen()) {
         de.classList.toggle("lopen", v); lb.setAttribute("aria-expanded", v ? "true" : "false");
@@ -722,7 +727,7 @@ addEventListener("DOMContentLoaded", async () => {
     const hq = ver(hd), sc = document.createElement("script");
     sc.src = TF.js("history");
     sc.onload = () => Promise.all([TF.sharp.then(() => getJSON(`${hb}/history.json${hq}`)), labelsP])
-      .then(([d, labels]) => { const h = window.tinyHistory = TinyHistory.init(d, map, { base: hb, q: hq, labels }); historyB.ready(v => h.set(v)); })
+      .then(([d, labels]) => { const h = window.tinyHistory = TinyHistory.init(d, map, { base: hb, q: hq, labels }); historyB.ready(v => { h.set(v); if (v && TF.closeLayers) TF.closeLayers(); }); })
       .catch(e => { console.warn("no history:", e); historyB.fail(); });
     document.head.append(sc);
   }); else historyB.fail();
