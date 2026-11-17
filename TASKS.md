@@ -146,6 +146,7 @@ Order agreed with owner 2026-11-02 (claim-first plan): launch + tiny-world listi
   - GPU memory per view (DECISIONS T38, branch t3/gpu-overlays): all layers + history at DPR 2 340 -> ~160 MB (light 115 -> 6-18, background 70 -> 17, life 64 -> ~43). Budgets: config `viewer.render.gpu`; qa_perf prints MB per layer + a zoom tour. Before a deploy, once per district: `15_light.py --district <d> --view-only` + `12_sketch.py --district <d> --index-only` (cheap, no re-render).
 
 - #28 `doing` AI — Trains at the Hauptbahnhof: S-Bahn / regional / ICE sprites arriving, waiting at the platforms and leaving on the OSM tracks (street-life layer; the station looks empty). Owner: as close to real as possible: real train types/liveries (S-Bahn ET 423/430, RB/RE, ICE), real track/platform use, timetable-like rhythm.
+  - Mock (branch t3/abc4a261, not merged): `pipeline/21_trains.py --district centre` -> out/tiles/centre_trains/ (trains.json + tmask_*.png); web/life.js kind "train", only with `?trains=1` (`&trains_at=HH:MM`). Facts: docs/plans/28_hbf_trains.md, DECISIONS T44. To ship: add `trains` to deploy.data_kinds / city_data and publish the folder.
 - #29 `todo` AI+H — "Locate me" button under + / − / recenter (phones): asks for location only on tap; inside the map = fly there + pixel pin, else a short note. Owner likes it (2026-11-17): phones only, location asked only on tap, stays in browser, Datenschutz line; after the whole city is drawn.
 
 ---

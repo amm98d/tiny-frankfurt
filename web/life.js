@@ -17,7 +17,7 @@
 "use strict";
 window.TinyLife = (() => {
   const bake = (w, h, paint) => window.TF.bake(w, h, paint);   // helper images (DECISIONS T28): ImageBitmaps, not canvases
-  const KINDS = ["shimmer", "glint", "boat", "tram", "car", "bike", "walk", "crowd"];
+  const KINDS = ["shimmer", "glint", "boat", "tram", "car", "bike", "walk", "crowd", "train"];   // train: #28 (?trains=1)
 
   function rng(seed) {  // mulberry32
     let a = seed >>> 0;
@@ -74,6 +74,174 @@ window.TinyLife = (() => {
     N: [[".h.", "sss", ".s.", ".l.", ".w.", ".w."], [".h.", "sss", ".s.", "l..", ".w.", ".w."]],
     S: [[".h.", "sss", "bsb", ".l.", ".w.", ".w."], [".h.", "sss", "bsb", "..l", ".w.", ".w."]],
   };
+
+  // #28 trains at the Hauptbahnhof (data: tiles/<d>_trains/trains.json from pipeline/21_trains.py, config trains; ?trains=1).
+  // Routes run from a platform's stop point out to the map edge (metres d along them grow outwards). A timetable is made
+  // here from the local time of day (arrivals per hour by class, dwell, directions), deterministic per seed: every train
+  // arrives (cruise, then brakes to the stop point), waits, and reverses out (terminus). Platform + switch occupancy is
+  // booked per train (switch ids + metres on each route), so two trains never use one switch / platform at once.
+  // A train body spans [e, e + len] on its route (e = east end, the hall side): arriving e = front, departing e = tail.
+  function trainsSetup(TD, data, V, Ainv, A) {
+    if (!TD || !TD.routes || !TD.routes.length) return null;
+    const C = TD.cfg, MV = C.move, R = rng(data.seed * 131 + 28);
+    V.min_scale.train = C.view.min_scale; V.full_scale.train = C.view.min_scale;
+    V.gain = { ...(V.gain || {}), train: C.view.gain };
+    const routes = TD.routes.map(r => ({ ...r, p: makePath(r.pts, Ainv, A) }));
+    // per platform + direction: arrival route (i) and departure route (o); they differ where OSM marks the running direction
+    const plats = TD.platforms.map(pf => {
+      const by = {};
+      for (const i of pf.routes) { const r = routes[i], k = TD.dirs[r.dir].key; (by[k] || (by[k] = {}))[r.way ? "i" : "o"] = r; }
+      for (const k in by) { by[k].i = by[k].i || by[k].o; by[k].o = by[k].o || by[k].i; }
+      return { ...pf, book: [], by };
+    });
+    const pfOf = Object.fromEntries(plats.map((p, i) => [p.ref, i]));
+    // ---- car models (metres; x along, cab / nose at +x; y left; z up) ----
+    const box = (x0, x1, y0, y1, z0, z1, col) => ({ x0, x1, y0, y1, z0, z1, col });
+    const models = [], modelIx = {};
+    function model(car, kind) {
+      const k = `${car}|${kind}`;
+      if (k in modelIx) return modelIx[k];
+      const cd = C.cars[car], lv = C.liveries[cd.livery], [len, ht] = cd[kind], L = len / 2, w = C.wid_m / 2;
+      const col = Object.fromEntries(["body", "stripe", "glass", "roof", "skirt", "front"].map(c => [c, hex(lv[c])]));
+      const cab = kind !== "M", nose = kind === "E" || kind === "L" ? cd.nose_m || 0 : 0, loco = kind === "L";
+      const side = z => {
+        const u = z / ht;
+        if (u < 0.07) return col.skirt;
+        if (u >= lv.band[0] && u < lv.band[1]) return col.stripe;
+        if (!loco) for (const [a, b] of lv.win) if (u >= a && u < b) return col.glass;
+        return col.body;
+      };
+      const xe = L - nose;   // end of the full-height body
+      const bodyCol = (f, x, y, z) => {
+        if (f === "top") return cab && !nose && x > L - 1.5 ? col.front : col.roof;
+        if (f === "back") return col.skirt;
+        if (f === "front") {
+          if (!cab) return col.skirt;
+          const u = z / ht;
+          return !nose && u > 0.55 && u < 0.82 ? col.glass : u < 0.07 ? col.skirt : col.front;
+        }
+        if (cab && !nose && x > L - 1.5) { const u = z / ht; return u > 0.55 && u < 0.82 ? col.glass : u < 0.07 ? col.skirt : col.front; }
+        if (loco && x > xe - 2.2 && z / ht > 0.5 && z / ht < 0.78) return col.glass;   // cab side window
+        return side(z);
+      };
+      const boxes = [box(-L, xe, -w, w, 0, ht, bodyCol)];
+      if (nose > 0) {   // tapered cab: windscreen step, then the low nose
+        const xm = L - nose * 0.5;
+        boxes.push(box(xe, xm, -0.94 * w, 0.94 * w, 0, 0.82 * ht, (f, x, y, z) => f === "top" ? col.glass : z / ht > 0.5 ? col.glass : f === "front" ? col.front : side(z)));
+        boxes.push(box(xm, L, -0.72 * w, 0.72 * w, 0, 0.5 * ht, (f, x, y, z) => f === "top" ? col.front : z / ht < 0.07 ? col.skirt : col.front));
+      }
+      models.push(boxes);
+      return (modelIx[k] = models.length - 1);
+    }
+    // consist (east -> west): {m, len, east: nose / cab faces east}
+    function consist(t) {
+      const n = t.n[Math.floor(R() * t.n.length)], units = t.units[Math.floor(R() * t.units.length)], cd = C.cars[t.car], out = [];
+      for (let u = 0; u < units; u++) {
+        const seq = [];
+        t.consist.forEach((kd, i) => {
+          if (kd === "M") { for (let j = 0; j < n; j++) seq.push({ kd, east: false }); }
+          else seq.push({ kd, east: i === 0 });
+        });
+        for (const c of seq) out.push({ m: model(t.car, c.kd), len: cd[c.kd][0], east: c.east });
+      }
+      let off = 0;
+      for (const c of out) { c.off = off; off += c.len; }
+      return { cars: out, len: off };
+    }
+    for (const [name, t] of Object.entries(C.types)) for (const kd of t.consist) model(t.car, kd);   // all models up front (sprites in prep)
+    // ---- kinematics: arrival from the map edge (cruise, brake to 0 at d = 0); departure from rest (accelerate, cruise) ----
+    const v1 = MV.v_in_kmh / 3.6, bk = MV.brake_ms2, Db = v1 * v1 / (2 * bk), v2 = MV.v_out_kmh / 3.6, ac = MV.accel_ms2, Da = v2 * v2 / (2 * ac);
+    const tIn = (D, x) => x >= Db ? (D - Math.max(x, 0)) / v1 : (D - Db) / v1 + (v1 - Math.sqrt(2 * bk * Math.max(x, 0))) / bk;   // front reaches x
+    const fIn = (D, tau) => { const tc = (D - Db) / v1; return tau < tc ? D - v1 * tau : Math.max(0, (v1 - bk * (tau - tc)) ** 2 / (2 * bk)); };
+    const tOut = x => x <= Da ? Math.sqrt(2 * Math.max(x, 0) / ac) : v2 / ac + (x - Da) / v2;   // east end reaches x
+    const eOut = tau => tau < v2 / ac ? ac * tau * tau / 2 : Da + v2 * (tau - v2 / ac);
+    // ---- timetable ----
+    const hourOf = t => (((Math.floor(t / 3600) % 24) + 24) % 24);
+    const pickW = obj => { const e = Object.entries(obj); let r = R() * e.reduce((s, x) => s + x[1], 0); for (const [k, w] of e) if ((r -= w) <= 0) return k; return e[e.length - 1][0]; };
+    const sw = new Map();   // switch id -> [[from, to], ...]
+    const mov = [];          // booked trains, sorted by tA (arrival start)
+    const free = (list, a, b, gap) => !list.some(([x, y]) => a < y + gap && b > x - gap);
+    const tally = { asked: 0, booked: 0, len: 0, pf: 0, sw: 0 };   // QA: why trains were not booked
+    function tryBook(ev, t0) {
+      const cl = C.classes[ev.cls], seen = new Set(), order = cl.platforms.slice();
+      for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+      for (const ref of order) {
+        if (seen.has(ref)) continue;
+        seen.add(ref);
+        const pi = pfOf[ref], pf = plats[pi];
+        if (pi === undefined || pf.use_m < ev.tr.len) { tally.len++; continue; }
+        const ok = Object.fromEntries(Object.entries(cl.dirs).filter(([k]) => pf.by[k]));
+        if (!Object.keys(ok).length) continue;
+        const din = pickW(ok);
+        let dout = din;
+        if (R() < (cl.through || 0)) { const o = { ...ok }; if (Object.keys(o).length > 1) delete o[din]; dout = pickW(o); }
+        const ri = pf.by[din].i, ro = pf.by[dout].o, Dn = ri.p.len, Do = ro.p.len, len = ev.tr.len;
+        const tS = t0 + tIn(Dn, 0), tD = tS + ev.dwell, tE = tD + tOut(Do);
+        const near = Math.min(450, Dn, Do), pA = t0 + tIn(Dn, near), pB = tD + tOut(near);
+        if (!free(pf.book, pA, pB, C.platform_gap_s)) { tally.pf++; continue; }
+        const need = [];
+        for (let i = 0; i < ri.sw.length; i += 2) { const id = ri.sw[i], x = ri.sw[i + 1]; need.push([id, t0 + tIn(Dn, x), x - len > 0 ? t0 + tIn(Dn, x - len) : tD + tOut(x)]); }
+        for (let i = 0; i < ro.sw.length; i += 2) { const id = ro.sw[i], x = ro.sw[i + 1]; need.push([id, x - len > 0 ? tD + tOut(x - len) : tD, tD + tOut(x)]); }
+        if (!need.every(([id, a, b]) => free(sw.get(id) || [], a, b, C.gap_s))) { tally.sw++; continue; }
+        for (const [id, a, b] of need) { let l = sw.get(id); if (!l) sw.set(id, l = []); l.push([a, b]); }
+        pf.book.push([pA, pB]);
+        return { ...ev, pf: pi, ri, ro, tA: t0, tS, tD, tE };
+      }
+      return null;
+    }
+    let planned = null;
+    function plan(t0, t1) {
+      const evs = [];
+      for (const [cls, ph] of Object.entries(C.per_hour)) {
+        let t = t0 + R() * 3600 / Math.max(ph, 1e-3);
+        for (let guard = 0; t < t1 && guard < 2000; guard++) {
+          const rate = ph * C.hours[hourOf(t)];
+          if (rate <= 0.01) { t += 900; continue; }
+          evs.push({ t, cls });
+          t += 3600 / rate * (0.55 + 0.9 * R());   // roughly even, like a timetable
+        }
+      }
+      evs.sort((a, b) => a.t - b.t);
+      for (const e of evs) {
+        const h = hourOf(e.t), cl = C.classes[e.cls];
+        const types = Object.entries(C.types).filter(([, t]) => t.class === e.cls && (!t.hours || (t.hours[0] > t.hours[1] ? h >= t.hours[0] || h < t.hours[1] : h >= t.hours[0] && h < t.hours[1])));
+        if (!types.length) continue;
+        const tn = pickW(Object.fromEntries(types.map(([k, t]) => [k, t.share])));
+        const tr = consist(C.types[tn]);
+        const dm = cl.long_share && R() < cl.long_share ? cl.long_min : cl.dwell_min;
+        const ev = { cls: e.cls, type: tn, tr, dwell: 60 * (dm[0] + R() * (dm[1] - dm[0])) };
+        tally.asked++;
+        for (const d of C.retry_s) { const b = tryBook(ev, e.t + d); if (b) { mov.push(b); tally.booked++; break; } }
+      }
+      mov.sort((a, b) => a.tA - b.tA);
+      // forget what is long gone (bookings + trains)
+      const old = t0 - 3 * 3600;
+      for (const l of sw.values()) for (let i = l.length - 1; i >= 0; i--) if (l[i][1] < old) l.splice(i, 1);
+      for (const pf of plats) pf.book = pf.book.filter(b => b[1] >= old);
+      while (mov.length && mov[0].tE < old) mov.shift();
+      planned = t1;
+    }
+    function ensure(t) {
+      if (planned === null) plan(t - C.plan_back_s, t + 1800);
+      while (planned < t + 1200) plan(planned, planned + 1800);
+    }
+    // trains on the map at time t: [{m (movement), r (route), e (east end, m)}]
+    const act = [];
+    function active(t) {
+      ensure(t);
+      act.length = 0;
+      for (const m of mov) {
+        if (m.tA > t) break;
+        if (m.tE <= t) continue;
+        if (t < m.tS) act.push({ m, r: m.ri, e: fIn(m.ri.p.len, t - m.tA) });
+        else if (t < m.tD) act.push({ m, r: m.ri, e: 0 });
+        else act.push({ m, r: m.ro, e: eOut(t - m.tD) });
+      }
+      return act;
+    }
+    const routeBox = routes.reduce((b, r) => [Math.min(b[0], r.p.box[0]), Math.min(b[1], r.p.box[1]), Math.max(b[2], r.p.box[2]), Math.max(b[3], r.p.box[3])], [1e9, 1e9, -1e9, -1e9]);
+    return { models, active, box: routeBox, vmax: Math.max(v1, v2), fade: C.view.fade_m, mov, plats, dirs: TD.dirs, tally };
+  }
 
   function init(data, map, opts) {
     const V = data.view, W = data.size[0], H = data.size[1];
@@ -173,6 +341,7 @@ window.TinyLife = (() => {
     const reGlint = spawner("glint", gl_, data.river_cfg.glints_per_km);
     const reShim = sh ? spawner("shimmer", sh, data.river_cfg.shimmer_per_km || 0) : null;
     const wake = V.wake;
+    const TRN = trainsSetup(opts.trains, data, V, Ainv, A);
 
     // ---- #16 sprite models (metres; x along, front +; y to the left; z up) -> colour per face + point ----
     const box = (x0, x1, y0, y1, z0, z1, col) => ({ x0, x1, y0, y1, z0, z1, col });
@@ -203,6 +372,7 @@ window.TinyLife = (() => {
           return cab || f === "front" ? ends : b || body;
         })];
       })),
+      train: TRN ? TRN.models : [],
       boat: btypes.map(t => t.boxes.map(([f0, f1, wd, z0, z1, side, top, win]) => {
         const S = hex(side), Tp = hex(top), Wn = win ? hex(win) : null, hz = z1 - z0;
         return box(t.len_m / 2 - f1, t.len_m / 2 - f0, -wd / 2, wd / 2, z0, z1, (f, x, y, z) =>
@@ -369,14 +539,14 @@ window.TinyLife = (() => {
     // priority, kept as Blobs), textures per zoom level L (power of two <= 1, nearest copies made off the main thread).
     // #27 GPU memory (DECISIONS T38): alpha-only textures (1 byte per px, was RGBA = 4); a chunk keeps one zoom level
     // (a new level replaces the others once it is in); budget opts.maskMb for both masks together.
-    function Mask(info, prefix) {
+    function Mask(info, prefix, base = opts.base, q = opts.q || "") {
       const MC = info ? info.chunk : 1024, chunks = new Map(), tex = new Map();   // key -> {blob|promise}; key|L -> {t, bytes, used}
       if (info) for (const [cx, cy] of info.chunks) chunks.set(cx + "_" + cy, { cx, cy, blob: null, p: null });
       let bytes = 0, use = 0;
       const upq = [];
       const budget = (opts.maskMb || 48) * 1048576 / 2;
       function blob(c) {
-        if (!c.p) c.p = fetch(`${opts.base}/${prefix}_${c.cx}_${c.cy}.png${opts.q || ""}`, { priority: "low" })
+        if (!c.p) c.p = fetch(`${base}/${prefix}_${c.cx}_${c.cy}.png${q}`, { priority: "low" })
           .then(r => r.ok ? r.blob() : Promise.reject(r.status)).then(b => { c.blob = b; return b; }, e => { console.warn("life mask", e); c.p = null; });
         return c.p;
       }
@@ -439,10 +609,11 @@ window.TinyLife = (() => {
       return { visible, restore, free, any: chunks.size > 0, ready: (x0, y0, x1, y1, kk) => visible(x0, y0, x1, y1, kk).length };
     }
     const occl = Mask(data.mask, "mask"), decks = Mask(data.decks, "deck");
-    map.onRestore(() => { atlasTex(); AT.cpu.forEach((c, pg) => { AT.dirty[pg] = [0, 0, 0, 0]; }); resetAtlas(); occl.restore(); decks.restore(); built = null; map.redraw(); });
+    const tmask = Mask(TRN && opts.trains.tmask, "tmask", opts.trainsBase, opts.trainsQ || "");   // #28: trains hide only behind things taller than a train
+    map.onRestore(() => { atlasTex(); AT.cpu.forEach((c, pg) => { AT.dirty[pg] = [0, 0, 0, 0]; }); resetAtlas(); occl.restore(); decks.restore(); tmask.restore(); built = null; map.redraw(); });
 
     // ---- instances ----
-    const wat = RK.makeBatch(), street = RK.makeBatch();
+    const wat = RK.makeBatch(), street = RK.makeBatch(), trainB = RK.makeBatch();   // trainB: #28 trains (own mask)
     let batch = wat, FILL = [0, 0, 0, 255];
     const rgb = h => hex(h);
     const fillOf = (c, a = 1) => { FILL = [c[0], c[1], c[2], Math.max(1, Math.round(255 * a))]; };
@@ -666,9 +837,37 @@ window.TinyLife = (() => {
       },
     };
 
+    // #28 trains: positions from the timetable at the local time of day (?trains_at=HH:MM fixes it) + life's clock; drawn
+    // first in the street layer (ground level: road bridges + their traffic stay on top), back to front per car
+    const TT0 = (() => {
+      if (opts.trainsAt) { const [h, mi] = String(opts.trainsAt).split(":").map(Number); return (h || 0) * 3600 + (mi || 0) * 60; }
+      const d = new Date(); return d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds();
+    })();
+    const TCAR = [];
+    function drawTrains() {
+      const [gL, gW] = GN.train, mg = 60, bx = TRN.box;
+      if (bx[2] < ox - mg || bx[0] > ex + mg || bx[3] < oy - mg || bx[1] > ey + mg) return 0;
+      TCAR.length = 0;
+      for (const a of TRN.active(TT0 + simT)) {
+        const p = a.r.p, lim = p.len - TRN.fade;
+        let hint = 0;
+        for (const c of a.m.tr.cars) {
+          const dc = a.e + c.off + c.len / 2;
+          if (dc > lim) break;
+          at(p, dc, hint); hint = PI;
+          if (PX < ox - mg || PX > ex + mg || PY < oy - mg || PY > ey + mg) continue;
+          const d0 = dirOf(p.hd[PI]);
+          TCAR.push([PY, PX, c.m, c.east ? (d0 + ND / 2) % ND : d0]);
+        }
+      }
+      TCAR.sort((p, q) => p[0] - q[0]);
+      for (const [y, x, v, d] of TCAR) blit(sprite("train", v, d, gL, gW), x, y);
+      return TCAR.length;
+    }
     const stats = { ms: 0, drawn: 0, frames: 0, gain: 1, scale: 0, S: 1, fps: 0, kinds: null, maxScale: 1 };
     // fastest agent per kind (m/s; cars: + the speed wobble in step()) for the redraw rate
     const VMAX = Object.fromEntries(KINDS.map(kd => [kd, T[kd].reduce((m, a) => Math.max(m, Math.abs(a.v0 || 0)), 0) * (kd === "car" ? 1.1 : 1)]));
+    if (TRN) VMAX.train = TRN.vmax;
     const glintRGB = [rgb(gl_.colour), rgb(gl_.colour2 || gl_.colour)], shimRGB = sh ? rgb(sh.colour) : null;
     const VS = [];
     // the life grid for the current view: S device (backing) px per life px (integer), k life px per map px
@@ -710,7 +909,7 @@ window.TinyLife = (() => {
       const redrawPx = opts.redrawPx || 0;
       stats.fps = Math.min(60, Math.max(opts.fpsMin || 15, vmax * pxmMax * k / Math.max(redrawPx, 1e-6)));
       // water: shimmer bands (faint tint), glints (solid 2-tone blink), wakes, boats
-      wat.clear(); street.clear(); batch = wat;
+      wat.clear(); street.clear(); trainB.clear(); batch = wat;
       if (sh && fr.shimmer > 0) {
         const gg = GN.shimmer;
         for (const a of T.shimmer) {
@@ -763,6 +962,7 @@ window.TinyLife = (() => {
       let drawn = vs.length;
       // street: trams, cars, bikes, people, groups, back to front (no alpha: pop in/out at path ends)
       batch = street; vs.length = 0;
+      if (TRN && fr.train > 0) { batch = trainB; drawn += drawTrains(); batch = street; }
       collect("tram"); collect("car"); collect("bike"); collect("walk"); collect("crowd");
       vs.sort(byY);
       stats.drawn = drawn + vs.length;
@@ -792,7 +992,7 @@ window.TinyLife = (() => {
         alpha = on ? fadeFrom + (1 - fadeFrom) * u : fadeFrom * (1 - u);
         if (u >= 1) fadeAt = 0;
         map.redraw();
-        if (!on && alpha <= 0) { wat.clear(); street.clear(); return false; }
+        if (!on && alpha <= 0) { wat.clear(); street.clear(); trainB.clear(); return false; }
         if (!on) return true;
       }
       const g = grid0();
@@ -800,7 +1000,7 @@ window.TinyLife = (() => {
       // gesture the last step's sprites are scaled by the GPU; each atlas upload can stall the GPU, esp. Firefox)
       if (Math.abs(g.kk / (kPrev || g.kk) - 1) > 1e-6 || map.animating) kAt = now;
       kPrev = g.kk; steady = now - kAt >= (opts.steadyMs ?? 150);
-      if (g.sCss < MINS) { if (wat.n || street.n) { wat.clear(); street.clear(); map.redraw(); } built = null; return false; }
+      if (g.sCss < MINS) { if (wat.n || street.n || trainB.n) { wat.clear(); street.clear(); trainB.clear(); map.redraw(); } built = null; return false; }
       // due: the fastest visible sprite may have moved redraw_px life px (>= fps_min), phone / quality / zoomed-out caps
       let gap = 1000 / (stats.fps || 60);
       if (fpsCap) gap = Math.max(gap, 1000 / fpsCap);
@@ -827,7 +1027,7 @@ window.TinyLife = (() => {
       return owed || fadeAt || steadyPaint ? true : now + gap - 4;
     }
     function draw(R2) {
-      if (alpha <= 0 || (!wat.n && !street.n)) return;
+      if (alpha <= 0 || (!wat.n && !street.n && !trainB.n)) return;
       flush();
       const v = R2.view, g = grid0();
       const u = [Math.round(-v.mx0 * v.sDev), Math.round(-v.my0 * v.sDev), g.SS, g.kk];
@@ -836,6 +1036,10 @@ window.TinyLife = (() => {
         R2.stencilMask(occl.visible(x0, y0, x1, y1, g.kk), 1, u);
         R2.stencilMask(decks.visible(x0, y0, x1, y1, g.kk), 2, u);
         R2.stencilTest(3); R2.sprites(wat, AT.t, u, { fade: true, alpha });
+      }
+      if (trainB.n) {   // #28 trains under the street layer (road bridges + their traffic on top), own mask bit
+        R2.stencilMask(tmask.visible(x0, y0, x1, y1, g.kk), 4, u);
+        R2.stencilTest(4); R2.sprites(trainB, AT.t, u, { fade: true, alpha });
       }
       if (street.n) {
         if (!wat.n) R2.stencilMask(occl.visible(x0, y0, x1, y1, g.kk), 1, u);
@@ -850,8 +1054,8 @@ window.TinyLife = (() => {
       if (dead) return;
       dead = true; on = false; map.remove(layer);
       if (AT.t) gl.deleteTexture(AT.t); AT.t = null;
-      occl.free(); decks.free();
-      for (const b of [wat, street]) if (b.gb) { gl.deleteBuffer(b.gb); b.gb = null; }
+      occl.free(); decks.free(); tmask.free();
+      for (const b of [wat, street, trainB]) if (b.gb) { gl.deleteBuffer(b.gb); b.gb = null; }
       map.redraw();
     }
 
@@ -889,10 +1093,11 @@ window.TinyLife = (() => {
       const vw = map.vw / g.sCss, vh = map.vh / g.sCss;
       occl.visible(map.cx - vw / 2, map.cy - vh / 2, map.cx + vw / 2, map.cy + vh / 2, k);
       decks.visible(map.cx - vw / 2, map.cy - vh / 2, map.cx + vw / 2, map.cy + vh / 2, k);
+      if (TRN) tmask.visible(map.cx - vw / 2, map.cy - vh / 2, map.cx + vw / 2, map.cy + vh / 2, k);
       let t = performance.now();
       // sprites of this zoom step; #27: kinds hidden at this zoom get theirs at the zoom they first show at (life
       // min_scale), so their first build finds fallbacks instead of making every sprite at once
-      for (const kind of ["car", "tram", "boat"]) {
+      for (const kind of ["car", "tram", "boat", "train"]) {
         const sk = frac(kind, g.sCss) > 0 ? g.sCss : V.min_scale[kind];
         for (let v = 0; v < MODELS[kind].length; v++) for (let d = 0; d < ND; d++) {
           steady = true; buildT = performance.now(); mkMs = 0; k = grid0(sk).kk; setGain(sk);
@@ -908,7 +1113,7 @@ window.TinyLife = (() => {
           if (map.animating || grid0().sCss >= MINS) break;   // the user moved: real builds take over
           SKIP = new Set(KINDS.filter(kd => !grp.includes(kd))); steady = dry = true;
           try { build(MINS); } finally { SKIP = new Set(); dry = false; }
-          wat.clear(); street.clear(); built = null;
+          wat.clear(); street.clear(); trainB.clear(); built = null;
           await idle();
         }
       }
@@ -959,8 +1164,11 @@ window.TinyLife = (() => {
       k = kOld;
       return c.toDataURL("image/png");
     }
-    return { set, prep, destroy, get on() { return on; }, counts, stats, bench, probe, sheet };
+    // #28 QA: trains on the map now (type, platform, state, route direction)
+    const trains = TRN ? () => TRN.active(TT0 + simT).map(a => ({ type: a.m.type, len: Math.round(a.m.tr.len), pf: TRN.plats[a.m.pf].ref,
+      state: TT0 + simT < a.m.tS ? "in" : TT0 + simT < a.m.tD ? "stand" : "out", dir: TRN.dirs[a.r.dir].key, e: Math.round(a.e) })) : null;
+    return { set, prep, destroy, get on() { return on; }, counts, stats, bench, probe, sheet, trains, clock: () => TT0 + simT };
   }
 
-  return { init };
+  return { init, trainsSetup };   // trainsSetup: #28 headless timetable checks
 })();

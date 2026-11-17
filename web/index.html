@@ -910,7 +910,14 @@ addEventListener("DOMContentLoaded", async () => {
     const res = await fetch(`${base}/life.json${q}`, { priority: "low" });
     if (!res.ok) throw new Error(res.status);
     const data = await res.json();
-    const L = TinyLife.init(data, m, { base, q, stats: params.get("life") === "stats",
+    // #28 mock: trains at the Hauptbahnhof (pipeline/21_trains.py) only with ?trains=1 (?trains_at=HH:MM = that time of day)
+    let trains = null;
+    if (params.get("trains") === "1") {
+      const td = `tiles/${district}_trains`;
+      trains = await fetch(`${TF.dir(td)}/trains.json${ver(td)}`, { priority: "low" }).then(r => r.ok ? r.json() : null).catch(() => null);
+    }
+    const L = TinyLife.init(data, m, { base, q, stats: params.get("life") === "stats", trains, trainsAt: params.get("trains_at"),
+      trainsBase: TF.dir(`tiles/${district}_trains`), trainsQ: ver(`tiles/${district}_trains`),
       halo: cfg.halo_px || 0, fps: TF.phone ? PF.life_fps_phone || 0 : 0,
       outside: (params.get("outside") ?? (TF.phone && !PF.life_outside_boost_phone ? "0" : "1")) !== "0",   // busier neighbourhoods (life.view.outside_boost)
       redrawPx: PF.life_redraw_px || 0, fpsMin: PF.life_fps_min || 15, atlas: PF.life_atlas_px || 1024, atlasPages: PF.life_atlas_pages || 4,
