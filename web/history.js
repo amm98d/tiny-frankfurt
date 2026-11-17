@@ -14,6 +14,7 @@ window.TinyHistory = (() => {
   const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
   const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
   const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
+  const tx = (s, v) => window.TFL ? TFL.t(s, v) : s;   // T43 German mode: English -> German (index.html head)
   // pixel icons (9x9 grid, crisp): previous key moment, play, pause, next key moment
   const ICON = { prev: "M1 1h1v7h-1zM7 1h1v7h-1zM6 2h1v5h-1zM5 3h1v3h-1zM4 4h1v1h-1z", play: "M2 1h1v7h-1zM3 2h1v5h-1zM4 3h1v3h-1zM5 4h1v1h-1z",
     pause: "M2 1h2v7h-2zM5 1h2v7h-2z", next: "M1 1h1v7h-1zM2 2h1v5h-1zM3 3h1v3h-1zM4 4h1v1h-1zM7 1h1v7h-1z" };
@@ -36,14 +37,14 @@ window.TinyHistory = (() => {
   // ---- landmark card block ------------------------------------------------------------------------------------------
   function cardBlock(h) {
     const box = el("div", "hist");
-    const yr = (y, ap) => (ap ? "around " : "") + y;
-    const line = h.o && h.o !== h.b ? `originally ${h.o} · rebuilt ${h.r || h.b}`
-      : h.r ? `built ${yr(h.b, h.ap)} · ${h.r}` : h.b ? `built ${yr(h.b, h.ap)}` : "history";
+    const yr = (y, ap) => ap ? tx("around {y}", { y }) : String(y);
+    const line = h.o && h.o !== h.b ? tx("originally {o} · rebuilt {r}", { o: h.o, r: h.r ? tx(h.r) : h.b })
+      : h.r ? tx("built {y} · {r}", { y: yr(h.b, h.ap), r: tx(h.r) }) : h.b ? tx("built {y}", { y: yr(h.b, h.ap) }) : tx("history");
     const hd = el("div", "hd");
     hd.append(el("b", null, cap(line)));
-    if (h.listed) hd.append(el("span", "tag", "listed monument"));
+    if (h.listed) hd.append(el("span", "tag", tx("listed monument")));
     box.append(hd);
-    if (h.note) box.append(el("p", null, h.note));
+    if (h.note) box.append(el("p", null, tx(h.note)));
     return box;
   }
 
@@ -84,7 +85,16 @@ window.TinyHistory = (() => {
       #hslider { position: fixed; z-index: 5; box-sizing: border-box; background: ${C.paper}; color: ${C.ink}; border: 2px solid ${C.ink};
         box-shadow: 2px 2px 0 rgba(20,22,28,.55); font: 12px/1.3 var(--tf-body, ui-monospace, monospace); padding: 5px 8px 4px; visibility: hidden; }
       #hslider.on { visibility: visible; }
-      html.ph.sheet #hslider { display: none; }
+      /* a card slides up over the sheet; it hides once covered (no slide-down/up of its own) and shows again while the card slides away */
+      html.ph.sheet:not(.tf-closing) #hslider { visibility: hidden; transition: visibility 0s .2s; }
+      /* owner 2026-11-17: phones = the panel is a bottom sheet like the cards (full width, on the credits line, over the
+         about box); a card opened in history mode covers it and a "◀ year" tab peeks out above the card (tap = back) */
+      html.ph #hslider { left: 0 !important; width: auto !important; right: 0; bottom: var(--tf-sheet-b, 0px) !important; z-index: 7;
+        border-width: 2px 0 0; box-shadow: none; padding: 6px 10px 4px; }
+      #hpeek { display: none; position: fixed; left: 8px; z-index: 9; bottom: var(--hpeek-b, 0px); align-items: center; gap: 6px; margin: 0;
+        padding: 3px 10px 4px 8px; border: 2px solid ${C.ink}; border-bottom: 0; background: ${C.paper}; color: ${C.ink};
+        font: 700 14px/1 var(--tf-body, ui-monospace, monospace); font-variant-numeric: tabular-nums; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+      html.ph.sheet #hpeek.on { display: flex; }
       #hslider .top { display: flex; align-items: center; gap: 8px; min-height: 26px; }
       #hslider .yr { font: 700 20px/1 var(--tf-body, ui-monospace, monospace); min-width: 2.7em; font-variant-numeric: tabular-nums; }
       #hslider .ev { flex: 1; min-width: 0; font-size: 12px; line-height: 1.2; }   /* full text, never cut (owner 2026-11-17) */
@@ -93,6 +103,12 @@ window.TinyHistory = (() => {
       #hslider button:active:not(:disabled) { transform: translate(2px, 2px); box-shadow: none; }
       #hslider button:disabled { opacity: .35; cursor: default; }
       #hslider .nav { display: flex; gap: 4px; flex: none; }
+      /* owner 2026-11-17: close button (same as the cards' x) = history toggle off */
+      #hslider .top { padding-right: 24px; }
+      #hslider button.x { position: absolute; top: 3px; right: 4px; width: auto; height: auto; padding: 2px 4px; border: 0; background: none; box-shadow: none;
+        color: ${C.ink}; font: 20px/1 "Pixelify Sans", monospace; }
+      html.ph #hslider button.x { top: 6px; right: 8px; width: 34px; height: 34px; font-size: 22px; }
+      @media (hover: hover) { #hslider button.x:hover { color: var(--tf-hot); } }
       #hslider button svg { display: block; width: 14px; height: 14px; margin: auto; shape-rendering: crispEdges; }
       html.ph #hslider button svg { width: 16px; height: 16px; }
       html.ph #hslider button { width: 36px; height: 34px; font-size: 15px; }
@@ -215,33 +231,43 @@ window.TinyHistory = (() => {
 
     // ---- slider panel -----------------------------------------------------------------------------------------------
     const panel = el("div"); panel.id = "hslider";
+    const peek = el("button"); peek.id = "hpeek"; peek.type = "button";   // phone: "◀ year" tab above a card that covers the panel
+    peek.onclick = () => { const x = document.querySelector("#card:not([hidden]) .x, #linecard:not([hidden]) .x"); if (x) x.click(); };
+    document.body.append(peek);
     const top = el("div", "top"), playBtn = el("button"), yr = el("span", "yr"), ev = el("span", "ev");
-    playBtn.title = "play the years"; playBtn.setAttribute("aria-label", "play the years");
     const inp = el("input"); Object.assign(inp, { type: "range", min: 0, max: 1000, step: 1 });
-    inp.setAttribute("aria-label", "year");
     const ticks = el("div", "ticks");
     const cov = data.coverage, estd = Math.round(100 * cov.estimated_in_view / Math.max(1, cov.osm_buildings_in_view));
     const nav = el("span", "nav"), prevBtn = el("button"), nextBtn = el("button");
-    prevBtn.title = "previous key moment"; nextBtn.title = "next key moment";
     icon(prevBtn, "prev"); icon(nextBtn, "next"); icon(playBtn, "play");
-    prevBtn.setAttribute("aria-label", "previous key moment"); nextBtn.setAttribute("aria-label", "next key moment");
     nav.append(prevBtn, playBtn, nextBtn);
     top.append(nav, yr, ev);
-    panel.append(top, inp, ticks, el("small", null, `Outline = not built yet · pale = an earlier house stood here (until 1944) · `
-      + `${estd} % of years estimated from the district's building era (slow fade)`));
+    const note = el("small");
+    const xBtn = el("button", "x", "×"); xBtn.type = "button";
+    xBtn.onclick = () => { const b = document.getElementById("historyBtn"); if (b) b.click(); };   // same path as the layers toggle
+    panel.append(xBtn, top, inp, ticks, note);
+    // T43: every text of the panel (again on a language change)
+    const texts = () => {
+      const tip = (b, s) => { b.title = tx(s); b.setAttribute("aria-label", tx(s)); };
+      tip(playBtn, "play the years"); tip(prevBtn, "previous key moment"); tip(nextBtn, "next key moment"); tip(xBtn, "Close");
+      inp.setAttribute("aria-label", tx("year"));
+      note.textContent = tx("Outline = not built yet · pale = an earlier house stood here (until 1944) · {p} % of years estimated from the district's building era (slow fade)", { p: estd });
+    };
+    texts();
     document.body.append(panel);
     function setT(t, fromPlay, pin) {
       st.t = Math.min(1, Math.max(0, t));
       if (!fromPlay || document.activeElement !== inp) inp.value = Math.round(st.t * 1000);
       const y = S.yearAt(st.t);
-      yr.textContent = st.t >= 1 ? "today" : String(y);
+      yr.textContent = st.t >= 1 ? tx("today") : String(y); peek.textContent = "◀ " + yr.textContent;
       const e = pin || [...moms].reverse().find(x => x.t <= st.t + 1e-6);
       // key-moment buttons: off at the ends
       prevBtn.disabled = !moms.some(x => x.t < st.t - 1e-4);
       nextBtn.disabled = !moms.some(x => x.t > st.t + 1e-4);
-      ev.textContent = e && st.t < 1 ? e.text : st.t >= 1 ? "Drag back in time, or press play." : "Press play or ▶| to travel through the key moments.";
+      ev.textContent = tx(e && st.t < 1 ? e.text : st.t >= 1 ? "Drag back in time, or press play." : "Press play or ▶| to travel through the key moments.");
       map.redraw();
     }
+    if (window.TFL) TFL.on(() => { texts(); setT(st.t, true); if (ticks.childElementCount) drawTicks(); });   // T43
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const stop = () => { st.play = false; clearTimeout(st.playT); st.glide = null; icon(playBtn, "play"); };
     inp.addEventListener("input", () => { stop(); setT(+inp.value / 1000); });
@@ -299,15 +325,29 @@ window.TinyHistory = (() => {
         if (lab === "today" && kept.length && x - last < min) kept.pop();
         kept.push([lab, x]); last = x;
       }
-      kept.forEach(([lab, x], i) => { const s = el("span", null, String(lab)); s.style.left = x + "px";
+      kept.forEach(([lab, x], i) => { const s = el("span", null, lab === "today" ? tx(lab) : String(lab)); s.style.left = x + "px";
         if (i === 0) s.style.transform = "translateX(-8px)"; else if (i === kept.length - 1) s.style.transform = "translateX(calc(-100% + 8px))";
         ticks.append(s); });
     }
 
     // ---- placement: a free spot along the bottom (never over the about box, controls, credits, cards) ---------------
-    const OBST = ["title", "ctrl", "credits", "prog", "linecard", "lstack"];
+    const OBST = ["title", "ctrl", "credits", "prog", "langSw", "linecard", "lstack"];
+    let lastTop = -1;
     function place() {
       const ph = TF.isPhone(), edge = ph ? 8 : 10, gap = 8, maxW = 560, minW = ph ? 220 : 300;
+      if (ph) {   // bottom sheet (CSS); a card on top: the peek tab sits on the card's top edge
+        const cd = document.querySelector("#card:not([hidden]), #linecard:not([hidden])"), de = document.documentElement;
+        const sheet = on && cd && !cd.classList.contains("tf-out") && de.classList.contains("sheet");
+        peek.classList.toggle("on", !!sheet);
+        if (sheet) de.style.setProperty("--hpeek-b", Math.round(innerHeight - cd.offsetTop) + "px");   // layout top (not mid-slide)
+        panel.classList.add("on");
+        drawTicks();
+        const t = on && !sheet ? Math.round(panel.getBoundingClientRect().top) : -1;
+        if (t !== lastTop) { lastTop = t; if (TF.relayout) TF.relayout(); }   // controls column moves above the sheet
+        if (L) L.uiChanged();
+        return;
+      }
+      peek.classList.remove("on");
       const rects = OBST.map(i => document.getElementById(i)).filter(e => e && !e.hidden && getComputedStyle(e).display !== "none")
         .map(e => e.getBoundingClientRect()).filter(r => r.width && r.height);
       const tryAt = (bottom, h) => {   // widest free x interval in the band [innerHeight - bottom - h, innerHeight - bottom]
@@ -348,15 +388,17 @@ window.TinyHistory = (() => {
     addEventListener("resize", req);
     if (window.ResizeObserver) { const ro = new ResizeObserver(req); for (const i of OBST) { const e = document.getElementById(i); if (e) ro.observe(e); } }
     new MutationObserver(req).observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
-    for (const i of ["linecard", "card"]) { const e = document.getElementById(i); if (e) new MutationObserver(req).observe(e, { attributes: true, attributeFilter: ["hidden"] }); }
+    for (const i of ["linecard", "card"]) { const e = document.getElementById(i); if (e) { new MutationObserver(req).observe(e, { attributes: true, attributeFilter: ["hidden"] }); if (window.ResizeObserver) new ResizeObserver(req).observe(e); } }
+    if (window.ResizeObserver) new ResizeObserver(req).observe(panel);
     if (document.fonts) document.fonts.ready.then(req);
     setT(st.t);
     place();
     function set(v) {
       on = v;
-      panel.hidden = !v;
+      if (v) { if (TF.cancelHide) TF.cancelHide(panel); panel.hidden = false; }
+      else if (TF.hideSheet) TF.hideSheet(panel, () => { if (!on) { panel.hidden = true; place(); if (TF.relayout) TF.relayout(); } }); else panel.hidden = true;   // phone slide-down
       if (v) { load(); setT(st.t); place(); }
-      else { stop(); free(); map.redraw(); if (L) L.uiChanged(); }
+      else { stop(); free(); map.redraw(); place(); if (L) L.uiChanged(); }
     }
     return { set, st, setT, S, place, get pic() { return lo; }, get hiCount() { return [...hi.values()].filter(e => e.piece).length; } };
     }

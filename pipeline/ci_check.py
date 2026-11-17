@@ -60,6 +60,25 @@ def js_ok(web: Path, skip_dirs: set[str]) -> list[str]:
     return bad
 
 
+def german_ok(cfg: dict) -> list[str]:
+    """T43: every text from config the German mode shows has a German entry (i18n.de / de_cards / de_pages). Wikidata
+    descriptions of the OSM extras come from data files (not checked here); a missing one simply shows in English."""
+    I = cfg.get("i18n") or {}
+    de = {**(I.get("de") or {}), **(I.get("de_cards") or {}), **(I.get("de_pages") or {})}
+    a = cfg["ui"]["about"]
+    need = [c["desc"] for c in cfg["poi"]["curated"] if c.get("desc")]
+    need += [x for v in cfg["history"]["landmarks"].values() for x in (v.get("note"), v.get("r")) if x]
+    need += [m["text"] for m in cfg["history"]["ui"]["moments"]]
+    need += [a[k] for k in ("tagline", "made_by", "back", "hero_alt", "progress")]
+    for s in a["sections"]:
+        need += [s["h"], *s.get("p", []), *s.get("steps", []), *s.get("list", [])]
+    U = cfg["ui"]
+    need += [U["progress"][k] for k in ("line", "line2", "line3", "line_phone", "sub", "soon")]
+    need += [*U["inview"]["text"].values(), U["labels"]["card"]["zoom"], U["labels"]["card"]["close"], U["loader"]["text"],
+             *U["toggles"]["names"].values(), U["recenter"]["title"], U["dice"]["title"], cfg["viewer"]["credits"]]
+    return [f"no German (config i18n) for: {x[:70]}" for x in dict.fromkeys(need) if x not in de]
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--skip-remote", action="store_true", help="do not HEAD the tile host")
@@ -75,6 +94,9 @@ def main() -> int:
     if man["base"].rstrip("/") != dep["r2_public_url"].rstrip("/"):
         problems.append(f"manifest base {man['base']} != deploy.r2_public_url")
     print(f"config + manifest: {'ok' if not problems else 'see below'} ({len(man['folders'])} folders, district {man['district']})")
+    ger = german_ok(cfg)
+    problems += ger
+    print(f"German texts: {'ok' if not ger else f'{len(ger)} missing'}")
     js = js_ok(path(cfg, "web"), set(dep.get("skip_dirs", [])) | {"vendor"})
     problems += js
     print(f"node --check: {'ok' if not js else f'{len(js)} failed'}")

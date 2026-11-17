@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from common import base_args, load_config, path, resolve_squares, viewer_page_config
-from pages import PAGES, render_page
+from pages import PAGES, cards_json, render_page
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -67,6 +67,9 @@ class Handler(SimpleHTTPRequestHandler):
         if p == "/config.json":   # live too: data versions (?v=) follow the files on disk
             body = json.dumps(viewer_page_config(load_config(), self.district, self.style, self.allowed)).encode("utf-8")
             self.send_bytes(body, "application/json")
+            return
+        if p == "/" + load_config()["i18n"]["cards_file"]:   # T43: German card texts (made from config)
+            self.send_bytes(cards_json(load_config()), "application/json")
             return
         page = "index.html" if p == "/" else p.lstrip("/")
         if page in PAGES:   # #6: filled from config live (edit config + reload, no restart for text)
