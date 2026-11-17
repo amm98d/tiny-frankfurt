@@ -96,6 +96,7 @@ window.TinyBackground = (() => {
     // whole-city low-res picture stays under them. One-colour blocks have no file: a 1 x 1 texture per palette index.
     function blocked(m) {
       const gl = map.gl, X = m.blocks[S.image], b = X.b, g0 = gen;
+      const cap = Math.max(1, X.max - 6);   // room for blocks in flight / just uploaded (qa_perf: 20.5 of 20 MB with X.max)
       const pd = new Uint8Array(256 * 4); X.pal.forEach((c, i) => pd.set(c, i * 4));
       const pal = R.texture(null, gl.NEAREST, 256, 1, pd, gl.RGBA);
       if (!lo) R.load(`${base}/bg_${S.image}_lo.webp${q}`).then(img => upload(img, gl.LINEAR, m.origin, m.lo_scale))
@@ -132,7 +133,7 @@ window.TinyBackground = (() => {
           const L = X.levels[i], f = L.f;
           const c = [Math.max(0, Math.floor(px0 / f / b)), Math.max(0, Math.floor(py0 / f / b)),
                      Math.min(L.nx - 1, Math.floor(px1 / f / b)), Math.min(L.ny - 1, Math.floor(py1 / f / b))];
-          if ((c[2] - c[0] + 1) * (c[3] - c[1] + 1) <= X.max) { li = i; r = c; }
+          if ((c[2] - c[0] + 1) * (c[3] - c[1] + 1) <= cap) { li = i; r = c; }
         }
         const pieces = [];
         if (li >= 0) {
@@ -145,9 +146,9 @@ window.TinyBackground = (() => {
             else if (!busy.has(key) && busy.size < 4) get(L, key, x, y, w, h);
           }
         }
-        if (live.size > X.max) {   // evict the least recently drawn blocks not in view
+        if (live.size > cap) {   // evict the least recently drawn blocks not in view
           const old = [...live].filter(([, e]) => e.used !== tick).sort((a, c) => a[1].used - c[1].used);
-          for (const [key, e] of old.slice(0, live.size - X.max)) { gl.deleteTexture(e.t); live.delete(key); }
+          for (const [key, e] of old.slice(0, live.size - cap)) { gl.deleteTexture(e.t); live.delete(key); }
         }
         res.pic = li >= 0 ? pics[li] : pics[0];
         res.pic.pieces = pieces;
@@ -229,7 +230,7 @@ window.TinyBackground = (() => {
       }
       const bw = pool.bw, bh = pool.bh, cw = map.vw, ch = map.vh, placed = [];
       if (s >= U.soon_min_scale) {
-        const [ox, oy] = map.toScreen(0, 0), ex = ox + W * s, ey = oy + H * s;
+        const B0 = map.box || [0, 0], [ox, oy] = map.toScreen(B0[0], B0[1]), ex = ox + W * s, ey = oy + H * s;   // #24: content box
         const X = x => ox + x * s, Y = y => oy + y * s, labels = [];
         // #27 phone budget: runs every moving frame over all squares of the city -> flat numbers, no arrays per square
         for (let i = 0, Q = soonXY; i < Q.length; i += 5) {

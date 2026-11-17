@@ -151,7 +151,7 @@ def fonts_head(cfg: dict[str, Any]) -> list[str]:
             f"<script>{js}</script>"]
 
 
-def head(cfg: dict[str, Any], district: str, page: str) -> str:
+def head(cfg: dict[str, Any], district: str, page: str, bg_ui: str | None = None) -> str:
     a, sh, site = cfg["ui"]["about"], cfg["ui"]["share"], cfg["deploy"]["site_url"].rstrip("/")
     bg = cfg["ui"]["background"]
     bg_col = bg["styles"][bg["style"]]["bg"]
@@ -196,7 +196,8 @@ def head(cfg: dict[str, Any], district: str, page: str) -> str:
     ]
     if page == "index.html":   # #6 first frame: page colour of the default background + its low-res picture right away
         img = bg["styles"][bg["style"]].get("image")
-        lo = f"tiles/{district}_ui/bg_{img}_lo.webp"
+        ui = bg_ui or f"{district}_ui"   # #24 city mode: the city-wide picture (T39)
+        lo = f"tiles/{ui}/bg_{img}_lo.webp"
         tags.append(f'<style>html, body {{ background: {e(bg_col if bg_col.startswith("#") else "#ece6d4")}; }}</style>')
         if img and tile_exists(cfg, lo):   # TF (index.html) takes this exact URL (incl. ?v=) for #bglo
             co = " crossorigin=\"anonymous\"" if PUB else ""   # tile host: CORS image (WebGL texture), same mode as TF's <img>
@@ -204,9 +205,9 @@ def head(cfg: dict[str, Any], district: str, page: str) -> str:
     return "\n" + "\n".join(tags) + "\n"
 
 
-def about_body(cfg: dict[str, Any], district: str) -> str:
+def about_body(cfg: dict[str, Any], district: str, progress_ui: str | None = None) -> str:
     a = cfg["ui"]["about"]
-    pr = progress_data(cfg, district)
+    pr = progress_data(cfg, progress_ui or district)   # #24 city mode: the city's progress (tiles/<city>_ui)
     rel, _ = og_rel(cfg, district)
     out = [f'<p class="back"><a href="./">{html.escape(a["back"])}</a></p>']
     if tile_exists(cfg, rel):
@@ -233,22 +234,24 @@ def about_body(cfg: dict[str, Any], district: str) -> str:
     return "\n" + "\n".join(out) + "\n"
 
 
-def parts(cfg: dict[str, Any], district: str, page: str) -> dict[str, str]:
+def parts(cfg: dict[str, Any], district: str, page: str, progress_ui: str | None = None,
+          bg_ui: str | None = None) -> dict[str, str]:
     a, L = cfg["ui"]["about"], cfg["ui"]["loader"]
-    p = {"head": head(cfg, district, page), "title": html.escape(a["title"]), "tagline": inline(a["tagline"]),
+    p = {"head": head(cfg, district, page, bg_ui), "title": html.escape(a["title"]), "tagline": inline(a["tagline"]),
          "made_by": made_by(a), "chip_about": html.escape(a["chip_about"]),
          "chip_label": html.escape(a["chip_about_label"]), "loader_text": html.escape(L["text"]),
          "loader_pass": str(int(L["pass_ms"])), "recenter_title": html.escape(cfg["ui"]["recenter"]["title"]), "dice_title": html.escape(cfg["ui"]["dice"]["title"]), "legal_links": legal_links(cfg)}
     if page == "about.html":
-        p["about"] = about_body(cfg, district)
+        p["about"] = about_body(cfg, district, progress_ui)
     if page in LEGAL:
         p["legal"] = legal_body(cfg, page)
     return p
 
 
-def render_page(cfg: dict[str, Any], district: str, page: str) -> str:
+def render_page(cfg: dict[str, Any], district: str, page: str, progress_ui: str | None = None,
+                bg_ui: str | None = None) -> str:
     src = (path(cfg, "web") / page).read_text(encoding="utf-8")
-    P = parts(cfg, district, page)
+    P = parts(cfg, district, page, progress_ui, bg_ui)
     out = ATTR_MARK.sub(lambda m: m[1] + P[m[2]] if m[2] in P else m[0], src)
     out = MARK.sub(lambda m: f"<!--tf:{m[1]}-->{P[m[1]]}<!--/tf-->" if m[1] in P else m[0], out)
     return version_refs(cfg, out)

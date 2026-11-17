@@ -472,6 +472,9 @@ viewer:
     look_uploads_per_frame: 32   # ... and uploaded per frame (own limit, beside uploads_per_frame; 256 px tiles, was 8)
     parallel_loads: 6            # tile downloads at once (centre first)
     uploads_per_frame: 4         # decoded tiles turned into textures per frame (decode itself is off the main thread) ...
+    decode_worker: true          # #24 (T34): tiles decoded (+ split) in a Web Worker, never on the main thread
+    decode_img: firefox          # #24 (T34): (Firefox only: Chromium uploads from an <img> slowly, T42) decode with <img>.decode() (async off the main thread; Firefox's createImageBitmap(blob) decoded in the refresh tick) + upload parts straight from it
+    file_keep_ms: 10000          # #24: a city file's decoded grid tiles nobody asked for yet are kept this long
     upload_ms: 2                 # ... and no more than this many ms of uploads per frame (at least one tile)
     fallback_levels: 4           # coarser levels drawn under missing / fading tiles (no holes)
     retry_max: 4                 # a failed tile is fetched again (network blip) ...
@@ -624,6 +627,25 @@ districts:
     ai_base_seam_px: 96
     measure_seams: false
     modal_serve_timeout_s: 2600   # 05b --modal hard stop; run 2 (48 left + 2 pale): ~$1.78 (run 1 hit 4200 s = $2.87)
+  # #24 city gap fills (T42): north, west and centre were stitched with the old rectangle crop, so parts of their squares
+  # were never drawn (holes west/centre + east/centre in the city). A fill district = the squares whose own area has
+  # undrawn px; every finished district is ai_base (replayed), so only windows reaching into the holes are drawn.
+  # city_fill: 20_city keeps only its px no earlier district covers (+ feather_px), so finished districts stay as they are.
+  gapw:       # holes along west / centre / north (Gallus, Westend, Bockenheim edges); 21 squares
+    squares: [x14_y14, x15_y14, x17_y14, x17_y15, x14_y16, x17_y16, x14_y17, x14_y18, x18_y18, x14_y19, x17_y19,
+              x18_y15, x18_y16, x18_y17, x19_y18, x19_y19, x18_y19, x18_y20, x19_y20, x18_y21, x18_y22]
+    ai_base: [centre, north, west, south, northwest, north2, east]
+    ai_base_seam_px: 96
+    union_crop: true
+    city_fill: true
+    measure_seams: false
+  gape:       # holes along centre / east / north (Ostend, Nordend-Ost, Bornheim edges); 11 squares
+    squares: [x24_y15, x24_y16, x25_y19, x25_y20, x23_y21, x24_y21, x25_y21, x22_y22, x23_y22, x24_y22, x25_y22]
+    ai_base: [centre, north, east, north2, south, west, northwest]
+    ai_base_seam_px: 96
+    union_crop: true
+    city_fill: true
+    measure_seams: false
   northeast:  # Seckbach, Bergen-Enkheim, Fechenheim-Nord; rect cols 26-33 x rows 19-27; 52 squares, 3 nearly empty
     squares: [x26_y19, x27_y19, x28_y19, x29_y19, x30_y19,
               x26_y20, x27_y20, x28_y20, x29_y20, x30_y20, x31_y20, x32_y20,
@@ -732,6 +754,33 @@ districts:
     measure_seams: false
     modal_serve_timeout_s: 5700   # 05b --modal hard stop (~80 s/square x 1.5; L40S ~$2.46/h -> <= $3.89)
 
+
+# #24 city mode (DECISIONS T34): many districts = ONE map. Global image px (common.render_frame) -> one tile pyramid
+# for the whole city (pipeline/20_city.py, incremental per district), viewer map px = global px - anchor origin
+# (anchor = centre: centre-only looks + links exactly as before). Districts' overlay data stay per district, loaded by view.
+city:
+  anchor: centre                # its mosaic origin = map px (0, 0); its _ui (background, progress) is the city's
+  districts: [centre, north, west, east, south, northwest, north2, northeast, west2, southwest, farnorth_w, farnorth_e,
+              farwest, stadtwald, airport, gapw, gape]   # merge order; only those with a finished <d>_<style> mosaic are used
+  style: AIC3roads5             # style that is merged (= deploy.styles[0])
+  name: city                    # tiles at out/tiles/<name>_<style>/, cache at out/city/<style>/
+  frame_districts: all          # pyramid frame = bbox of every square of these districts (fixed, so adding one never moves tiles)
+  align_px: 4096                # frame origin = anchor origin - k * align_px: each level's 2x2 groups match the anchor's own pyramid
+  tile_size: 512                # T34: 512 px (Pages 20k files; ~7.4k tile files for 584 squares vs ~28.7k at 256)
+  feather_px: 512               # overlap of two districts: each fades in over this many px from its own cover edge
+  workers: 6                    # threads for tile building (pyvips + numpy release the GIL)
+  dedupe_px: 200                # merged labels / stations: same name within this many map px = one (districts overlap)
+  cache_png_level: 1            # lossless tile cache (out/city/<style>/cache/): PNG compression (fast)
+  # union crop (05_stitch): city batches keep every px of their squares' windows (no rectangle crop -> no gaps between
+  # batches); px outside the windows stay black + are masked out by the cover (mosaic JSON cover_px).
+  union_crop: [north, west, east, south, northwest, north2, northeast, west2, southwest, farnorth_w, farnorth_e, farwest,
+               stadtwald, airport]
+  view:                         # viewer (web/city.js): per-district overlays load by view
+    load_margin: 0.5            # a district's data loads when its box is within this share of the screen of the view
+    unload_after_s: 30          # ... and is freed when it has been out of that range this long (GPU memory)
+    max_life: 1                 # street life of at most this many districts at once (the one under the screen centre; 2 = 54-66 MB > life_mb 48)
+    grid_px: 256                # viewer tile grid: each 512 px file = 2 x 2 grid tiles (one fetch + decode, in a worker). A 512 px
+                                # grid made Firefox draw at 30 fps (twice the frames with holes -> fallback layers under most frames)
 # T1 + docs/DATA_SOURCES.md: Hessen open data download.
 fetch:
   api_url: "https://gds.hessen.de/INTERSHOP/rest/WFS/HLBG-Geodaten-Site/-/downloadcenter"
@@ -1303,6 +1352,12 @@ qa:
               eschenheimer_turm: [477172, 5551722]}   # EPSG:25832, ground (z = 0)
       seams: [test, lora_test]    # crops on the edges of these districts' mosaics (old AI <-> new AI)
       seam_points: 3              # crops per edge
+  city_fake:                    # #24 qa_city_fake.py: fake neighbour (shifted copy of city.anchor) to test joining
+    shift_px: 4400              # moved north by this (global px)
+    overlap_px: 600             # reaches this far into the anchor (holds the anchor's own px there, like 05b ai_base)
+    cover_steps: [[0.5, 0, 2000], [1.0, 2000, -1]]   # [x1 share of the width, y0, y1 (-1 = bottom)]: stair-step union cover
+    squares_of: north           # its squares (progress count) = this district's
+    data: [life, ui, light, towers]   # data dirs hard-linked from the anchor
   seams_all:                    # #21 qa_seams_all.py --district <d> -> out/qa/seams_all/<d>/: every seam scored + sheets
     data_root: ""                # where out/ lives ("" = this repo; env TF_DATA_ROOT wins, e.g. the main checkout)
     out_dir: seams_all
@@ -1802,6 +1857,9 @@ deploy:
   r2_retries: 5                 # per request (429 / 5xx / network), backoff doubles from 2 s
   check_workers: 16             # parallel HEADs in pipeline/ci_check.py
   cleanup_keep_days: 7          # r2_cleanup.py never deletes folders uploaded in the last N days (helpers' branches)
+  city: false                   # #24 city mode (DECISIONS T34, T42: folders on R2 like every other): true = the site is every district merged by 20_city.py (owner flips it; --city forces it)
+  city_data: [life, light, towers, history]   # per-district data dirs a city site ships (life/light/towers by view, web/city.js; history: anchor only for now)
+  city_light: {towers: mix3, golden: null}   # #24: a city site ships only this look's light files (= index.html default ?towers / ?golden)
   pages_project: "tinyfrankfurt"   # <project>.pages.dev; custom domain tinyfrankfurt.de set in the dashboard
   pages_branch: "main"          # production branch (git main -> tinyfrankfurt.de)
   noindex_branches: [dev]       # Pages branch builds sent with X-Robots-Tag: noindex (dev.tinyfrankfurt.de)

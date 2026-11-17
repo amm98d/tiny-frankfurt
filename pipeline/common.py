@@ -288,6 +288,12 @@ def lora_styles(cfg: dict[str, Any]) -> dict[str, str]:
     return cfg["lora_train"]["redraw"]["styles"]
 
 
+# ---------- #24 city mode (DECISIONS T34) ----------
+def square_window(cfg: dict[str, Any], square_id: str) -> Rect:
+    x0, y0, w, h = render_frame(cfg, square_id)["px_window"]
+    return (x0, y0, x0 + w, y0 + h)
+
+
 def merge_rects(rects: list[Rect]) -> list[Rect]:
     """Union of rects as disjoint row-band rects (fewer, no overlaps): cuts at every y edge, merges x runs per band,
     then joins equal neighbouring bands."""
@@ -306,3 +312,27 @@ def merge_rects(rects: list[Rect]) -> list[Rect]:
         elif runs:
             bands.append((a, b, runs))
     return [(x0, a, x1, b) for a, b, runs in bands for x0, x1 in runs]
+
+
+def city_frame(cfg: dict[str, Any], anchor_origin: tuple[int, int]) -> tuple[int, int, int, int]:
+    """Pyramid frame (x0, y0, w, h, global px): bbox of every square of config city.frame_districts ("all" =
+    city.districts), origin moved to anchor - k * align_px (fixed: adding a district never moves a tile)."""
+    c = cfg["city"]
+    names = c["districts"] if c.get("frame_districts", "all") == "all" else c["frame_districts"]
+    wins = [square_window(cfg, s) for d in names for s in district_squares(cfg, d)]
+    x0, y0 = min(w[0] for w in wins), min(w[1] for w in wins)
+    x1, y1 = max(w[2] for w in wins), max(w[3] for w in wins)
+    a = c["align_px"]
+    ax, ay = anchor_origin
+    fx, fy = ax - math.ceil((ax - x0) / a) * a, ay - math.ceil((ay - y0) / a) * a
+    return fx, fy, x1 - fx, y1 - fy
+
+
+def mosaic_cover(cfg: dict[str, Any], meta: dict[str, Any]) -> list[Rect]:
+    """Global px rects that hold real px of a district mosaic: its JSON cover_px (05_stitch union crop, mosaic px)
+    or the whole mosaic rectangle."""
+    ox, oy = meta["origin_px"]
+    if meta.get("cover_px"):
+        return [(ox + a, oy + b, ox + c, oy + d) for a, b, c, d in meta["cover_px"]]
+    w, h = meta["size_px"]
+    return [(ox, oy, ox + w, oy + h)]

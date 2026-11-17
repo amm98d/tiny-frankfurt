@@ -475,6 +475,8 @@ def main() -> int:
     ap.add_argument("--modal", action="store_true", help="run ComfyUI on a Modal cloud GPU (tunnel)")
     ap.add_argument("--redo-green", action="store_true", help="#24: redraw finished windows that fail the green check")
     ap.add_argument("--lora", action="store_true", help="#16: with the style LoRA -> lora_train.redraw.styles.AI")
+    ap.add_argument("--redo", default="", help="#24: comma list of window ids (e.g. c1_r7) drawn again with the forest "
+                    "prompt + its seeds (a bad window the checks let through: flat paper patch, town over forest)")
     args = ap.parse_args()
     if not args.district:
         print("05b_ai_redraw needs --district (works on a stitched mosaic)")
@@ -590,6 +592,16 @@ def run(cfg: dict[str, Any], args: Any) -> int:
                 tp.unlink(missing_ok=True)
         print(f"redo green: {len(redo)} windows {redo}", flush=True)
         args.redo_set = set(redo)
+    if args.redo:  # #24: named windows -> deleted tile, forest-prompt tries (other seeds than the kept try)
+        ids = [t for t in args.redo.split(",") if t]
+        bad = [t for t in ids if t not in {wi["id"] for wi in draw}]
+        if bad:
+            print(f"--redo: not drawn windows of {args.district}: {bad}")
+            return 1
+        for t in ids:
+            (work / "tiles" / f"{t}.png").unlink(missing_ok=True)
+        args.redo_set = set(getattr(args, "redo_set", set())) | set(ids)
+        print(f"redo: {ids}", flush=True)
     t_all = time.time()
     if not cfg.get("_modal"):
         install_node(cfg)

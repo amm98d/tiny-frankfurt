@@ -435,7 +435,8 @@ window.TinyLife = (() => {
         return out;
       }
       function restore() { tex.clear(); bytes = 0; upq.length = 0; }
-      return { visible, restore, any: chunks.size > 0, ready: (x0, y0, x1, y1, kk) => visible(x0, y0, x1, y1, kk).length };
+      function free() { for (const e of tex.values()) { if (e.t) gl.deleteTexture(e.t); if (e.bm && e.bm.close) e.bm.close(); } restore(); }   // #24
+      return { visible, restore, free, any: chunks.size > 0, ready: (x0, y0, x1, y1, kk) => visible(x0, y0, x1, y1, kk).length };
     }
     const occl = Mask(data.mask, "mask"), decks = Mask(data.decks, "deck");
     map.onRestore(() => { atlasTex(); AT.cpu.forEach((c, pg) => { AT.dirty[pg] = [0, 0, 0, 0]; }); resetAtlas(); occl.restore(); decks.restore(); built = null; map.redraw(); });
@@ -842,10 +843,20 @@ window.TinyLife = (() => {
       }
       R2.stencilTest(0);
     }
-    map.add({ z: 20, name: "life", update, draw });
+    const layer = map.add({ z: 20, name: "life", update, draw });
+    // #24 city mode: a district's life is freed when its district leaves the view (GPU memory: atlas + mask chunks)
+    let dead = false;
+    function destroy() {
+      if (dead) return;
+      dead = true; on = false; map.remove(layer);
+      if (AT.t) gl.deleteTexture(AT.t); AT.t = null;
+      occl.free(); decks.free();
+      for (const b of [wat, street]) if (b.gb) { gl.deleteBuffer(b.gb); b.gb = null; }
+      map.redraw();
+    }
 
     function set(v) {
-      if (on === v) return;
+      if (on === v || dead) return;
       on = v; fadeFrom = alpha; fadeAt = performance.now(); last = 0;
       if (on) warm(Infinity);
       map.redraw();
@@ -948,7 +959,7 @@ window.TinyLife = (() => {
       k = kOld;
       return c.toDataURL("image/png");
     }
-    return { set, prep, get on() { return on; }, counts, stats, bench, probe, sheet };
+    return { set, prep, destroy, get on() { return on; }, counts, stats, bench, probe, sheet };
   }
 
   return { init };
