@@ -384,7 +384,8 @@ def main() -> int:
                     b.call("Emulation.setDeviceMetricsOverride", {"width": c["w"], "height": c["h"], "deviceScaleFactor": c["dpr"], "mobile": True})
                     b.call("Emulation.setTouchEmulationEnabled", {"enabled": True, "maxTouchPoints": 5})
                 b.call("Page.addScriptToEvaluateOnNewDocument", {"source": FRAMES + TEXMEM})
-                b.call("Page.navigate", {"url": url + c.get("q", "")})
+                q = c.get("q", "")
+                b.call("Page.navigate", {"url": url + ("&" + q[1:] if "?" in url and q.startswith("?") else q)})   # --url may carry ?at=...
                 t0 = time.time()
                 while time.time() - t0 < 60:
                     b.pump(0.3)

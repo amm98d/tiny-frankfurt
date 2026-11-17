@@ -44,7 +44,11 @@ window.TinyCity = (() => {
         .catch(e => console.warn("no light / towers:", d.name, e));
     }
     function check() {
-      tm = 0; lastCheck = performance.now();
+      tm = 0;
+      // #24 perf: never while the view moves (deep zoom / pan): starting a district's life (parse + populate) or its
+      // light / towers in the middle of a zoom gave 30-50 ms frames at DPR 2. The move's end runs the check.
+      if (map.moving) { later(300); return; }
+      lastCheck = performance.now();
       const now = performance.now(), want = [];
       for (const d of ds) {
         if (inRange(d)) { d.out = 0; if (!d.loaded) load(d); want.push(d); }
