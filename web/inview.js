@@ -51,9 +51,9 @@ window.TinyInview = (() => {
     const nEl = hd.querySelector(".n"), carEl = hd.querySelector(".car path");
     const uiChanged = () => L.uiChanged();
 
-    // width: config width, never past the progress chip (top right) on narrow screens
+    // width: config width, never past the language switch (top right) on narrow screens
     const fit = () => {
-      const Ly = TF.L(), edge = Ly.edge_px ?? 10, gap = Ly.gap_px ?? 6, pg = $("prog");
+      const Ly = TF.L(), edge = Ly.edge_px ?? 10, gap = Ly.gap_px ?? 6, pg = $("langSw");
       const right = pg && !pg.hidden && pg.offsetWidth ? pg.getBoundingClientRect().left : innerWidth - edge;
       de.style.setProperty("--iv-max", Math.max(C.min_w_px ?? 120, right - edge - gap * 2) + "px");
       de.style.setProperty("--iv-w", (C.width_px ?? 210) + "px");

@@ -116,7 +116,8 @@
   /* #7 impressum · datenschutz: own line, smaller + quieter than the rest (#18 owner: only there for legal reasons) */
   #title .lg { display: block; margin-top: 2px; font-size: .72em; line-height: 1.25; color: #9a9587; } #title .lg b { display: none; }
   #title .lg a { text-decoration-color: rgba(154,149,135,.5); }
-  #prog { top: calc(max(var(--tf-edge, 10px), env(safe-area-inset-top)) + var(--tf-sq, 32px) + var(--tf-gap, 6px)); right: var(--tf-edge, 10px); display: flex; gap: 8px; align-items: center; padding: 5px 8px 5px 6px; }
+  /* owner 2026-11-17: progress chip bottom left, right above the about box (top right is the language switch) */
+  #prog { left: var(--tf-edge, 10px); bottom: var(--tf-card-b, 80px); display: flex; gap: 8px; align-items: center; padding: 5px 8px 5px 6px; }
   #prog[hidden] { display: none; }
   #prog svg { display: block; flex: none; shape-rendering: crispEdges; }
   #prog .ln { display: block; white-space: nowrap; }
@@ -684,7 +685,7 @@ addEventListener("DOMContentLoaded", async () => {
       if (v !== isOpen()) {
         de.classList.toggle("lopen", v); lb.setAttribute("aria-expanded", v ? "true" : "false");
         if (v) {
-          const L = TF.L(), pg = $id("prog"), top = Math.max(pg.hidden ? 0 : pg.getBoundingClientRect().bottom, 0) + (L.gap_px ?? 6);
+          const L = TF.L(), top = Math.max($id("langSw").getBoundingClientRect().bottom, 0) + (L.gap_px ?? 6);
           de.classList.remove("lleft"); if (tools.getBoundingClientRect().top < top) de.classList.add("lleft");
         }
       }
@@ -775,8 +776,8 @@ addEventListener("DOMContentLoaded", async () => {
       const L = TF.L(), edge = L.edge_px ?? 10, gap = L.gap_px ?? 6, r = i => { const e = $id(i); return e && !e.hidden && e.offsetWidth ? e.getBoundingClientRect() : null; };
       const hs = r("hslider"), hb = hs && hs.width ? hs.top - gap : innerHeight;   // #23 history slider panel: stay above it
       if (TF.isPhone()) {
-        const pg = r("prog"), iv = r("lstack"), cr = r("credits");
-        return { f: [0, Math.max(pg ? pg.bottom : 0, iv ? iv.bottom : 0) + gap, innerWidth, Math.min(hb, card ? card.top - gap : cr ? cr.top - gap : innerHeight)], fx: 0 };
+        const sw = r("langSw"), pg = r("prog"), iv = r("lstack"), cr = r("credits");
+        return { f: [0, Math.max(sw ? sw.bottom : 0, iv ? iv.bottom : 0) + gap, innerWidth, Math.min(hb, pg ? pg.top - gap : innerHeight, card ? card.top - gap : cr ? cr.top - gap : innerHeight)], fx: 0 };
       }
       const k = r("ctrl"), K = UL.card || {};
       return { f: [edge, edge, k ? k.left - gap : innerWidth - edge, Math.min(hb, innerHeight - edge)], fx: card ? ((K.gap_px ?? 18) + card.width) / 2 : 0 };

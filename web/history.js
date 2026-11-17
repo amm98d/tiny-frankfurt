@@ -311,7 +311,7 @@ window.TinyHistory = (() => {
     }
 
     // ---- placement: a free spot along the bottom (never over the about box, controls, credits, cards) ---------------
-    const OBST = ["title", "ctrl", "credits", "prog", "linecard", "lstack"];
+    const OBST = ["title", "ctrl", "credits", "prog", "langSw", "linecard", "lstack"];
     function place() {
       const ph = TF.isPhone(), edge = ph ? 8 : 10, gap = 8, maxW = 560, minW = ph ? 220 : 300;
       const rects = OBST.map(i => document.getElementById(i)).filter(e => e && !e.hidden && getComputedStyle(e).display !== "none")

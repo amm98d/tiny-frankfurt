@@ -71,7 +71,7 @@ window.TinyLabels = (() => {
     const hooks = {};
     function decorate(h) { Object.assign(hooks, h); }
     // #18 every UI box labels keep clear of (the landmark card is added per layout: it moves with its label)
-    const UI_IDS = ["title", "prog", "tools", "dice", "zoom", "credits", "linecard", "lstack", "mm", "hslider"];   // lstack: #22 in-view box (top left); mm: #13 minimap mock (?minimap=b); hslider: #23 history slider
+    const UI_IDS = ["title", "prog", "langSw", "tools", "dice", "zoom", "credits", "linecard", "lstack", "mm", "hslider"];   // lstack: #22 in-view box (top left); mm: #13 minimap mock (?minimap=b); hslider: #23 history slider
     const LY = opts.layout || {}, PK = LY.card || {}, SH = LY.sheet || {};
     const isPhone = opts.isPhone || (() => innerWidth < U.phone_px);
     let ui = null;
