@@ -102,6 +102,12 @@ window.TinyHistory = (() => {
       #hslider button:active:not(:disabled) { transform: translate(2px, 2px); box-shadow: none; }
       #hslider button:disabled { opacity: .35; cursor: default; }
       #hslider .nav { display: flex; gap: 4px; flex: none; }
+      /* owner 2026-11-17: close button (same as the cards' x) = history toggle off */
+      #hslider .top { padding-right: 24px; }
+      #hslider button.x { position: absolute; top: 3px; right: 4px; width: auto; height: auto; padding: 2px 4px; border: 0; background: none; box-shadow: none;
+        color: ${C.ink}; font: 20px/1 "Pixelify Sans", monospace; }
+      html.ph #hslider button.x { top: 6px; right: 8px; width: 34px; height: 34px; font-size: 22px; }
+      @media (hover: hover) { #hslider button.x:hover { color: var(--tf-hot); } }
       #hslider button svg { display: block; width: 14px; height: 14px; margin: auto; shape-rendering: crispEdges; }
       html.ph #hslider button svg { width: 16px; height: 16px; }
       html.ph #hslider button { width: 36px; height: 34px; font-size: 15px; }
@@ -236,11 +242,13 @@ window.TinyHistory = (() => {
     nav.append(prevBtn, playBtn, nextBtn);
     top.append(nav, yr, ev);
     const note = el("small");
-    panel.append(top, inp, ticks, note);
+    const xBtn = el("button", "x", "×"); xBtn.type = "button";
+    xBtn.onclick = () => { const b = document.getElementById("historyBtn"); if (b) b.click(); };   // same path as the layers toggle
+    panel.append(xBtn, top, inp, ticks, note);
     // T43: every text of the panel (again on a language change)
     const texts = () => {
       const tip = (b, s) => { b.title = tx(s); b.setAttribute("aria-label", tx(s)); };
-      tip(playBtn, "play the years"); tip(prevBtn, "previous key moment"); tip(nextBtn, "next key moment");
+      tip(playBtn, "play the years"); tip(prevBtn, "previous key moment"); tip(nextBtn, "next key moment"); tip(xBtn, "Close");
       inp.setAttribute("aria-label", tx("year"));
       note.textContent = tx("Outline = not built yet · pale = an earlier house stood here (until 1944) · {p} % of years estimated from the district's building era (slow fade)", { p: estd });
     };
