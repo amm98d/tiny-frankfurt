@@ -145,6 +145,9 @@ Order agreed with owner 2026-11-02 (claim-first plan): launch + tiny-world listi
   - Phone frame budget (2026-11-14): js/frame over 3 ms was not from the 11-13 merges (8e3bf9a profiles the same; qa_perf swings 2-3x with other agents' load). Cut per-frame waste, same look: "coming soon" words loop flat (no arrays per city square), life sprites memoised per agent (no key strings), collect stops at rank, mask eviction sort not every frame.
   - GPU memory per view (DECISIONS T38, branch t3/gpu-overlays): all layers + history at DPR 2 340 -> ~160 MB (light 115 -> 6-18, background 70 -> 17, life 64 -> ~43). Budgets: config `viewer.render.gpu`; qa_perf prints MB per layer + a zoom tour. Before a deploy, once per district: `15_light.py --district <d> --view-only` + `12_sketch.py --district <d> --index-only` (cheap, no re-render).
 
+- #28 `todo` AI — Trains at the Hauptbahnhof: S-Bahn / regional / ICE sprites arriving, waiting at the platforms and leaving on the OSM tracks (street-life layer; the station looks empty).
+- #29 `todo` AI+H — "Locate me" button under + / − / recenter (phones): asks for location only on tap; inside the map = fly there + pixel pin, else a short note. Owner decides when.
+
 ---
 # Done (2026-11-02, old numbers)
 
