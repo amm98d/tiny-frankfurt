@@ -1,8 +1,11 @@
 // #13 minimap: PARKED mock (owner 2026-11-13: liked b best, c not bad, not convinced). Loaded by index.html only with
 // ?minimap=b|c; normal visitors never load this file. From commit 3bfd740 (web/mock_mm_iv.js; option a only there).
-//   b = iso district thumbnail replaces the progress chip (progress line inside), drag / tap to move
-//   c = "map" toggle in the control column -> panel top left (#lstack, shared with the #22 in-view box): whole Frankfurt
-//       (iso) + district + view box. ?mmopen=1 = open at start.
+// owner 2026-11-17: no layer, no new button: the "work in progress" chip (#prog, bottom left) is the switch. Tap it ->
+// it grows upward in the same spot into the minimap (progress line stays inside, at the bottom); tap again or x = chip.
+//   b = iso thumbnail of the map (the districts so far) + dim around the red view box
+//   c = "where in frankfurt": whole city outline + coming-soon squares + tiles + red view box
+// Drag / tap on the thumbnail moves the map. ?mmopen=1 = open at start. Phone: it closes when a sheet (card, history)
+// opens and never grows into the control column or the top boxes.
 // All DOM (SVG + <image> tiles): no extra canvas, no CSS filter / blend (DECISIONS T29).
 "use strict";
 (() => {
@@ -20,30 +23,20 @@
 
   const css = el("style");
   css.textContent = `
-  #prog.mk-off { display: none !important; }
+  #prog.mk { cursor: pointer; }
+  #prog.mk .mmp { display: none; cursor: default; }
+  #prog.mk.open { display: grid; grid-template-columns: auto 1fr; align-items: center; }   /* panel on top, chip row under it */
+  #prog.mk.open .mmp { display: block; grid-column: 1 / -1; grid-row: 1; }
+  #prog .mmp .hd { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 1px 4px; white-space: nowrap; }
+  #prog .mmp svg.th { display: block; background: ${K.bg}; outline: 2px solid ${K.ink}; cursor: grab; touch-action: none; image-rendering: pixelated; margin: 2px 2px 6px; }
+  #prog .mmp svg.th:active { cursor: grabbing; }
+  html:not(.ph) .mk-ph { display: none; }   /* phone chip shows only "work in progress": the squares go in the panel head */
   .mk-hint { color: ${K.mute}; font-size: .78em; white-space: nowrap; }
-  /* minimap b / c: thumbnail */
-  #mm { top: max(var(--tf-edge, 10px), env(safe-area-inset-top)); right: var(--tf-edge, 10px); padding: 4px; }
-  #mm svg.th { display: block; background: ${K.bg}; outline: 2px solid ${K.ink}; cursor: grab; touch-action: none; image-rendering: pixelated; }
-  #mm svg.th:active { cursor: grabbing; }
-  #mm .pl { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; margin: 5px 1px 0; white-space: nowrap; }
-  #mm .bar { display: block; margin: 3px 1px 1px; height: 6px; border: 2px solid ${K.ink}; background: ${K.todo}; box-sizing: border-box; }
-  #mm .bar i { display: block; height: 100%; background: ${K.red}; min-width: 2px; }
-  html.ph #mm .bar { height: 5px; margin-top: 2px; }
-  #lstack #mm { top: auto; right: auto; padding: 4px 4px 5px; }
-  #mm .hd { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 1px 4px; white-space: nowrap; }
   .mk-x { border: 0; background: none; padding: 0 2px; font: 18px/1 "Pixelify Sans", monospace; color: ${K.ink}; cursor: pointer; }
-  @media (hover: hover) { .mk-x:hover { color: ${K.red}; } }
+  @media (hover: hover) { .mk-x:hover { color: ${K.red}; } #prog.mk:not(.open):hover { outline: 2px solid ${K.red}; } }
   `;
   document.head.append(css);
 
-  const ro = window.ResizeObserver ? new ResizeObserver(() => uiChanged()) : null;
-  const leftStack = () => {
-    let s = $("lstack");
-    if (!s) { s = el("div", { id: "lstack" }); s.style.cssText = "position:fixed;left:var(--tf-edge,10px);top:max(var(--tf-edge,10px),env(safe-area-inset-top));z-index:5;display:flex;flex-direction:column;align-items:flex-start;gap:var(--tf-gap,6px)"; document.body.append(s); }
-    if (ro) ro.observe(s);
-    return s;
-  };
   const view = () => { const a = map.toMap(0, 0), b = map.toMap(map.vw, map.vh); return [a[0], a[1], b[0], b[1]]; };
 
   // ---------------------------------------------------------------------------------------------- minimap
@@ -114,55 +107,51 @@
     return { svg, g, vb };
   };
 
-  async function minimapB() {
-    const d = await until(() => TF.progress), U = d.ui;
-    $("prog").classList.add("mk-off");
-    const box = el("div", { id: "mm", class: "box" });
-    const { svg, g, vb } = citySvg(d), W = vb[2], H = vb[3];
-    const fill = t => t.replace("{done}", d.done).replace("{total}", d.total).replace("{pct}", d.pct);
-    const pl = el("div", { class: "pl" }), bar = el("span", { class: "bar" }, `<i style="width:${Math.max(0, Math.min(100, +d.pct))}%"></i>`);
-    box.append(svg, pl, bar); document.body.append(box);
-    // owner 2026-11-17: below the EN | DE switch (#langSw), never over it
-    const size = () => { const w = isPh() ? 132 : 232; svg.setAttribute("width", w); svg.setAttribute("height", Math.round(w * H / W));
-      const ls = $("langSw"); if (ls && ls.offsetHeight) box.style.top = Math.round(ls.getBoundingClientRect().bottom + 6) + "px";
-      pl.innerHTML = isPh() ? `<span>${fill(U.line_phone || U.line)}</span><span class="mk-hint">${d.done}/${d.total}</span>` : `<span>${fill(U.line)}</span><span class="mk-hint">${fill(U.line2 || "")}</span>`; };
-    size(); thumbTiles(g, isPh() ? 132 : 232, vb);
-    box.title = U.sub;
-    const marks = viewMarks(svg, 6);
-    const upd = () => marks(vb, [vb[0], vb[1], vb[0] + W, vb[1] + H]);
-    map.on("change", upd); upd();
-    dragNav(svg, () => vb);
-    addEventListener("resize", () => { size(); upd(); });
-    if (ro) ro.observe(box);
-    uiChanged();
-  }
-
-  async function minimapC() {
-    const d = await until(() => TF.progress);
-    // toggle in the control column (same look as life / labels / lines)
-    const btn = el("button", { class: "tb", id: "mmBtn", title: "where in frankfurt: overview map" }, '<i class="dot"></i>map');
-    $("labelsBtn").after(btn);
-    const box = el("div", { id: "mm", class: "box", hidden: "" });
-    box.innerHTML = `<div class="hd"><span>where in frankfurt</span><button class="mk-x" aria-label="close">×</button></div>`;
-    const { svg, g, vb } = citySvg(d);
-    box.append(svg);
-    const legend = el("div", { class: "pl" }, `<span class="mk-hint"><span style="color:${K.red}">■</span> your view</span><span class="mk-hint">${d.done} of ${d.total} squares</span>`);
-    box.append(legend);
-    leftStack().append(box);
-    const size = () => { const w = Math.min(isPh() ? 230 : 260, parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--iv-max")) - 12 || 230);
-      svg.setAttribute("width", Math.round(w)); svg.setAttribute("height", Math.round(w * vb[3] / vb[2])); };
+  // the #prog chip grows into the minimap (look = "b" | "c")
+  async function minimapChip(look) {
+    const d = await until(() => TF.progress), box = $("prog");
+    let svg, g, vb;
+    if (look === "c") ({ svg, g, vb } = citySvg(d));
+    else { const B = map.box; vb = [B[0], B[1], B[2] - B[0], B[3] - B[1]]; svg = sv("svg", { class: "th", viewBox: vb.join(" ") }); g = sv("g"); svg.append(g); }
+    const pan = el("div", { class: "mmp" });
+    pan.innerHTML = `<div class="hd"><span>${look === "c" ? "where in frankfurt" : "your view"}</span><span class="mk-hint mk-ph">${d.done} of ${d.total} squares</span><button class="mk-x" aria-label="close">×</button></div>`;
+    pan.append(svg);
+    box.classList.add("mk"); box.append(pan);   // after the chip svg: progress.js redraws the first svg
+    box.setAttribute("role", "button"); box.setAttribute("tabindex", "0");
+    const marks = viewMarks(svg, look === "c" ? 7 : 6, look === "c");
+    const upd = () => { if (box.classList.contains("open")) marks(vb, look === "c" ? null : [vb[0], vb[1], vb[0] + vb[2], vb[1] + vb[3]]); };
+    // size: wanted width, but never into the control column (right) or over the top boxes (EN | DE, in-view box)
+    const size = () => {
+      const ph = isPh(), want = look === "c" ? (ph ? 230 : 260) : (ph ? 200 : 240);
+      const k = $("ctrl").getBoundingClientRect(), r = box.getBoundingClientRect();
+      const maxW = (k.width ? k.left : innerWidth) - r.left - 8 - 24;
+      const chip = [...box.children].filter(c => c !== pan).reduce((h, c) => Math.max(h, c.getBoundingClientRect().height), 0);
+      const top = Math.max(...["langSw", "lstack"].map(i => { const e = $(i); return e && e.offsetHeight ? e.getBoundingClientRect().bottom : 0; })) + 8;
+      const maxH = innerHeight - parseFloat(getComputedStyle(box).bottom) - chip - 40 - top;
+      const w = Math.max(80, Math.min(want, maxW, maxH * vb[2] / vb[3]));
+      svg.setAttribute("width", Math.round(w)); svg.setAttribute("height", Math.round(w * vb[3] / vb[2]));
+      return w;
+    };
     let tiles = false;
-    const marks = viewMarks(svg, 7, true);
-    const upd = () => { if (!box.hidden) marks(vb, null); };
-    const set = on => { box.hidden = !on; btn.classList.toggle("on", on); btn.setAttribute("aria-pressed", on);
-      if (on) { size(); if (!tiles) { tiles = true; thumbTiles(g, isPh() ? 230 : 260, vb); } upd(); } uiChanged(); };
-    btn.onclick = () => set(box.hidden);
-    box.querySelector(".mk-x").onclick = () => set(false);
+    const set = on => {
+      box.classList.toggle("open", on); box.setAttribute("aria-expanded", on);
+      if (on) { const w = size(); if (!tiles) { tiles = true; thumbTiles(g, w, vb); } upd(); }
+      uiChanged();
+    };
+    box.addEventListener("click", e => { if (e.target.closest(".mk-x")) { e.stopPropagation(); set(false); return; }
+      if (!e.target.closest(".mmp")) set(!box.classList.contains("open")); });
+    box.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target === box) { e.preventDefault(); set(!box.classList.contains("open")); } });
     map.on("change", upd);
     dragNav(svg, () => vb);
-    addEventListener("resize", () => { if (!box.hidden) { size(); upd(); } });
+    addEventListener("resize", () => { if (box.classList.contains("open")) { size(); upd(); } });
+    // phone: a card / station card (html.sheet) or the history sheet opens -> back to the chip
+    const sheet = () => { if (!isPh() || !box.classList.contains("open")) return;
+      const hs = $("hslider"), hsOn = hs && !hs.hidden && hs.offsetHeight && getComputedStyle(hs).visibility !== "hidden";
+      if (document.documentElement.classList.contains("sheet") || hsOn) set(false); };
+    new MutationObserver(sheet).observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+    setInterval(sheet, 400);
     set(q.get("mmopen") === "1");
   }
 
-  if (MM === "b") minimapB(); else if (MM === "c") minimapC();
+  if (MM === "b" || MM === "c") minimapChip(MM);
 })();
