@@ -924,13 +924,17 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     const pts = new Map();
     let lastType = "mouse", lastTypeAt = 0, drag = null, pinch = null, gestureAt = 0, gs = 1, tap = null, lastTap = null, dblDrag = null, two = null, pinchEnd = 0;
     const local = e => { const r = el.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-    el.addEventListener("wheel", e => {
+    const onWheel = e => {
       e.preventDefault();
       const [x, y] = local(e), dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1);
       if (e.ctrlKey) { if (performance.now() - gestureAt > 500) zoomAt(Math.exp(-dy * (G.pinch_per_px ?? 0.012)), x, y, true); return; }
       const smooth = e.deltaMode === 0 && Math.abs(dy) < 50;   // trackpad two-finger scroll: many small steps, direct
       zoomAt(Math.exp(-dy / 100 * Math.log(G.wheel_per_100px ?? 1.6)), x, y, smooth);
-    }, { passive: false });
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    // owner 2026-11-18: wheel / trackpad zoom must also work over things drawn on top of the map (landmark labels,
+    // line badges, the locate pin); they sit outside `el`, so their wheel never reached the map
+    addEventListener("wheel", e => { const t = e.target; if (t && t.closest && !el.contains(t) && t.closest("#labels, #linesw, #locpin")) onWheel(e); }, { passive: false });
     el.addEventListener("gesturestart", e => { e.preventDefault(); gs = 1; gestureAt = performance.now(); });
     el.addEventListener("gesturechange", e => {
       e.preventDefault(); gestureAt = performance.now();
