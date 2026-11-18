@@ -6,6 +6,10 @@
 <!--tf:head--><title>tiny frankfurt</title><!--/tf-->
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: #ece6d4; font-family: system-ui, sans-serif; }
+  /* #29 fix bottom UI off screen (Firefox Android): no pinch / double-tap page zoom anywhere (the map does its own gestures;
+     sheets still scroll). --tf-vt/vr/vb/vl = how far the visible area (visualViewport) sits inside the box fixed
+     elements are laid out in (0 when all is well; set by TF.vis in the main script) -> every edge box moves in by it. */
+  body { touch-action: pan-x pan-y; }
   /* #2: self-hosted pixel fonts (OFL, web/vendor/fonts) */
   @font-face { font-family: "Pixelify Sans"; src: url(vendor/fonts/pixelify-sans.woff2) format("woff2"); font-weight: 400 700; font-display: swap; }
   @font-face { font-family: "Silkscreen"; src: url(vendor/fonts/silkscreen-400.woff2) format("woff2"); font-weight: 400; font-display: swap; }
@@ -16,7 +20,7 @@
      html.ph = phone (innerWidth < ui.layout.phone_px). One control column bottom right: layer toggles, dice, joined
      + / - / recenter block (clear gaps between the 3 groups). About box bottom left, progress chip top right.
      Bottom offsets come from measured rects (place() in the main script: credits wrap / safe areas differ per device). */
-  #ctrl { position: fixed; right: var(--tf-edge, 10px); bottom: var(--tf-ctrl-b, 30px); z-index: 5; display: flex; flex-direction: column;
+  #ctrl { position: fixed; right: calc(var(--tf-edge, 10px) + var(--tf-vr, 0px)); bottom: var(--tf-ctrl-b, 30px); z-index: 5; display: flex; flex-direction: column;
           align-items: flex-end; gap: var(--tf-group-gap, 16px); }
   #ctrl:not(.ready) { visibility: hidden; }   /* #18 fix: the whole column appears at once (main script fills it, then .ready) */
   #tools { display: flex; flex-direction: column; align-items: stretch; gap: var(--tf-gap, 6px); }
@@ -31,7 +35,7 @@
   #layersBtn[aria-expanded="true"] { color: var(--tf-hot); }
   /* T43 language switch (owner 2026-11-17: out of the layers menu, top right like most sites): EN | DE joined, the current
      one filled ink; the loading chip sits right below it */
-  #langSw { position: fixed; top: max(var(--tf-edge, 10px), env(safe-area-inset-top)); right: var(--tf-edge, 10px); z-index: 5; display: flex;
+  #langSw { position: fixed; top: calc(max(var(--tf-edge, 10px), env(safe-area-inset-top)) + var(--tf-vt, 0px)); right: calc(var(--tf-edge, 10px) + var(--tf-vr, 0px)); z-index: 5; display: flex;
             border: 2px solid #20232b; box-shadow: 2px 2px 0 rgba(20,22,28,.55); }
   #langSw button { flex: 1; margin: 0; padding: 0 8px 1px; height: calc(var(--tf-sq, 32px) - 4px); border: 0; border-radius: 0; background: #f6f0df;
     color: #6b6a66; font: var(--tf-btn-fs, 13px)/1 "Pixelify Sans", ui-monospace, monospace; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
@@ -75,22 +79,22 @@
     #dice:not(.wait):hover, #locate:hover, #layersBtn:hover { transform: translate(-1px, -1px); box-shadow: 3px 3px 0 rgba(20,22,28,.55); } }
   #tools .tb.fl, #dice.fl:not(.wait), #locate.fl, #layersBtn.fl, #zoom > .tb.fl { transition: none; background: var(--tf-hot); color: var(--tf-hot-text); }
   #tools .tb.fl, #dice.fl:not(.wait), #locate.fl, #layersBtn.fl { transform: translate(2px, 2px); box-shadow: none; }
-  #credits { position: fixed; right: 4px; bottom: max(2px, env(safe-area-inset-bottom)); z-index: 5; max-width: 90vw;
+  #credits { position: fixed; right: calc(4px + var(--tf-vr, 0px)); bottom: calc(max(2px, env(safe-area-inset-bottom)) + var(--tf-vb, 0px)); z-index: 5; max-width: 90vw;
              padding: 2px 6px; border-radius: 0; background: rgba(32,35,43,.6); color: #eee; font-size: 10px; text-align: right; }
   /* owner 2026-11-16: phones = one small line bottom right (short text, link to the full credits) */
   #credits .cs, html.ph #credits .cl { display: none; } html.ph #credits .cs { display: inline; }
   /* owner 2026-11-17: impressum · datenschutz live in the credits line (phone: left end of the strip; desktop: in front) */
   #title span.lg { display: none; } #credits .clg::after { content: " · "; }
   html.ph #credits { display: flex; justify-content: space-between; gap: 8px; } html.ph #credits .clg::after { content: none; }
-  html.ph #credits { left: 0; right: 0; bottom: 0; max-width: none; padding: 1px 6px;   /* owner 2026-11-17: thin full-width strip, no home-bar padding; the about box sits on it */
+  html.ph #credits { left: var(--tf-vl, 0px); right: var(--tf-vr, 0px); bottom: var(--tf-vb, 0px); max-width: none; padding: 1px 6px;   /* owner 2026-11-17: thin full-width strip, no home-bar padding; the about box sits on it */
                      white-space: nowrap; font-size: 8px; line-height: 10px; background: rgba(32,35,43,.6); }
   /* landmark card (labels.js #card) + station card (lines.js #linecard). Desktop: the landmark card is a popover placed by
      labels.js beside its label (left/top set there); the station card sits above the about box. Phone: both are a bottom
      sheet above the credits strip (credits stay visible). */
   #card { left: 0; top: 0; width: var(--tf-pop-w, 300px); }
   #card .arrow { position: absolute; pointer-events: none; shape-rendering: crispEdges; }
-  #linecard { left: var(--tf-edge, 10px); bottom: var(--tf-card-b, 80px); width: var(--tf-card-w, min(320px, calc(100vw - 20px))); }
-  html.ph #card, html.ph #linecard { left: 0; right: 0; top: auto; bottom: var(--tf-sheet-b, 0px); width: auto; z-index: 8; border-width: 2px 0 0;
+  #linecard { left: calc(var(--tf-edge, 10px) + var(--tf-vl, 0px)); bottom: var(--tf-card-b, 80px); width: var(--tf-card-w, min(320px, calc(100vw - 20px))); }
+  html.ph #card, html.ph #linecard { left: var(--tf-vl, 0px); right: var(--tf-vr, 0px); top: auto; bottom: var(--tf-sheet-b, 0px); width: auto; z-index: 8; border-width: 2px 0 0;
     box-shadow: 0 -3px 0 rgba(20,22,28,.3); padding: 24px 16px 16px; }
   html.ph #card::before, html.ph #linecard::before { content: ""; position: absolute; left: 50%; top: 8px; width: 40px; height: 4px; margin-left: -20px; background: #cdc3ab; }
   html.ph #card .x, html.ph #linecard .x { top: 10px; right: 10px; }
@@ -112,7 +116,7 @@
          font: calc(13px * var(--tf-bs, 1))/calc(1.35 * var(--tf-lh, 1)) var(--tf-body, "Pixelify Sans", ui-monospace, monospace);
          font-size: round(calc(13px * var(--tf-bs, 1)), var(--tf-snap, .01px)); letter-spacing: var(--tf-ls, 0); }  /* body font vars: see about.html */
   .box a { color: inherit; }
-  #title { left: var(--tf-edge, 10px); bottom: max(var(--tf-title-b, 10px), calc(env(safe-area-inset-bottom) + var(--tf-edge, 10px))); max-width: min(var(--tf-title-max, 220px), calc(100vw - 24px)); padding: 3px 6px 4px; }
+  #title { left: calc(var(--tf-edge, 10px) + var(--tf-vl, 0px)); bottom: max(var(--tf-title-b, 10px), calc(env(safe-area-inset-bottom) + var(--tf-edge, 10px))); max-width: min(var(--tf-title-max, 220px), calc(100vw - 24px)); padding: 3px 6px 4px; }
   #title .hd { display: flex; align-items: center; gap: 10px; }
   #title .nm { flex: 1; font: 700 15px/1 "Pixelify Sans", ui-monospace, monospace; letter-spacing: .01em; text-decoration: none; white-space: nowrap; }
   #title .q { display: grid; place-items: center; flex: none; width: 18px; height: 18px; background: #20232b; color: #f6f0df; text-decoration: none;
@@ -125,7 +129,7 @@
   #title .lg { display: block; margin-top: 2px; font-size: .72em; line-height: 1.25; color: #9a9587; } #title .lg b { display: none; }
   #title .lg a { text-decoration-color: rgba(154,149,135,.5); }
   /* owner 2026-11-17: progress chip bottom left, right above the about box (top right is the language switch) */
-  #prog { left: var(--tf-edge, 10px); bottom: var(--tf-card-b, 80px); display: flex; gap: 8px; align-items: center; padding: 5px 8px 5px 6px; }
+  #prog { left: calc(var(--tf-edge, 10px) + var(--tf-vl, 0px)); bottom: var(--tf-card-b, 80px); display: flex; gap: 8px; align-items: center; padding: 5px 8px 5px 6px; }
   #prog[hidden] { display: none; }
   #prog svg { display: block; flex: none; shape-rendering: crispEdges; }
   #prog .ln { display: block; white-space: nowrap; }
@@ -270,7 +274,7 @@ window.TF = (() => {
                             ["--tf-title-max", UL.title_max_px], ["--tf-pop-w", (UL.card || {}).w_px]])
         if (v != null) d.style.setProperty(k, v + "px");
     };
-    T.layoutVars(); addEventListener("resize", T.layoutVars);
+    T.layoutVars(); addEventListener("resize", T.layoutVars); addEventListener("pageshow", T.layoutVars);
     const PR = UL.press || {}, ds = document.documentElement.style;   // #18 press feedback colours + fade (CSS vars)
     ds.setProperty("--tf-hot", PR.colour || "#d8452f"); ds.setProperty("--tf-hot-text", PR.text || "#f6f0df"); ds.setProperty("--tf-fade", (PR.fade_ms ?? 200) + "ms");
     // background style (?bg=) colour from the start (the page behind the see-through parts of the map canvas)
@@ -508,10 +512,23 @@ addEventListener("DOMContentLoaded", async () => {
   // sits above the about box. Phone: credits = full-width strip; column, about box and the bottom sheets sit on it; with a
   // sheet open only the zoom block stays, just above the sheet (html.sheet). Labels (labels.js) keep clear of every box.
   const UL = TF.layout || {}, $id = i => document.getElementById(i);
+  // #29 fix (owner's phone, Firefox Android: the whole bottom UI sat below the screen, survived reloads, a new tab fixed it).
+  // Never trust one innerHeight read: a hidden full-screen fixed probe = the box fixed elements are laid out in; the
+  // visualViewport = what is really visible. TF.vis(): fb = probe bottom (client y, the "bottom: 0" line), y1 = visible
+  // bottom, t/r/b/l = how far the visible area sits inside the probe (0 when all is well) -> CSS vars --tf-vt/vr/vb/vl.
+  const vp = document.createElement("div");
+  vp.style.cssText = "position:fixed;inset:0;visibility:hidden;pointer-events:none;z-index:-1"; document.body.append(vp);
+  TF.vis = () => {
+    const f = vp.getBoundingClientRect(), v = window.visualViewport, fb = f.height ? f.bottom : innerHeight, fr = f.width ? f.right : innerWidth;
+    const d = n => n > 1 ? Math.round(n) : 0;   // sub-px noise = 0
+    const o = v ? { t: d(v.offsetTop - f.top), l: d(v.offsetLeft - f.left), b: d(fb - v.offsetTop - v.height), r: d(fr - v.offsetLeft - v.width) } : { t: 0, l: 0, b: 0, r: 0 };
+    return { ...o, fb, y1: fb - o.b, x0: f.left + o.l, x1: fr - o.r };
+  };
   const openSheet = () => TF.isPhone() ? ["card", "linecard"].map($id).find(e => e && !e.hidden) : null;
   const place = () => {
-    const L = TF.L(), edge = L.edge_px ?? 10, gap = L.gap_px ?? 6, de = document.documentElement, rs = de.style;
-    const c = $id("credits").getBoundingClientRect(), cb = c.width ? Math.max(0, Math.round(innerHeight - c.top)) : 0;
+    const L = TF.L(), edge = L.edge_px ?? 10, gap = L.gap_px ?? 6, de = document.documentElement, rs = de.style, V = TF.vis(), Y = V.fb;
+    for (const k of ["t", "r", "b", "l"]) rs.setProperty("--tf-v" + k, V[k] + "px");
+    const c = $id("credits").getBoundingClientRect(), cb = c.width ? Math.max(0, Math.round(Y - c.top)) : V.b;   // V.b: credits CSS has it
     const sh = openSheet();
     de.classList.toggle("sheet", !!sh);
     rs.setProperty("--tf-sheet-b", cb + "px");
@@ -520,14 +537,14 @@ addEventListener("DOMContentLoaded", async () => {
     const above = sh || (hsOn ? hs : null);
     // a sheet sliding up (tf-up) is measured where it will rest, not mid-slide (the zoom block ended up behind the card)
     const restTop = el => { const t = getComputedStyle(el).transform; return el.getBoundingClientRect().top - (t && t !== "none" ? new DOMMatrixReadOnly(t).m42 : 0); };
-    rs.setProperty("--tf-ctrl-b", (above ? Math.round(innerHeight - restTop(above)) + (L.group_gap_px ?? gap) : cb + (L.above_credits_px ?? edge)) + "px");
+    rs.setProperty("--tf-ctrl-b", (above ? Math.round(Y - restTop(above)) + (L.group_gap_px ?? gap) : cb + (L.above_credits_px ?? edge)) + "px");
     const ti = $id("title");
     // owner 2026-11-16: the about box sits at the page bottom (same margin as the right-side buttons' edge); lifted above
     // the credits line only when that line reaches under it (narrow screens)
-    rs.setProperty("--tf-title-b", (c.width && c.left < edge + ti.offsetWidth + gap ? cb + edge : edge) + "px");
+    rs.setProperty("--tf-title-b", (c.width && c.left < V.x0 + edge + ti.offsetWidth + gap ? cb + edge : V.b + edge) + "px");
     const t = ti.getBoundingClientRect(), k = $id("ctrl").getBoundingClientRect();
-    rs.setProperty("--tf-card-w", Math.max(0, Math.min(UL.linecard_w_px ?? 320, (k.width ? k.left : innerWidth) - gap - edge)) + "px");
-    rs.setProperty("--tf-card-b", Math.round(t.width ? innerHeight - t.top + gap : cb + edge) + "px");
+    rs.setProperty("--tf-card-w", Math.max(0, Math.min(UL.linecard_w_px ?? 320, (k.width ? k.left : V.x1) - gap - edge - V.l)) + "px");
+    rs.setProperty("--tf-card-b", Math.round(t.width ? Y - t.top + gap : cb + edge) + "px");
     if (window.tinyLabels) tinyLabels.uiChanged();
   };
   TF.relayout = place;   // history.js: its phone sheet changed
@@ -545,8 +562,15 @@ addEventListener("DOMContentLoaded", async () => {
   place(); addEventListener("resize", place); document.fonts.ready.then(place);
   addEventListener("animationend", e => { if (e.animationName === "tf-up") place(); });   // backup: once a sheet has slid up
   addEventListener("orientationchange", () => setTimeout(place, 300));
+  // #29 fix: every signal that the visible area changed (toolbar shown / hidden, zoom, back from the bfcache, late settling
+  // after a reload) -> place again, once per frame
+  const placeSoon = () => TF.frame.request(place, "place");
+  if (window.visualViewport) for (const t of ["resize", "scroll"]) visualViewport.addEventListener(t, placeSoon);
+  addEventListener("pageshow", placeSoon); addEventListener("load", placeSoon);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) placeSoon(); });
+  for (const ms of [250, 1000, 2500]) setTimeout(placeSoon, ms);
   const ro = window.ResizeObserver ? new ResizeObserver(() => place()) : null;
-  if (ro) for (const i of ["credits", "ctrl", "title", "prog"]) ro.observe($id(i));
+  if (ro) for (const e of [vp, ...["credits", "ctrl", "title", "prog"].map($id)]) ro.observe(e);
   // the cards (made by labels.js / lines.js): open / close / resize -> place (phone: sheet + zoom block)
   const watchCard = el => { if (!el) return; new MutationObserver(place).observe(el, { attributes: true, attributeFilter: ["hidden"] }); if (ro) ro.observe(el); };
 

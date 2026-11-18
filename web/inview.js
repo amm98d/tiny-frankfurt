@@ -11,7 +11,7 @@ window.TinyInview = (() => {
     const K = C.colours || {}, T = C.text || {};
     const css = document.createElement("style");
     css.textContent = `
-      #lstack { position: fixed; left: var(--tf-edge, 10px); top: max(var(--tf-edge, 10px), env(safe-area-inset-top)); z-index: 5; display: flex;
+      #lstack { position: fixed; left: calc(var(--tf-edge, 10px) + var(--tf-vl, 0px)); top: calc(max(var(--tf-edge, 10px), env(safe-area-inset-top)) + var(--tf-vt, 0px)); z-index: 5; display: flex;
                 flex-direction: column; align-items: flex-start; gap: var(--tf-gap, 6px); max-width: var(--iv-max, 60vw); }
       #lstack > .box { position: relative; max-width: 100%; }
       #iv { padding: 4px; width: var(--iv-w, 210px); }
