@@ -2248,9 +2248,8 @@ ui:
     dip_fill: 0.8               # far spot: zoom out on the way so start and spot both fit in this share of the screen
     roll_ms: 420                # die icon roll on tap: roll_faces faces in this time (none with prefers-reduced-motion)
     roll_faces: 3
-  locate:                       # #29 "locate me" (web/locate.js, DECISIONS T44): phones + desktop (owner 2026-11-18), under + / - / recenter
+  locate:                       # #29 "locate me" (web/locate.js, DECISIONS T44): everyone, phones + desktop (owner 2026-11-18), under + / - / recenter
     title: "show where I am"    # tooltip + aria-label
-    time_zones: ["Europe/Berlin"]   # button only when the device time zone is one of these (hint: maybe local)
     icon: a                     # a = crosshair, b = arrow (?locicon=a|b)
     pin: c                      # a = red map pin, b = blue dot, c = red dot + "you are here" chip (?pin=a|b|c)
     scale: 1.2                  # arrival zoom (screen CSS px per map px), lower when the accuracy ring needs more room

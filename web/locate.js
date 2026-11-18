@@ -1,5 +1,4 @@
-// #29 "locate me" (owner 2026-11-17, DECISIONS T44). Phones and desktop (owner 2026-11-18), only when the device time zone is in
-// ui.locate.time_zones (a cheap hint that the person may be local). A square button under + / - / recenter. The
+// #29 "locate me" (owner 2026-11-17, DECISIONS T44). For everyone, phones and desktop (owner 2026-11-18: no time zone gate). A square button under + / - / recenter. The
 // location is asked ONLY on a tap (navigator.geolocation), used only here in the browser: never sent, never stored.
 //   inside a drawn square           -> glide there + a pixel "you are here" pin (+ accuracy ring), kept until the next tap
 //   in Frankfurt, square not drawn  -> glide so the pin and the nearest drawn edge both show + a short note
@@ -33,8 +32,7 @@ window.TinyLocate = (() => {
                  b: "M7 1h1v1h-1zM5 2h3v1h-3zM3 3h5v1h-5zM1 4h7v1h-7zM4 5h3v1h-3zM4 6h2v1h-2zM4 7h2v1h-2zM4 8h1v1h-1z" };
     const k = new URLSearchParams(location.search).get("locicon"), ic = IC[k] || IC[C.icon] || IC.a;
     btn.querySelector("path").setAttribute("d", ic);
-    const tz = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) { return ""; } })();
-    const local = (C.time_zones || []).includes(tz) || o.force;
+    const local = true;   // owner 2026-11-18: for everyone (was a Europe/Berlin time zone hint)
     const can = !!(navigator.geolocation && G && G.A);
     const show = () => { const on = can && local; if (btn.hidden === on) { btn.hidden = !on; if (o.relayout) o.relayout(); } };
     show(); addEventListener("resize", show);
