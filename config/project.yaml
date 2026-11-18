@@ -3195,6 +3195,10 @@ tower_sprites:
     stone:      {tones: [["#8e939b", "#5d626d"], ["#6b6e78", "#4f5158"], ["#4f5158", "#34363e"]], storey_m: 3.75, band: 0.4}
     glass_ecb:  {tones: [["#8fa3ad", "#5f7684"], ["#5d6f7c", "#465664"], ["#3a4652", "#2a333d"]], storey_m: 4.0, band: 0.14, bay_m: 6.0, mullion: 0.06}
     atrium:     {tones: [["#b9c8cf", "#6e7f8a"], ["#8597a2", "#56646f"], ["#56646f", "#3a4652"]], storey_m: 12.0, band: 0.06, bay_m: 6.0, mullion: 0.12}
+    concrete:   {tones: [["#ece7dc", "#cfc9bd"], ["#c4c0b7", "#aaa69e"], ["#8e8c89", "#77767a"]], storey_m: 24.0, band: 0.04}   # Europaturm shaft: light concrete, faint pour joints
+    pod:        {tones: [["#f6f3ea", "#d6d3cb"], ["#d2cfc7", "#b6b3ac"], ["#9c9a95", "#82807d"]]}
+    pod_glass:  {tones: [["#5f84a3", "#3f5d78"], ["#41607c", "#33495e"], ["#2f3a48", "#252d38"]], storey_m: 4.0, bay_m: 2.4, mullion: 0.12}
+    pod_red:    {tones: [["#e0503a", "#e0503a"], ["#bb3a29", "#bb3a29"], ["#86291d", "#86291d"]]}
     terracotta: {tones: [["#b8735f", "#47363a"], ["#a96a57", "#413236"], ["#9a5e4e", "#3a2d31"]], storey_m: 4.0, bay_m: 1.6, windows: [[0.3, 0.72], [0.3, 0.8]]}   # IG Metall: owner photo lit / shade; windows = dark punched grid
     terracotta_base: {tones: [["#b8735f", "#47363a"], ["#a96a57", "#413236"], ["#9a5e4e", "#3a2d31"]], storey_m: 4.0, bay_m: 2.0, windows: [[0.3, 0.72], [0.25, 0.8]]}
     glass_ig:   {tones: [["#aabdcc", "#6b8091"], ["#8ea3b5", "#5a6e80"], ["#7c91a6", "#4e6174"]], storey_m: 2.0, band: 0.2, bay_m: 2.2, mullion: 0.25}   # blue-grey glass panels
@@ -3264,6 +3268,32 @@ tower_sprites:
       logo: {face_az: 233, tol_deg: 30, at: 0.8, top_m: 78.4, cell_m: 0.9,   # on the long SW face, `at` along it (0 NW .. 1 SE), top edge at top_m
              pattern: ["0000000", "0101110", "0101000", "0101010", "0101110", "0000000"]}   # '0' red, '1' white ("IG")
       base: {osm_id: 173983431, top_m: 20}   # 5-storey base behind the slab (LoD2 ~20 m), minus the slab footprint
+    europaturm:                 # #30 TV tower (Ginnheim), 337.5 m: not in LoD2 (our render had nothing there), the AI drew a
+                                # see-through ghost from the Google photo mesh. Round sections stacked on the OSM pod circle centre.
+      osm_id: 673138931
+      label: "Europaturm"
+      kind: tv_tower
+      district: north           # drawn only by north (its box reaches past north's cropped south edge: window placement)
+      always: true              # shown in every sprite look (?towers=mix* lists come from light.json)
+      patch: false              # no old tower in the render: keep the picture under it (the foot hall stays)
+      seg_m: 1.5                # circle segment length
+      sections:                 # r: [bottom, top] m, z: [bottom, top] m, mat (wall), top (cap material, default roof); pod +
+                                # antenna stack at the heights the AI drew them (Google mesh), so no ghost peeks out
+        - {r: [13, 10.5], z: [0, 9], mat: concrete}
+        - {r: [10.5, 8.5], z: [9, 210], mat: concrete}
+        - {r: [8.5, 27], z: [210, 221], mat: concrete}
+        - {r: [28, 28], z: [221, 226], mat: pod}
+        - {r: [28.5, 28.5], z: [226, 230], mat: pod_glass}
+        - {r: [28, 28], z: [230, 233], mat: pod_red}
+        - {r: [26.5, 26.5], z: [233, 237], mat: pod_glass}
+        - {r: [26.5, 11], z: [237, 243], mat: pod}
+        - {r: [8, 7], z: [243, 282], mat: concrete}
+        - {r: [13, 13], z: [248, 251], mat: pod}
+        - {r: [13, 13], z: [256, 259], mat: pod}
+        - {r: [13, 13], z: [264, 267], mat: pod}
+        - {r: [12, 12], z: [272, 275], mat: pod}
+        - {r: [5, 4], z: [282, 290], mat: pod}
+      mast: {top_m: 337.5, r_m: [2.2, 0.6]}
 
 # roads: post-AI road + bike-lane stamps (pipeline/17_roads.py). The AI redraw smooths roads; this brings Z4b's crisp
 # road structure back onto AIC3 (lines + road tone), only on visible ground of our render (buildings, trees, bridges,

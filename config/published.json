@@ -91,11 +91,12 @@
    ]
   },
   "north_towers": {
-   "dir": "north_towers-b638f5e0",
+   "dir": "north_towers-341c36de",
    "kind": "towers",
-   "files": 1,
-   "bytes": 637,
+   "files": 2,
+   "bytes": 9100,
    "list": [
+    "europaturm.png",
     "towers.json"
    ]
   },

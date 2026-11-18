@@ -28,7 +28,7 @@ from pyproj import Transformer
 from shapely.geometry import Point, Polygon
 from shapely.geometry.polygon import orient
 
-from common import base_args, load_config, m_per_px, path, view_axes
+from common import base_args, load_config, m_per_px, path, render_frame, view_axes
 
 Image.MAX_IMAGE_PIXELS = None
 light = importlib.import_module("15_light")   # stitch(): render passes -> mosaic px (cached npz)
@@ -444,8 +444,35 @@ def build_igmetall(F: np.ndarray, tc: dict[str, Any], step: float, back: np.ndar
     return mesh
 
 
+def build_tv_tower(F: np.ndarray, tc: dict[str, Any], step: float, back: np.ndarray) -> Mesh:
+    """Round TV tower (#30 Europaturm): stacked round sections (shaft, pod rings, antenna rings) on the footprint
+    centre, each a frustum r[0] -> r[1] from z[0] to z[1] in its material, + the striped mast with its light."""
+    mesh = Mesh()
+    c = np.asarray(Polygon(F).centroid.coords[0])
+    for sec in tc["sections"]:
+        (r0, r1), (z0, z1) = sec["r"], sec["z"]
+        n = max(16, int(2 * math.pi * max(r0, r1) / tc["seg_m"]))
+        P, N, U, V = loft(circle(c, r0, n), circle(c, r1, n), z0, z1, step, back, smooth=True)
+        mesh.add(P, N, U, V, np.where(N[:, 2] > ROOF_N, sec.get("top", "roof"), sec["mat"]))
+    mast(mesh, c, tc["sections"][-1]["z"][1], tc["mast"], step, back)
+    return mesh
+
+
+def stitch_window(cfg: dict[str, Any], origin: list[int], box: list[int], cache: Path) -> dict[str, np.ndarray]:
+    """Render passes (light.stitch) for a window box (mosaic px) that leaves the district mosaic: every rendered
+    square whose render window overlaps it (#30: the Europaturm stands on north's cropped south edge)."""
+    o2 = [origin[0] + box[0], origin[1] + box[1]]
+    size = [box[2] - box[0], box[3] - box[1]]
+    sq = []
+    for f in sorted(path(cfg, "render").glob("x*_y*.exr")):
+        x0, y0, w, h = render_frame(cfg, f.stem)["px_window"]
+        if x0 < o2[0] + size[0] and o2[0] < x0 + w and y0 < o2[1] + size[1] and o2[1] < y0 + h:
+            sq.append(f.stem)
+    return light.stitch(cfg, sq, o2, size, cache)
+
+
 BUILDERS = {"commerzbank": build_commerzbank, "messeturm": build_messeturm, "main_tower": build_main_tower, "ecb": build_ecb,
-            "igmetall": build_igmetall}
+            "igmetall": build_igmetall, "tv_tower": build_tv_tower}
 
 
 # --- footprints from the cached OSM files ---------------------------------------------------------------------------
@@ -626,7 +653,7 @@ def place(sp: dict[str, Any], F: np.ndarray, A: dict[str, np.ndarray], cam: Cam,
     tot = np.bincount(ids, minlength=int(gg.max()) + 1)
     ins = np.bincount(ids[inside], minlength=len(tot))
     own_ids = np.flatnonzero((ins > ts["own_min_px"]) & (ins >= ts["own_share"] * np.maximum(tot, 1)))
-    own = np.isin(gg, own_ids)
+    own = np.isin(gg, own_ids) & ts.get("patch", True)   # patch false: the render has no old tower (nothing to refill)
     # sprite in this window
     S = np.zeros((by1 - by0, bx1 - bx0, 4), np.uint8)
     sz = np.full(S.shape[:2], -1e9, np.float32)
@@ -712,6 +739,25 @@ def main() -> int:
     data: dict[str, Any] = {"v": 1, "key": key, "district": args.district, "style": ts["style"], "size": size,
                             "layers": [], "lights": [], "light": ts["lights"], "towers": []}
     built: dict[str, tuple[np.ndarray, Mesh]] = {}
+
+    def put(name: str, sp: dict[str, Any], F: np.ndarray, tsx: dict[str, Any]) -> tuple[Image.Image, list[int], dict[str, int]]:
+        """place() on the district mosaic, or on a window around the sprite when it leaves the mosaic (render passes
+        stitched for the window, old px outside the mosaic = none)."""
+        tsx = {**tsx, "patch": ts["towers"][name].get("patch", True)}
+        x0, y0, x1, y1 = sp["box"]
+        if x0 >= 0 and y0 >= 0 and x1 <= size[0] and y1 <= size[1]:
+            return place(sp, F, A, cam, mos, tsx)
+        g = tsx["patch_grow_px"] + 2
+        wb = [x0 - g, y0 - g, x1 + g, y1 + g]
+        Aw = stitch_window(cfg, origin, wb, path(cfg, "mosaic") / f"{args.district}_{name}_aov.npz")
+        H, W = wb[3] - wb[1], wb[2] - wb[0]
+        mw = np.zeros((H, W, 3), np.uint8)
+        cx0, cy0, cx1, cy1 = max(0, wb[0]), max(0, wb[1]), min(size[0], wb[2]), min(size[1], wb[3])
+        if cx1 > cx0 and cy1 > cy0:
+            mw[cy0 - wb[1]:cy1 - wb[1], cx0 - wb[0]:cx1 - wb[0]] = mos[cy0:cy1, cx0:cx1]
+        spw = {**sp, "box": [x0 - wb[0], y0 - wb[1], x1 - wb[0], y1 - wb[1]]}
+        im, b, st = place(spw, F, Aw, Cam(cfg, [origin[0] + wb[0], origin[1] + wb[1]]), mw, tsx)
+        return im, [b[0] + wb[0], b[1] + wb[1], b[2] + wb[0], b[3] + wb[1]], st
     for name, tc in ts["towers"].items():
         F = osm_footprint(cfg, tc.get("osm_id", tc.get("osm")), ts["osm_files"])
         if tc.get("base"):   # second OSM way (low base building) for the builder
@@ -720,7 +766,8 @@ def main() -> int:
         built[name] = (F, mesh)
         sp = raster(mesh, cam, cfg, ts, cfg["seed"])
         x0, y0, x1, y1 = sp["box"]
-        on_map = x1 > 0 and y1 > 0 and x0 < size[0] and y0 < size[1]
+        # tc.district: only that district draws it (#30: sprite reaches past its mosaic edge, place() uses a window)
+        on_map = tc["district"] == args.district if tc.get("district") else x1 > 0 and y1 > 0 and x0 < size[0] and y0 < size[1]
         print(f"  {name}: {len(mesh.arrays()[0]) / 1e6:.1f} M points, sprite {x1 - x0}x{y1 - y0} px at {x0},{y0}"
               + ("" if on_map else " (outside the district: preview only)"))
         if args.qa:
@@ -728,10 +775,10 @@ def main() -> int:
         data["towers"].append({"name": tc.get("osm", tc.get("label")), "key": name, "on_map": on_map, "box": sp["box"]})
         if not on_map:
             continue
-        im, box, st = place(sp, F, A, cam, mos, ts)
+        im, box, st = put(name, sp, F, ts)
         print(f"    {st}")
         im.save(out_dir / f"{name}.png", optimize=True)
-        data["layers"].append({"file": f"{name}.png", "box": box})
+        data["layers"].append({"file": f"{name}.png", "box": box, **({"always": True} if tc.get("always") else {})})
         data["lights"] += [[round(a, 1), round(b, 1)] for a, b in sp["lights"]]
         if args.qa:
             m = ts["qa_margin_px"]
@@ -748,7 +795,7 @@ def main() -> int:
             sp = raster(mesh, cam, cfg, tsv, cfg["seed"])
             if not next(t["on_map"] for t in data["towers"] if t["key"] == name):
                 continue
-            im, box, st = place(sp, F, A, cam, mos, tsv)
+            im, box, st = put(name, sp, F, tsv)
             print(f"  {name}_{vname}: {st}")
             im.save(out_dir / f"{name}_{vname}.png", optimize=True)
             data["layers"].append({"file": f"{name}_{vname}.png", "box": box, "variant": vname})
