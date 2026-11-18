@@ -1093,6 +1093,9 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     resize();
     const api = {
       W, H, canvas: cv, el, R, stats, on, off, request, mark, redraw, add, remove,
+      // #33 things street life hides behind that are not in its mask (tower sprites, web/towers.js): {t: 1-byte alpha
+      // texture, box: [x0, y0, w, h] map px}; shared by every sub (life of any district reads them)
+      occluders: new Set(),
       get gl() { return gl; },
       get s() { return s; }, get cx() { return cx; }, get cy() { return cy; }, get vw() { return vw; }, get vh() { return vh; },
       get bs() { return bs; }, get dpr() { return dpr; }, get quality() { return qLevel; }, get qstep() { return QS[qLevel]; },

@@ -1045,23 +1045,31 @@ window.TinyLife = (() => {
       map.redraw();
       return owed || fadeAt || steadyPaint ? true : now + gap - 4;
     }
+    const [OX, OY] = map.offset || [0, 0], occ = [];   // #33 tower occluders in view (reused list)
     function draw(R2) {
       if (alpha <= 0 || (!wat.n && !street.n && !trainB.n)) return;
       flush();
       const v = R2.view, g = grid0();
       const u = [Math.round(-v.mx0 * v.sDev), Math.round(-v.my0 * v.sDev), g.SS, g.kk];
       const x0 = v.mx0, y0 = v.my0, x1 = v.mx0 + v.vw / v.s, y1 = v.my0 + v.vh / v.s;
+      // #33 tower sprites (map.occluders, map px) in view, in this district's px: they hide life like its mask
+      occ.length = 0;
+      for (const e of map.occluders || []) {
+        const b = e.box, bx = b[0] - OX, by = b[1] - OY;
+        if (e.t && bx < x1 && bx + b[2] > x0 && by < y1 && by + b[3] > y0) occ.push({ t: e.t, box: [bx, by, b[2], b[3]] });
+      }
+      const front = () => { const c = occl.visible(x0, y0, x1, y1, g.kk); for (const e of occ) c.push(e); return c; };
       if (wat.n) {
-        R2.stencilMask(occl.visible(x0, y0, x1, y1, g.kk), 1, u);
+        R2.stencilMask(front(), 1, u);
         R2.stencilMask(decks.visible(x0, y0, x1, y1, g.kk), 2, u);
         R2.stencilTest(3); R2.sprites(wat, AT.t, u, { fade: true, alpha });
       }
       if (trainB.n) {   // #28 trains under the street layer (road bridges + their traffic on top), own mask bit
-        R2.stencilMask(tmask.visible(x0, y0, x1, y1, g.kk), 4, u);
+        R2.stencilMask(tmask.visible(x0, y0, x1, y1, g.kk).concat(occ), 4, u);
         R2.stencilTest(4); R2.sprites(trainB, AT.t, u, { fade: true, alpha });
       }
       if (street.n) {
-        if (!wat.n) R2.stencilMask(occl.visible(x0, y0, x1, y1, g.kk), 1, u);
+        if (!wat.n) R2.stencilMask(front(), 1, u);
         R2.stencilTest(1); R2.sprites(street, AT.t, u, { fade: true, alpha });
       }
       R2.stencilTest(0);

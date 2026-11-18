@@ -20,7 +20,7 @@ window.TinyCity = (() => {
       const mw = map.vw / map.s * (0.5 + margin), mh = map.vh / map.s * (0.5 + margin), b = d.box;
       return b[0] < map.cx + mw && map.cx - mw < b[2] && b[1] < map.cy + mh && map.cy - mh < b[3];
     };
-    const freePics = inst => { for (const L of (inst && inst.layers) || []) for (const p of L.lv || []) if (p && p.free) p.free(); };
+    const freePics = inst => { for (const L of (inst && inst.layers) || []) for (const p of L.lv || []) if (p && p.free) p.free(); if (inst && inst.free) inst.free(); };   // #33 towers: + occluders
     function unload(d) {
       if (d.life) { d.life.destroy(); d.life = null; }
       d.lifeP = null;
