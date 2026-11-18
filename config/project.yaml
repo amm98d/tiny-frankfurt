@@ -3214,6 +3214,16 @@ tower_sprites:
     slate_dome: {tones: [["#5f646b", "#4a4e54"], ["#4b4f55", "#3b3e43"], ["#34373c", "#2a2c30"]], bay_m: 1.4, mullion: 0.15}
     lantern:    {tones: [["#5f646b", "#202226"], ["#4b4f55", "#1b1d20"], ["#34373c", "#151618"]], bay_m: 1.1, mullion: 0.5}
     spire:      {tones: [["#4a4e54", "#4a4e54"], ["#3b3e43", "#3b3e43"], ["#2a2c30", "#2a2c30"]]}
+    sandstone:  {tones: [["#d9b47c", "#c49d66"], ["#b8935e", "#a6834f"], ["#866741", "#765a37"]], storey_m: 0.8, band: 0.08}   # Bockenheimer Warte
+    sandstone_win: {tones: [["#d9b47c", "#3a2d24"], ["#b8935e", "#30251e"], ["#866741", "#251c17"]], storey_m: 4.0, bay_m: 4.5, windows: [[0.4, 0.62], [0.45, 0.6]]}
+    frieze:     {tones: [["#d9b47c", "#6b5038"], ["#b8935e", "#59422e"], ["#866741", "#443222"]], storey_m: 1.4, bay_m: 1.1, windows: [[0.15, 0.55], [0.25, 0.75]]}   # arched corbels
+    half_timber: {tones: [["#f4efe4", "#3a3430"], ["#d9d4c9", "#332e2a"], ["#a7a299", "#2a2623"]], storey_m: 1.9, band: 0.2, bay_m: 1.15, mullion: 0.22}
+    lightstone: {tones: [["#e2dccd", "#cfc8b8"], ["#c3bcad", "#b1aa9b"], ["#8f897e", "#827c71"]], storey_m: 0.9, band: 0.06}   # Galluswarte
+    lightstone_win: {tones: [["#e2dccd", "#3b3a3a"], ["#c3bcad", "#333232"], ["#8f897e", "#2a2929"]], storey_m: 1.8, bay_m: 4.0, windows: [[0.35, 0.75], [0.45, 0.6]]}
+    slate_watch: {tones: [["#5f646b", "#2a2c30"], ["#4b4f55", "#232528"], ["#34373c", "#1c1d20"]], storey_m: 2.4, bay_m: 1.7, windows: [[0.35, 0.7], [0.3, 0.7]]}
+    brick:      {tones: [["#b4624a", "#2d2624"], ["#94503d", "#272120"], ["#6a3a2e", "#1f1a19"]], storey_m: 13.0, bay_m: 4.2, windows: [[0.2, 0.75], [0.4, 0.62]]}   # neo-gothic churches: tall dark windows
+    brick_tower: {tones: [["#b4624a", "#2d2624"], ["#94503d", "#272120"], ["#6a3a2e", "#1f1a19"]], storey_m: 31.0, bay_m: 8.5, windows: [[0.72, 0.9], [0.35, 0.65]]}   # belfry openings near the top
+    slate_roof: {tones: [["#6f747b", "#62666d"], ["#565a61", "#4b4f55"], ["#3d4046", "#35383d"]], storey_m: 1.2, band: 0.1}
     lattice:    {tones: [["#ecd29c", "#ecd29c"], ["#c9a46c", "#c9a46c"], ["#94713f", "#94713f"]], h_m: 39.5, w_m: [8.4, 6.0], panel_m: 3.29,
                  post_m: 0.9, ring_m: 0.7, brace_m: 0.65}   # Goetheturm sides (16_towers build_lattice): members kept, gaps see-through; 12 landings
     timber:     {tones: [["#e8cb94", "#e8cb94"], ["#c7a26b", "#c7a26b"], ["#94713f", "#94713f"]]}   # Goetheturm: light pine (2020 rebuild)
@@ -3352,6 +3362,73 @@ tower_sprites:
         - {r: [1.4, 1.4], z: [40.6, 43.2], mat: lantern}
         - {r: [1.6, 0.6], z: [43.2, 45.0], mat: slate_dome}
       mast: {top_m: 51, r_m: [0.45, 0.05], mat: spire}
+    bockenheimer_warte:         # #30 Bockenheimer Warte (1434-35, Landwehr watchtower): the AI shrank it to a blob at the crossing.
+                                # Commons photos: tan sandstone shaft on a wider round base, arched corbel frieze, white half-timbered
+                                # octagonal watch storey, steep slate spire + vane. No building way in OSM: node position.
+      at: [475042, 5552043]
+      at_r_m: 4.5
+      label: "Bockenheimer Warte"
+      kind: tv_tower
+      district: west            # not centre: its tower data stay as they were (owner-approved); west's box covers the crossing
+      always: true
+      google_occlude: true
+      fill: mirror
+      seg_m: 0.6
+      sections:
+        - {r: [5.4, 5.3], z: [0, 4.6], mat: sandstone}
+        - {r: [5.3, 4.3], z: [4.6, 5.4], mat: sandstone}
+        - {r: [4.2, 4.0], z: [5.4, 15.6], mat: sandstone_win}
+        - {r: [4.1, 4.3], z: [15.6, 17.0], mat: frieze}
+        - {r: [4.6, 4.6], z: [17.0, 20.8], mat: half_timber, n: 8}
+        - {r: [5.1, 4.7], z: [20.8, 21.3], mat: slate, n: 8}
+        - {r: [4.7, 0.25], z: [21.3, 29.5], mat: slate_dome, n: 8}
+      mast: {top_m: 31.5, r_m: [0.2, 0.05], mat: spire}
+    galluswarte:                # #30 Galluswarte (15th c. Landwehr tower), 25 m: only a pale stump between the trees on the map.
+                                # Commons photo + de.wikipedia: light stone round tower, two narrower upper floors, overhanging
+                                # octagonal slate-clad watch room, matching slate spire
+      osm_id: 86342171
+      label: "Galluswarte"
+      kind: tv_tower
+      district: west
+      always: true
+      google_occlude: true
+      fill: mirror
+      seg_m: 0.6
+      sections:
+        - {r: [4.5, 4.4], z: [0, 12.8], mat: lightstone}
+        - {r: [4.55, 4.55], z: [12.8, 13.4], mat: lightstone}
+        - {r: [3.9, 3.9], z: [13.4, 17.0], mat: lightstone_win}
+        - {r: [4.5, 4.5], z: [17.0, 19.4], mat: slate_watch, n: 8}
+        - {r: [4.7, 0.25], z: [19.4, 25.0], mat: slate_dome, n: 8}
+      mast: {top_m: 26.5, r_m: [0.2, 0.05], mat: spire}
+    peter_paul_heddernheim:     # #30 St. Peter und Paul, Heddernheim (neo-gothic brick): the AI made a see-through mess of it.
+                                # Commons photos: dark red brick, west tower with belfry openings + tall slate spire, slate nave roof
+      osm_id: 32884827
+      label: "St. Peter und Paul"
+      kind: church
+      district: north2
+      always: true
+      tower_az: 302             # tower end (measured: Google surface 41 m there, 16 m at the other end)
+      tower_m: 8.5
+      tower_body_m: 31
+      spire_m: 52
+      eave_m: 13
+      ridge_m: 22
+      mast: {top_m: 54.5, r_m: [0.2, 0.05], mat: spire}
+    antonius_roedelheim:        # #30 St. Antonius, Roedelheim (neo-gothic brick): spire lost in the AI picture. LoD2 render: tower at
+                                # the south end; same build as Peter und Paul
+      osm_id: 88509057
+      label: "St. Antonius"
+      kind: church
+      district: west
+      always: true
+      tower_az: 193
+      tower_m: 8.5
+      tower_body_m: 30
+      spire_m: 50
+      eave_m: 13
+      ridge_m: 22
+      mast: {top_m: 52.5, r_m: [0.2, 0.05], mat: spire}
     goetheturm:                 # #30 Goetheturm (Sachsenhaeuser Berg), 43.3 m timber lookout, rebuilt 2020: lost in the AI's trees.
                                 # de.wikipedia: 8.4 m square base, 6 x 6 m covered platform at 39.5 m, 12 landings; Commons: light pine
       osm_id: 43837374

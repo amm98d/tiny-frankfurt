@@ -182,11 +182,14 @@
    ]
   },
   "west_towers": {
-   "dir": "west_towers-c2631449",
+   "dir": "west_towers-6ea7b6a9",
    "kind": "towers",
-   "files": 1,
-   "bytes": 641,
+   "files": 4,
+   "bytes": 5718,
    "list": [
+    "antonius_roedelheim.png",
+    "bockenheimer_warte.png",
+    "galluswarte.png",
     "towers.json"
    ]
   },
@@ -292,6 +295,16 @@
    "bytes": 2473,
    "list": [
     "goetheturm.png",
+    "towers.json"
+   ]
+  },
+  "north2_towers": {
+   "dir": "north2_towers-770747bb",
+   "kind": "towers",
+   "files": 2,
+   "bytes": 3592,
+   "list": [
+    "peter_paul_heddernheim.png",
     "towers.json"
    ]
   }
@@ -2957,7 +2970,7 @@
      "data": {
       "life": false,
       "light": false,
-      "towers": false,
+      "towers": true,
       "history": false
      },
      "box": [
