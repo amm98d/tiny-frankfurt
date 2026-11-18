@@ -932,9 +932,25 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       zoomAt(Math.exp(-dy / 100 * Math.log(G.wheel_per_100px ?? 1.6)), x, y, smooth);
     };
     el.addEventListener("wheel", onWheel, { passive: false });
-    // owner 2026-11-18: wheel / trackpad zoom must also work over things drawn on top of the map (landmark labels,
-    // line badges, the locate pin); they sit outside `el`, so their wheel never reached the map
-    addEventListener("wheel", e => { const t = e.target; if (t && t.closest && !el.contains(t) && t.closest("#labels, #linesw, #locpin")) onWheel(e); }, { passive: false });
+    // owner 2026-11-18: wheel / trackpad zoom must work almost everywhere, also over things on top of the map (labels,
+    // district names, line badges, pins, buttons, boxes). Only exception: a panel that can still scroll in that
+    // direction (a long card, the in-view list) scrolls itself; once it is at its end the map zooms again.
+    // Pinch (ctrlKey wheel) always zooms the map, never the page.
+    const canScroll = (t, dy) => {
+      for (let n = t; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+        if (n.scrollHeight <= n.clientHeight + 1) continue;
+        const oy = getComputedStyle(n).overflowY;
+        if (oy !== "auto" && oy !== "scroll") continue;
+        if (dy < 0 ? n.scrollTop > 0 : n.scrollTop + n.clientHeight < n.scrollHeight - 1) return true;
+      }
+      return false;
+    };
+    addEventListener("wheel", e => {
+      const t = e.target;
+      if (!t || el.contains(t) || e.defaultPrevented) return;
+      if (!e.ctrlKey && (canScroll(t, e.deltaY) || (t.closest && t.closest("input, textarea, select")))) return;
+      onWheel(e);
+    }, { passive: false });
     el.addEventListener("gesturestart", e => { e.preventDefault(); gs = 1; gestureAt = performance.now(); });
     el.addEventListener("gesturechange", e => {
       e.preventDefault(); gestureAt = performance.now();
