@@ -452,7 +452,7 @@ def build_tv_tower(F: np.ndarray, tc: dict[str, Any], step: float, back: np.ndar
     c = np.asarray(Polygon(F).centroid.coords[0])
     for sec in tc["sections"]:
         (r0, r1), (z0, z1) = sec["r"], sec["z"]
-        n = max(16, int(2 * math.pi * max(r0, r1) / tc["seg_m"]))
+        n = sec.get("n") or max(16, int(2 * math.pi * max(r0, r1) / tc["seg_m"]))   # n: polygon (8 = octagon storey / spire)
         P, N, U, V = loft(circle(c, r0, n), circle(c, r1, n), z0, z1, step, back, smooth=True)
         mesh.add(P, N, U, V, np.where(N[:, 2] > ROOF_N, sec.get("top", "roof"), sec["mat"]))
     mast(mesh, c, tc["sections"][-1]["z"][1], tc["mast"], step, back)
@@ -485,6 +485,34 @@ def build_lattice(F: np.ndarray, tc: dict[str, Any], step: float, back: np.ndarr
     z = H + cab["h_m"] + rf["slab_m"]
     P, N, U, V = loft(sq(rf["w_m"]), sq(0.4), z, z + rf["peak_m"], step, back, cap=False)
     mesh.add(P, N, U, V, "roof_wood")
+    return mesh
+
+
+def build_church(F: np.ndarray, tc: dict[str, Any], step: float, back: np.ndarray) -> Mesh:
+    """#30 old churches: square brick tower (+ belfry openings, slate spire, cross mast) at the footprint end facing
+    tower_az, gabled nave over the rest of the footprint's rectangle (walls to eave_m, slate roof to ridge_m)."""
+    mesh = Mesh()
+    c, a, b, L, W = square_frame(F)
+    if abs((az_of(a) - tc["tower_az"] + 180) % 360 - 180) > 90:
+        a = -a
+    b = np.array([-a[1], a[0]])   # a: towards the tower, b: left of it (a x b = +z: ccw corners below)
+    t = tc["tower_m"]
+    rect = lambda u0, u1, w: np.array([c + a * u0 - b * w / 2, c + a * u1 - b * w / 2, c + a * u1 + b * w / 2, c + a * u0 + b * w / 2])
+    tw0 = L / 2 - t   # tower from here to the end
+    nave = rect(-L / 2, tw0 + 0.5, tc.get("nave_w_m", W))
+    P, N, U, V = loft(nave, nave, 0.0, tc["eave_m"], step, back, cap=False)
+    mesh.add(P, N, U, V, tc.get("wall", "brick"))
+    ridge = rect(-L / 2, tw0 + 0.5, 0.2)
+    P, N, U, V = loft(nave, ridge, tc["eave_m"], tc["ridge_m"], step, back, cap=False)
+    mesh.add(P, N, U, V, np.where(np.abs(N[:, 2]) > 0.2, tc.get("roof", "slate_roof"), tc.get("wall", "brick")))   # gables = wall
+    tow = rect(tw0, L / 2, t)
+    P, N, U, V = loft(tow, tow, 0.0, tc["tower_body_m"], step, back)
+    mesh.add(P, N, U, V, np.where(N[:, 2] > ROOF_N, tc.get("roof", "slate_roof"), tc.get("tower_wall", "brick_tower")))
+    tc_ = c + a * (tw0 + t / 2)
+    sp = circle(tc_, t / 2 * 1.02, 8)
+    P, N, U, V = loft(sp, circle(tc_, 0.15, 8), tc["tower_body_m"], tc["spire_m"], step, back, cap=False)
+    mesh.add(P, N, U, V, tc.get("spire", "slate_dome"))
+    mast(mesh, tc_, tc["spire_m"], tc["mast"], step, back)
     return mesh
 
 
@@ -537,7 +565,7 @@ def stitch_window(cfg: dict[str, Any], origin: list[int], box: list[int], cache:
 
 
 BUILDERS = {"commerzbank": build_commerzbank, "messeturm": build_messeturm, "main_tower": build_main_tower, "ecb": build_ecb,
-            "igmetall": build_igmetall, "tv_tower": build_tv_tower, "lattice": build_lattice}
+            "igmetall": build_igmetall, "tv_tower": build_tv_tower, "lattice": build_lattice, "church": build_church}
 
 
 # --- footprints from the cached OSM files ---------------------------------------------------------------------------
@@ -912,7 +940,8 @@ def main() -> int:
         im, b, st = place(spw, F, Aw, Cam(cfg, [origin[0] + wb[0], origin[1] + wb[1]]), mw, tsx)
         return im, [b[0] + wb[0], b[1] + wb[1], b[2] + wb[0], b[3] + wb[1]], st
     for name, tc in ts["towers"].items():
-        F = osm_footprint(cfg, tc.get("osm_id", tc.get("osm")), ts["osm_files"])
+        # tc.at: world xy of an OSM node (towers without a building way, #30 Bockenheimer Warte) -> a small circle
+        F = ccw(circle(np.array(tc["at"], float), tc.get("at_r_m", 4.0), 24)) if tc.get("at") else             osm_footprint(cfg, tc.get("osm_id", tc.get("osm")), ts["osm_files"])
         if tc.get("base"):   # second OSM way (low base building) for the builder
             tc = {**tc, "base_xy": osm_footprint(cfg, tc["base"]["osm_id"], ts["osm_files"])}
         mesh = BUILDERS[tc["kind"]](F, tc, ts["step_m"], back)
