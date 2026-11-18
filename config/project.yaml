@@ -1828,7 +1828,7 @@ life:
 # pipeline/21_trains.py: OSM rail graph (railway=rail, above ground) -> for each upper-hall platform edge (refs 1..24, 1a) its
 # track, the buffer stop, and turn-limited routes (no zig-zag through switches) to the main-line exits at the district edge
 # -> out/tiles/<district>_trains/trains.json (map px, switches per route for the timetable). Drawn by web/life.js (kind
-# "train", only with ?trains=1 for now): a timetable made in the browser at one constant, lively daytime-peak rate (owner:
+# "train", part of street life; ?trains=0 = off for QA; owner OK 2026-11-18): a timetable made in the browser at one constant, lively daytime-peak rate (owner:
 # no time of day, the station always looks busy, from the first look); trains arrive, stop at the platform, wait, reverse
 # out (terminus); routes that share a switch never use it at the same time.
 trains:
@@ -1929,7 +1929,7 @@ deploy:
   # CI/CD (DECISIONS T40, docs/DEPLOY.md): every generated folder is on R2 under <name>-<content hash>/; the site on Pages
   # is web/ + config + the manifest only. PC: 08_deploy --images (upload + manifest); GitHub Actions: --publish dev|main.
   tiles_host: "r2"              # the only mode (T40); site/ never holds out/ files
-  data_kinds: [ui, life, light, towers, history, sunset]   # data dirs out/tiles/<district>_<kind>/ that are published (viewer loads these)
+  data_kinds: [ui, life, light, towers, history, sunset, trains]   # data dirs out/tiles/<district>_<kind>/ that are published (viewer loads these)
   manifest: "config/published.json"   # folder -> hashed R2 folder + what the pages need from out/ (written by --images, in git)
   manifest_list_max: 50         # folders with at most this many files list them in the manifest (pages check og.jpg, bg lo)
   marker: "_tf.json"            # uploaded last into every R2 folder = folder complete (check workflow HEADs it)
@@ -1938,7 +1938,7 @@ deploy:
   check_workers: 16             # parallel HEADs in pipeline/ci_check.py
   cleanup_keep_days: 7          # r2_cleanup.py never deletes folders uploaded in the last N days (helpers' branches)
   city: false                   # #24 city mode (DECISIONS T34, T42: folders on R2 like every other): true = the site is every district merged by 20_city.py (owner flips it; --city forces it)
-  city_data: [life, light, towers, history]   # per-district data dirs a city site ships (life/light/towers by view, web/city.js; history: anchor only for now)
+  city_data: [life, light, towers, history, trains]   # per-district data dirs a city site ships (life/light/towers by view, web/city.js; history: anchor only for now)
   city_light: {towers: mix3, golden: null}   # #24: a city site ships only this look's light files (= index.html default ?towers / ?golden)
   pages_project: "tinyfrankfurt"   # <project>.pages.dev; custom domain tinyfrankfurt.de set in the dashboard
   pages_branch: "main"          # production branch (git main -> tinyfrankfurt.de)

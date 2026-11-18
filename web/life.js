@@ -17,7 +17,7 @@
 "use strict";
 window.TinyLife = (() => {
   const bake = (w, h, paint) => window.TF.bake(w, h, paint);   // helper images (DECISIONS T28): ImageBitmaps, not canvases
-  const KINDS = ["shimmer", "glint", "boat", "tram", "car", "bike", "walk", "crowd", "train"];   // train: #28 (?trains=1)
+  const KINDS = ["shimmer", "glint", "boat", "tram", "car", "bike", "walk", "crowd", "train"];   // train: #28 (?trains=0 = off)
 
   function rng(seed) {  // mulberry32
     let a = seed >>> 0;
@@ -75,7 +75,7 @@ window.TinyLife = (() => {
     S: [[".h.", "sss", "bsb", ".l.", ".w.", ".w."], [".h.", "sss", "bsb", "..l", ".w.", ".w."]],
   };
 
-  // #28 trains at the Hauptbahnhof (data: tiles/<d>_trains/trains.json from pipeline/21_trains.py, config trains; ?trains=1).
+  // #28 trains at the Hauptbahnhof (data: tiles/<d>_trains/trains.json from pipeline/21_trains.py, config trains; ?trains=0 = off).
   // Routes run from a platform's stop point out to the map edge (metres d along them grow outwards). A timetable is made
   // here at one constant daytime-peak rate (owner: no time of day; arrivals per hour by class, dwell, directions),
   // deterministic per seed; page load = a moment with trains moving and standing (config first_look): every train
