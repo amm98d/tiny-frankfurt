@@ -30,7 +30,7 @@ window.TinyStats = (() => {
     const onInput = e => {
       if (sent) return;
       if (e.type === "pointermove" && e.pointerType === "mouse" && !e.buttons) return;   // hover is not moving the map
-      if (e.target && e.target.closest && e.target.closest("button, a, #card, #linecard, #title")) return;   // UI, not the map
+      if (e.target && e.target.closest && e.target.closest("button, a, #card, #linecard, #dcard, #title")) return;   // UI, not the map
       input = e.pointerType ? (e.pointerType === "mouse" ? "mouse" : "touch") : e.type.startsWith("touch") ? "touch" : e.type === "keydown" ? input || "keys" : "mouse";
       lastInput = performance.now();
       if (!on) { on = true; TF.frame.request(tick, "stats"); }
