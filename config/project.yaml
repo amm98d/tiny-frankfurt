@@ -1694,7 +1694,7 @@ ai_map:
     edge_block_min: 0.08        # input edge density for a block to count
     edge_block_recall: 0.3      # block "lost" when output keeps fewer input edges
     lost_blocks_max: 0.12
-    invented_bldg_max: 0.01    # #24 T46: AI buildings where LoD2 has none (built_mask.guard_alpha), share of regenerated px
+    invented_bldg_max: 1.0     # off (measured: retries rarely help; 05c guard cleans) -- was 0.01; #24 T46: AI buildings where LoD2 has none (built_mask.guard_alpha), share of regenerated px
     green_a_max: -0.02          # #24: tree / lawn green = Oklab a below this
     green_in_min: 0.2           # #24 forest: window input with at least this green share (of regenerated px) ...
     green_keep_min: 0.5         # ... must keep this share of it, else not ok (the AI invented a town over the Stadtwald)
