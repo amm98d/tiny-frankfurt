@@ -315,7 +315,8 @@ def parts(cfg: dict[str, Any], district: str, page: str, progress_ui: str | None
          "made_by": dual(made_by(a), made_by(ad)), "chip_about": html.escape(a["chip_about"]),
          "chip_label": html.escape(a["chip_about_label"]), "loader_text": dual(html.escape(L["text"]), html.escape(de(cfg, L["text"]))),
          "lang_en": html.escape(cfg["i18n"]["switch"]["en"]), "lang_de": html.escape(cfg["i18n"]["switch"]["de"]),
-         "loader_pass": str(int(L["pass_ms"])), "recenter_title": html.escape(cfg["ui"]["recenter"]["title"]), "dice_title": html.escape(cfg["ui"]["dice"]["title"]), "legal_links": legal_links(cfg)}
+         "loader_pass": str(int(L["pass_ms"])), "recenter_title": html.escape(cfg["ui"]["recenter"]["title"]), "dice_title": html.escape(cfg["ui"]["dice"]["title"]),
+         "locate_title": html.escape(cfg["ui"]["locate"]["title"]), "legal_links": legal_links(cfg)}
     if page == "about.html":
         p["about"] = about_body(cfg, district, progress_ui)
     if page in LEGAL:

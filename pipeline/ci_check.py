@@ -75,7 +75,7 @@ def german_ok(cfg: dict) -> list[str]:
     U = cfg["ui"]
     need += [U["progress"][k] for k in ("line", "line2", "line3", "line_phone", "sub", "soon")]
     need += [*U["inview"]["text"].values(), U["labels"]["card"]["zoom"], U["labels"]["card"]["close"], U["loader"]["text"],
-             *U["toggles"]["names"].values(), U["recenter"]["title"], U["dice"]["title"], cfg["viewer"]["credits"]]
+             *U["toggles"]["names"].values(), U["recenter"]["title"], U["dice"]["title"], U["locate"]["title"], *U["locate"]["text"].values(), cfg["viewer"]["credits"]]
     return [f"no German (config i18n) for: {x[:70]}" for x in dict.fromkeys(need) if x not in de]
 
 

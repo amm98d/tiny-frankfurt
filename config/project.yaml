@@ -2133,6 +2133,8 @@ ui:
             p:
               - "Diese Website setzt **keine Cookies**."
               - "Sie speichert nur Ihre eigenen Einstellungen in Ihrem Browser: ob „life“ (Straßenleben) und „labels“ (Beschriftungen) an oder aus sind und welche Sprache (Deutsch oder Englisch) Sie über den Sprachschalter gewählt haben (localStorage) und, falls per Link gewählt, die Schrift für die laufende Sitzung (sessionStorage). Diese Werte bleiben in Ihrem Browser und werden weder an mich noch an andere übertragen. Rechtsgrundlage: § 25 Abs. 2 Nr. 2 TDDDG (unbedingt erforderlich für eine von Ihnen gewünschte Funktion). Löschen können Sie sie jederzeit in den Browser-Einstellungen („Websitedaten löschen“)."
+          - h: "Standort („zeig, wo ich bin“)"
+            p: ["Auf Handys gibt es einen Knopf, der zeigt, wo Sie gerade sind. Erst wenn Sie ihn antippen, fragt Ihr Browser, ob die Seite Ihren Standort verwenden darf. Der Standort wird nur auf Ihrem Gerät verwendet, um die Karte dorthin zu bewegen: Er wird nicht an mich oder andere gesendet und nirgends gespeichert. Ohne Antippen wird der Standort nie abgefragt. (Location: only after you tap the button, used only on your device, never sent or stored.)"]
           - h: "Schriften, Skripte und Kartenbilder"
             p: ["Alle Schriften, Skripte und Bilder liegen auf dieser Website selbst (Ausnahme: das Statistik-Skript von Umami, siehe oben); es werden keine Google Fonts und keine fremden CDNs geladen. Die Farben der Gebäude stammen aus Google Photorealistic 3D Tiles, sind aber fest in die eigenen Kartenbilder eingerechnet: Beim Besuch der Karte wird nichts von Google geladen und nichts an Google gesendet."]
           - h: "Links zu anderen Websites"
@@ -2246,6 +2248,28 @@ ui:
     dip_fill: 0.8               # far spot: zoom out on the way so start and spot both fit in this share of the screen
     roll_ms: 420                # die icon roll on tap: roll_faces faces in this time (none with prefers-reduced-motion)
     roll_faces: 3
+  locate:                       # #29 "locate me" (web/locate.js, DECISIONS T44): everyone, phones + desktop (owner 2026-11-18), under + / - / recenter
+    title: "show where I am"    # tooltip + aria-label
+    icon: a                     # a = crosshair, b = arrow (?locicon=a|b)
+    pin: c                      # a = red map pin, b = blue dot, c = red dot + "you are here" chip (?pin=a|b|c)
+    scale: 1.2                  # arrival zoom (screen CSS px per map px), lower when the accuracy ring needs more room
+    fit: 0.6                    # the ring (or pin + nearest drawn bit) fills at most this share of the screen
+    edge_scale: 0.8             # not drawn yet: at most this zoom for pin + nearest drawn bit
+    edge_in_px: 150             # the nearest drawn bit = this far inside a drawn square (map px)
+    chip_room_px: 30            # not drawn yet: the pin sits at least this far below the note (room for its chip)
+    ring_max_m: 250             # accuracy ring only when the browser says it is this exact or better
+    duration_ms: 1600           # one eased glide, like the dice
+    dip_fill: 0.8               # far: zoom out on the way so start and spot both fit in this share of the screen
+    timeout_ms: 15000           # geolocation wait, then "couldn't find you"
+    max_age_ms: 30000           # a browser-cached position this fresh is fine
+    note_ms: 4500               # notes stay this long
+    frankfurt_lonlat: [8.472, 50.015, 8.801, 50.228]   # fallback "in Frankfurt" box (lon, lat) until progress.json (city line) is in
+    text:
+      here: "you are here"
+      undrawn: "your part of frankfurt isn't drawn yet · here's the closest bit"
+      outside: "you're not in tiny frankfurt (yet)"
+      denied: "no location allowed · you can turn it on in your browser settings"
+      error: "couldn't find you · try again"
   inview:                       # #22 "in view" list (owner pick a): box top left, landmarks whose anchor is on screen (web/inview.js)
     width_px: 210               # box width when open (capped so it never reaches the progress chip)
     min_w_px: 120
@@ -2334,6 +2358,12 @@ i18n:
     "zoom out": "verkleinern"
     "back to start (0)": "zurück zum Start (0)"
     "back to start": "zurück zum Start"
+    "show where I am": "zeig, wo ich bin"
+    "you are here": "du bist hier"
+    "your part of frankfurt isn't drawn yet · here's the closest bit": "dein teil von frankfurt ist noch nicht gezeichnet · hier ist das nächste stück"
+    "you're not in tiny frankfurt (yet)": "du bist (noch) nicht in tiny frankfurt"
+    "no location allowed · you can turn it on in your browser settings": "standort nicht erlaubt · du kannst ihn in den browser-einstellungen freigeben"
+    "couldn't find you · try again": "konnte dich nicht finden · versuch's nochmal"
     "Map data ©2026 Google · © OpenStreetMap contributors · Geobasisdaten © HVBG": "Kartendaten ©2026 Google · © OpenStreetMap-Mitwirkende · Geobasisdaten © HVBG"
     "credits": "Quellen"
     "work in progress": "im Aufbau"
