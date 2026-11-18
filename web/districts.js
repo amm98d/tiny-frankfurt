@@ -99,18 +99,9 @@ window.TinyDistricts = (() => {
     let on = false, R = null, buf = null, img = null, sel = null, tm = 0;
     const st = { ms: 0, n: 0, px: 0, segs: 0 };
     let rowX = [];   // per art row: x crossings (scanline fill), reused
-    function raster() {
-      tm = 0;
-      const v = view();
-      if (!on || !v.cw) return;
-      if (map.moving) { tm = setTimeout(raster, U.settle_ms ?? 120); return; }   // never mid-gesture (slow phones: frames > settle_ms apart)
-      const t0 = performance.now();
-      measure();
-      const dpr = map.bs, S = Math.max(1, Math.round(dpr * U.px));
-      const mgD = Math.round(U.margin_px * dpr), mg = mgD / dpr;
-      const gw = Math.ceil((v.cw * dpr + 2 * mgD) / S), gh = Math.ceil((v.ch * dpr + 2 * mgD) / S);
-      const k = v.s * dpr / S, gx0 = v.mx - mg / v.s, gy0 = v.my - mg / v.s;
-      if (!img || img.w !== gw || img.h !== gh) { img = { w: gw, h: gh, data: new Uint8Array(gw * gh * 4) }; buf = new Uint32Array(img.data.buffer); } else buf.fill(0);
+    // paint the layer into buf (gw x gh art px; k art px per map px, map px (gx0, gy0) at the top left). lo = the whole-city
+    // low-res copy: thin 1 px borders, no outline, no selection
+    function paint(buf, gw, gh, k, gx0, gy0, lo) {
       const mx1 = gx0 + gw / k, my1 = gy0 + gh / k;
       const inView = b => !(b[2] < gx0 || b[0] > mx1 || b[3] < gy0 || b[1] > my1);
       // scanline fill (even-odd, pixel centres) of a Stadtteil's rings in one colour word
@@ -174,22 +165,36 @@ window.TinyDistricts = (() => {
       // looks b / d: pastel fill per Stadtteil + a stronger band of its colour just inside its border (neighbours differ,
       // so the band brush only paints over its own fill)
       if (WASHED) {
-        const wa = Math.round(255 * (phone ? U.wash_alpha_phone ?? U.wash_alpha : U.wash_alpha)), ba = Math.round(255 * (U.band_alpha ?? 0)), bw = 2 * (U.band_px || 0);
+        const wa = Math.round(255 * (phone ? U.wash_alpha_phone ?? U.wash_alpha : U.wash_alpha)), ba = Math.round(255 * (U.band_alpha ?? 0)), bw = lo ? 2 : 2 * (U.band_px || 0);
         const vis = ds.filter(d => inView(d.box));
         for (const d of vis) fill(d, px32(WASH[d.w % WASH.length], wa));
         if (bw && ba) for (const d of vis) { ONLY = px32(WASH[d.w % WASH.length], wa); for (const c of d.rings) poly(c, bw, px32(WASH[d.w % WASH.length], ba), false, true); }
         ONLY = 0;
       }
-      if (sel && inView(sel.box)) fill(sel, px32(HL, Math.round(255 * U.hl_alpha)));
+      if (!lo && sel && inView(sel.box)) fill(sel, px32(HL, Math.round(255 * U.hl_alpha)));
       // 2. borders: ink outline pass, then the light core (dashed in look a); city edge a bit wider
-      const dash = look === "a", OUT = px32(INK, Math.round(255 * U.outline_alpha)), CORE = px32(LINE);
-      for (const pass of [0, 1]) for (const e of edges) {
+      const dash = look === "a" && !lo, OUT = px32(INK, Math.round(255 * U.outline_alpha)), CORE = px32(LINE);
+      for (const pass of lo ? [1] : [0, 1]) for (const e of edges) {   // low-res: 1 px light core, no outline
         if (!inView(e.box)) continue;
-        const w = (e.o ? U.width_outer : U.width) + (pass ? 0 : 2);
+        const w = lo ? 1 : (e.o ? U.width_outer : U.width) + (pass ? 0 : 2);
         poly(e, w, pass ? CORE : OUT, dash, false);
       }
       // 3. selected Stadtteil: its rings in the label red (solid)
-      if (sel && inView(sel.box)) for (const c of sel.rings) { poly(c, U.width + 2, OUT, false, true); poly(c, U.width, px32(HL), false, true); }
+      if (!lo && sel && inView(sel.box)) for (const c of sel.rings) { poly(c, U.width + 2, OUT, false, true); poly(c, U.width, px32(HL), false, true); }
+    }
+    function raster() {
+      tm = 0;
+      const v = view();
+      if (!on || !v.cw) return;
+      if (map.moving) { tm = setTimeout(raster, U.settle_ms ?? 120); return; }   // never mid-gesture (slow phones: frames > settle_ms apart)
+      const t0 = performance.now();
+      measure();
+      const dpr = map.bs, S = Math.max(1, Math.round(dpr * U.px));
+      const mgD = Math.round(U.margin_px * dpr), mg = mgD / dpr;
+      const gw = Math.ceil((v.cw * dpr + 2 * mgD) / S), gh = Math.ceil((v.ch * dpr + 2 * mgD) / S);
+      const k = v.s * dpr / S, gx0 = v.mx - mg / v.s, gy0 = v.my - mg / v.s;
+      if (!img || img.w !== gw || img.h !== gh) { img = { w: gw, h: gh, data: new Uint8Array(gw * gh * 4) }; buf = new Uint32Array(img.data.buffer); } else buf.fill(0);
+      paint(buf, gw, gh, k, gx0, gy0, false);
       if (!tex) tex = map.R.texture(null, gl.NEAREST, gw, gh, img.data);
       else { gl.bindTexture(gl.TEXTURE_2D, tex);
         if (texW === gw && texH === gh) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gw, gh, gl.RGBA, gl.UNSIGNED_BYTE, img.data);
@@ -238,9 +243,43 @@ window.TinyDistricts = (() => {
       clearTimeout(tm); tm = out ? setTimeout(raster, U.settle_ms ?? 120) : 0;
     }
     map.on("change", () => { if (on) { follow(); if (sel) placeCard(); } });
+    // ---- zoom-out / pan fill-in (owner bug 2026-11-18: newly revealed map had no colours until the redraw at rest): a
+    // whole-city low-res copy (opts.loPx on its long side, NEAREST), painted once when the layer is switched on, freed when
+    // off. Drawn every frame with the map, but only OUTSIDE the sharp picture's screen rect (4 scissor bands), so the two
+    // never double the tint; the sharp picture is drawn on top as before.
+    const CB = ds.reduce((a, d) => [Math.min(a[0], d.box[0]), Math.min(a[1], d.box[1]), Math.max(a[2], d.box[2]), Math.max(a[3], d.box[3])], [Infinity, Infinity, -Infinity, -Infinity]);
+    let lo = null, loTm = 0;
+    const loSt = { ms: 0, w: 0, h: 0, mb: 0 };
+    function makeLo() {
+      loTm = 0;
+      if (lo || !on || opts.loPx < 0) return;   // ?dlo=0 (QA): no low-res copy
+      const t0 = performance.now(), pad = 64;
+      const x0 = CB[0] - pad, y0 = CB[1] - pad, bw = CB[2] - CB[0] + 2 * pad, bh = CB[3] - CB[1] + 2 * pad;
+      const M = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096, opts.loPx || 2048), k = M / Math.max(bw, bh);
+      const w = Math.ceil(bw * k), h = Math.ceil(bh * k), data = new Uint8Array(w * h * 4);
+      paint(new Uint32Array(data.buffer), w, h, k, x0, y0, true);
+      const t = map.R.texture(null, gl.NEAREST, w, h, data);
+      lo = { pic: { w, h, pieces: [{ t, x: 0, y: 0, w, h }] }, box: [x0, y0, x0 + w / k, y0 + h / k] };
+      Object.assign(loSt, { ms: performance.now() - t0, w, h, mb: +(w * h * 4 / 1048576).toFixed(1) });
+      map.redraw();
+    }
+    function freeLo() { clearTimeout(loTm); loTm = 0; if (lo) { gl.deleteTexture(lo.pic.pieces[0].t); lo = null; } }
+    map.onRestore(() => { lo = null; if (on) loTm = setTimeout(makeLo, 50); });
     map.add({ z: 33, name: "districts", draw(Rr) {   // above life / light (<= 30), under the transit lines (35)
-      if (!on || !R || !pic.pieces.length) return;
-      Rr.image(pic, [R.gx0, R.gy0, R.gx0 + R.gw / R.k, R.gy0 + R.gh / R.k], { snap: Math.abs(map.s / R.s - 1) < 1e-6 });
+      if (!on) return;
+      const sharp = R && pic.pieces.length, v = Rr.view;
+      if (lo) {
+        if (!sharp) Rr.image(lo.pic, lo.box);
+        else {   // device px rect of the sharp picture; lo only in the 4 bands around it (GL scissor: y from the bottom)
+          const W = v.cw, H = v.ch, X = mx => Math.round((mx - v.mx0) * v.sDev), Y = my => Math.round((my - v.my0) * v.sDev);
+          const a = Math.max(0, Math.min(W, X(R.gx0))), b = Math.max(0, Math.min(H, Y(R.gy0))), c = Math.max(0, Math.min(W, X(R.gx0 + R.gw / R.k))), d = Math.max(0, Math.min(H, Y(R.gy0 + R.gh / R.k)));
+          const bands = [[0, 0, W, b], [0, d, W, H], [0, b, a, d], [c, b, W, d]];
+          gl.enable(gl.SCISSOR_TEST);
+          for (const [x0, y0, x1, y1] of bands) if (x1 > x0 && y1 > y0) { gl.scissor(x0, H - y1, x1 - x0, y1 - y0); Rr.image(lo.pic, lo.box); }
+          gl.disable(gl.SCISSOR_TEST);
+        }
+      }
+      if (sharp) Rr.image(pic, [R.gx0, R.gy0, R.gx0 + R.gw / R.k, R.gy0 + R.gh / R.k], { snap: Math.abs(map.s / R.s - 1) < 1e-6 });
     } });
     addEventListener("resize", () => { phone = null; if (on) { clearTimeout(tm); tm = setTimeout(raster, 60); } });
 
@@ -358,10 +397,10 @@ window.TinyDistricts = (() => {
       wrap.style.display = on ? "" : "none";
       clearTimeout(tm); tm = 0;
       if (opts.quarters) opts.quarters(!(on && NAMED));   // looks c / d: our chips replace labels.js' quarter names
-      if (on) raster(); else { select(null); R = null; }
+      if (on) { raster(); if (!lo && !loTm) loTm = setTimeout(makeLo, 30); } else { select(null); R = null; freeLo(); }
       map.redraw();
     }
-    return { set, get on() { return on; }, look, nameStyle: NM, raster, stats: st, districts: ds, hit, select: (i, at) => select(typeof i === "number" ? ds[i] : i, at),
+    return { set, get on() { return on; }, loStats: loSt, look, nameStyle: NM, raster, stats: st, districts: ds, hit, select: (i, at) => select(typeof i === "number" ? ds[i] : i, at),
       byName: n => ds.find(d => d.n === n) };
   }
   return { init };

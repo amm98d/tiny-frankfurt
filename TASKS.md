@@ -156,6 +156,7 @@ Order agreed with owner 2026-11-02 (claim-first plan): launch + tiny-world listi
   - Owner picked d = b + names (2026-11-18): `?dlook=d`, now the default; wash 0.2 desktop, 0.14 on phones (`wash_alpha_phone`).
   - Owner round 2 (2026-11-18): wash was invisible -> brighter pastels at 0.36 + a 5 px band of the same colour inside each border (phone + desktop). Districts on = labels off (restored when districts go off; labels on = districts off). Name style `?dname=1` (caps, no box, default) | `2` (dark box).
   - Ship-ready (owner pick d + name 2 = config; `?dlook` / `?dname` QA only): desktop card beside the click point like landmark cards (arrow, flips, stays on screen), phones bottom sheet. Data moved to its own R2 folder `city_districts-de9be7ca` (deploy.city_wide_data, in config/published.json), not `city_ui`. DECISIONS T47 (T46 is taken on t3/city-merge).
+  - Zoom-out fix (owner bug 2026-11-18): newly revealed map had no colours until the rest redraw. Now a whole-city low-res copy (2048 px long side, `stadtteile.lo_px`, ~10 MB GPU, made once when switched on, freed when off) is drawn every frame outside the sharp picture (GL scissor bands, no double tint). Cost: one-time 14 ms desktop / 80-87 ms phone CPU/4; zoom-out frames on = off (18 ms mean, p95 18.5, both). `?dlo=0` = old behaviour (QA).
 
 ---
 # Done (2026-11-02, old numbers)
