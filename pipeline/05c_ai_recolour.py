@@ -16,6 +16,8 @@ Method (config ai_recolour), all in Oklab:
 - variants with `src_water` (AIC3): water -> the source's (Z4b) water colour + AI ripples as lightness
   (config ai_recolour.src_water). Mask = 05b's OSM water mask (same alpha), applied as a colour shift so
   bank anti-aliasing stays clean; AI's white rims next to Z4b water (bridges) are painted as water too.
+- guard (#24, DECISIONS T46, ai_recolour.guard): AI buildings where the real data has none (no LoD2 building px near,
+  built_mask.py) are replaced by the Z4b ground before stamps and roads; px count -> mosaic JSON guard_px.
 - variants with `stamp` (#3): tiny crisp details from z4_details (lamps, benches, U-Bahn / stop signs, love locks,
   truss ...) put on top: out/mosaic/<district>_<stamp>.png RGBA; alpha 255 always, 128 (ground marks) not where the
   result shows tree green (ai_recolour.stamp_green). Alpha ai_recolour.stamp_recolour.alpha (landmarks with post_ai, e.g.
@@ -34,6 +36,7 @@ import numpy as np
 import pyvips
 from PIL import Image, ImageDraw
 
+from built_mask import built_mask, guard_alpha, water_px
 from common import box_sum, base_args, load_config, lora_styles, path
 
 Image.MAX_IMAGE_PIXELS = None
@@ -250,7 +253,8 @@ def main() -> int:
     for k in r["variants"]:
         outs[k] = (np.lib.format.open_memmap(tmpdir / f"_05c_{k}.npy", "w+", np.uint8, (h, w, 3)) if sh < h
                    else np.empty((h, w, 3), np.uint8))
-    big_px = 0
+    big_px = guard_px = 0
+    bmask = built_mask(cfg, d) if r.get("guard") else None
 
     def rows(f: Path, a: int, b: int) -> np.ndarray:
         im = pyvips.Image.new_from_file(str(f))
@@ -269,11 +273,17 @@ def main() -> int:
         big_px += int(big[y0 - a:y1 - a].sum())
         wa = water_alpha(ai, cfg["ai_map"]["water_rgb"], r["water"])[..., None]
         cls = rows(cls_tif, a, b)[..., :3] if need_cls else None
+        wat = water_px(cls, cfg["ai_map"]["checks"]["water_in"]) if cls is not None else None
+        ga = guard_alpha(ai, bmask[a:b], r["guard"], wat)[..., None] if r.get("guard") else None
+        if ga is not None:
+            guard_px += int((ga[y0 - a:y1 - a] > 0.5).sum())
         for k, v in r["variants"].items():
             out = to_rgb(variant(base, la, big, v)).astype(np.float32)
             out = out * (1 - wa) + ai * wa
             if v.get("src_water"):
                 out = src_water(out, ai, wa, src, cls, cfg)
+            if ga is not None:
+                out = out * (1 - ga) + src.astype(np.float32) * ga
             out = np.clip(out + 0.5, 0, 255).astype(np.uint8)
             if k in stamps:
                 out = stamp(out, rows(stamps[k], a, b), r["stamp_green"], r["stamp_recolour"])
@@ -291,9 +301,10 @@ def main() -> int:
         (mos / f"{d}_{k}.json").write_text(json.dumps(
             {"style": k, "source": [ai_name, r["source_style"]], "squares": meta["squares"],
              "origin_px": meta["origin_px"], "size_px": [w, h], "big_region_share": round(big_px / (w * h), 3),
+             "guard_px": guard_px,
              **({"cover_px": meta["cover_px"]} if "cover_px" in meta else {})},
             indent=1), "utf-8")
-        print(f"{tif.name}: {w}x{h}")
+        print(f"{tif.name}: {w}x{h}, guard {guard_px} px", flush=True)
 
     class Lazy:  # preview spots read from the tifs (no whole mosaic in RAM)
         def __init__(self, f: Path) -> None:

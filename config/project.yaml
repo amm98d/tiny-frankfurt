@@ -146,6 +146,13 @@ style:
           skip: [tree]          # our trees: left exactly as Z
           bleed: {band_px: 3, r: 5, min_own: 6, own_max: 0.1, other_min: 0.25}   # px within band_px of a border: Z colour <= own_max of own-region px (r disc, >= band_px inside) and >= other_min of neighbour-region px -> own region's most common nearby colour
           mode_passes: 2        # 3x3 majority, same-region pixels only
+        # #24 (google_z4 step 3b, DECISIONS T46): Z's salmon soil -> soil browns on open-ground fields (owner: pink fields + AI
+        # villages on them). map = drawn Z colour -> new colour (light soil, olive crop tint, ploughed, furrow).
+        soil:
+          map: {"#e6957e": "#cfae86", "#ab867e": "#a99a72", "#b85e5d": "#a07a58", "#866b68": "#7d6a50"}
+          classes: [paving, grass, garden, construction]   # OSM ground classes that can be soil (paving = base = farmland)
+          r: 6                  # field test: soil share in a (2r+1)^2 box (px); thin strip fields pass too
+          min_share: 0.5
         # #3 (pipeline/z4_details.py): details drawn crisp INTO Z4b before the AI (pre) + stamp layer put on AIC3
         # after the AI (stamp, 05c ai_recolour.variants.*.stamp). B's pixels snapped to Z's drawn palette + extra_hex.
         details:
@@ -1686,10 +1693,12 @@ ai_map:
     edge_block_min: 0.08        # input edge density for a block to count
     edge_block_recall: 0.3      # block "lost" when output keeps fewer input edges
     lost_blocks_max: 0.12
+    invented_bldg_max: 0.01    # #24 T46: AI buildings where LoD2 has none (built_mask.guard_alpha), share of regenerated px
     green_a_max: -0.02          # #24: tree / lawn green = Oklab a below this
     green_in_min: 0.2           # #24 forest: window input with at least this green share (of regenerated px) ...
     green_keep_min: 0.5         # ... must keep this share of it, else not ok (the AI invented a town over the Stadtwald)
   forest_prompt: prompt_forest  # #24: windows that fail the green check get forest_attempts more tries with this prompt
+  redraw_auto: {soil_min: 0.12, guard_min: 0.01}   # #24 T46 05b --redraw auto: finished windows drawn again (Z4b soil share, invented-building share)
   forest_attempts: [10, 11, 12]  # seed offsets for those tries; the best (score) of all tries is kept
   water_rgb: [92, 112, 126]     # AI water mean colour (T5C ink river); every tile's water is shifted to it
   water_final: {erode_px: 2, feather_px: 2, texture: 0.35, texture_max: 8, src_rgb: [50, 60, 73], near_px: 48}   # last pass, whole mosaic; src_rgb = Z4b water
@@ -1723,6 +1732,20 @@ ai_recolour:
               preview_base: [AIC2], preview_spots: {bridge: [2780, 930], park_river: [900, 1300], east: [3900, 850]}}
   stamp_green: {a_max: -0.03, c_min: 0.04}   # #3: ground stamps (alpha 128) skip px this green (Oklab a, chroma) = trees
   stamp_recolour: {alpha: 64, k_l: 1.0, detail: [-0.25, 0.06], k_ab: 0.3, ab_max: 0.02}   # stamp px with this alpha (landmarks post_ai) = recolour: stamp colour, Oklab L + k_l x (AIC3 L - median L of that stamp colour) clamped to detail, a/b + k_ab x detail (+-ab_max)
+  # #24 no invented buildings (owner, DECISIONS T46): AI roof px (slate / terracotta, not tree green) >= seed_far_px from any
+  # real LoD2 building px (built_mask.py, render pass bid), dense in a (2 seed_r + 1)^2 box, grown by grow_px (walls,
+  # windows below the roof) but never within margin_px of a real building -> those px show the Z4b ground instead.
+  guard:
+    margin_px: 6
+    seed_far_px: 12
+    seed_r: 12
+    open: {r: 48, max_share: 0.12}   # seeds only where real buildings cover < max_share of a (2r+1)^2 box (open land)
+    slate: {b_max: -0.012, l: [0.35, 0.74], c_max: 0.09, share: 0.15}    # Oklab: grey-blue roofs (asphalt is neutral, b ~ 0)
+    water_px: 8                 # OSM water (B mosaic, ai_map.checks.water_in) + this many px never count (AI river = slate)
+    terra: {a_min: 0.045, b_min: 0.035, l: [0.45, 0.8], share: 0.35}    # orange / red roofs + walls
+    green: {a_max: -0.02, c_min: 0.03}                                  # tree px never count / never replaced
+    grow_px: 24
+    feather_px: 2
   preview_px: 300
   preview_scale: 2              # nearest upscale
   preview_spots: {oldtown: [1650, 400], river: [2650, 950], south: [3200, 1700], park_river: [900, 1300]}
