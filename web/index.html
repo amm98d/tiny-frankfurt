@@ -1026,7 +1026,8 @@ addEventListener("DOMContentLoaded", async () => {
   if (TF.city) {
     // #24 city mode: life + towers / light per district, by view (web/city.js)
     const city = window.tinyCity = TinyCity.init(map, TF.city, { life: (d, m) => makeLife(d.name, m, d.data || {}),
-      extras: (d, m) => makeExtras(d.name, m), onChange: () => lifeShow() });
+      extras: (d, m) => makeExtras(d.name, m).then(r => { if (d.name === TF.city.anchor && r.data) lightData = r.data; return r; }),   // #19: the anchor's sprite light (its px = map px)
+      onChange: () => lifeShow() });
     const lifeShow = () => toggle(lifeBtn, lifeWant, "life", lifeWant && !city.lifeReady);
     lifeBtn.onclick = () => {
       lifeWant = !lifeWant; TF.track("life", { state: lifeWant ? "on" : "off" });
@@ -1054,8 +1055,9 @@ addEventListener("DOMContentLoaded", async () => {
   // tiles of the view load at top priority (prefetched when the map rested), then the look fades in (fade_s, short, no
   // tint in between). Tap again = short fade out, everything freed. Script loads once the map is sharp.
   {
-    const SB = cfg.sunset_button, btn = $id("sunsetBtn"), dir = `tiles/${cfg.district}_sunset`, base = TF.dir(dir);
-    if (OFF.has("sunset") || !SB || !(cfg.v && cfg.v[dir]) || !tv || TF.city) btn.hidden = true;   // #24: no city sunset tiles yet
+    // city (owner 2026-11-18: never lose the button): tiles/<city>_sunset = the whole city (20_city.py --look sunset)
+    const sn = `${TF.city ? TF.city.name : cfg.district}_sunset`, SB = cfg.sunset_button, btn = $id("sunsetBtn"), dir = `tiles/${sn}`, base = TF.dir(dir);
+    if (OFF.has("sunset") || !SB || !(cfg.v && cfg.v[dir]) || !tv) btn.hidden = true;
     else {
       const ease = u => u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2;
       const X = window.tinyLooks = { sunset: { want: false, state: "off", api: null } }, x = X.sunset;   // QA: tinyLooks.sunset.state
@@ -1064,7 +1066,7 @@ addEventListener("DOMContentLoaded", async () => {
       const show = () => toggle(btn, x.want, "sunset", x.want && x.state !== "on");
       const load = () => p || (p = new Promise((ok, no) => {
         const sc = document.createElement("script"); sc.src = "sunset.js" + ver(dir); sc.onload = ok; sc.onerror = no; document.head.append(sc);
-      }).then(() => { x.api = window.tinySunset = TinySunset.init(map, { base, name: `${cfg.district}_sunset`, q: ver(dir), cfg: SB, light: () => lightData, gpu: (cfg.render || {}).gpu }); return x.api; }));
+      }).then(() => { x.api = window.tinySunset = TinySunset.init(map, { base, name: sn, q: ver(dir), cfg: SB, light: () => lightData, gpu: (cfg.render || {}).gpu }); return x.api; }));
       // states: off | wait (sunset tiles of the view loading, map unchanged) | in (fading in) | on | out (fading out)
       map.add({ z: 9.7, name: "sunset-fade", draw() {}, update(now) {
         const a = x.api;

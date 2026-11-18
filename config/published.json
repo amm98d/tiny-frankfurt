@@ -47,10 +47,10 @@
    "bytes": 2402212
   },
   "centre_light": {
-   "dir": "centre_light-f4f30164",
+   "dir": "centre_light-df5a094d",
    "kind": "light",
-   "files": 72,
-   "bytes": 9414752
+   "files": 94,
+   "bytes": 9451794
   },
   "centre_towers": {
    "dir": "centre_towers-31085455",
@@ -267,6 +267,12 @@
     "tmask_3_6.png",
     "trains.json"
    ]
+  },
+  "city_sunset": {
+   "dir": "city_sunset-b74efc0a",
+   "kind": "sunset",
+   "files": 2962,
+   "bytes": 251390539
   }
  },
  "config": {
