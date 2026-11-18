@@ -10,7 +10,8 @@ window.TinyTowers = (() => {
   async function init(data, map, o) {
     // o.only = sprite keys to show (?towers=mix: just the Commerzbank); their mast lights = the lights inside their boxes
     // (?towers=sprite: all base sprites, no variant looks like commerzbank_mix2)
-    const keep = data.layers.filter(L => o.only ? o.only.includes(L.file.replace(/\.png$/, "")) : !L.variant);
+    // L.always (#30 Europaturm: no AI tower to relight, so not in light.json's lists): in every sprite look
+    const keep = data.layers.filter(L => L.always || (o.only ? o.only.includes(L.file.replace(/\.png$/, "")) : !L.variant));
     const loadAll = () => Promise.all(keep.map(async L => ({ ...L, scale: 1, lv: await TinyLight.pictures(map, await load(`${o.base}/${L.file}${o.q}`)) })));
     const layers = await loadAll();
     map.onRestore(() => { layers.forEach(L => { L.lv = null; }); loadAll().then(ls => { layers.splice(0, layers.length, ...ls); map.redraw(); }); });
