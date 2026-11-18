@@ -717,7 +717,7 @@ def run(cfg: dict[str, Any], args: Any) -> int:
                 tries = []
                 best = None
                 dn = 1.0
-                plan = [(so, cond) for so in m["attempts"]]
+                plan = [(so, cond) for so in dcfg.get("ai_attempts", m["attempts"])]  # #24: district may take fewer tries (local GPU time)
                 if tid in getattr(args, "redo_set", ()):  # the normal tries (same seeds) already failed the green check
                     plan, wi["forest"] = [], True
                 if wi["forest"]:  # #24: after the normal tries, forest-prompt tries (only while the green check fails)

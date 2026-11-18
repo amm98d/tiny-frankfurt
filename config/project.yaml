@@ -683,6 +683,7 @@ districts:
     measure_seams: false
     modal_serve_timeout_s: 6000   # 05b --modal hard stop (~80 s/square x 1.5; L40S ~$2.46/h -> <= $4.10)
   southwest:  # Schwanheim, Goldstein, Hoechst-Sued; rect cols 0-12 x rows 9-12; 30 squares, 12 nearly empty
+    ai_attempts: [0]   # #24 T46: one try per window (local GPU: 3 tries = ~12 h for 172 windows; the 05c guard cleans fakes)
     squares: [x4_y9, x5_y9, x8_y9, x9_y9, x10_y9, x11_y9, x12_y9,
               x3_y10, x4_y10, x5_y10, x7_y10, x8_y10, x9_y10, x10_y10, x11_y10, x12_y10,
               x6_y11, x7_y11, x8_y11, x9_y11, x10_y11, x11_y11, x12_y11,
