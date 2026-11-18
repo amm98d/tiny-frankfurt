@@ -154,7 +154,8 @@ Order agreed with owner 2026-11-02 (claim-first plan): launch + tiny-world listi
   - Note: `pipeline/22_districts.py` -> `out/tiles/city_ui/districts.json` (63 KB; OSM admin 10 + the 5 one-Stadtteil level-9 Ortsbezirke = 46; Ortsbezirk by containment; area from the OSM polygon, population only when Wikidata has a dated count, 11/46). `web/districts.js` = GL pixel layer z 33 + DOM chips + `#dcard` (phone sheet); button `districts` in the layers menu, OFF, loads script + data only when switched on; `?districts=1`, `?dlook=a|b|c` (config `stadtteile.ui.look`, now c). Look c hides labels.js' quarter names. Lines/stations and landmark chips keep tap priority.
   - Speed: no measurable per-frame cost (in-page rAF, phone 390x844 CPU/4 and desktop, on vs off within noise on the busy PC); one redraw after the view settles: phone 8 ms (c) / 20 ms (b), desktop 13 / 29 ms.
   - Owner picked d = b + names (2026-11-18): `?dlook=d`, now the default; wash 0.2 desktop, 0.14 on phones (`wash_alpha_phone`).
-  - Open (was: owner picks a/b/c). `districts.json` sits in `city_ui`, so the next R2 upload of `city_ui` carries it (preview served it from the r2cache).
+  - Owner round 2 (2026-11-18): wash was invisible -> brighter pastels at 0.36 + a 5 px band of the same colour inside each border (phone + desktop). Districts on = labels off (restored when districts go off; labels on = districts off). Name style `?dname=1` (caps, no box, default) | `2` (dark box).
+  - Open: owner picks the name style. `districts.json` sits in `city_ui`, so the next R2 upload of `city_ui` carries it (preview served it from the r2cache).
 
 ---
 # Done (2026-11-02, old numbers)

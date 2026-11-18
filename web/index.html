@@ -774,16 +774,27 @@ addEventListener("DOMContentLoaded", async () => {
     addEventListener("keydown", e => { if (e.key === "Escape" && isOpen()) open(false, wrap.contains(document.activeElement)); });
     wrap.addEventListener("focusout", e => { if (isOpen() && e.relatedTarget && !wrap.contains(e.relatedTarget)) open(false); }); }
   // pending layer button: want = wanted state (saved under key); ready(apply) = data in (apply(v) sets layer + button)
-  const layerBtn = (id, kind, key, want, onWant) => {
+  // onWant: first time wanted on (lazy load); onChange(v): after every change (click or set) -> layer rules (#31)
+  const layerBtn = (id, kind, key, want, onWant, onChange) => {
     const btn = $id(id); let apply = null;
     const show = () => toggle(btn, want, kind, !apply);
-    btn.onclick = () => { want = !want; if (apply) apply(want); else { show(); if (want && onWant) onWant(); } TF.track(kind, { state: want ? "on" : "off" }); };
+    const set = v => { if (v === want) return; want = v; if (apply) apply(want); else { show(); if (want && onWant) onWant(); } if (onChange) onChange(want); };
+    btn.onclick = () => { set(!want); TF.track(kind, { state: want ? "on" : "off" }); };
     show();
     if (want && onWant) onWant();
     return { ready: a => { apply = v => { want = v; a(v); toggle(btn, v, kind, false); }; apply(want); },
-             fail: () => { btn.hidden = true; } };
+             fail: () => { btn.hidden = true; }, set, get on() { return want; } };
   };
-  const labelsB = layerBtn("labelsBtn", "labels", "tf_labels", (params.get("labels") ?? "1") !== "0");
+  // #31 owner 2026-11-18: districts and landmark labels never show together. Districts on -> labels off (their state is
+  // kept and restored when districts go off again); labels switched on while districts are on -> districts off.
+  let labelsBefore = null;
+  const onLabels = v => { if (v && distB && distB.on) { labelsBefore = null; distB.set(false); } };
+  const onDistricts = v => {
+    if (v) { if (labelsBefore === null) labelsBefore = labelsB.on; labelsB.set(false); }
+    else if (labelsBefore !== null) { const b = labelsBefore; labelsBefore = null; labelsB.set(b); }
+  };
+  let distB = null;
+  const labelsB = layerBtn("labelsBtn", "labels", "tf_labels", (params.get("labels") ?? "1") !== "0", null, onLabels);
   let poiOrigin = null;   // #29 locate: map px 0, 0 = this global px (the anchor's mosaic origin)
   const labelsP = (OFF.has("labels") ? Promise.reject("off") : TF.ready).then(() => getJSON(`${cityUi}/poi.json${cityQ}`)).then(d => {
     poiOrigin = d.origin_px || null;
@@ -818,20 +829,21 @@ addEventListener("DOMContentLoaded", async () => {
     linesB.ready(v => lines.set(v));
   }).catch(e => { console.warn("no lines:", e); linesB.fail(); });
   // #31 districts (web/districts.js, data from pipeline/22_districts.py): the 46 Stadtteile as pixel borders over the whole
-  // city map. OFF by default (stadtteile.ui.default_on via config.json districts_default_on); ?districts=1|0; ?dlook=a|b|c|d (default d)
+  // city map. OFF by default (stadtteile.ui.default_on via config.json districts_default_on); ?districts=1|0; ?dlook=a|b|c|d (default d); ?dname=1|2 = name style
   // picks the look. Script + data (~100 KB) load only once it is wanted on (normal visitors load nothing).
   let distP = null;
-  const distB = layerBtn("districtsBtn", "districts", "tf_districts", (params.get("districts") ?? (cfg.districts_default_on ? "1" : "0")) === "1", () => {
+  distB = layerBtn("districtsBtn", "districts", "tf_districts", (params.get("districts") ?? (cfg.districts_default_on ? "1" : "0")) === "1", () => {
     if (distP) return;
     distP = (OFF.has("districts") ? Promise.reject("off") : TF.ready).then(() => new Promise((res, rej) => {
       const sc = document.createElement("script"); sc.src = TF.js("districts"); sc.onload = res; sc.onerror = rej; document.head.append(sc);
     })).then(() => Promise.all([getJSON(`${cityUi}/districts.json${cityQ}`), labelsP])).then(([d, labels]) => {
-      const D = window.tinyDistricts = TinyDistricts.init(d, map, { look: params.get("dlook"), isPhone: TF.isPhone,
+      const D = window.tinyDistricts = TinyDistricts.init(d, map, { look: params.get("dlook"), name: params.get("dname"), isPhone: TF.isPhone,
         quarters: v => labels && labels.setQuarters && labels.setQuarters(v) });
       watchCard($id("dcard"));
       distB.ready(v => D.set(v));
-    }).catch(e => { console.warn("no districts:", e); distB.fail(); });
-  });
+    }).catch(e => { console.warn("no districts:", e); distB.fail(); if (distB.on) { distB.set(false); } });
+  }, onDistricts);
+  if (distB.on) onDistricts(true);   // ?districts=1 at load: labels start off
 
   // #11 dice (config ui.dice): button above recenter + "r" key. Picks a landmark from a shuffle bag (curated first, then
   // OSM extras with a text; no repeat until all were shown; per page load), glides there (one eased move, zooming out on

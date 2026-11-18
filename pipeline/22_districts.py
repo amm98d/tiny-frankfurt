@@ -217,7 +217,7 @@ def main() -> int:
             d["dewiki"] = w["dewiki"]
         ds.append(d)
     ds.sort(key=lambda d: -d["km2"])
-    out = {"key": key, "origin_px": aorg, "ui": {**sc["ui"], "font": cfg["ui"]["fonts"]["label"]}, "edges": edges, "districts": ds,
+    out = {"key": key, "origin_px": aorg, "ui": {**sc["ui"], "font": cfg["ui"]["fonts"]["label"], "font_caps": cfg["ui"]["fonts"]["district"]}, "edges": edges, "districts": ds,
            "src": {"borders": "© OpenStreetMap contributors (ODbL)", "facts": "Wikidata (CC0)"}}
     out_dir.mkdir(parents=True, exist_ok=True)
     txt = json.dumps(out, ensure_ascii=False, separators=(",", ":"))

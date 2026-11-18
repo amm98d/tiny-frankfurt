@@ -3,7 +3,8 @@
 // point, wash colour, facts (area from OSM, population from Wikidata); map px, delta-coded. Config: stadtteile.ui.
 // Looks (?dlook=a|b|c, default ui.look): a = dashed border, b = solid border + light colour wash per Stadtteil,
 // c = solid border + name chips (replace labels.js' quarter names while on), d = b + c (owner pick 2026-11-18; lighter wash
-// on phones: ui.wash_alpha_phone).
+// on phones: ui.wash_alpha_phone; owner 2026-11-18: stronger, + inner band). Name style ?dname=1|2 (ui.name): 1 = letter-
+// spaced capitals without a box, 2 = dark box with light text.
 // Pixel look as web/lines.js: rasterised by hand on an integer art grid (1 art px = S whole device px, nearest), square
 // brush, ink outline; the buffer is one texture drawn by the map's GL canvas in map px. Perf: zero cost while off or idle;
 // a pan only moves the picture (and the chips layer, one CSS transform); drawn again only when the view holds still.
@@ -23,6 +24,7 @@ window.TinyDistricts = (() => {
     const U = data.ui, K = U.card;
     const look = /^[abcd]$/.test(opts.look || "") ? opts.look : U.look;
     const WASHED = look === "b" || look === "d", NAMED = look === "c" || look === "d";
+    const NM = /^[12]$/.test(opts.name || "") ? +opts.name : +(U.name || 1);   // name style: 1 = caps without a box, 2 = dark box
     const INK = hex(U.ink), LINE = hex(U.line), HL = hex(U.hl), WASH = U.wash.map(hex);
     const edges = data.edges.map(e => { const c = undelta(e.p); c.box = boxOf(c); c.o = e.o; return c; });
     const ds = data.districts.map((d, i) => {
@@ -40,14 +42,22 @@ window.TinyDistricts = (() => {
     const card = document.createElement("div");
     card.id = "dcard"; card.hidden = true;
     document.body.appendChild(card);
-    const F = { label: U.font }, CH = U.chip || {};
+    const F = { label: U.font }, CH = U.chip || {}, CP = U.caps || {}, ink = U.ink;
+    const OUTL = `1px 0 ${ink}, -1px 0 ${ink}, 0 1px ${ink}, 0 -1px ${ink}, 1px 1px ${ink}, -1px -1px ${ink}, 1px -1px ${ink}, -1px 1px ${ink}, 2px 2px ${ink}`;
     const css = document.createElement("style");
     css.textContent = `
       #distw .dc { position: absolute; left: 0; top: 0; display: none; pointer-events: auto; cursor: pointer; white-space: nowrap; box-sizing: border-box;
-        padding: ${CH.pad[1]}px ${CH.pad[0]}px ${CH.pad[1] + 1}px; background: ${U.line}; color: ${U.ink}; border: 2px solid ${U.ink}; box-shadow: 2px 2px 0 rgba(20,22,28,.55);
-        font: 400 var(--dfs)/1 "${F.label || "Pixelify Sans"}", ui-monospace, monospace; -webkit-tap-highlight-color: transparent; }
-      #distw .dc.sel { background: ${U.hl}; color: ${U.line}; }
-      @media (hover: hover) { #distw .dc:hover { background: ${U.ink}; color: ${U.line}; } }
+        -webkit-tap-highlight-color: transparent; }
+      /* name style 2: dark box, light text */
+      #distw .dc.n2 { padding: ${CH.pad[1]}px ${CH.pad[0]}px ${CH.pad[1] + 1}px; background: ${ink}; color: ${U.line}; border: 2px solid ${ink}; box-shadow: 2px 2px 0 rgba(20,22,28,.45);
+        font: 400 var(--dfs)/1 "${F.label || "Pixelify Sans"}", ui-monospace, monospace; }
+      #distw .dc.n2.sel { background: ${U.hl}; border-color: ${U.hl}; }
+      @media (hover: hover) { #distw .dc.n2:hover { color: var(--tf-hot, ${U.hl}); } }
+      /* name style 1: big letter-spaced capitals, no box (like labels.js' quarter names) */
+      #distw .dc.n1 { padding: 2px 3px; color: ${CP.colour || U.line}; text-transform: uppercase; letter-spacing: .12em; text-shadow: ${OUTL};
+        font: 400 var(--dfs)/1 "${U.font_caps || "Silkscreen"}", ui-monospace, monospace; }
+      #distw .dc.n1.sel { color: ${U.hl}; }
+      @media (hover: hover) { #distw .dc.n1:hover { color: var(--tf-hot, ${U.hl}); } }
       #dcard { position: fixed; z-index: 6; box-sizing: border-box; padding: 9px 11px 10px; background: #f6f0df; color: ${U.ink}; border: 2px solid ${U.ink}; box-shadow: 3px 3px 0 ${U.ink};
         font: calc(14.5px * var(--tf-bs, 1))/calc(1.45 * var(--tf-lh, 1)) var(--tf-body, "${F.label || "Pixelify Sans"}", ui-monospace, monospace); }
       #dcard[hidden] { display: none; }
@@ -63,7 +73,7 @@ window.TinyDistricts = (() => {
     document.head.appendChild(css);
     const chips = NAMED ? ds.map(d => {
       const e = document.createElement("span");
-      e.className = "dc"; e.textContent = d.n;
+      e.className = "dc n" + NM; e.textContent = d.n;
       e.onclick = ev => { ev.stopPropagation(); select(d); };
       layer.appendChild(e);
       return { d, e, w: 0, h: 0 };
@@ -73,7 +83,8 @@ window.TinyDistricts = (() => {
       const p = !!(opts.isPhone && opts.isPhone());
       if (p === phone) return;
       phone = p;
-      layer.style.setProperty("--dfs", (p ? CH.size_px_phone : CH.size_px) + "px");
+      const Z = NM === 1 ? CP : CH;
+      layer.style.setProperty("--dfs", (p ? Z.size_px_phone : Z.size_px) + "px");
       for (const c of chips) { c.e.style.display = "block"; c.w = c.e.offsetWidth; c.h = c.e.offsetHeight; c.e.style.display = "none"; }
     }
 
@@ -126,9 +137,11 @@ window.TinyDistricts = (() => {
         }
       };
       const ph = (Math.round(gx0 * k) + Math.round(gy0 * k)) & 1, ox = Math.round(gx0 * k), oy = Math.round(gy0 * k);
+      let ONLY = 0;   // != 0: the brush writes only over px of this colour word (inner band: stays inside its Stadtteil)
       const stamp = (x, y, w, col) => {
         const ix = Math.round(x - w / 2), iy = Math.round(y - w / 2);
         const xa = Math.max(0, ix), xb = Math.min(gw, ix + w), ya = Math.max(0, iy), yb = Math.min(gh, iy + w);
+        if (ONLY) { for (let yy = ya; yy < yb; yy++) { const row = yy * gw; for (let xx = xa; xx < xb; xx++) if (buf[row + xx] === ONLY) buf[row + xx] = col; } return; }
         for (let yy = ya; yy < yb; yy++) { const row = yy * gw; for (let xx = xa; xx < xb; xx++) buf[row + xx] = col; }
       };
       const dOn = U.dash[0], dP = U.dash[0] + U.dash[1];
@@ -156,7 +169,15 @@ window.TinyDistricts = (() => {
       };
       st.segs = 0;
       // 1. wash (look b), then the selected Stadtteil's fill
-      if (WASHED) { const wa = Math.round(255 * (phone ? U.wash_alpha_phone ?? U.wash_alpha : U.wash_alpha)); for (const d of ds) if (inView(d.box)) fill(d, px32(WASH[d.w % WASH.length], wa)); }
+      // looks b / d: pastel fill per Stadtteil + a stronger band of its colour just inside its border (neighbours differ,
+      // so the band brush only paints over its own fill)
+      if (WASHED) {
+        const wa = Math.round(255 * (phone ? U.wash_alpha_phone ?? U.wash_alpha : U.wash_alpha)), ba = Math.round(255 * (U.band_alpha ?? 0)), bw = 2 * (U.band_px || 0);
+        const vis = ds.filter(d => inView(d.box));
+        for (const d of vis) fill(d, px32(WASH[d.w % WASH.length], wa));
+        if (bw && ba) for (const d of vis) { ONLY = px32(WASH[d.w % WASH.length], wa); for (const c of d.rings) poly(c, bw, px32(WASH[d.w % WASH.length], ba), false, true); }
+        ONLY = 0;
+      }
       if (sel && inView(sel.box)) fill(sel, px32(HL, Math.round(255 * U.hl_alpha)));
       // 2. borders: ink outline pass, then the light core (dashed in look a); city edge a bit wider
       const dash = look === "a", OUT = px32(INK, Math.round(255 * U.outline_alpha)), CORE = px32(LINE);
@@ -275,7 +296,7 @@ window.TinyDistricts = (() => {
     addEventListener("keydown", e => { if (e.key === "Escape" && sel) select(null); });
     document.addEventListener("click", e => { if (sel && e.target.closest && e.target.closest("#labels .lm")) select(null); }, true);
     if (window.TFL) TFL.on(() => { if (sel && !card.hidden) card.innerHTML = cardHtml(sel), card.querySelector(".x").onclick = () => select(null); });
-    if (document.fonts) document.fonts.load(`12px "${F.label || "Pixelify Sans"}"`).catch(() => 0).then(() => { phone = null; if (on && NAMED) raster(); });
+    if (document.fonts) Promise.all([document.fonts.load(`12px "${F.label || "Pixelify Sans"}"`), document.fonts.load(`16px "${U.font_caps || "Silkscreen"}"`)]).catch(() => 0).then(() => { phone = null; if (on && NAMED) raster(); });
 
     function set(v) {
       on = v;
@@ -285,7 +306,7 @@ window.TinyDistricts = (() => {
       if (on) raster(); else { select(null); R = null; }
       map.redraw();
     }
-    return { set, get on() { return on; }, look, raster, stats: st, districts: ds, hit, select: i => select(typeof i === "number" ? ds[i] : i),
+    return { set, get on() { return on; }, look, nameStyle: NM, raster, stats: st, districts: ds, hit, select: i => select(typeof i === "number" ? ds[i] : i),
       byName: n => ds.find(d => d.n === n) };
   }
   return { init };

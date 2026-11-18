@@ -1857,14 +1857,20 @@ stadtteile:
     line: "#fffaf0"             # border core (paper light), ink outline 1 art px
     ink: "#20232b"
     outline_alpha: 0.85
-    wash: ["#f2c14e", "#76b39d", "#7d9fd6", "#e08a8a", "#b08fd1", "#e9a35f"]   # look b: one per Stadtteil, neighbours differ
-    wash_alpha: 0.2             # desktop
-    wash_alpha_phone: 0.14      # phones (ui.layout.phone_px): the small screen looked muddy at 0.2
+    # looks b / d: one pastel per Stadtteil, neighbours differ. Owner 2026-11-18: 0.2 was invisible on the busy map ->
+    # brighter pastels, stronger fill, plus a band of the same colour just inside each border (reads as a territory)
+    wash: ["#ffd84d", "#5fe0a8", "#6fb4ff", "#ff8fb1", "#c39bff", "#ffa25c"]
+    wash_alpha: 0.36            # desktop
+    wash_alpha_phone: 0.36      # phones (ui.layout.phone_px)
+    band_px: 5                  # inner band (art px) along each Stadtteil border ...
+    band_alpha: 0.7             # ... at this opacity
     hl: "#d8452f"               # tapped Stadtteil: border in the label red + this fill
     hl_alpha: 0.22
     margin_px: 200              # drawn area = screen + this (a pan only moves the picture)
     settle_ms: 120              # redraw this long after the view holds still
-    chip: {size_px: 13, size_px_phone: 11, pad: [4, 1], min_km2_phone: 0}   # look c: name chips at each Stadtteil's centre
+    chip: {size_px: 13, size_px_phone: 11, pad: [4, 1]}   # looks c / d, name style 2: dark box, light text
+    name: 1                     # ?dname=1|2: 1 = big letter-spaced capitals without a box (like the old quarter names), 2 = dark box
+    caps: {size_px: 16, size_px_phone: 12, colour: "#fffaf0"}   # name style 1 (Silkscreen: 8 px grid -> 16 / 12 stay crisp at DPR 1 / 2)
     card: {title: "Stadtteil", ob: "Ortsbezirk", area: "area", pop: "people", wiki: "Wikipedia", close: "Close", src: "borders © OpenStreetMap · facts Wikidata"}
 trains:
   district: centre
