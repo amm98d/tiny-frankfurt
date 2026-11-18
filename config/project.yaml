@@ -1750,6 +1750,10 @@ ai_recolour:
   # #24 T46 (owner 2026-11-18: AI tenements on the Hbf tracks): OSM railway land in the B mosaic (osm_ground ballast + rail
   # colours) where >= share of a (2r+1)^2 box is rail (min_share: never thin lines alone), minus real buildings + margin_px
   # -> Z4b (its own tracks) instead of the AI, feathered.
+  patches:                      # #24 T46 owner reports (global px rects x0, y0, x1, y1): Z4b instead of the AI
+    northwest: [[13110, -27760, 13380, -27380],    # pylon drawn as a stone / church tower in a field
+                [13180, -26780, 13440, -26400],    # pylon drawn as a grey tower stump
+                [10650, -23060, 11320, -22400]]    # Sossenheim high-rise drawn half see-through
   rail_guard: {hex: ["#a39a8d", "#55575c"], r: 16, share: 0.6, min_share: 0.35, margin_px: 6, feather_px: 3}
   preview_px: 300
   preview_scale: 2              # nearest upscale

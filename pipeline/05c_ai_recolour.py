@@ -275,6 +275,15 @@ def main() -> int:
         cls = rows(cls_tif, a, b)[..., :3] if need_cls else None
         wat = water_px(cls, cfg["ai_map"]["checks"]["water_in"]) if cls is not None else None
         ga = guard_alpha(ai, bmask[a:b], r["guard"], wat)[..., None] if r.get("guard") else None
+        pr = (r.get("patches") or {}).get(d)
+        if pr:  # #24 T46 owner patches (global px rects): AI fakes the guards miss -> Z4b there
+            ox, oy = meta["origin_px"]
+            pm = np.zeros((b - a, w), np.float32)
+            for x0, y0, x1, y1 in pr:
+                pm[max(0, y0 - oy - a):max(0, y1 - oy - a), max(0, x0 - ox):max(0, x1 - ox)] = 1
+            f = r["guard"]["feather_px"] * 4
+            pa = np.clip(box_sum(pm, f, "edge") / (2 * f + 1) ** 2, 0, 1)[..., None]
+            ga = pa if ga is None else np.maximum(ga, pa)
         if r.get("rail_guard") and cls is not None:  # #24 T46: track fields show Z4b's tracks (no AI houses on rails)
             ra = rail_alpha(cls, bmask[a:b], r["rail_guard"])[..., None]
             ga = ra if ga is None else np.maximum(ga, ra)
