@@ -18,6 +18,15 @@
    "files": 897,
    "bytes": 11989832
   },
+  "city_districts": {
+   "dir": "city_districts-de9be7ca",
+   "kind": "districts",
+   "files": 1,
+   "bytes": 64430,
+   "list": [
+    "districts.json"
+   ]
+  },
   "centre_ui": {
    "dir": "centre_ui-dc2cf5c1",
    "kind": "ui",

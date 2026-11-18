@@ -829,15 +829,17 @@ addEventListener("DOMContentLoaded", async () => {
     linesB.ready(v => lines.set(v));
   }).catch(e => { console.warn("no lines:", e); linesB.fail(); });
   // #31 districts (web/districts.js, data from pipeline/22_districts.py): the 46 Stadtteile as pixel borders over the whole
-  // city map. OFF by default (stadtteile.ui.default_on via config.json districts_default_on); ?districts=1|0; ?dlook=a|b|c|d (default d); ?dname=1|2 = name style
+  // city map. OFF by default (stadtteile.ui.default_on via config.json districts_default_on); ?districts=1|0; ?dlook=a|b|c|d, ?dname=1|2 = QA only (owner pick: d + name 2 = config)
   // picks the look. Script + data (~100 KB) load only once it is wanted on (normal visitors load nothing).
+  // data: tiles/<city>_districts/ (own small R2 folder, deploy.city_wide_data), no city: tiles/<district>_districts
   let distP = null;
+  const distDir = `tiles/${TF.city ? TF.city.name : cfg.district}_districts`;
   distB = layerBtn("districtsBtn", "districts", "tf_districts", (params.get("districts") ?? (cfg.districts_default_on ? "1" : "0")) === "1", () => {
     if (distP) return;
     distP = (OFF.has("districts") ? Promise.reject("off") : TF.ready).then(() => new Promise((res, rej) => {
       const sc = document.createElement("script"); sc.src = TF.js("districts"); sc.onload = res; sc.onerror = rej; document.head.append(sc);
-    })).then(() => Promise.all([getJSON(`${cityUi}/districts.json${cityQ}`), labelsP])).then(([d, labels]) => {
-      const D = window.tinyDistricts = TinyDistricts.init(d, map, { look: params.get("dlook"), name: params.get("dname"), isPhone: TF.isPhone,
+    })).then(() => Promise.all([getJSON(`${TF.dir(distDir)}/districts.json${ver(distDir)}`), labelsP])).then(([d, labels]) => {
+      const D = window.tinyDistricts = TinyDistricts.init(d, map, { look: params.get("dlook"), name: params.get("dname"), layout: UL, isPhone: TF.isPhone,
         quarters: v => labels && labels.setQuarters && labels.setQuarters(v) });
       watchCard($id("dcard"));
       distB.ready(v => D.set(v));

@@ -68,13 +68,15 @@ window.TinyDistricts = (() => {
       #dcard p { margin: 0 0 6px; }
       #dcard a { color: ${U.ink}; }
       #dcard small { display: block; color: #6b6a66; font-size: 11px; line-height: 1.3; }
+      #dcard .arrow { position: absolute; pointer-events: none; shape-rendering: crispEdges; }
+      html.ph #dcard .arrow { display: none; }
       #dcard .x { position: absolute; top: 4px; right: 6px; border: 0; background: none; color: ${U.ink}; font: 20px/1 "${F.label || "Pixelify Sans"}", monospace; cursor: pointer; padding: 2px 4px; }
     `;
     document.head.appendChild(css);
     const chips = NAMED ? ds.map(d => {
       const e = document.createElement("span");
       e.className = "dc n" + NM; e.textContent = d.n;
-      e.onclick = ev => { ev.stopPropagation(); select(d); };
+      e.onclick = ev => { ev.stopPropagation(); const r = e.getBoundingClientRect(); select(d, [(r.left + r.right) / 2, (r.top + r.bottom) / 2]); };
       layer.appendChild(e);
       return { d, e, w: 0, h: 0 };
     }) : [];
@@ -235,7 +237,7 @@ window.TinyDistricts = (() => {
       const out = Math.abs(f - 1) > 1e-6 || Math.abs(dx) > U.margin_px / 2 || Math.abs(dy) > U.margin_px / 2 || v.cw !== R.cw || v.ch !== R.ch;
       clearTimeout(tm); tm = out ? setTimeout(raster, U.settle_ms ?? 120) : 0;
     }
-    map.on("change", () => { if (on) follow(); });
+    map.on("change", () => { if (on) { follow(); if (sel) placeCard(); } });
     map.add({ z: 33, name: "districts", draw(Rr) {   // above life / light (<= 30), under the transit lines (35)
       if (!on || !R || !pic.pieces.length) return;
       Rr.image(pic, [R.gx0, R.gy0, R.gx0 + R.gw / R.k, R.gy0 + R.gh / R.k], { snap: Math.abs(map.s / R.s - 1) < 1e-6 });
@@ -269,16 +271,69 @@ window.TinyDistricts = (() => {
         + `<p>${fx.join(" · ")}${wt ? ` · <a href="${wb}${encodeURIComponent(wt.replace(/ /g, "_"))}" target="_blank" rel="noopener">${esc(K.wiki)} ↗</a>` : ""}</p>`
         + `<small>${esc(tr(K.src))}</small>`;
     }
-    function select(d) {
+    // ---- card place: desktop = beside the click point like the landmark card (labels.js placeCard): right if it fits,
+    // else left, top tip_dy_px above the point, pixel arrow at the point; candidates above / below; least overlap with the
+    // screen edge, UI boxes and the point; always fully on screen; follows the map (anchor in map px). Phone: bottom sheet.
+    const LY = opts.layout || {}, PK = LY.card || {}, AP = PK.arrow_px ?? 2, PAPER = "#f6f0df";
+    const area = (a, b) => Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
+    const arrowSvg = right => {
+      let p = "";
+      for (let c = 0; c <= 7; c++) for (let y = 0; y < 13; y++) {
+        const d = Math.abs(y - 6); if (d > c) continue;
+        p += `<rect x="${right ? c : 7 - c}" y="${y}" width="1" height="1" fill="${c < 7 && d === c ? U.ink : PAPER}"/>`;
+      }
+      return `<svg class="arrow" width="${8 * AP}" height="${13 * AP}" viewBox="0 0 8 13" style="${right ? "left" : "right"}:${-8 * AP}px">${p}</svg>`;
+    };
+    let anchor = null, arrowSide = null;   // anchor = map px of the click
+    function placeCard() {
+      if (card.hidden || !sel || !anchor) return;
+      if (opts.isPhone && opts.isPhone()) {
+        if (card.style.top) { card.querySelector(".arrow")?.remove(); arrowSide = null; for (const k of ["left", "top", "bottom", "width"]) card.style[k] = ""; }
+        return;
+      }
+      card.style.width = (PK.w_px ?? 300) + "px"; card.style.bottom = "auto";
+      const E = PK.edge_px ?? 10, G = PK.gap_px ?? 18, W = card.offsetWidth, h = card.offsetHeight, vw = innerWidth, vh = innerHeight;
+      const [ax, ay] = map.toScreen(anchor[0], anchor[1]), r = [ax - 4, ay - 4, ax + 4, ay + 4];
+      const ui = ["title", "prog", "ctrl", "credits", "langSw", "lstack", "hslider"].map(i => document.getElementById(i))
+        .filter(e => e && !e.hidden && e.offsetWidth).map(e => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; });
+      const clampY = y => Math.round(Math.max(E, Math.min(vh - h - E, y))), clampX = x => Math.round(Math.max(E, Math.min(vw - W - E, x)));
+      const top0 = clampY(ay - (PK.tip_dy_px ?? 30));
+      const pref = r[2] + G + W <= vw - E || r[0] - G - W < E;
+      const cands = [];
+      for (const right of [pref, !pref]) {
+        const x = right ? r[2] + G : r[0] - G - W, tops = [top0];
+        for (const b of ui) if (b[0] < x + W && x < b[2]) tops.push(clampY(b[1] - G / 2 - h), clampY(b[3] + G / 2));
+        for (const t of tops) { const a = ay - t - 13 * AP / 2, beside = a >= 2 && a <= h - 13 * AP - 2;
+          cands.push({ x, top: t, side: right, pen: (right === pref ? 0 : 1) + (beside ? 0 : 3) + Math.abs(t - top0) * 0.01 }); }
+      }
+      for (const t of [r[3] + G, r[1] - G - h]) cands.push({ x: clampX(ax - W / 2), top: Math.round(t), side: null, pen: 40 });
+      let best = null;
+      for (const c of cands) {
+        const q = [c.x, c.top, c.x + W, c.top + h];
+        let cost = (W * h - area(q, [E, E, vw - E, vh - E])) * 10 + area(q, r) * 5 + c.pen * 100;
+        for (const b of ui) cost += area(q, b);
+        if (!best || cost < best.cost) best = { ...c, cost };
+      }
+      const x = clampX(best.x), top = clampY(best.top);
+      card.style.left = x + "px"; card.style.top = top + "px";
+      const a = Math.round(ay - top - 13 * AP / 2), show = best.side !== null && x === Math.round(best.x) && a >= 2 && a <= h - 13 * AP - 2;
+      const side = show ? (best.side ? "r" : "l") : "";
+      if (side !== arrowSide) { card.querySelector(".arrow")?.remove(); if (show) card.insertAdjacentHTML("beforeend", arrowSvg(best.side)); arrowSide = side; }
+      if (show) card.querySelector(".arrow").style.top = a - 2 + "px";
+    }
+    addEventListener("resize", () => { if (sel) placeCard(); });
+    function select(d, at) {   // at = screen CSS px of the tap / click (card anchor)
       if (sel === d) return;
       sel = d;
+      anchor = d ? (at ? map.toMap(at[0], at[1]) : [d.c[0], d.c[1]]) : null;
       const lc = document.querySelector("#card:not([hidden]) .x, #linecard:not([hidden]) .x");   // one card at a time
       if (lc) lc.click();
       if (d) {
         card.innerHTML = cardHtml(d);
         card.querySelector(".x").onclick = () => select(null);
         if (TF.cancelHide) TF.cancelHide(card);
-        card.hidden = false;
+        card.hidden = false; arrowSide = null;
+        placeCard();
         if (TF.track) TF.track("district", { name: d.n });
       } else if (!card.hidden) {
         if (TF.hideSheet) TF.hideSheet(card, () => { card.hidden = true; if (window.tinyLabels) tinyLabels.uiChanged(); }); else card.hidden = true;
@@ -291,11 +346,11 @@ window.TinyDistricts = (() => {
       const L = window.tinyLines;   // transit lines / stations keep priority (landmark chips are DOM: they never get here)
       if (L && L.on && (L.hitStation(e.x, e.y, 12) || L.hit(e.x, e.y, 10))) return select(null);
       const [mx, my] = map.toMap(e.x, e.y), d = hit(mx, my);
-      select(d && d !== sel ? d : null);
+      select(d && d !== sel ? d : null, [e.x, e.y]);
     });
     addEventListener("keydown", e => { if (e.key === "Escape" && sel) select(null); });
     document.addEventListener("click", e => { if (sel && e.target.closest && e.target.closest("#labels .lm")) select(null); }, true);
-    if (window.TFL) TFL.on(() => { if (sel && !card.hidden) card.innerHTML = cardHtml(sel), card.querySelector(".x").onclick = () => select(null); });
+    if (window.TFL) TFL.on(() => { if (sel && !card.hidden) { card.innerHTML = cardHtml(sel); card.querySelector(".x").onclick = () => select(null); arrowSide = null; placeCard(); } });
     if (document.fonts) Promise.all([document.fonts.load(`12px "${F.label || "Pixelify Sans"}"`), document.fonts.load(`16px "${U.font_caps || "Silkscreen"}"`)]).catch(() => 0).then(() => { phone = null; if (on && NAMED) raster(); });
 
     function set(v) {
@@ -306,7 +361,7 @@ window.TinyDistricts = (() => {
       if (on) raster(); else { select(null); R = null; }
       map.redraw();
     }
-    return { set, get on() { return on; }, look, nameStyle: NM, raster, stats: st, districts: ds, hit, select: i => select(typeof i === "number" ? ds[i] : i),
+    return { set, get on() { return on; }, look, nameStyle: NM, raster, stats: st, districts: ds, hit, select: (i, at) => select(typeof i === "number" ? ds[i] : i, at),
       byName: n => ds.find(d => d.n === n) };
   }
   return { init };

@@ -1831,7 +1831,7 @@ life:
 # "train", part of street life; ?trains=0 = off for QA; owner OK 2026-11-18): a timetable made in the browser at one constant, lively daytime-peak rate (owner:
 # no time of day, the station always looks busy, from the first look); trains arrive, stop at the platform, wait, reverse
 # out (terminus); routes that share a switch never use it at the same time.
-# #31 districts layer (pipeline/22_districts.py -> tiles/<city>_ui/districts.json, drawn by web/districts.js): the 46
+# #31 districts layer (pipeline/22_districts.py -> tiles/<city>_districts/districts.json, own R2 folder, drawn by web/districts.js): the 46
 # Stadtteile (OSM admin_level 10, + level 9 Ortsbezirke that are one Stadtteil) as pixel borders over the whole city map.
 stadtteile:
   query: >-
@@ -1849,7 +1849,7 @@ stadtteile:
   retry_wait_s: 20              # ... with this pause between rounds
   ui:                           # copied into districts.json (web/districts.js)
     default_on: false           # OFF by default; ?districts=1|0 overrides
-    look: d                     # owner 2026-11-18: d. a = dashed border, b = solid border + light colour wash, c = border + name chips, d = b + c; ?dlook=a|b|c|d
+    look: d                     # owner pick 2026-11-18: d (+ name 2). ?dlook / ?dname = QA only. a = dashed border, b = solid border + light colour wash, c = border + name chips, d = b + c; ?dlook=a|b|c|d
     px: 1                       # art px (CSS px): borders drawn on this pixel grid (x DPR, whole device px)
     width: 2                    # border core (art px)
     width_outer: 3              # city edge core (art px)
@@ -1869,7 +1869,7 @@ stadtteile:
     margin_px: 200              # drawn area = screen + this (a pan only moves the picture)
     settle_ms: 120              # redraw this long after the view holds still
     chip: {size_px: 13, size_px_phone: 11, pad: [4, 1]}   # looks c / d, name style 2: dark box, light text
-    name: 1                     # ?dname=1|2: 1 = big letter-spaced capitals without a box (like the old quarter names), 2 = dark box
+    name: 2                     # owner pick 2026-11-18. ?dname=1|2: 1 = big letter-spaced capitals without a box (like the old quarter names), 2 = dark box
     caps: {size_px: 16, size_px_phone: 12, colour: "#fffaf0"}   # name style 1 (Silkscreen: 8 px grid -> 16 / 12 stay crisp at DPR 1 / 2)
     card: {title: "Stadtteil", ob: "Ortsbezirk", area: "area", pop: "people", wiki: "Wikipedia", close: "Close", src: "borders © OpenStreetMap · facts Wikidata"}
 trains:
@@ -1979,6 +1979,7 @@ deploy:
   check_workers: 16             # parallel HEADs in pipeline/ci_check.py
   cleanup_keep_days: 7          # r2_cleanup.py never deletes folders uploaded in the last N days (helpers' branches)
   city: false                   # #24 city mode (DECISIONS T34, T42: folders on R2 like every other): true = the site is every district merged by 20_city.py (owner flips it; --city forces it)
+  city_wide_data: [districts]   # #31: city-wide data dirs out/tiles/<city>_<kind>/ a city site ships (own small folder, not in <city>_ui)
   city_data: [life, light, towers, history, trains]   # per-district data dirs a city site ships (life/light/towers by view, web/city.js; history: anchor only for now)
   city_light: {towers: mix3, golden: null}   # #24: a city site ships only this look's light files (= index.html default ?towers / ?golden)
   pages_project: "tinyfrankfurt"   # <project>.pages.dev; custom domain tinyfrankfurt.de set in the dashboard

@@ -1,4 +1,4 @@
-"""#31 districts layer: Frankfurt's 46 Stadtteile as borders for the viewer -> out/tiles/<city>_ui/districts.json.
+"""#31 districts layer: Frankfurt's 46 Stadtteile as borders for the viewer -> out/tiles/<city>_districts/districts.json.
 
 Data: OSM boundary=administrative inside Frankfurt am Main (config stadtteile.query, one cached Overpass answer in
 data/raw/osm/stadtteile.json). Stadtteil = admin_level 10, or a level 9 (Ortsbezirk) with no level 10 inside (the five
@@ -151,7 +151,7 @@ def main() -> int:
     aorg = crop[0]
     raw = path(cfg, "raw") / "osm"
     osm_p, wd_p = raw / "stadtteile.json", raw / "stadtteile_wikidata.json"
-    out_dir = path(cfg, "tiles") / f"{cfg['city']['name']}_ui"
+    out_dir = path(cfg, "tiles") / f"{cfg['city']['name']}_districts"   # own R2 folder (deploy.city_wide_data)
     out_json = out_dir / "districts.json"
     key = hashlib.sha1(json.dumps([sc, aorg], sort_keys=True).encode()).hexdigest()[:12]
     if out_json.exists() and not args.force and osm_p.exists() and out_json.stat().st_mtime > max(osm_p.stat().st_mtime, Path(__file__).stat().st_mtime) \
