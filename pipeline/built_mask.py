@@ -115,3 +115,16 @@ def guard_alpha(ai: np.ndarray, bm: np.ndarray, g: dict[str, Any], water: np.nda
         m &= ~near(water, g["water_px"])
     f = g["feather_px"]
     return np.clip(box_sum(m, f, "edge") / (2 * f + 1) ** 2, 0, 1)
+
+
+def rail_alpha(cls: np.ndarray, bm: np.ndarray, r: dict[str, Any]) -> np.ndarray:
+    """0..1 per px: OSM railway land (track fields: B mosaic ballast / rail colours, dense in a box) without a real
+    building (bm, + margin_px): the AI drew houses on the Hbf tracks (owner 2026-11-18) -> 05c shows Z4b's tracks there."""
+    hexes = np.array([[int(h[i:i + 2], 16) for i in (1, 3, 5)] for h in r["hex"]], np.uint8)
+    rail = (cls[..., None, :] == hexes).all(-1).any(-1)
+    k = r["r"]
+    yard = rail | (box_sum(rail, k, "edge") >= r["share"] * (2 * k + 1) ** 2)
+    yard &= box_sum(rail, k, "edge") >= r["min_share"] * (2 * k + 1) ** 2
+    m = yard & ~(box_sum(bm, r["margin_px"], "constant") > 0.5)
+    f = r["feather_px"]
+    return np.clip(box_sum(m, f, "edge") / (2 * f + 1) ** 2, 0, 1)

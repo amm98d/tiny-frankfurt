@@ -36,7 +36,7 @@ import numpy as np
 import pyvips
 from PIL import Image, ImageDraw
 
-from built_mask import built_mask, guard_alpha, water_px
+from built_mask import built_mask, guard_alpha, rail_alpha, water_px
 from common import box_sum, base_args, load_config, lora_styles, path
 
 Image.MAX_IMAGE_PIXELS = None
@@ -275,6 +275,9 @@ def main() -> int:
         cls = rows(cls_tif, a, b)[..., :3] if need_cls else None
         wat = water_px(cls, cfg["ai_map"]["checks"]["water_in"]) if cls is not None else None
         ga = guard_alpha(ai, bmask[a:b], r["guard"], wat)[..., None] if r.get("guard") else None
+        if r.get("rail_guard") and cls is not None:  # #24 T46: track fields show Z4b's tracks (no AI houses on rails)
+            ra = rail_alpha(cls, bmask[a:b], r["rail_guard"])[..., None]
+            ga = ra if ga is None else np.maximum(ga, ra)
         if ga is not None:
             guard_px += int((ga[y0 - a:y1 - a] > 0.5).sum())
         for k, v in r["variants"].items():

@@ -1747,6 +1747,10 @@ ai_recolour:
     green: {a_max: -0.02, c_min: 0.03}                                  # tree px never count / never replaced
     grow_px: 24
     feather_px: 2
+  # #24 T46 (owner 2026-11-18: AI tenements on the Hbf tracks): OSM railway land in the B mosaic (osm_ground ballast + rail
+  # colours) where >= share of a (2r+1)^2 box is rail (min_share: never thin lines alone), minus real buildings + margin_px
+  # -> Z4b (its own tracks) instead of the AI, feathered.
+  rail_guard: {hex: ["#a39a8d", "#55575c"], r: 16, share: 0.6, min_share: 0.35, margin_px: 6, feather_px: 3}
   preview_px: 300
   preview_scale: 2              # nearest upscale
   preview_spots: {oldtown: [1650, 400], river: [2650, 950], south: [3200, 1700], park_river: [900, 1300]}
