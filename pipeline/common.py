@@ -224,6 +224,7 @@ def viewer_page_config(cfg: dict[str, Any], district: str, style: str,
             "lines_default_on": cfg["lines"]["ui"]["default_on"],   # #18 fix: lines button state before lines.json is in
             # #11 dice: + map px per metre of height (tall buildings: zoom so chip to ground fits)
             "ui_dice": {**u.get("dice", {}), "px_per_m": math.cos(math.radians(cfg["camera"]["pitch_deg"])) / m_per_px(cfg)},
+            "ui_locate": u.get("locate", {}), "geo": geo_info(cfg),   # #29 locate me (web/locate.js)
             "dzi_info": {s: dzi_info(path(cfg, "tiles") / f"{district}_{s}" / f"{district}_{s}.dzi") for s in styles},
             "halo_px": u["progress"]["halo_px"], "bg_info": bg_info(path(cfg, "tiles") / f"{district}_ui" / "bg.json"),
             "v": data_dir_versions(cfg, district),
@@ -231,6 +232,19 @@ def viewer_page_config(cfg: dict[str, Any], district: str, style: str,
             # #10 Umami analytics; stats.js URL gets ?v= here (loaded by script, so pages.py cannot version it)
             "analytics": {**cfg.get("analytics", {}), "js_v": file_hash(path(cfg, "web") / "stats.js", cfg["deploy"]["hash_len"])}
             if (path(cfg, "web") / "stats.js").exists() else {}, **extra}
+
+
+def geo_info(cfg: dict[str, Any]) -> dict[str, Any] | None:
+    """#29 locate me: ground (z = 0) EPSG:258xx metres -> global image px = A @ (E - origin_x, N - origin_y) (the 09_life
+    projection); the viewer subtracts the anchor's mosaic origin (poi.json origin_px) and does the UTM step itself."""
+    crs = str(cfg["crs"])
+    if not crs.startswith("EPSG:258"):
+        return None
+    right, up, _ = view_axes(cfg)
+    m, g = m_per_px(cfg), cfg["grid"]
+    A = [[right[0] / m, right[1] / m], [-up[0] / m, -up[1] / m]]
+    return {"A": [[round(v, 9) for v in r] for r in A], "origin": [g["origin_x"], g["origin_y"]],
+            "lon0": int(crs[-2:]) * 6 - 183, "k0": 0.9996, "e0": 500000}
 
 
 def bg_info(f: Path) -> dict[str, Any] | None:
