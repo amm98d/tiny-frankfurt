@@ -157,6 +157,9 @@ window.TinyLocate = (() => {
       if (busy) return;
       clear(); setBusy(true);
       if (TF.track) TF.track("locate");   // the tap only: never the position or the result
+      // QA only: ?at=lat,lon (or ?at=denied) pretends the browser answered with this position; no permission asked
+      const fake = (new URLSearchParams(location.search).get("at") || "").match(/^(-?[\d.]+),(-?[\d.]+)$|^denied$/);
+      if (fake) { setTimeout(() => fake[1] ? found({ coords: { latitude: +fake[1], longitude: +fake[2], accuracy: 30 } }) : failed({ code: 1 }), 600); return; }
       try {
         navigator.geolocation.getCurrentPosition(found, failed, { enableHighAccuracy: true, timeout: C.timeout_ms ?? 15000, maximumAge: C.max_age_ms ?? 30000 });
       } catch (e) { failed(e); }
