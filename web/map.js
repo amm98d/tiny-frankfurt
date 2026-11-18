@@ -1021,7 +1021,8 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       const [x, y] = local(e); zoomAt(e.shiftKey ? 1 / (G.zoom_per_click ?? 2) : G.zoom_per_click ?? 2, x, y, false);
     });
     cv.addEventListener("contextmenu", e => { if (pts.size) e.preventDefault(); });
-    addEventListener("resize", resize);
+    addEventListener("resize", resize); addEventListener("pageshow", resize);   // #29 fix: back from the bfcache = maybe new size
+    if (window.visualViewport) visualViewport.addEventListener("resize", resize);
 
     // ---- context loss -----------------------------------------------------------------------------------------------
     const restores = [];
