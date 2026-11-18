@@ -2,7 +2,7 @@
 
 built_mask(cfg, d) -> bool array (mosaic px of <d>_<ai_map.source_style>): px of a real building = LoD2 (render pass `bid`
 > 0) or a dense patch of OSM-only building px (`mat` roof / wall in >= half of a 7 px box; thin roof / wall px alone are
-tree trunks), plus everything outside the Frankfurt boundary (data/raw/osm/boundary_city.json) shrunk by
+tree trunks) or of 3D street objects (`mat` street: freight wagons, cars, shelters), plus everything outside the Frankfurt boundary (data/raw/osm/boundary_city.json) shrunk by
 guard.boundary_margin_m: LoD2 covers Frankfurt only, so there (Offenbach, Maintal ...) Google's real towns must stay.
 Cached as out/mosaic/<d>_builtmask.png (rebuilt when a square's EXR is newer).
 guard_alpha(ai, bm, cfg ai_recolour.guard): 0..1 per px = an AI building where the real data has none (05c replaces those
@@ -18,7 +18,7 @@ import shapely
 from PIL import Image
 
 from common import box_sum, path
-from shader_style import ROOF, WALL, load_passes, world_pos
+from shader_style import ROOF, STREET, WALL, load_passes, world_pos
 
 Image.MAX_IMAGE_PIXELS = None
 M1 = np.array([[0.4122214708, 0.5363325363, 0.0514459929], [0.2119034982, 0.6806995451, 0.1073969566],
@@ -44,7 +44,7 @@ def city_inner(cfg: dict[str, Any]) -> Any:
 
 def built_mask(cfg: dict[str, Any], d: str, force: bool = False) -> np.ndarray:
     mos = path(cfg, "mosaic")
-    f = mos / f"{d}_builtmask2.png"
+    f = mos / f"{d}_builtmask3.png"
     meta = json.loads((mos / f"{d}_{cfg['ai_map']['source_style']}.json").read_text("utf-8"))
     sq = meta["squares"]
     newest = max((path(cfg, "render") / f"{s}.exr").stat().st_mtime for s in sq)
@@ -58,7 +58,8 @@ def built_mask(cfg: dict[str, Any], d: str, force: bool = False) -> np.ndarray:
         frame = json.loads((path(cfg, "render") / f"{s}.json").read_text("utf-8"))["frame"]
         p = load_passes(path(cfg, "render") / f"{s}.exr")
         rw = np.isin(p["mat"], [ROOF, WALL])
-        b = (p["bid"] > 0.5) | (rw & (box_sum(rw, 3, "edge") >= 0.5 * 49))
+        st = p["mat"] == STREET
+        b = (p["bid"] > 0.5) | (rw & (box_sum(rw, 3, "edge") >= 0.5 * 49)) | (st & (box_sum(st, 3, "edge") >= 0.5 * 49))
         H, W = b.shape
         ys, xs = np.mgrid[k // 2:H:k, k // 2:W:k]
         P = world_pos(p["depth"], ys.ravel(), xs.ravel(), frame, cfg) + (cfg["grid"]["origin_x"], cfg["grid"]["origin_y"], 0.0)

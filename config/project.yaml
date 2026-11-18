@@ -1741,9 +1741,9 @@ ai_recolour:
     boundary_margin_m: 30       # outside Frankfurt minus this (no LoD2 there): every px counts as real (guard off)
     seed_r: 12
     open: {r: 48, max_share: 0.12}   # seeds only where real buildings cover < max_share of a (2r+1)^2 box (open land)
-    slate: {b_max: -0.012, l: [0.35, 0.74], c_max: 0.09, share: 0.15}    # Oklab: grey-blue roofs (asphalt is neutral, b ~ 0)
+    slate: {b_max: -0.012, l: [0.62, 0.76], c_max: 0.09, share: 0.15}    # Oklab: grey-blue roofs (asphalt is neutral, b ~ 0; tree shadows + wagons are darker, L ~0.4)
     water_px: 8                 # OSM water (B mosaic, ai_map.checks.water_in) + this many px never count (AI river = slate)
-    terra: {a_min: 0.045, b_min: 0.035, l: [0.45, 0.8], share: 0.35}    # orange / red roofs + walls
+    terra: {a_min: 0.045, b_min: 0.035, l: [0.45, 0.8], share: 0.5}    # orange / red roofs + walls
     green: {a_max: -0.02, c_min: 0.03}                                  # tree px never count / never replaced
     grow_px: 24
     feather_px: 2
