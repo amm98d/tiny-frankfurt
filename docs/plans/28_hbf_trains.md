@@ -9,8 +9,11 @@ Public sources only (2026-11). Uncertain items are marked *(est.)*. Config: `tra
 - S-Bahn: almost all lines use the tunnel station (Hbf tief, platforms 101–104), which is not drawn. Only the **S7**
   (Riedstadt-Goddelau – Stadion – Hbf) ends upstairs, plus some S2/S8/S9 trips.
 - Traffic: about 342 long-distance and 290 regional trains a day (up to ~1,170 upper-hall trains on peak days).
-- Owner: **no time of day**. The station always runs one lively daytime-peak mix (ICE/IC 12/h, regional 20/h, S7 2/h).
-  The page opens on a moment with trains standing and moving: at load ~12 trains, typically 9 standing and 3 moving.
+- Owner: **no time of day**. The station always runs one constant, full mix: ICE/IC 22/h, regional 36/h, S7 3/h. That is
+  about 1.7x a real peak (owner round 2: "full and lively"). Typically ~15 trains stand and ~5 move. The page opens on
+  such a moment.
+- Each car is drawn as the chord between its two ends on the track, at the exact track angle, with a small dark gangway
+  between cars. Coupled cars run in one straight line and bend on curves.
 
 ## Trains drawn (type, length, look)
 | Type | Length | Look |

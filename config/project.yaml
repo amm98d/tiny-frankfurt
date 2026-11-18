@@ -1852,13 +1852,15 @@ trains:
     min_scale: 0.02             # screen px per map px below which trains are hidden (whole-city view still shows them)
     gain: [0, 0.75]             # game scale share of (G - 1) for [length, width + height]: length stays true (fits the track)
     fade_m: 10                  # cars this close to the route end (the district's map edge) are not drawn
+    dirs: 256                   # car headings (sprites made per heading in use): 16 left cars up to 11 deg askew = a staircase
+    gap_m: 0.6                  # dark gangway between coupled cars (the car body is this much shorter than the car)
   move: {v_in_kmh: 50, brake_ms2: 0.35, v_out_kmh: 50, accel_ms2: 0.45}   # in the station throat (ca. 40-60 km/h)
   gap_s: 20                     # a switch is free again this long after a train cleared it
-  platform_gap_s: 90            # a platform is free again this long after a train left it
+  platform_gap_s: 60            # a platform is free again this long after a train left it
   retry_s: [0, 45, 90, 150, 240, 360]   # timetable: no free platform / switch -> try again this much later, else the train is dropped
   plan_back_s: 3600             # timetable made from this long before the page opened (trains already standing at the platforms)
-  per_hour: {ld: 12, regio: 20, s7: 2}   # arrivals per hour, always (a daytime peak; Wikipedia: ~342 long-distance + ~290 regional trains a day; S7 every 30 min)
-  first_look: {moving: 2, standing: 8, search_s: 900, step_s: 5}   # page load = the first moment within search_s with at least this many trains moving / standing
+  per_hour: {ld: 22, regio: 36, s7: 3}   # arrivals per hour, always (owner round 2: full + lively, ~1.5-2x a real peak; Wikipedia: ~342 long-distance + ~290 regional trains a day; S7 every 30 min)
+  first_look: {moving: 5, standing: 15, search_s: 1800, step_s: 5}   # page load = the first moment within search_s with at least this many trains moving / standing
   classes:                      # platforms (preferred ones listed twice), directions (weights), dwell minutes [min, max]; long = trains that end here; through = share leaving another way
     ld:    {platforms: ["4", "5", "6", "6", "7", "7", "8", "8", "9", "9", "10", "11", "12", "13"], dirs: {south: 3, sw: 2, nw: 1}, dwell_min: [6, 11], long_share: 0.4, long_min: [15, 32], through: 0.6}
     regio: {platforms: ["1", "2", "3", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24"], dirs: {w: 3, nw: 3, sw: 1, south: 1}, dwell_min: [8, 25], through: 0}

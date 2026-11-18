@@ -102,7 +102,7 @@ window.TinyLife = (() => {
     function model(car, kind) {
       const k = `${car}|${kind}`;
       if (k in modelIx) return modelIx[k];
-      const cd = C.cars[car], lv = C.liveries[cd.livery], [len, ht] = cd[kind], L = len / 2, w = C.wid_m / 2;
+      const cd = C.cars[car], lv = C.liveries[cd.livery], [len, ht] = cd[kind], L = (len - (C.view.gap_m || 0)) / 2, w = C.wid_m / 2;   // gap: dark gangway between cars
       const col = Object.fromEntries(["body", "stripe", "glass", "roof", "skirt", "front"].map(c => [c, hex(lv[c])]));
       const cab = kind !== "M", nose = kind === "E" || kind === "L" ? cd.nose_m || 0 : 0, loco = kind === "L";
       const side = z => {
@@ -251,7 +251,7 @@ window.TinyLife = (() => {
       return best;
     }
     const routeBox = routes.reduce((b, r) => [Math.min(b[0], r.p.box[0]), Math.min(b[1], r.p.box[1]), Math.max(b[2], r.p.box[2]), Math.max(b[3], r.p.box[3])], [1e9, 1e9, -1e9, -1e9]);
-    return { models, active, box: routeBox, vmax: Math.max(v1, v2), fade: C.view.fade_m, mov, plats, dirs: TD.dirs, tally, firstLook };
+    return { models, active, box: routeBox, vmax: Math.max(v1, v2), fade: C.view.fade_m, dirs_n: C.view.dirs || 256, mov, plats, dirs: TD.dirs, tally, firstLook };
   }
 
   function init(data, map, opts) {
@@ -393,8 +393,8 @@ window.TinyLife = (() => {
 
     // rasterise a model for heading dir at life px per map px kL (along) / kW (across + up): point-sampled faces (crisp),
     // painter's order (low first, then back to front), top = highlight, right-facing sides = shade, solid 1-px outline
-    function render(boxes, dir, kL, kW) {
-      const ph = dir * 2 * Math.PI / ND, c = Math.cos(ph), s = Math.sin(ph);
+    function render(boxes, dir, kL, kW, nd = ND) {
+      const ph = dir * 2 * Math.PI / nd, c = Math.cos(ph), s = Math.sin(ph);
       const P = (x, y, z) => { const e = x * kL * c - y * kW * s, n = x * kL * s + y * kW * c; return [A[0] * e + A[1] * n, A[2] * e + A[3] * n - UP * z * kW]; };
       let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
       for (const b of boxes) for (const x of [b.x0, b.x1]) for (const y of [b.y0, b.y1]) for (const z of [b.z0, b.z1]) {
@@ -543,7 +543,7 @@ window.TinyLife = (() => {
       const hit = memo(o, slot, n);
       if (hit) return hit;
       const key = `${kind}${v}|${dir}|${qL}|${qW}`;
-      return remember(o, slot, n, key, get(key, `${kind}${v}|${dir}`, () => render(MODELS[kind][v], dir, 2 ** (qL / 16), 2 ** (qW / 16))));
+      return remember(o, slot, n, key, get(key, `${kind}${v}|${dir}`, () => render(MODELS[kind][v], dir, 2 ** (qL / 16), 2 ** (qW / 16), kind === "train" ? NDT : ND)));
     }
 
     // occlusion (buildings / trees in front) + bridge deck masks: 1-bit PNG chunks (alpha = cut), fetched once (low
@@ -853,6 +853,10 @@ window.TinyLife = (() => {
     // minus the warm-up (life's first 40 steps of 0.75 s), so the first frame is the first-look moment
     const TT0 = TRN ? TRN.firstLook() - 30 : 0;
     const TCAR = [];
+    // round 2 (owner: cars looked like a staircase): a car = the chord between its two ends on the track (neighbours share
+    // their end points, curves bend like coupled coaches), drawn at that chord's own heading in trains.view.dirs steps
+    // (16 steps = up to 11 deg off: every car stood askew to the line). Sprites per heading are made lazily + cached.
+    const NDT = TRN ? TRN.dirs_n : ND;
     function drawTrains() {
       const [gL, gW] = GN.train, mg = 60, bx = TRN.box;
       if (bx[2] < ox - mg || bx[0] > ex + mg || bx[3] < oy - mg || bx[1] > ey + mg) return 0;
@@ -861,12 +865,16 @@ window.TinyLife = (() => {
         const p = a.r.p, lim = p.len - TRN.fade;
         let hint = 0;
         for (const c of a.m.tr.cars) {
-          const dc = a.e + c.off + c.len / 2;
-          if (dc > lim) break;
-          at(p, dc, hint); hint = PI;
-          if (PX < ox - mg || PX > ex + mg || PY < oy - mg || PY > ey + mg) continue;
-          const d0 = dirOf(p.hd[PI]);
-          TCAR.push([PY, PX, c.m, c.east ? (d0 + ND / 2) % ND : d0]);
+          const d1 = a.e + c.off + c.len;
+          if (d1 > lim) break;
+          at(p, a.e + c.off, hint); hint = PI;
+          const x0 = PX, y0 = PY;
+          at(p, d1, hint);
+          const x = (x0 + PX) / 2, y = (y0 + PY) / 2;
+          if (x < ox - mg || x > ex + mg || y < oy - mg || y > ey + mg) continue;
+          const dx = PX - x0, dy = PY - y0, hd = Math.atan2(Ainv[2] * dx + Ainv[3] * dy, Ainv[0] * dx + Ainv[1] * dy);
+          const d0 = ((Math.round(hd / (2 * Math.PI / NDT)) % NDT) + NDT) % NDT;
+          TCAR.push([y, x, c.m, c.east ? (d0 + NDT / 2) % NDT : d0]);
         }
       }
       TCAR.sort((p, q) => p[0] - q[0]);
@@ -1106,7 +1114,7 @@ window.TinyLife = (() => {
       let t = performance.now();
       // sprites of this zoom step; #27: kinds hidden at this zoom get theirs at the zoom they first show at (life
       // min_scale), so their first build finds fallbacks instead of making every sprite at once
-      for (const kind of ["car", "tram", "boat", "train"]) {
+      for (const kind of ["car", "tram", "boat"]) {
         const sk = frac(kind, g.sCss) > 0 ? g.sCss : V.min_scale[kind];
         for (let v = 0; v < MODELS[kind].length; v++) for (let d = 0; d < ND; d++) {
           steady = true; buildT = performance.now(); mkMs = 0; k = grid0(sk).kk; setGain(sk);
