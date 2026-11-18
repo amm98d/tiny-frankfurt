@@ -1847,6 +1847,7 @@ stadtteile:
   retries: 3                    # Overpass rounds over all mirrors ...
   timeout_s: 150                # per request (busy mirrors hang)
   retry_wait_s: 20              # ... with this pause between rounds
+  lo_px: 2048                   # viewer (config.json): whole-city low-res copy, long side px (~10 MB GPU); fills newly revealed map while zooming / panning
   ui:                           # copied into districts.json (web/districts.js)
     default_on: false           # OFF by default; ?districts=1|0 overrides
     look: d                     # owner pick 2026-11-18: d (+ name 2). ?dlook / ?dname = QA only. a = dashed border, b = solid border + light colour wash, c = border + name chips, d = b + c; ?dlook=a|b|c|d

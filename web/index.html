@@ -839,7 +839,7 @@ addEventListener("DOMContentLoaded", async () => {
     distP = (OFF.has("districts") ? Promise.reject("off") : TF.ready).then(() => new Promise((res, rej) => {
       const sc = document.createElement("script"); sc.src = TF.js("districts"); sc.onload = res; sc.onerror = rej; document.head.append(sc);
     })).then(() => Promise.all([getJSON(`${TF.dir(distDir)}/districts.json${ver(distDir)}`), labelsP])).then(([d, labels]) => {
-      const D = window.tinyDistricts = TinyDistricts.init(d, map, { look: params.get("dlook"), name: params.get("dname"), layout: UL, isPhone: TF.isPhone,
+      const D = window.tinyDistricts = TinyDistricts.init(d, map, { look: params.get("dlook"), name: params.get("dname"), layout: UL, loPx: params.get("dlo") === "0" ? -1 : cfg.districts_lo_px, isPhone: TF.isPhone,
         quarters: v => labels && labels.setQuarters && labels.setQuarters(v) });
       watchCard($id("dcard"));
       distB.ready(v => D.set(v));
