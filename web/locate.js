@@ -22,6 +22,8 @@ window.TinyLocate = (() => {
         background: #d8452f; color: #f6f0df; border: 2px solid #20232b; box-shadow: 2px 2px 0 rgba(20,22,28,.55); font: 12px/1 "Pixelify Sans", ui-monospace, monospace; }
       #locnote { left: var(--tf-edge, 10px); right: var(--tf-edge, 10px); width: fit-content; margin: 0 auto; padding: 4px 8px 5px; z-index: 7;
         pointer-events: none; text-align: center; transition: opacity .25s; }
+      /* owner 2026-11-18: the cream note looked buried among the map labels -> dark, bigger, stands apart */
+      #locnote.box { background: #20232b; color: #f6f0df; border-color: #20232b; padding: 7px 12px 8px; font-size: 1.15em; box-shadow: 3px 3px 0 rgba(20,22,28,.45); }
       #locnote.off { opacity: 0; } #locnote[hidden] { display: none; }
       @media (prefers-reduced-motion: no-preference) { #locnote:not(.off) { animation: tf-in .25s ease both; } }
     `;
