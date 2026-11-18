@@ -16,6 +16,8 @@ New kinds of folders (e.g. city mode, #24): add them to publish_set(); the manif
 tiles/<city>_<style>/) as the style folder, the city ui (merged labels, lines, progress, city-wide background T39), the
 anchor's ui and every merged district's deploy.city_data dirs (light: only the deploy.city_light look); the manifest
 carries the viewer's "city" block. --district = the anchor.
+--images --only <name>[,<name>]  (PC): only these out/tiles folders (kind = the name's last part, e.g. city_sunset ->
+    sunset); every other entry of the manifest stays as it is (a new folder without rebuilding the whole publish set).
 Local test without R2: --images --mirror <dir> --base-url http://127.0.0.1:<port> puts the hashed folders into <dir>
 (hard links) + <dir>/published.json; --site --manifest <dir>/published.json builds the site from it; serve <dir> with
 07_serve.py --site <dir> --port <port> (CORS on). One origin (preview through one tunnel): --base-url /r2, then
@@ -125,6 +127,8 @@ def light_keep(cfg: dict[str, Any], d: Path) -> set[str] | None:
     if look.get("golden"):
         g = look["golden"]
         names += [f"sun_cool_{g}", f"sun_warm_{g}", f"golden_{g}", f"water_{g}"]
+    if "sunset" in cfg["deploy"].get("city_wide_data", []) and data.get("sunset"):   # #19 city sunset: the sprites' sun2 light
+        names += data["sunset"].get("spr_cool", []) + data["sunset"].get("spr_warm", [])
     keep = {"light.json"}
     for n in names:
         L = data["layers"].get(n)
@@ -271,6 +275,45 @@ def images(cfg: dict[str, Any], district: str, dry: bool, force: bool, city_name
     return 0
 
 
+def images_only(cfg: dict[str, Any], names: list[str], dry: bool, force: bool) -> int:
+    """--only: upload these folders, set their manifest entries, keep all others (#19 city_sunset, like centre_trains)."""
+    dep, tiles = cfg["deploy"], path(cfg, "tiles")
+    f = ROOT / dep["manifest"]
+    man = json.loads(f.read_text(encoding="utf-8"))
+    base = man["base"].rstrip("/")
+    todo = []
+    for name in names:
+        d = tiles / name
+        if not d.is_dir():
+            raise SystemExit(f"no folder {d}")
+        fs = publish_files(cfg, d, bool(man.get("config", {}).get("city")))   # same filters as a full --images run
+        meta: dict[str, Any] = {"dir": f"{name}-{content_hash(d, fs, dep['hash_len'])}", "kind": name.rsplit("_", 1)[1],
+                                "files": len(fs), "bytes": sum(p.stat().st_size for p in fs)}
+        if len(fs) <= dep["manifest_list_max"]:
+            meta["list"] = [p.relative_to(d).as_posix() for p in fs]
+        man["folders"][name] = meta
+        there = not force and head_ok(f"{base}/{meta['dir']}/{dep['marker']}")
+        print(f"{meta['dir']}: {meta['files']} files, {mib(meta['bytes'])} -> {'on R2' if there else 'UPLOAD'}")
+        if not there:
+            todo.append((d, fs, meta))
+    if dry:
+        print(f"dry run: {len(todo)} folders would be sent; manifest not written")
+        return 0
+    if todo:
+        r2 = R2(cfg)
+        for d, fs, meta in todo:
+            if not upload_folder(cfg, r2, d, fs, meta):
+                print("upload incomplete: run again (only missing files are sent); manifest not written")
+                return 1
+        bad = [m["dir"] for _, _, m in todo if not head_ok(f"{base}/{m['dir']}/{dep['marker']}")]
+        if bad:
+            print(f"not visible on {base}: {', '.join(bad)}")
+            return 1
+    f.write_text(json.dumps(man, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    print(f"wrote {dep['manifest']} ({', '.join(names)}; other entries kept)")
+    return 0
+
+
 # ---------- site (CI) ----------
 
 def build_site(cfg: dict[str, Any], man: dict[str, Any], branch: str) -> Path:
@@ -389,9 +432,12 @@ def main() -> int:
     ap.add_argument("--mirror", help="--images: local folder instead of R2 (tests; with --base-url)")
     ap.add_argument("--base-url", help="--images --mirror: URL the mirror is served at")
     ap.add_argument("--manifest", help="--site: this manifest instead of deploy.manifest (a --mirror test)")
+    ap.add_argument("--only", help="--images: only these out/tiles folders (comma list); other manifest entries kept")
     args = ap.parse_args()
     cfg = load_config()
     dep = cfg["deploy"]
+    if args.images and args.only:
+        return images_only(cfg, [n for n in args.only.split(",") if n], args.dry_run, args.force)
     if args.images:
         if not args.district:
             ap.error("--images needs --district")

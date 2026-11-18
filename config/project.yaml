@@ -1475,6 +1475,7 @@ paths:
   web: "web"
   tiles: "out/tiles"
   qa: "out/qa"
+  sunset: "out/sunset"          # #19 city: one sunset mosaic per district (20_sunset.py --mosaic) -> 20_city.py --look sunset
 
 # T56: real per-building wall/roof colours from the aligned Google 3D Tiles render (T55, out/google/<id>.png +
 # <id>_depth.exr) -> pipeline/google_colours.py -> <dir>/<id>_colours.json -> style variant G (shader_style).
@@ -1980,7 +1981,7 @@ deploy:
   check_workers: 16             # parallel HEADs in pipeline/ci_check.py
   cleanup_keep_days: 7          # r2_cleanup.py never deletes folders uploaded in the last N days (helpers' branches)
   city: false                   # #24 city mode (DECISIONS T34, T42: folders on R2 like every other): true = the site is every district merged by 20_city.py (owner flips it; --city forces it)
-  city_wide_data: [districts]   # #31: city-wide data dirs out/tiles/<city>_<kind>/ a city site ships (own small folder, not in <city>_ui)
+  city_wide_data: [districts, sunset]   # #31: city-wide data dirs out/tiles/<city>_<kind>/ a city site ships (own folder, not in <city>_ui); #19 sunset = the city sunset pyramid (20_city --look sunset)
   city_data: [life, light, towers, history, trains]   # per-district data dirs a city site ships (life/light/towers by view, web/city.js; history: anchor only for now)
   city_light: {towers: mix3, golden: null}   # #24: a city site ships only this look's light files (= index.html default ?towers / ?golden)
   pages_project: "tinyfrankfurt"   # <project>.pages.dev; custom domain tinyfrankfurt.de set in the dashboard
@@ -3733,6 +3734,10 @@ sunset_button:
   towers: mix3                  # tower overlay baked in (= the default ?towers look); light.js fades it out while sunset is on
   style: AIC3roads5             # colour mosaic (live style)
   strip_px: 512                 # 20_sunset works in strips of this many rows
+  # city (#19, owner 2026-11-18: the button on the whole city map): districts without 15_light layers get them computed in
+  # windows of window_px (+ margin_px for blurs / river measure; multiples of 16): ~0.6 GB RAM per window, never a whole district
+  window_px: 2048
+  margin_px: 128
   # tap (owner 2026-11-16: no tint / glow, no slow fades): the button changes at once, the sunset tiles of the view load
   # (top priority, prefetched when the map rested), then one short eased fade in / out
   fade_s: 0.3

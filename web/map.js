@@ -218,7 +218,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     let look = null;
     function makeLook() {
       if (look.prog && look.prog.gl === gl && look.prog.gen === progGen) { P.t = look.prog; return; }
-      P.t = compile(VQ, look.fs, ["u_xf", "u_t", "u_aux", "u_fade", "u_a", "u_lv", ...look.names]);
+      P.t = compile(VQ, look.fs, ["u_xf", "u_t", "u_aux", "u_auv", "u_fade", "u_fo", "u_a", "u_lv", ...look.names]);
       P.t.gl = gl; P.t.gen = progGen; look.prog = P.t;
       P.t.vao = gl.createVertexArray(); gl.bindVertexArray(P.t.vao); gl.bindBuffer(gl.ARRAY_BUFFER, VB);
       gl.enableVertexAttribArray(P.t.a_p); gl.vertexAttribPointer(P.t.a_p, 2, gl.FLOAT, false, 16, 0);
@@ -363,6 +363,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     // #19 aux light-data pyramid (same grid, pipeline/19_aux.py): fetched ONLY while a time look is on (map.useLook),
     // only for the tiles drawn (by view, T37), counted in the same tile budget, all freed when the look goes off
     let AUX = null, auxGen = 0, progGen = 0;
+    const UV1 = [0, 0, 1, 1];
     const auxLoading = new Set(), auxFailed = new Map(), auxDecoded = [], auxQueued = new Set();
     let auxOn = false, auxMissing = 0;
     const auxUrl = (l, x, y) => `${AUX.base}${l}/${x}_${y}.${AUX.fmt || FMT}${AUX.q || ""}`;   // q = content version (cached forever)
@@ -479,14 +480,34 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       if (!p.img) { gl.deleteTexture(p.t); continue; }
       if (p.img.__g === texGen && --p.img.__r <= 0) { gl.deleteTexture(p.t); p.img.__t = null; }
     } };
-    async function loadAux(key, l, x, y) {
+    // prefetched (o.lookPre: url -> Blob, kept in memory: Safari / WebKit did not reuse the HTTP-cache prefetch)
+    async function auxBlob(u) {
+      const pb = o.lookPre && o.lookPre.get(u);
+      if (pb) return pb;
+      const r = await fetch(u, { ...fetchOpts, priority: "high" });   // the look was just asked for
+      if (!r.ok) throw new Error(r.status);
+      return r.blob();
+    }
+    // #19 city: a look file holds FSPLIT x FSPLIT grid tiles like the map files: fetched once (kept file_keep_ms), each
+    // grid tile decodes its own part straight from the file (Firefox uploads a cropped ImageBitmap with the wrong px)
+    const auxFiles = new Map();
+    async function auxBitmap(l, x, y, w, h) {
+      if (FSPLIT === 1) return decodeRaw(await auxBlob(auxUrl(l, x, y)));
+      const u = auxUrl(l, Math.floor(x / FSPLIT), Math.floor(y / FSPLIT));
+      let f = auxFiles.get(u);
+      if (!f) {
+        f = { p: auxBlob(u) };
+        auxFiles.set(u, f);
+        f.timer = setTimeout(() => { if (auxFiles.get(u) === f) auxFiles.delete(u); }, RC.file_keep_ms || 10000);
+      }
+      try {
+        return await createImageBitmap(await f.p, (x % FSPLIT) * TS, (y % FSPLIT) * TS, w, h, { premultiplyAlpha: "none", colorSpaceConversion: "none" });
+      } catch (e) { if (auxFiles.get(u) === f) { auxFiles.delete(u); clearTimeout(f.timer); } throw e; }   // a retry fetches again
+    }
+    async function loadAux(key, l, x, y, w, h) {
       auxLoading.add(key); const g = auxGen;
       try {
-        // prefetched (o.lookPre: url -> Blob, kept in memory: Safari / WebKit did not reuse the HTTP-cache prefetch)
-        const u = auxUrl(l, x, y), pb = o.lookPre && o.lookPre.get(u);
-        let blob = pb;
-        if (!blob) { const r = await fetch(u, { ...fetchOpts, priority: "high" }); if (!r.ok) throw new Error(r.status); blob = await r.blob(); }   // the look was just asked for
-        const abm = await decodeRaw(blob);
+        const abm = await auxBitmap(l, x, y, w, h);
         if (g !== auxGen) { if (abm.close) abm.close(); } else { auxDecoded.push({ key, abm }); auxQueued.add(key); auxFailed.delete(key); }
       } catch (e) { auxFailed.set(key, (auxFailed.get(key) || 0) + 1); }
       auxLoading.delete(key); request();
@@ -494,6 +515,8 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     function auxFree() {
       for (const e of cache.values()) if (e.a) { gl.deleteTexture(e.a); e.a = null; bytes -= e.w * e.h * 4; e.n = 1; }
       for (const d of auxDecoded) if (d.abm.close) d.abm.close();
+      for (const f of auxFiles.values()) clearTimeout(f.timer);
+      auxFiles.clear();
       auxDecoded.length = 0; auxQueued.clear(); auxMissing = 0; auxFailed.clear(); auxGen++;
     }
     function upload(now) {   // a few decoded tiles per frame -> textures
@@ -618,9 +641,10 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         // only the tiles of the level wanted now get a look tile (coarser stand-ins under them draw with the flat
         // fallback tint): GPU memory = the view at one level, as the map tiles (DECISIONS T38)
         for (const [e] of all) if (!e.a && e.l === lastLevel) {
+          const k = `${e.l}/${e.x}_${e.y}`, nf = auxFailed.get(k) || 0;
+          if (nf >= 2) continue;   // no look tile there (a district without one yet): drawn plain, never holds the look back
           auxMissing++;
-          const k = `${e.l}/${e.x}_${e.y}`;
-          if (!auxLoading.has(k) && !auxQueued.has(k) && (auxFailed.get(k) || 0) < 2 && auxLoading.size < par) loadAux(k, e.l, e.x, e.y);
+          if (!auxLoading.has(k) && !auxQueued.has(k) && auxLoading.size < par) loadAux(k, e.l, e.x, e.y, e.w, e.h);
         }
         const U = P.t;
         let cur = 0, la = -1, ll = -1;   // 1 = look program bound, 2 = plain
@@ -628,8 +652,9 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
           if (e.a) {
             if (cur !== 1) { cur = 1; la = -1; ll = -1;
               gl.useProgram(U.p); gl.bindVertexArray(U.vao); gl.uniform1i(U.u_t, 0); gl.uniform1i(U.u_aux, 1);
-              gl.uniform4fv(U.u_xf, R.xf); gl.uniform4f(U.u_fade, W, H, o.halo ? s / o.halo : 0, 0); R.blend(); look.bind(gl, U, R); }
+              gl.uniform4fv(U.u_xf, R.xf); gl.uniform4f(U.u_fade, W, H, o.halo ? s / o.halo : 0, 0); gl.uniform2f(U.u_fo, BX0, BY0); R.blend(); look.bind(gl, U, R); }
             if (a !== la) { gl.uniform1f(U.u_a, a); la = a; }
+            gl.uniform4fv(U.u_auv, e.ps[0].uv || UV1);   // the look tile = this grid tile only; the map part may be a uv rect of its file
             if (e.l !== ll) { ll = e.l; gl.uniform4f(U.u_lv, 2 ** (MAXL - e.l), e.l === MAXL ? 1 : 0, R.view.sDev, MAXL - e.l); }
             gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, e.a);
             gl.activeTexture(gl.TEXTURE0);
@@ -1096,9 +1121,9 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         const out = [];
         for (const e of cache.values()) if (e.l === lastLevel && e.used >= drawNo - 1) {
           const f = 2 ** (MAXL - e.l), dx = (e.x + 0.5) * TS * f - cx, dy = (e.y + 0.5) * TS * f - cy;
-          out.push([dx * dx + dy * dy, `${lk.base}${e.l}/${e.x}_${e.y}.${lk.fmt || FMT}${lk.q || ""}`]);
+          out.push([dx * dx + dy * dy, `${lk.base}${e.l}/${Math.floor(e.x / FSPLIT)}_${Math.floor(e.y / FSPLIT)}.${lk.fmt || FMT}${lk.q || ""}`]);   // city: one file per FSPLIT^2 grid tiles
         }
-        return out.sort((a, b) => a[0] - b[0]).map(o => o[1]);
+        return [...new Set(out.sort((a, b) => a[0] - b[0]).map(o => o[1]))];
       },
       get auxReady() { return auxOn && complete && !decoded.length && auxMissing === 0 && !auxDecoded.length; },
       auxDbg: () => ({   // QA: look tile loading state
