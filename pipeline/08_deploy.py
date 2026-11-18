@@ -98,7 +98,8 @@ def publish_set(cfg: dict[str, Any], district: str, city: dict[str, Any] | None 
     if city:
         key = f"{city['name']}_{city['style']}"
         folders[key], styles[city["style"]] = "style", key
-        for n in [f"{city['name']}_ui", f"{district}_ui", *(city_data or [])]:
+        wide = [f"{city['name']}_{k}" for k in dep.get("city_wide_data", [])]   # #31 districts: city-wide data, own folder
+        for n in [f"{city['name']}_ui", f"{district}_ui", *wide, *(city_data or [])]:
             if (tiles / n).is_dir():
                 folders[n] = n.rsplit("_", 1)[1]
         return folders, styles

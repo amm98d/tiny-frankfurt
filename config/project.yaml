@@ -1831,6 +1831,47 @@ life:
 # "train", part of street life; ?trains=0 = off for QA; owner OK 2026-11-18): a timetable made in the browser at one constant, lively daytime-peak rate (owner:
 # no time of day, the station always looks busy, from the first look); trains arrive, stop at the platform, wait, reverse
 # out (terminus); routes that share a switch never use it at the same time.
+# #31 districts layer (pipeline/22_districts.py -> tiles/<city>_districts/districts.json, own R2 folder, drawn by web/districts.js): the 46
+# Stadtteile (OSM admin_level 10, + level 9 Ortsbezirke that are one Stadtteil) as pixel borders over the whole city map.
+stadtteile:
+  query: >-
+    [out:json][timeout:120][bbox:50.01,8.46,50.24,8.81];
+    (rel["boundary"="administrative"]["admin_level"~"^(9|10)$"];
+     rel["boundary"="administrative"]["admin_level"="6"]["name"="Frankfurt am Main"];);
+    out geom;
+  city_name: "Frankfurt am Main"
+  expect: 46                    # official number of Stadtteile (warning if OSM gives another count)
+  inside_m: 30                  # a relation counts when its inner point is this far inside the city (drops neighbours' areas)
+  touch_m: 5                    # neighbours for the wash colours: polygons closer than this
+  simplify_m: 1.5               # border simplification (metres; 1 map px ~ 0.34 m)
+  retries: 3                    # Overpass rounds over all mirrors ...
+  timeout_s: 150                # per request (busy mirrors hang)
+  retry_wait_s: 20              # ... with this pause between rounds
+  ui:                           # copied into districts.json (web/districts.js)
+    default_on: false           # OFF by default; ?districts=1|0 overrides
+    look: d                     # owner pick 2026-11-18: d (+ name 2). ?dlook / ?dname = QA only. a = dashed border, b = solid border + light colour wash, c = border + name chips, d = b + c; ?dlook=a|b|c|d
+    px: 1                       # art px (CSS px): borders drawn on this pixel grid (x DPR, whole device px)
+    width: 2                    # border core (art px)
+    width_outer: 3              # city edge core (art px)
+    dash: [4, 3]                # look a: on / off (art px), in step along the line
+    line: "#fffaf0"             # border core (paper light), ink outline 1 art px
+    ink: "#20232b"
+    outline_alpha: 0.85
+    # looks b / d: one pastel per Stadtteil, neighbours differ. Owner 2026-11-18: 0.2 was invisible on the busy map ->
+    # brighter pastels, stronger fill, plus a band of the same colour just inside each border (reads as a territory)
+    wash: ["#ffd84d", "#5fe0a8", "#6fb4ff", "#ff8fb1", "#c39bff", "#ffa25c"]
+    wash_alpha: 0.36            # desktop
+    wash_alpha_phone: 0.36      # phones (ui.layout.phone_px)
+    band_px: 5                  # inner band (art px) along each Stadtteil border ...
+    band_alpha: 0.7             # ... at this opacity
+    hl: "#d8452f"               # tapped Stadtteil: border in the label red + this fill
+    hl_alpha: 0.22
+    margin_px: 200              # drawn area = screen + this (a pan only moves the picture)
+    settle_ms: 120              # redraw this long after the view holds still
+    chip: {size_px: 13, size_px_phone: 11, pad: [4, 1]}   # looks c / d, name style 2: dark box, light text
+    name: 2                     # owner pick 2026-11-18. ?dname=1|2: 1 = big letter-spaced capitals without a box (like the old quarter names), 2 = dark box
+    caps: {size_px: 16, size_px_phone: 12, colour: "#fffaf0"}   # name style 1 (Silkscreen: 8 px grid -> 16 / 12 stay crisp at DPR 1 / 2)
+    card: {title: "Stadtteil", ob: "Ortsbezirk", area: "area", pop: "people", wiki: "Wikipedia", close: "Close", src: "borders © OpenStreetMap · facts Wikidata"}
 trains:
   district: centre
   station_box: [475300, 5550150, 476150, 5550800]   # EPSG:25832: the platform edges of the upper hall
@@ -1938,6 +1979,7 @@ deploy:
   check_workers: 16             # parallel HEADs in pipeline/ci_check.py
   cleanup_keep_days: 7          # r2_cleanup.py never deletes folders uploaded in the last N days (helpers' branches)
   city: false                   # #24 city mode (DECISIONS T34, T42: folders on R2 like every other): true = the site is every district merged by 20_city.py (owner flips it; --city forces it)
+  city_wide_data: [districts]   # #31: city-wide data dirs out/tiles/<city>_<kind>/ a city site ships (own small folder, not in <city>_ui)
   city_data: [life, light, towers, history, trains]   # per-district data dirs a city site ships (life/light/towers by view, web/city.js; history: anchor only for now)
   city_light: {towers: mix3, golden: null}   # #24: a city site ships only this look's light files (= index.html default ?towers / ?golden)
   pages_project: "tinyfrankfurt"   # <project>.pages.dev; custom domain tinyfrankfurt.de set in the dashboard
@@ -2313,7 +2355,7 @@ ui:
     life_slice_ms: 6            # #18 g: life setup runs in idle slices of at most this long (map stays smooth while it loads)
     life_still_wait_ms: 3000    # #18 g: zoom-dependent setup (masks, sprites) waits until the view holds (intro glide), at most this long
   toggles:                      # #18 layer buttons (bottom right): dot (red = on, muted = off) + name, same on phone and desktop
-    names: {life: "life", labels: "labels", lines: "lines", sunset: "sunset"}
+    names: {life: "life", labels: "labels", lines: "lines", sunset: "sunset", districts: "districts"}
   recenter:                     # #6 owner: button in the zoom stack (also on phones) + "0" key: back to the exact start view
     title: "back to start"      # tooltip + aria-label
     duration_ms: 700            # one eased move (zoom + centre together)
@@ -2429,6 +2471,13 @@ i18n:
     "lines": "Linien"
     "sunset": "Abendrot"
     "history": "Geschichte"
+    "districts": "Stadtteile"
+    "districts: Stadtteil borders on/off": "Stadtteile: Grenzen an/aus"
+    "Stadtteil": "Stadtteil"
+    "Ortsbezirk": "Ortsbezirk"
+    "area": "Fläche"
+    "people": "Einwohner"
+    "borders © OpenStreetMap · facts Wikidata": "Grenzen © OpenStreetMap · Fakten Wikidata"
     "loading": "lädt"
     "random spot (r)": "Zufallsort (r)"
     "random spot": "Zufallsort"
