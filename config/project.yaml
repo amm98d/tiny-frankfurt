@@ -1871,7 +1871,7 @@ stadtteile:
     chip: {size_px: 13, size_px_phone: 11, pad: [4, 1]}   # looks c / d, name style 2: dark box, light text
     name: 2                     # owner pick 2026-11-18. ?dname=1|2: 1 = big letter-spaced capitals without a box (like the old quarter names), 2 = dark box
     caps: {size_px: 16, size_px_phone: 12, colour: "#fffaf0"}   # name style 1 (Silkscreen: 8 px grid -> 16 / 12 stay crisp at DPR 1 / 2)
-    card: {title: "Stadtteil", ob: "Ortsbezirk", area: "area", pop: "people", wiki: "Wikipedia", close: "Close", src: "borders © OpenStreetMap · facts Wikidata"}
+    card: {title: "district", ob: "borough", area: "area", pop: "people", wiki: "Wikipedia", close: "Close", src: "borders © OpenStreetMap · facts Wikidata"}
 trains:
   district: centre
   station_box: [475300, 5550150, 476150, 5550800]   # EPSG:25832: the platform edges of the upper hall
@@ -2473,8 +2473,8 @@ i18n:
     "history": "Geschichte"
     "districts": "Stadtteile"
     "districts: Stadtteil borders on/off": "Stadtteile: Grenzen an/aus"
-    "Stadtteil": "Stadtteil"
-    "Ortsbezirk": "Ortsbezirk"
+    "district": "Stadtteil"
+    "borough": "Ortsbezirk"
     "area": "Fläche"
     "people": "Einwohner"
     "borders © OpenStreetMap · facts Wikidata": "Grenzen © OpenStreetMap · Fakten Wikidata"
