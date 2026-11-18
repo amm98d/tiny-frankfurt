@@ -1,4 +1,4 @@
-// #29 "locate me" (owner 2026-11-17, DECISIONS T44). Phones only (html.ph), and only when the phone's time zone is in
+// #29 "locate me" (owner 2026-11-17, DECISIONS T44). Phones and desktop (owner 2026-11-18), only when the device time zone is in
 // ui.locate.time_zones (a cheap hint that the person may be local). A square button under + / - / recenter. The
 // location is asked ONLY on a tap (navigator.geolocation), used only here in the browser: never sent, never stored.
 //   inside a drawn square           -> glide there + a pixel "you are here" pin (+ accuracy ring), kept until the next tap
@@ -34,7 +34,7 @@ window.TinyLocate = (() => {
     const tz = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) { return ""; } })();
     const local = (C.time_zones || []).includes(tz) || o.force;
     const can = !!(navigator.geolocation && G && G.A);
-    const show = () => { const on = can && local && TF.isPhone(); if (btn.hidden === on) { btn.hidden = !on; if (o.relayout) o.relayout(); } };
+    const show = () => { const on = can && local; if (btn.hidden === on) { btn.hidden = !on; if (o.relayout) o.relayout(); } };
     show(); addEventListener("resize", show);
 
     // ---- lat / lon -> map px ----
