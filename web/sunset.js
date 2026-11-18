@@ -1,6 +1,7 @@
 // #19 sunset button (owner 2026-11-16, DECISIONS T41): the #26 ?sunset=1 look the owner liked (sun2 warm walls,
 // cool long shadows, river sheen, a touch of dusk) at one moment (config sunset_button.at_min), baked into its own tile
-// pyramid by pipeline/20_sunset.py (tiles/<d>_sunset, same grid as the map tiles). Drawn as a map look (web/map.js):
+// pyramid by pipeline/20_sunset.py (tiles/<d>_sunset, same grid as the map tiles; city: tiles/<city>_sunset, merged by
+// 20_city.py --look sunset with the colour city's covers). Drawn as a map look (web/map.js):
 //   col = mix(map tile, sunset tile, k)   (k = strength; owner 2026-11-16: no tint / glow in between, a short fade only)
 // The GPU holds the sunset tiles of the view only while it is on (freed after the fade out; nothing when off). The tower
 // overlay is baked in, so light.js fades its live copy out (R.overlayHide); the tower sprites stay live with their sun2
@@ -10,13 +11,14 @@ window.TinySunset = (() => {
   const FS = `#version 300 es
 precision highp float;
 in vec2 v_uv; in vec2 v_m;
-uniform sampler2D u_t; uniform sampler2D u_aux; uniform vec4 u_fade; uniform float u_a; uniform float u_k;
+uniform sampler2D u_t; uniform sampler2D u_aux; uniform vec4 u_auv; uniform vec4 u_fade; uniform vec2 u_fo; uniform float u_a; uniform float u_k;
 out vec4 o;
 void main() {
-  vec4 c = texture(u_t, v_uv), s = texture(u_aux, v_uv);
+  // u_auv: the map tile's uv rect in its texture (city: a part of a 512 px file); the sunset tile is that part alone
+  vec4 c = texture(u_t, v_uv), s = texture(u_aux, (v_uv - u_auv.xy) / (u_auv.zw - u_auv.xy));
   float a = u_a;
-  if (u_fade.z > 0.0) { vec2 e = clamp(min(v_m, u_fade.xy - v_m) * u_fade.z, 0.0, 1.0); a *= e.x * e.y; }
-  o = vec4(mix(c.rgb, s.rgb, u_k) * c.a, c.a) * a;
+  if (u_fade.z > 0.0) { vec2 m = v_m - u_fo; vec2 e = clamp(min(m, u_fade.xy - m) * u_fade.z, 0.0, 1.0); a *= e.x * e.y; }   // u_fo: content box top left (city: < 0)
+  o = vec4(mix(c.rgb, s.rgb, u_k * s.a) * c.a, c.a) * a;   // s.a: no sunset px there (district not baked yet) = plain map
 }`;
 
   // o: { base (tiles/<d>_sunset or its published URL), name (<d>_sunset), q (content version), cfg (config sunset_button), light: () => {data, base, q} | null
@@ -50,7 +52,8 @@ void main() {
     })());
     const freeSpr = () => { if (!spr) return; spr.ls.forEach(x => x.vl.free()); spr.at.forEach(A => A.free()); spr = null; sprP = null; };
     map.add({ z: 13, name: "sunset-sprites", draw(R) {   // after the sprites (12): only their light (cool / warm by k)
-      if (!spr || k < 0.004) return;
+      if (k < 0.004) return;   // off: nothing per frame
+      if (!spr) { if (!sprP && L()) loadSpr(); return; }   // city: the anchor's light data may come after the tap
       spr.at.forEach(A => A.tick());
       for (const x of spr.ls) x.alpha = k * (x.cool ? spr.st.shade : spr.st.warm);
       TinyLight.drawMap(R, spr.ls);

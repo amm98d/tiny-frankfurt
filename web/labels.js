@@ -66,12 +66,12 @@ window.TinyLabels = (() => {
       return it;
     });
     const lms = items.filter(i => i.l.k === "l"), dss = items.filter(i => i.l.k === "d");
-    let on = true, phone = null, sel = null, raf = 0;
+    let on = true, phone = null, sel = null, raf = 0, quarters = true;
     // #23 history hook: card(l) -> DOM node before the card buttons (checked history block)
     const hooks = {};
     function decorate(h) { Object.assign(hooks, h); }
     // #18 every UI box labels keep clear of (the landmark card is added per layout: it moves with its label)
-    const UI_IDS = ["title", "prog", "langSw", "tools", "dice", "zoom", "credits", "linecard", "lstack", "hslider"];   // lstack: #22 in-view box (top left); hslider: #23 history slider
+    const UI_IDS = ["title", "prog", "langSw", "tools", "dice", "zoom", "credits", "linecard", "dcard", "lstack", "hslider"];   // lstack: #22 in-view box (top left); hslider: #23 history slider
     const LY = opts.layout || {}, PK = LY.card || {}, SH = LY.sheet || {};
     const isPhone = opts.isPhone || (() => innerWidth < U.phone_px);
     let ui = null;
@@ -185,7 +185,7 @@ window.TinyLabels = (() => {
       if (on) {
         const top = Math.min(3, n);
         lms.slice(0, top).forEach(tryLm);
-        dss.forEach(tryDs);
+        if (quarters) dss.forEach(tryDs);   // #31: off while the districts layer shows its own name chips
         lms.slice(top, n).forEach(tryLm);
       }
       for (const it of items) {
@@ -252,7 +252,8 @@ window.TinyLabels = (() => {
       phone = null; if (sel && !card.hidden) open(sel, true); req();
     });
     req();
-    return { set, get on() { return on; }, open: (i, quiet) => open(lms[i], quiet), close, lms, layout, items, uiChanged, decorate };   // lms / close: #11 dice
+    const setQuarters = v => { if (quarters !== v) { quarters = v; req(); } };
+    return { set, setQuarters, get on() { return on; }, open: (i, quiet) => open(lms[i], quiet), close, lms, layout, items, uiChanged, decorate };   // lms / close: #11 dice
   }
   return { init };
 })();

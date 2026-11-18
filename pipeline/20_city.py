@@ -15,6 +15,9 @@ so unchanged tiles keep their URL (cached forever) and changed ones get a new on
   20_city.py --district all               every district of config city.districts that has one
   20_city.py --district centre --remove   take a district out again
   --name citytest --extra fake            test builds: own output name, extra districts not in config (qa_city_fake.py)
+  20_city.py --look sunset --district all  #19: a map look (out/<paths.sunset>/<d>_sunset.tif, 20_sunset.py --mosaic) merged
+                                          with the covers, ranks + frame of the live colour city (out/tiles/<name>_sunset, same
+                                          tile grid; no UI data); districts the colour city has not merged are skipped
 """
 from __future__ import annotations
 
@@ -310,7 +313,8 @@ class City:
             f'    Width="{self.W}"\n  />\n</Image>\n', "utf-8")
         man = self.manifest()
         (self.out / f"{self.key}.json").write_text(json.dumps(man, indent=1), "utf-8")
-        self.ui(man)
+        if self.style == self.c["style"]:   # #19 a look (sunset) has no UI data of its own
+            self.ui(man)
 
     def manifest(self) -> dict[str, Any]:
         """Map px (= global px - anchor origin) for the viewer: frame, content box, districts (cover, offset, gen)."""
@@ -396,18 +400,97 @@ class City:
         prog.write_progress(self.cfg, self.state["anchor"]["name"], done, out / "progress.json")
 
 
+def look_main(cfg: dict[str, Any], args: Any) -> int:
+    """#19 a map look of the city (sunset): one <d>_<look>.tif per district (same crop as its colour mosaic), merged with
+    the colour city's covers + ranks (T42 fill covers included), so its tiles are the colour tiles' twins (same grid,
+    same blend). Incremental like the colour city: a district is redone when its look mosaic or its cover changed."""
+    c, look = cfg["city"], args.look
+    base = City(cfg, args.name or c["name"], c["style"])
+    if not base.state.get("frame"):
+        print(f"no colour city {base.key} (state.json) yet: run 20_city.py first")
+        return 1
+    city = City(cfg, args.name or c["name"], look)
+    found = find_meta(cfg, c["anchor"], c["style"])
+    if not found:
+        print(f"anchor {c['anchor']} has no {c['style']} mosaic")
+        return 1
+    city.frame(found[1])
+    if city.state["frame"] != base.state["frame"]:
+        raise SystemExit(f"{city.key}: frame differs from {base.key}")
+    bs, ds = base.state["districts"], city.state["districts"]
+    want = list(bs) if args.district == "all" else [args.district]
+    dirty: list[Rect] = []
+    for d in [d for d in list(ds) if d not in bs]:   # gone from the colour city
+        if args.district in ("all", d):
+            dirty += [tuple(r) for r in ds.pop(d)["cover"]]
+            print(f"{d}: removed (not in {base.key})")
+    for d in want:
+        if d not in bs:
+            print(f"{d}: not in {base.key}, skipped")
+            continue
+        b = bs[d]
+        if args.remove:
+            if d in ds:
+                dirty += [tuple(r) for r in ds.pop(d)["cover"]]
+                print(f"{d}: removed")
+            continue
+        tif = path(cfg, look) / f"{d}_{look}.tif"
+        js = tif.with_suffix(".json")
+        if not (tif.exists() and js.exists()):
+            print(f"{d}: no {look} mosaic ({tif}) yet, skipped")
+            continue
+        meta = json.loads(js.read_text("utf-8"))
+        cover = b["cover"]
+        if meta["origin_px"] != b["origin"] or meta["size_px"] != b["size"]:   # the colour city still has an older crop
+            (ox, oy), (w, h) = meta["origin_px"], meta["size_px"]
+            own = [[ox + a, oy + b2, ox + c2, oy + e] for a, b2, c2, e in meta.get("cover_px") or [[0, 0, w, h]]]   # its real px
+            cover = [[max(r[0], q[0]), max(r[1], q[1]), min(r[2], q[2]), min(r[3], q[3])] for r in cover for q in own]
+            cover = [r for r in cover if r[0] < r[2] and r[1] < r[3]]
+            print(f"{d}: {look} crop {meta['origin_px']} {meta['size_px']} != colour {b['origin']} {b['size']} (colour city not re-merged yet): cover clipped")
+        sig = [tif.stat().st_size, tif.stat().st_mtime_ns, json.dumps(cover), c["feather_px"], cfg["tiles"]["quality"], b["rank"]]
+        old = ds.get(d)
+        if old and old["sig"] == sig and not args.force:
+            print(f"{d}: up to date")
+            continue
+        if old:
+            dirty += [tuple(r) for r in old["cover"]]
+        dirty += [tuple(r) for r in cover]
+        city.state["gen"] += 1
+        ds[d] = {"tif": str(tif), "sig": sig, "origin": meta["origin_px"], "size": meta["size_px"], "cover": cover,
+                 "squares": b["squares"], "gen": city.state["gen"], "rank": b["rank"]}
+        print(f"{d}: {look}, cover of {base.key} ({len(cover)} rects), gen {city.state['gen']}")
+    if not dirty:
+        city.write()
+        print("nothing to do")
+        return 0
+    t0 = time.time()
+    print(f"{city.key}: frame {city.W}x{city.H} px, {city.L + 1} levels, {city.T} px tiles")
+    city.build(dirty)
+    city.write()
+    n = sum(1 for _ in city.files.rglob(f"*.{cfg['tiles']['format']}"))
+    mb = sum(p.stat().st_size for p in city.files.rglob("*.*")) / 2**20
+    print(f"{city.key}: {n} tiles, {mb:.0f} MiB, districts {', '.join(city.order())} ({time.time() - t0:.0f} s)")
+    missing = [d for d in bs if d not in ds]
+    if missing:
+        print(f"  not in {city.key} yet (their tiles fall back to plain colour in the viewer): {', '.join(missing)}")
+    return 0
+
+
 def main() -> int:
     ap = base_args(__doc__.splitlines()[0])
     ap.add_argument("--style", help="merged style (default city.style)")
     ap.add_argument("--name", help="output name (default city.name); test builds use their own")
     ap.add_argument("--extra", default="", help="comma list of extra districts not in config (mosaic JSON must hold squares)")
     ap.add_argument("--remove", action="store_true", help="take --district out of the city")
+    ap.add_argument("--look", help="#19: merge out/<paths.LOOK>/<d>_LOOK.tif with the colour city's covers (e.g. sunset)")
     args = ap.parse_args()
     if not args.district:
         print("20_city needs --district <name> | all")
         return 1
     cfg = load_config()
     c = cfg["city"]
+    if args.look:
+        return look_main(cfg, args)
     style = args.style or c["style"]
     city = City(cfg, args.name or c["name"], style)
     extra = [e for e in args.extra.split(",") if e]
