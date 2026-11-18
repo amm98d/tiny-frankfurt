@@ -5,6 +5,7 @@ Roll back: Cloudflare dashboard → Pages → tinyfrankfurt → Deployments → 
 
 | # | Date | Deploy ID | Commit | What |
 |---|---|---|---|---|
+| 6 | 2026-11-18 08:12 | f583803a | 23e6027 | City map (227 squares); Hbf trains (real types/liveries on the real tracks, always moving); street life on phones too; German mode; history slider + phone sheet; sunset button; layers menu; locate me; phone loader 6 s -> ~1.6 s; Firefox Android bottom-UI fix. Merged by Claude with the owner's one-time OK |
 | 5 | 2026-11-13 17:06 | ba7ede94 | fd1fef4 | Hotfix: black map tiles when zoomed in on Firefox/Mac (tower overlay held 260 MB of GPU memory and was cut with buggy Firefox crops; now only blocks with visible px, ~300 MB total instead of 681); tile cache keeps drawn tiles, GPU out-of-memory fallback |
 | 4 | 2026-11-13 15:12 | 2fd08c2c | 8e3bf9a | New one-canvas WebGL2 viewer (#27): Firefox 123 → 17 ms p95, Safari unusable → 22 ms p95 (owner's Mac M5 Pro), Edge 91 → 18 ms; city centre district (#20, 41 squares, roads v5 / AIC3roads5) with life, labels, lines, towers |
 | 3 | 2026-11-11 17:08 | 2674b924 | f6b3aba | Roads v5 (cleaner roads, continuous OSM bike lanes, red smears removed, greener island trees); IG Metall tower drawn like the real one (terracotta, window grid, glass side, logo) |

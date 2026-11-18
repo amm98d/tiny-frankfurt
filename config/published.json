@@ -237,6 +237,27 @@
     "history.json",
     "lo.png"
    ]
+  },
+  "centre_trains": {
+   "dir": "centre_trains-1f74f16e",
+   "kind": "trains",
+   "files": 13,
+   "bytes": 219757,
+   "list": [
+    "tmask_0_4.png",
+    "tmask_0_5.png",
+    "tmask_0_6.png",
+    "tmask_1_4.png",
+    "tmask_1_5.png",
+    "tmask_1_6.png",
+    "tmask_2_4.png",
+    "tmask_2_5.png",
+    "tmask_2_6.png",
+    "tmask_3_4.png",
+    "tmask_3_5.png",
+    "tmask_3_6.png",
+    "trains.json"
+   ]
   }
  },
  "config": {
@@ -284,7 +305,8 @@
       "life": true,
       "light": true,
       "towers": true,
-      "history": true
+      "history": true,
+      "trains": true
      },
      "box": [
       0,

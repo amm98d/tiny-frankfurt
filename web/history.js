@@ -89,9 +89,9 @@ window.TinyHistory = (() => {
       html.ph.sheet:not(.tf-closing) #hslider { visibility: hidden; transition: visibility 0s .2s; }
       /* owner 2026-11-17: phones = the panel is a bottom sheet like the cards (full width, on the credits line, over the
          about box); a card opened in history mode covers it and a "◀ year" tab peeks out above the card (tap = back) */
-      html.ph #hslider { left: 0 !important; width: auto !important; right: 0; bottom: var(--tf-sheet-b, 0px) !important; z-index: 7;
+      html.ph #hslider { left: var(--tf-vl, 0px) !important; width: auto !important; right: var(--tf-vr, 0px); bottom: var(--tf-sheet-b, 0px) !important; z-index: 7;
         border-width: 2px 0 0; box-shadow: none; padding: 6px 10px 4px; }
-      #hpeek { display: none; position: fixed; left: 8px; z-index: 9; bottom: var(--hpeek-b, 0px); align-items: center; gap: 6px; margin: 0;
+      #hpeek { display: none; position: fixed; left: calc(8px + var(--tf-vl, 0px)); z-index: 9; bottom: var(--hpeek-b, 0px); align-items: center; gap: 6px; margin: 0;
         padding: 3px 10px 4px 8px; border: 2px solid ${C.ink}; border-bottom: 0; background: ${C.paper}; color: ${C.ink};
         font: 700 14px/1 var(--tf-body, ui-monospace, monospace); font-variant-numeric: tabular-nums; cursor: pointer; -webkit-tap-highlight-color: transparent; }
       html.ph.sheet #hpeek.on { display: flex; }
@@ -339,7 +339,7 @@ window.TinyHistory = (() => {
         const cd = document.querySelector("#card:not([hidden]), #linecard:not([hidden])"), de = document.documentElement;
         const sheet = on && cd && !cd.classList.contains("tf-out") && de.classList.contains("sheet");
         peek.classList.toggle("on", !!sheet);
-        if (sheet) de.style.setProperty("--hpeek-b", Math.round(innerHeight - cd.offsetTop) + "px");   // layout top (not mid-slide)
+        if (sheet) de.style.setProperty("--hpeek-b", Math.round((TF.vis ? TF.vis().fb : innerHeight) - cd.offsetTop) + "px");   // layout top (not mid-slide)
         panel.classList.add("on");
         drawTicks();
         const t = on && !sheet ? Math.round(panel.getBoundingClientRect().top) : -1;
@@ -350,8 +350,10 @@ window.TinyHistory = (() => {
       peek.classList.remove("on");
       const rects = OBST.map(i => document.getElementById(i)).filter(e => e && !e.hidden && getComputedStyle(e).display !== "none")
         .map(e => e.getBoundingClientRect()).filter(r => r.width && r.height);
-      const tryAt = (bottom, h) => {   // widest free x interval in the band [innerHeight - bottom - h, innerHeight - bottom]
-        const y1 = innerHeight - bottom, y0 = y1 - h;
+      // #29 fix: the visible bottom (TF.vis), not one innerHeight read; lb = how far it sits above the CSS "bottom: 0" line
+      const V = window.TF && TF.vis ? TF.vis() : null, VH = V ? V.y1 : innerHeight, lb = V ? V.b : 0;
+      const tryAt = (bottom, h) => {   // widest free x interval in the band [VH - bottom - h, VH - bottom]
+        const y1 = VH - bottom, y0 = y1 - h;
         const blk = rects.filter(r => r.bottom > y0 - gap && r.top < y1 + gap).map(r => [r.left - gap, r.right + gap]).sort((a, b) => a[0] - b[0]);
         let best = null, x = edge;
         for (const [a, b] of [...blk, [innerWidth - edge, innerWidth]]) {
@@ -361,7 +363,7 @@ window.TinyHistory = (() => {
         return best && best[1] - best[0] >= minW ? best : null;
       };
       const h0 = panel.offsetHeight || 80;
-      const bottoms = [edge, ...rects.map(r => innerHeight - r.top + gap)].filter(b => b < innerHeight * 0.6).sort((a, b) => a - b);
+      const bottoms = [edge, ...rects.map(r => VH - r.top + gap)].filter(b => b < VH * 0.6).sort((a, b) => a - b);
       // owner 2026-11-17: prefer the lowest spot where the box can sit centred on the screen (e.g. just above the credits
       // line); else the lowest free spot, as close to the centre as it allows
       const cw = Math.min(maxW, innerWidth - 2 * edge), cx0 = (innerWidth - cw) / 2;
@@ -375,7 +377,7 @@ window.TinyHistory = (() => {
         if (h > h0 && !(iv = tryAt(b, h))) continue;
         // owner 2026-11-17: centred on the screen when that spot is free, else as close to it as the free gap allows
         panel.style.left = Math.round(Math.min(Math.max((innerWidth - w) / 2, iv[0]), iv[1] - w)) + "px";
-        panel.style.bottom = Math.round(b) + "px";
+        panel.style.bottom = Math.round(b + lb) + "px";
         panel.classList.add("on");
         drawTicks();
         if (L) L.uiChanged();
@@ -385,7 +387,8 @@ window.TinyHistory = (() => {
     }
     let pq = 0;
     const req = () => { if (!pq) pq = requestAnimationFrame(() => { pq = 0; place(); }); };
-    addEventListener("resize", req);
+    addEventListener("resize", req); addEventListener("pageshow", req);
+    if (window.visualViewport) visualViewport.addEventListener("resize", req);
     if (window.ResizeObserver) { const ro = new ResizeObserver(req); for (const i of OBST) { const e = document.getElementById(i); if (e) ro.observe(e); } }
     new MutationObserver(req).observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
     for (const i of ["linecard", "card"]) { const e = document.getElementById(i); if (e) { new MutationObserver(req).observe(e, { attributes: true, attributeFilter: ["hidden"] }); if (window.ResizeObserver) new ResizeObserver(req).observe(e); } }
