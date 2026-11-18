@@ -207,22 +207,23 @@ window.TinyLife = (() => {
         if (!types.length) continue;
         const tn = pickW(Object.fromEntries(types.map(([k, t]) => [k, t.share])));
         const tr = consist(C.types[tn]);
-        const dm = cl.long_share && R() < cl.long_share ? cl.long_min : cl.dwell_min;
-        const ev = { cls: e.cls, type: tn, tr, dwell: 60 * (dm[0] + R() * (dm[1] - dm[0])) };
+        const dm = cl.stay && R() < cl.stay ? cl.stay_s : cl.dwell_s;   // compressed clock: short waits, some trains stand longer
+        const ev = { cls: e.cls, type: tn, tr, dwell: dm[0] + R() * (dm[1] - dm[0]) };
         tally.asked++;
         for (const d of C.retry_s) { const b = tryBook(ev, e.t + d); if (b) { mov.push(b); tally.booked++; break; } }
       }
       mov.sort((a, b) => a.tA - b.tA);
       // forget what is long gone (bookings + trains)
-      const old = t0 - 3 * 3600;
+      const old = t0 - (C.keep_s || 1800);
       for (const l of sw.values()) for (let i = l.length - 1; i >= 0; i--) if (l[i][1] < old) l.splice(i, 1);
       for (const pf of plats) pf.book = pf.book.filter(b => b[1] >= old);
       while (mov.length && mov[0].tE < old) mov.shift();
       planned = t1;
     }
     function ensure(t) {
-      if (planned === null) plan(t - C.plan_back_s, t + 1800);
-      while (planned < t + 1200) plan(planned, planned + 1800);
+      const ch = C.plan_chunk_s || 600;   // small chunks: planning never takes one long frame
+      if (planned === null) plan(t - C.plan_back_s, t + ch);
+      while (planned < t + ch / 2) plan(planned, planned + ch);
     }
     // trains on the map at time t: [{m (movement), r (route), e (east end, m)}]
     const act = [];
@@ -243,9 +244,10 @@ window.TinyLife = (() => {
       const F = C.first_look || {};
       let best = 0, score = -1;
       for (let t = 0; t <= (F.search_s || 0); t += F.step_s || 5) {
-        const a = active(t), mv = a.filter(x => t < x.m.tS || t >= x.m.tD).length, st = a.length - mv;
-        if (mv >= (F.moving || 0) && st >= (F.standing || 0)) return t;
-        const sc = Math.min(mv, F.moving || 0) * 100 + Math.min(st, F.standing || 0);
+        const a = active(t), m = a.filter(x => t < x.m.tS || t >= x.m.tD), mv = m.length, st = a.length - mv;
+        const nr = m.filter(x => x.e < (F.near_m || 700)).length;   // moving close to the platforms / hall (seen in a close-up too)
+        if (mv >= (F.moving || 0) && nr >= (F.near || 0) && st >= (F.standing || 0)) return t;
+        const sc = Math.min(nr, F.near || 0) * 1e4 + Math.min(mv, F.moving || 0) * 100 + Math.min(st, F.standing || 0);
         if (sc > score) { score = sc; best = t; }
       }
       return best;
@@ -1182,7 +1184,7 @@ window.TinyLife = (() => {
       return c.toDataURL("image/png");
     }
     // #28 QA: trains on the map now (type, platform, state, route direction)
-    const trains = TRN ? () => TRN.active(TT0 + simT).map(a => ({ type: a.m.type, len: Math.round(a.m.tr.len), pf: TRN.plats[a.m.pf].ref,
+    const trains = TRN ? () => TRN.active(TT0 + simT).map(a => ({ id: Math.round(a.m.tA * 10), type: a.m.type, len: Math.round(a.m.tr.len), pf: TRN.plats[a.m.pf].ref,
       state: TT0 + simT < a.m.tS ? "in" : TT0 + simT < a.m.tD ? "stand" : "out", dir: TRN.dirs[a.r.dir].key, e: Math.round(a.e) })) : null;
     return { set, prep, destroy, get on() { return on; }, counts, stats, bench, probe, sheet, trains, clock: () => TT0 + simT };
   }

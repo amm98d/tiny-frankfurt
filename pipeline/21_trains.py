@@ -329,7 +329,7 @@ def main() -> int:
         "v": 1, "key": key, "district": district, "size": size, "origin_px": origin,
         "dirs": [{"key": k, "name": tc["directions"][k]["name"]} for k in dirs],
         "platforms": plats, "routes": routes, "switches": len(sw_ids),
-        "cfg": {k: tc[k] for k in ("view", "move", "gap_s", "platform_gap_s", "retry_s", "plan_back_s", "per_hour", "first_look",
+        "cfg": {k: tc[k] for k in ("view", "move", "gap_s", "platform_gap_s", "retry_s", "plan_back_s", "plan_chunk_s", "keep_s", "per_hour", "first_look",
                                    "classes", "types", "cars", "liveries", "wid_m")},
     }
     out_dir.mkdir(parents=True, exist_ok=True)

@@ -9,9 +9,9 @@ Public sources only (2026-11). Uncertain items are marked *(est.)*. Config: `tra
 - S-Bahn: almost all lines use the tunnel station (Hbf tief, platforms 101–104), which is not drawn. Only the **S7**
   (Riedstadt-Goddelau – Stadion – Hbf) ends upstairs, plus some S2/S8/S9 trips.
 - Traffic: about 342 long-distance and 290 regional trains a day (up to ~1,170 upper-hall trains on peak days).
-- Owner: **no time of day**. The station always runs one constant, full mix: ICE/IC 22/h, regional 36/h, S7 3/h. That is
-  about 1.7x a real peak (owner round 2: "full and lively"). Typically ~15 trains stand and ~5 move. The page opens on
-  such a moment.
+- Owner: **no time of day**, and the station must visibly live within 1–2 s of looking (round 3). A compressed clock
+  like the street life: ICE/IC 150/h, regional 220/h, S7 30/h asked (the switches allow ~70 %). Trains stop only 1–3 s.
+  Typically ~19 trains are moving (~10 within 700 m of the hall) and ~8 are in the platform area. The page opens busy.
 - Each car is drawn as the chord between its two ends on the track, at the exact track angle, with a small dark gangway
   between cars. Coupled cars run in one straight line and bend on curves.
 
@@ -41,12 +41,8 @@ and arrivals and departures keep right (OSM `railway:preferred_direction`).
   14–24 *(est.)*. S7 uses 1a–3 *(est.; no source gives its track)*.
 
 ## Rhythm and dwell
-- Throat speed about 50 km/h. Arrivals brake to the stop point; departures pull away gently.
-- Dwell:
-  - Through ICE that reverses: 6–11 min.
-  - ICE ending here: 15–32 min.
-  - Regional: 8–25 min.
-  - S7: 10–18 min.
+- Approach about 65 km/h; long, gentle braking into the platform and pulling away, so trains are slow near the hall.
+- Stop at the platform: 1–3 s (owner round 3; real waits are minutes, nobody watches that long).
 - No two trains use one switch or one platform at the same time (booked per train).
 
 ## Not real (yet)
