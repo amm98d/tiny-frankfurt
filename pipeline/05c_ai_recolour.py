@@ -279,8 +279,8 @@ def main() -> int:
         if pr:  # #24 T46 owner patches (global px rects): AI fakes the guards miss -> Z4b there
             ox, oy = meta["origin_px"]
             pm = np.zeros((b - a, w), np.float32)
-            for x0, y0, x1, y1 in pr:
-                pm[max(0, y0 - oy - a):max(0, y1 - oy - a), max(0, x0 - ox):max(0, x1 - ox)] = 1
+            for px0, py0, px1, py1 in pr:
+                pm[max(0, py0 - oy - a):max(0, py1 - oy - a), max(0, px0 - ox):max(0, px1 - ox)] = 1
             f = r["guard"]["feather_px"] * 4
             pa = np.clip(box_sum(pm, f, "edge") / (2 * f + 1) ** 2, 0, 1)[..., None]
             ga = pa if ga is None else np.maximum(ga, pa)
