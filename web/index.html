@@ -516,7 +516,9 @@ addEventListener("DOMContentLoaded", async () => {
     // owner 2026-11-17: phone history panel = bottom sheet too -> the control column sits above it
     const hs = !sh && TF.isPhone() ? $id("hslider") : null, hsOn = hs && !hs.hidden && hs.offsetHeight;
     const above = sh || (hsOn ? hs : null);
-    rs.setProperty("--tf-ctrl-b", (above ? Math.round(innerHeight - above.getBoundingClientRect().top) + (L.group_gap_px ?? gap) : cb + (L.above_credits_px ?? edge)) + "px");
+    // a sheet sliding up (tf-up) is measured where it will rest, not mid-slide (the zoom block ended up behind the card)
+    const restTop = el => { const t = getComputedStyle(el).transform; return el.getBoundingClientRect().top - (t && t !== "none" ? new DOMMatrixReadOnly(t).m42 : 0); };
+    rs.setProperty("--tf-ctrl-b", (above ? Math.round(innerHeight - restTop(above)) + (L.group_gap_px ?? gap) : cb + (L.above_credits_px ?? edge)) + "px");
     const ti = $id("title");
     // owner 2026-11-16: the about box sits at the page bottom (same margin as the right-side buttons' edge); lifted above
     // the credits line only when that line reaches under it (narrow screens)
@@ -539,6 +541,7 @@ addEventListener("DOMContentLoaded", async () => {
     el._tfOut = setTimeout(() => { el._tfOut = 0; el.classList.remove("tf-out"); document.documentElement.classList.remove("tf-closing"); done(); }, OUT_MS);
   };
   place(); addEventListener("resize", place); document.fonts.ready.then(place);
+  addEventListener("animationend", e => { if (e.animationName === "tf-up") place(); });   // backup: once a sheet has slid up
   addEventListener("orientationchange", () => setTimeout(place, 300));
   const ro = window.ResizeObserver ? new ResizeObserver(() => place()) : null;
   if (ro) for (const i of ["credits", "ctrl", "title", "prog"]) ro.observe($id(i));
