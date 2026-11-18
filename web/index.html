@@ -936,12 +936,20 @@ addEventListener("DOMContentLoaded", async () => {
   if (OFF.has("life")) lifeBtn.hidden = true;
   let lifeWant = !OFF.has("life") && (params.get("life") ?? (TF.phone && !PF.life_phone_default ? "0" : "1")) !== "0";
   // one district's street life on map m (the map itself, or a #24 city sub-map in that district's px)
-  const makeLife = async (district, m) => {
+  const makeLife = async (district, m, has = null) => {   // has: #24 city mode, the district's data kinds (config.json city)
     const dir = `tiles/${district}_life`, base = TF.dir(dir), q = ver(dir);
     const res = await fetch(`${base}/life.json${q}`, { priority: "low" });
     if (!res.ok) throw new Error(res.status);
     const data = await res.json();
-    const L = TinyLife.init(data, m, { base, q, stats: params.get("life") === "stats",
+    // #28 trains at the Hauptbahnhof (pipeline/21_trains.py): part of street life (?trains=0 = off, QA). Fetched only where
+    // there are trains: city mode = the district's data.trains, else a published folder (or a local build without dirs)
+    let trains = null;
+    const td = `tiles/${district}_trains`;
+    if (params.get("trains") !== "0" && (has ? has.trains : !cfg.dirs || cfg.dirs[td])) {
+      trains = await fetch(`${TF.dir(td)}/trains.json${ver(td)}`, { priority: "low" }).then(r => r.ok ? r.json() : null).catch(() => null);
+    }
+    const L = TinyLife.init(data, m, { base, q, stats: params.get("life") === "stats", trains,
+      trainsBase: TF.dir(`tiles/${district}_trains`), trainsQ: ver(`tiles/${district}_trains`),
       halo: cfg.halo_px || 0, fps: TF.phone ? PF.life_fps_phone || 0 : 0,
       outside: (params.get("outside") ?? (TF.phone && !PF.life_outside_boost_phone ? "0" : "1")) !== "0",   // busier neighbourhoods (life.view.outside_boost)
       redrawPx: PF.life_redraw_px || 0, fpsMin: PF.life_fps_min || 15, atlas: PF.life_atlas_px || 1024, atlasPages: PF.life_atlas_pages || 4,
@@ -986,7 +994,7 @@ addEventListener("DOMContentLoaded", async () => {
   };
   if (TF.city) {
     // #24 city mode: life + towers / light per district, by view (web/city.js)
-    const city = window.tinyCity = TinyCity.init(map, TF.city, { life: (d, m) => makeLife(d.name, m),
+    const city = window.tinyCity = TinyCity.init(map, TF.city, { life: (d, m) => makeLife(d.name, m, d.data || {}),
       extras: (d, m) => makeExtras(d.name, m), onChange: () => lifeShow() });
     const lifeShow = () => toggle(lifeBtn, lifeWant, "life", lifeWant && !city.lifeReady);
     lifeBtn.onclick = () => {
