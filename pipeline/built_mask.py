@@ -48,9 +48,11 @@ def built_mask(cfg: dict[str, Any], d: str, force: bool = False) -> np.ndarray:
     meta = json.loads((mos / f"{d}_{cfg['ai_map']['source_style']}.json").read_text("utf-8"))
     sq = meta["squares"]
     newest = max((path(cfg, "render") / f"{s}.exr").stat().st_mtime for s in sq)
-    if f.exists() and f.stat().st_mtime > newest and not force:
-        return np.asarray(Image.open(f)) > 0
     (ox, oy), (w, h) = meta["origin_px"], meta["size_px"]
+    if f.exists() and f.stat().st_mtime > newest and not force:
+        m = np.asarray(Image.open(f)) > 0
+        if m.shape == (h, w):  # else the mosaic crop changed: build again
+            return m
     out = np.zeros((h, w), np.uint8)
     inner = city_inner(cfg)
     k = 8  # boundary test on a k px grid
