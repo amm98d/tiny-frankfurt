@@ -1738,6 +1738,7 @@ ai_recolour:
   guard:
     margin_px: 6
     seed_far_px: 12
+    boundary_margin_m: 30       # outside Frankfurt minus this (no LoD2 there): every px counts as real (guard off)
     seed_r: 12
     open: {r: 48, max_share: 0.12}   # seeds only where real buildings cover < max_share of a (2r+1)^2 box (open land)
     slate: {b_max: -0.012, l: [0.35, 0.74], c_max: 0.09, share: 0.15}    # Oklab: grey-blue roofs (asphalt is neutral, b ~ 0)

@@ -1,7 +1,9 @@
 """#24 real-building mask of a district mosaic (no-invented-buildings guard, DECISIONS T46).
 
-built_mask(cfg, d) -> bool array (mosaic px of <d>_<ai_map.source_style>): px of a real LoD2 building (render pass `bid` >
-0). Not the `mat` pass: its roof / wall ids also cover tree trunks. Everything else = no building may show there.
+built_mask(cfg, d) -> bool array (mosaic px of <d>_<ai_map.source_style>): px of a real building = LoD2 (render pass `bid`
+> 0) or a dense patch of OSM-only building px (`mat` roof / wall in >= half of a 7 px box; thin roof / wall px alone are
+tree trunks), plus everything outside the Frankfurt boundary (data/raw/osm/boundary_city.json) shrunk by
+guard.boundary_margin_m: LoD2 covers Frankfurt only, so there (Offenbach, Maintal ...) Google's real towns must stay.
 Cached as out/mosaic/<d>_builtmask.png (rebuilt when a square's EXR is newer).
 guard_alpha(ai, bm, cfg ai_recolour.guard): 0..1 per px = an AI building where the real data has none (05c replaces those
 px with Z4b ground; 05b counts them as a failed check: invented_bldg).
@@ -12,10 +14,11 @@ import json
 from typing import Any
 
 import numpy as np
+import shapely
 from PIL import Image
 
 from common import box_sum, path
-from shader_style import load_passes
+from shader_style import ROOF, WALL, load_passes, world_pos
 
 Image.MAX_IMAGE_PIXELS = None
 M1 = np.array([[0.4122214708, 0.5363325363, 0.0514459929], [0.2119034982, 0.6806995451, 0.1073969566],
@@ -30,9 +33,18 @@ def oklab(rgb: np.ndarray) -> np.ndarray:
     return np.cbrt(lin @ M1.T) @ M2.T
 
 
+def city_inner(cfg: dict[str, Any]) -> Any:
+    """Frankfurt boundary (EPSG:25832, as 11_progress) shrunk by guard.boundary_margin_m, prepared for contains_xy."""
+    poi = __import__("importlib").import_module("10_poi")
+    els = [e for e in poi.load_elements(path(cfg, "raw") / "osm" / "boundary_city.json", cfg["crs"]) if e["type"] == "relation"]
+    g = max((e["geom"] for e in els), key=lambda x: x.area).buffer(-cfg["ai_recolour"]["guard"]["boundary_margin_m"])
+    shapely.prepare(g)
+    return g
+
+
 def built_mask(cfg: dict[str, Any], d: str, force: bool = False) -> np.ndarray:
     mos = path(cfg, "mosaic")
-    f = mos / f"{d}_builtmask.png"
+    f = mos / f"{d}_builtmask2.png"
     meta = json.loads((mos / f"{d}_{cfg['ai_map']['source_style']}.json").read_text("utf-8"))
     sq = meta["squares"]
     newest = max((path(cfg, "render") / f"{s}.exr").stat().st_mtime for s in sq)
@@ -40,9 +52,21 @@ def built_mask(cfg: dict[str, Any], d: str, force: bool = False) -> np.ndarray:
         return np.asarray(Image.open(f)) > 0
     (ox, oy), (w, h) = meta["origin_px"], meta["size_px"]
     out = np.zeros((h, w), np.uint8)
+    inner = city_inner(cfg)
+    k = 8  # boundary test on a k px grid
     for s in sq:
         frame = json.loads((path(cfg, "render") / f"{s}.json").read_text("utf-8"))["frame"]
-        m = (load_passes(path(cfg, "render") / f"{s}.exr")["bid"] > 0.5).astype(np.uint8) * 255
+        p = load_passes(path(cfg, "render") / f"{s}.exr")
+        rw = np.isin(p["mat"], [ROOF, WALL])
+        b = (p["bid"] > 0.5) | (rw & (box_sum(rw, 3, "edge") >= 0.5 * 49))
+        H, W = b.shape
+        ys, xs = np.mgrid[k // 2:H:k, k // 2:W:k]
+        P = world_pos(p["depth"], ys.ravel(), xs.ravel(), frame, cfg) + (cfg["grid"]["origin_x"], cfg["grid"]["origin_y"], 0.0)
+        ins = shapely.contains_xy(inner, P[:, 0], P[:, 1]).reshape(ys.shape)
+        ins = np.repeat(np.repeat(ins, k, 0), k, 1)[:H, :W]
+        ins = np.pad(ins, ((0, H - ins.shape[0]), (0, W - ins.shape[1])), mode="edge")
+        b |= ~ins
+        m = b.astype(np.uint8) * 255
         x0, y0, sw, sh = frame["px_window"]
         X0, Y0 = x0 - ox, y0 - oy
         xa, ya, xb, yb = max(0, X0), max(0, Y0), min(w, X0 + sw), min(h, Y0 + sh)
