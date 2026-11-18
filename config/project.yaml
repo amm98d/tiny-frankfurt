@@ -1849,7 +1849,7 @@ stadtteile:
   retry_wait_s: 20              # ... with this pause between rounds
   ui:                           # copied into districts.json (web/districts.js)
     default_on: false           # OFF by default; ?districts=1|0 overrides
-    look: c                     # (recommended; owner picks) a = dashed border, b = solid border + light colour wash, c = border + name chips; ?dlook=a|b|c
+    look: d                     # owner 2026-11-18: d. a = dashed border, b = solid border + light colour wash, c = border + name chips, d = b + c; ?dlook=a|b|c|d
     px: 1                       # art px (CSS px): borders drawn on this pixel grid (x DPR, whole device px)
     width: 2                    # border core (art px)
     width_outer: 3              # city edge core (art px)
@@ -1858,7 +1858,8 @@ stadtteile:
     ink: "#20232b"
     outline_alpha: 0.85
     wash: ["#f2c14e", "#76b39d", "#7d9fd6", "#e08a8a", "#b08fd1", "#e9a35f"]   # look b: one per Stadtteil, neighbours differ
-    wash_alpha: 0.2
+    wash_alpha: 0.2             # desktop
+    wash_alpha_phone: 0.14      # phones (ui.layout.phone_px): the small screen looked muddy at 0.2
     hl: "#d8452f"               # tapped Stadtteil: border in the label red + this fill
     hl_alpha: 0.22
     margin_px: 200              # drawn area = screen + this (a pan only moves the picture)

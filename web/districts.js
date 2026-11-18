@@ -2,7 +2,8 @@
 // Data: tiles/<city>_ui/districts.json (pipeline/22_districts.py): unique border pieces + per Stadtteil its rings, label
 // point, wash colour, facts (area from OSM, population from Wikidata); map px, delta-coded. Config: stadtteile.ui.
 // Looks (?dlook=a|b|c, default ui.look): a = dashed border, b = solid border + light colour wash per Stadtteil,
-// c = solid border + name chips (replace labels.js' quarter names while on).
+// c = solid border + name chips (replace labels.js' quarter names while on), d = b + c (owner pick 2026-11-18; lighter wash
+// on phones: ui.wash_alpha_phone).
 // Pixel look as web/lines.js: rasterised by hand on an integer art grid (1 art px = S whole device px, nearest), square
 // brush, ink outline; the buffer is one texture drawn by the map's GL canvas in map px. Perf: zero cost while off or idle;
 // a pan only moves the picture (and the chips layer, one CSS transform); drawn again only when the view holds still.
@@ -20,7 +21,8 @@ window.TinyDistricts = (() => {
 
   function init(data, map, opts = {}) {
     const U = data.ui, K = U.card;
-    const look = /^[abc]$/.test(opts.look || "") ? opts.look : U.look;
+    const look = /^[abcd]$/.test(opts.look || "") ? opts.look : U.look;
+    const WASHED = look === "b" || look === "d", NAMED = look === "c" || look === "d";
     const INK = hex(U.ink), LINE = hex(U.line), HL = hex(U.hl), WASH = U.wash.map(hex);
     const edges = data.edges.map(e => { const c = undelta(e.p); c.box = boxOf(c); c.o = e.o; return c; });
     const ds = data.districts.map((d, i) => {
@@ -59,7 +61,7 @@ window.TinyDistricts = (() => {
       #dcard .x { position: absolute; top: 4px; right: 6px; border: 0; background: none; color: ${U.ink}; font: 20px/1 "${F.label || "Pixelify Sans"}", monospace; cursor: pointer; padding: 2px 4px; }
     `;
     document.head.appendChild(css);
-    const chips = look === "c" ? ds.map(d => {
+    const chips = NAMED ? ds.map(d => {
       const e = document.createElement("span");
       e.className = "dc"; e.textContent = d.n;
       e.onclick = ev => { ev.stopPropagation(); select(d); };
@@ -154,7 +156,7 @@ window.TinyDistricts = (() => {
       };
       st.segs = 0;
       // 1. wash (look b), then the selected Stadtteil's fill
-      if (look === "b") { const wa = Math.round(255 * U.wash_alpha); for (const d of ds) if (inView(d.box)) fill(d, px32(WASH[d.w % WASH.length], wa)); }
+      if (WASHED) { const wa = Math.round(255 * (phone ? U.wash_alpha_phone ?? U.wash_alpha : U.wash_alpha)); for (const d of ds) if (inView(d.box)) fill(d, px32(WASH[d.w % WASH.length], wa)); }
       if (sel && inView(sel.box)) fill(sel, px32(HL, Math.round(255 * U.hl_alpha)));
       // 2. borders: ink outline pass, then the light core (dashed in look a); city edge a bit wider
       const dash = look === "a", OUT = px32(INK, Math.round(255 * U.outline_alpha)), CORE = px32(LINE);
@@ -172,7 +174,7 @@ window.TinyDistricts = (() => {
       texW = gw; texH = gh; pic.w = gw; pic.h = gh; pic.pieces = [{ t: tex, x: 0, y: 0, w: gw, h: gh }];
       map.redraw();
       R = { s: v.s, mx: v.mx, my: v.my, cw: v.cw, ch: v.ch, gx0, gy0, k, gw, gh };
-      if (look === "c") placeChips(v);
+      if (NAMED) placeChips(v);
       follow();
       st.ms = performance.now() - t0; st.n++; st.px = gw * gh;
     }
@@ -273,13 +275,13 @@ window.TinyDistricts = (() => {
     addEventListener("keydown", e => { if (e.key === "Escape" && sel) select(null); });
     document.addEventListener("click", e => { if (sel && e.target.closest && e.target.closest("#labels .lm")) select(null); }, true);
     if (window.TFL) TFL.on(() => { if (sel && !card.hidden) card.innerHTML = cardHtml(sel), card.querySelector(".x").onclick = () => select(null); });
-    if (document.fonts) document.fonts.load(`12px "${F.label || "Pixelify Sans"}"`).catch(() => 0).then(() => { phone = null; if (on && look === "c") raster(); });
+    if (document.fonts) document.fonts.load(`12px "${F.label || "Pixelify Sans"}"`).catch(() => 0).then(() => { phone = null; if (on && NAMED) raster(); });
 
     function set(v) {
       on = v;
       wrap.style.display = on ? "" : "none";
       clearTimeout(tm); tm = 0;
-      if (opts.quarters) opts.quarters(!(on && look === "c"));   // look c: our chips replace labels.js' quarter names
+      if (opts.quarters) opts.quarters(!(on && NAMED));   // looks c / d: our chips replace labels.js' quarter names
       if (on) raster(); else { select(null); R = null; }
       map.redraw();
     }

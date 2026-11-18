@@ -818,7 +818,7 @@ addEventListener("DOMContentLoaded", async () => {
     linesB.ready(v => lines.set(v));
   }).catch(e => { console.warn("no lines:", e); linesB.fail(); });
   // #31 districts (web/districts.js, data from pipeline/22_districts.py): the 46 Stadtteile as pixel borders over the whole
-  // city map. OFF by default (stadtteile.ui.default_on via config.json districts_default_on); ?districts=1|0; ?dlook=a|b|c
+  // city map. OFF by default (stadtteile.ui.default_on via config.json districts_default_on); ?districts=1|0; ?dlook=a|b|c|d (default d)
   // picks the look. Script + data (~100 KB) load only once it is wanted on (normal visitors load nothing).
   let distP = null;
   const distB = layerBtn("districtsBtn", "districts", "tf_districts", (params.get("districts") ?? (cfg.districts_default_on ? "1" : "0")) === "1", () => {
