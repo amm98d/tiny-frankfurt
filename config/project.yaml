@@ -3178,6 +3178,8 @@ tower_sprites:
   own_share: 0.5                # ... for at least this share of their px ...
   own_min_px: 200               # ... and this many
   patch_grow_px: 3              # old tower mask grown by this (AI soft edges) before the bare part is refilled
+  box_districts: [centre, north, west, test, fake_n]   # towers without a district: drawn by these when their box touches the mosaic
+  google_tol_m: 4               # #30 google_occlude: Google surface this much above a sprite px = in front (trees)
   qa_margin_px: 60
   lights: {hex: "#ff3b2f", period_ms: 1500, on_ms: 450, css_px: 3, map_px: 4}   # blinking mast-top lights (screen space)
   materials:                    # tones per light level [lit, mid, shade]: [base, line(, blob)] hex
@@ -3195,10 +3197,28 @@ tower_sprites:
     stone:      {tones: [["#8e939b", "#5d626d"], ["#6b6e78", "#4f5158"], ["#4f5158", "#34363e"]], storey_m: 3.75, band: 0.4}
     glass_ecb:  {tones: [["#8fa3ad", "#5f7684"], ["#5d6f7c", "#465664"], ["#3a4652", "#2a333d"]], storey_m: 4.0, band: 0.14, bay_m: 6.0, mullion: 0.06}
     atrium:     {tones: [["#b9c8cf", "#6e7f8a"], ["#8597a2", "#56646f"], ["#56646f", "#3a4652"]], storey_m: 12.0, band: 0.06, bay_m: 6.0, mullion: 0.12}
-    concrete:   {tones: [["#ece7dc", "#cfc9bd"], ["#c4c0b7", "#aaa69e"], ["#8e8c89", "#77767a"]], storey_m: 24.0, band: 0.04}   # Europaturm shaft: light concrete, faint pour joints
-    pod:        {tones: [["#f6f3ea", "#d6d3cb"], ["#d2cfc7", "#b6b3ac"], ["#9c9a95", "#82807d"]]}
-    pod_glass:  {tones: [["#5f84a3", "#3f5d78"], ["#41607c", "#33495e"], ["#2f3a48", "#252d38"]], storey_m: 4.0, bay_m: 2.4, mullion: 0.12}
-    pod_red:    {tones: [["#e0503a", "#e0503a"], ["#bb3a29", "#bb3a29"], ["#86291d", "#86291d"]]}
+    concrete:   {tones: [["#c6c1b5", "#b6b1a6"], ["#9f9c95", "#928f89"], ["#706f6c", "#666562"]], storey_m: 5.0, band: 0.12}   # Europaturm: grey concrete, faint formwork rings
+    funnel:     {tones: [["#a9a59c", "#8f8b84"], ["#8a8780", "#77746e"], ["#605f5c", "#555451"]], storey_m: 2.2, band: 0.15}   # pod underside: ribs
+    pod_white:  {tones: [["#f1efe8", "#d9d6ce"], ["#d0cec7", "#bab7b0"], ["#9d9b96", "#8b8985"]]}
+    pod_roof:   {tones: [["#d9d9d3", "#c3c3bd"], ["#bdbdb7", "#a9a9a3"], ["#8f8f8a", "#7f7f7a"]]}
+    pod_red:    {tones: [["#c8452f", "#5e2a24"], ["#a83a28", "#4e231e"], ["#7c2a1e", "#3a1b17"]], bay_m: 2.2, mullion: 0.25}   # red panels + dark window joints
+    disc:       {tones: [["#8f8e89", "#8f8e89"], ["#76756f", "#76756f"], ["#565552", "#565552"]]}
+    disc_top:   {tones: [["#c8c7c1", "#c8c7c1"], ["#b0afa9", "#b0afa9"], ["#8a8984", "#8a8984"]]}
+    disc_under: {tones: [["#8e8d88", "#8e8d88"], ["#74736f", "#74736f"], ["#575653", "#575653"]]}
+    mast_eu:    {tones: [["#f4f1ea", "#d9402c"], ["#d6d3cc", "#b5352a"], ["#a19e98", "#86281e"]], stripe_m: 5.0}
+    ochre:      {tones: [["#e6c47c", "#d4b06a"], ["#c9a35d", "#b8914f"], ["#94733f", "#836436"]], storey_m: 6.0, band: 0.03}   # Roedelheim water tower
+    brick_band: {tones: [["#9a5538", "#7d4029"], ["#7f4430", "#683524"], ["#5c3022", "#4b261b"]], storey_m: 0.9, band: 0.3}
+    slate:      {tones: [["#6f747b", "#6f747b"], ["#565a61", "#565a61"], ["#3d4046", "#3d4046"]]}
+    tank:       {tones: [["#676c73", "#2e3136"], ["#50545b", "#272a2e"], ["#383b40", "#1f2125"]], storey_m: 3.9, bay_m: 2.6, windows: [[0.35, 0.6], [0.4, 0.62]]}
+    slate_dome: {tones: [["#5f646b", "#4a4e54"], ["#4b4f55", "#3b3e43"], ["#34373c", "#2a2c30"]], bay_m: 1.4, mullion: 0.15}
+    lantern:    {tones: [["#5f646b", "#202226"], ["#4b4f55", "#1b1d20"], ["#34373c", "#151618"]], bay_m: 1.1, mullion: 0.5}
+    spire:      {tones: [["#4a4e54", "#4a4e54"], ["#3b3e43", "#3b3e43"], ["#2a2c30", "#2a2c30"]]}
+    lattice:    {tones: [["#ecd29c", "#ecd29c"], ["#c9a46c", "#c9a46c"], ["#94713f", "#94713f"]], h_m: 39.5, w_m: [8.4, 6.0], panel_m: 3.29,
+                 post_m: 0.9, ring_m: 0.7, brace_m: 0.65}   # Goetheturm sides (16_towers build_lattice): members kept, gaps see-through; 12 landings
+    timber:     {tones: [["#e8cb94", "#e8cb94"], ["#c7a26b", "#c7a26b"], ["#94713f", "#94713f"]]}   # Goetheturm: light pine (2020 rebuild)
+    stairs:     {tones: [["#b38c58", "#7d5f3a"], ["#987447", "#664b2d"], ["#6e5232", "#4d3922"]], storey_m: 3.3, band: 0.25}
+    slats:      {tones: [["#e2c48c", "#7a5b37"], ["#c19c64", "#654a2c"], ["#8f6d3e", "#4d3922"]], bay_m: 0.5, mullion: 0.3}
+    roof_wood:  {tones: [["#b79062", "#b79062"], ["#9b774c", "#9b774c"], ["#735737", "#735737"]]}
     terracotta: {tones: [["#b8735f", "#47363a"], ["#a96a57", "#413236"], ["#9a5e4e", "#3a2d31"]], storey_m: 4.0, bay_m: 1.6, windows: [[0.3, 0.72], [0.3, 0.8]]}   # IG Metall: owner photo lit / shade; windows = dark punched grid
     terracotta_base: {tones: [["#b8735f", "#47363a"], ["#a96a57", "#413236"], ["#9a5e4e", "#3a2d31"]], storey_m: 4.0, bay_m: 2.0, windows: [[0.3, 0.72], [0.25, 0.8]]}
     glass_ig:   {tones: [["#aabdcc", "#6b8091"], ["#8ea3b5", "#5a6e80"], ["#7c91a6", "#4e6174"]], storey_m: 2.0, band: 0.2, bay_m: 2.2, mullion: 0.25}   # blue-grey glass panels
@@ -3269,31 +3289,83 @@ tower_sprites:
              pattern: ["0000000", "0101110", "0101000", "0101010", "0101110", "0000000"]}   # '0' red, '1' white ("IG")
       base: {osm_id: 173983431, top_m: 20}   # 5-storey base behind the slab (LoD2 ~20 m), minus the slab footprint
     europaturm:                 # #30 TV tower (Ginnheim), 337.5 m: not in LoD2 (our render had nothing there), the AI drew a
-                                # see-through ghost from the Google photo mesh. Round sections stacked on the OSM pod circle centre.
+                                # see-through ghost from the Google photo mesh. Shapes + colours from Commons photos and de.wikipedia
+                                # (shaft 20 m at the foot, 11 m under the pod; pod 59 m wide at ~227 m; 7 antenna discs; striped mast).
       osm_id: 673138931
       label: "Europaturm"
       kind: tv_tower
       district: north           # drawn only by north (its box reaches past north's cropped south edge: window placement)
       always: true              # shown in every sprite look (?towers=mix* lists come from light.json)
-      patch: false              # no old tower in the render: keep the picture under it (the foot hall stays)
-      seg_m: 1.5                # circle segment length
-      sections:                 # r: [bottom, top] m, z: [bottom, top] m, mat (wall), top (cap material, default roof); pod +
-                                # antenna stack at the heights the AI drew them (Google mesh), so no ghost peeks out
-        - {r: [13, 10.5], z: [0, 9], mat: concrete}
-        - {r: [10.5, 8.5], z: [9, 210], mat: concrete}
-        - {r: [8.5, 27], z: [210, 221], mat: concrete}
-        - {r: [28, 28], z: [221, 226], mat: pod}
-        - {r: [28.5, 28.5], z: [226, 230], mat: pod_glass}
-        - {r: [28, 28], z: [230, 233], mat: pod_red}
-        - {r: [26.5, 26.5], z: [233, 237], mat: pod_glass}
-        - {r: [26.5, 11], z: [237, 243], mat: pod}
-        - {r: [8, 7], z: [243, 282], mat: concrete}
-        - {r: [13, 13], z: [248, 251], mat: pod}
-        - {r: [13, 13], z: [256, 259], mat: pod}
-        - {r: [13, 13], z: [264, 267], mat: pod}
-        - {r: [12, 12], z: [272, 275], mat: pod}
-        - {r: [5, 4], z: [282, 290], mat: pod}
-      mast: {top_m: 337.5, r_m: [2.2, 0.6]}
+      patch: false              # no LoD2 part: the render has no old tower (the foot hall stays as drawn)
+      picture: [north, gapw]    # live-style mosaics the ghost refill reads (north first; gapw below north's cropped edge)
+      fill: mirror              # refill = px shifted in from left / right of the ghost (crisp), not the smooth grow
+      ghost:                    # what the AI drew (measured on the map): refilled from around where the sprite is not
+        sections: [{r: [10.5, 10.5], z: [0, 212], mat: concrete}, {r: [31, 31], z: [205, 246], mat: concrete},
+                   {r: [14.5, 14.5], z: [240, 294], mat: concrete}]
+        mast: {top_m: 337.5, r_m: [3, 1.5]}
+      seg_m: 1.0                # circle segment length
+      sections:                 # r: [bottom, top] m, z: [bottom, top] m, mat (wall), top (cap material, default roof)
+        - {r: [11, 10], z: [0, 6], mat: concrete}
+        - {r: [10, 5.5], z: [6, 208], mat: concrete}
+        - {r: [5.5, 29.5], z: [208, 225.5], mat: funnel}
+        - {r: [29.5, 29.5], z: [225.5, 228], mat: pod_white, top: pod_roof}
+        - {r: [24.5, 24.5], z: [228, 234], mat: pod_red}
+        - {r: [26, 25], z: [234, 237], mat: pod_white, top: pod_roof}
+        - {r: [25, 5], z: [237, 239.5], mat: pod_roof, top: pod_roof}
+        - {r: [3.8, 3.4], z: [239.5, 290], mat: concrete}
+        - {r: [4, 11.5], z: [245.0, 246.4], mat: disc_under}
+        - {r: [11.5, 11.5], z: [246.4, 248.0], mat: disc, top: disc_top}
+        - {r: [4, 11.5], z: [251.7, 253.1], mat: disc_under}
+        - {r: [11.5, 11.5], z: [253.1, 254.7], mat: disc, top: disc_top}
+        - {r: [4, 11.5], z: [258.4, 259.8], mat: disc_under}
+        - {r: [11.5, 11.5], z: [259.8, 261.4], mat: disc, top: disc_top}
+        - {r: [4, 11.5], z: [265.1, 266.5], mat: disc_under}
+        - {r: [11.5, 11.5], z: [266.5, 268.1], mat: disc, top: disc_top}
+        - {r: [4, 11.5], z: [271.8, 273.2], mat: disc_under}
+        - {r: [11.5, 11.5], z: [273.2, 274.8], mat: disc, top: disc_top}
+        - {r: [4, 11.5], z: [278.5, 279.9], mat: disc_under}
+        - {r: [11.5, 11.5], z: [279.9, 281.5], mat: disc, top: disc_top}
+        - {r: [4, 11.5], z: [285.2, 286.6], mat: disc_under}
+        - {r: [11.5, 11.5], z: [286.6, 288.2], mat: disc, top: disc_top}
+        - {r: [3, 3], z: [290, 294], mat: pod_white}
+        - {r: [2.6, 2.0], z: [294, 315], mat: mast_eu}
+      mast: {top_m: 337.5, r_m: [0.9, 0.5], mat: mast_eu}
+    roedelheim_water:           # #30 Roedelheimer Wasserturm, 51 m: LoD2 has it, the AI lost it (only a faint stroke). Commons photos:
+                                # ochre shaft, brick band, wider dark slate tank with small windows, slate dome, lantern + spire
+      osm_id: 88821085
+      label: "Rödelheimer Wasserturm"
+      kind: tv_tower            # round stacked sections (same builder as the Europaturm)
+      district: west2
+      always: true
+      fill: mirror
+      seg_m: 0.6
+      sections:
+        - {r: [5.1, 5.0], z: [0, 19.5], mat: ochre}
+        - {r: [5.15, 5.15], z: [19.5, 22.2], mat: brick_band}
+        - {r: [5.0, 5.0], z: [22.2, 24.3], mat: ochre}
+        - {r: [5.4, 6.5], z: [24.3, 25.8], mat: slate}
+        - {r: [6.5, 6.5], z: [25.8, 33.6], mat: tank}
+        - {r: [6.5, 6.0], z: [33.6, 35.2], mat: slate}
+        - {r: [6.0, 4.2], z: [35.2, 38.4], mat: slate_dome}
+        - {r: [4.2, 1.6], z: [38.4, 40.6], mat: slate_dome}
+        - {r: [1.4, 1.4], z: [40.6, 43.2], mat: lantern}
+        - {r: [1.6, 0.6], z: [43.2, 45.0], mat: slate_dome}
+      mast: {top_m: 51, r_m: [0.45, 0.05], mat: spire}
+    goetheturm:                 # #30 Goetheturm (Sachsenhaeuser Berg), 43.3 m timber lookout, rebuilt 2020: lost in the AI's trees.
+                                # de.wikipedia: 8.4 m square base, 6 x 6 m covered platform at 39.5 m, 12 landings; Commons: light pine
+      osm_id: 43837374
+      label: "Goetheturm"
+      kind: lattice
+      district: south
+      always: true
+      google_occlude: true      # lower part hidden where the trees in front stand higher (Google surface)
+      platform_m: 39.5
+      base_m: 8.4
+      top_m: 6.0
+      cabin: {w_m: 6.4, h_m: 2.4}
+      roof: {w_m: 7.8, slab_m: 0.5, peak_m: 0.9}
+      outline: {hex: "#5a3d22", px: 0, parts: false}   # thin timber: any silhouette outline (+ a line at every joint) eats the 2 px members
+                                # (lattice pattern: material 'lattice')
 
 # roads: post-AI road + bike-lane stamps (pipeline/17_roads.py). The AI redraw smooths roads; this brings Z4b's crisp
 # road structure back onto AIC3 (lines + road tone), only on visible ground of our render (buildings, trees, bridges,

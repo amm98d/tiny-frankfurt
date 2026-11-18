@@ -1007,10 +1007,11 @@ addEventListener("DOMContentLoaded", async () => {
   const mixV = tv === "mix" || tv === "mix2" || tv === "mix3";
   const script = (() => { const got = {}; return src => got[src] || (got[src] = new Promise((res, rej) => {
     const sc = document.createElement("script"); sc.src = src; sc.onload = res; sc.onerror = rej; document.head.append(sc); })); })();
-  const makeExtras = async (district, m) => {
+  const makeExtras = async (district, m, has) => {
     await TF.ready;
     const out = { light: null, towers: null, data: null }, ld = `tiles/${district}_light`, lb = TF.dir(ld), lq = ver(ld);
-    const lightJ = (tv || golden) ? getJSON(`${lb}/light.json${lq}`) : Promise.resolve(null);   // fetched once for both
+    // has = city data flags: #30 a district with tower sprites but no light data (west2, south) skips the light.json
+    const lightJ = (tv || golden) && (!has || has.light) ? getJSON(`${lb}/light.json${lq}`) : Promise.resolve(null);   // fetched once for both
     const jobs = [];
     if (tv || golden) jobs.push(Promise.all([script(TF.js("light")), lightJ]).then(([, d]) => d && d.style === ovStyle
       ? TinyLight.init(d, m, { base: lb, q: lq, towers: tv, golden, gpu: (cfg.render || {}).gpu }).then(L => { out.light = L; out.data = { data: d, base: lb, q: lq }; }) : null));
@@ -1026,7 +1027,7 @@ addEventListener("DOMContentLoaded", async () => {
   if (TF.city) {
     // #24 city mode: life + towers / light per district, by view (web/city.js)
     const city = window.tinyCity = TinyCity.init(map, TF.city, { life: (d, m) => makeLife(d.name, m, d.data || {}),
-      extras: (d, m) => makeExtras(d.name, m), onChange: () => lifeShow() });
+      extras: (d, m) => makeExtras(d.name, m, d.data), onChange: () => lifeShow() });
     const lifeShow = () => toggle(lifeBtn, lifeWant, "life", lifeWant && !city.lifeReady);
     lifeBtn.onclick = () => {
       lifeWant = !lifeWant; TF.track("life", { state: lifeWant ? "on" : "off" });

@@ -91,10 +91,10 @@
    ]
   },
   "north_towers": {
-   "dir": "north_towers-341c36de",
+   "dir": "north_towers-788cc418",
    "kind": "towers",
    "files": 2,
-   "bytes": 9100,
+   "bytes": 57416,
    "list": [
     "europaturm.png",
     "towers.json"
@@ -267,6 +267,26 @@
     "tmask_3_5.png",
     "tmask_3_6.png",
     "trains.json"
+   ]
+  },
+  "west2_towers": {
+   "dir": "west2_towers-f33bd90c",
+   "kind": "towers",
+   "files": 2,
+   "bytes": 2679,
+   "list": [
+    "roedelheim_water.png",
+    "towers.json"
+   ]
+  },
+  "south_towers": {
+   "dir": "south_towers-03cf1743",
+   "kind": "towers",
+   "files": 2,
+   "bytes": 2473,
+   "list": [
+    "goetheturm.png",
+    "towers.json"
    ]
   }
  },
@@ -2129,7 +2149,7 @@
      "data": {
       "life": false,
       "light": false,
-      "towers": false,
+      "towers": true,
       "history": false
      },
      "box": [
