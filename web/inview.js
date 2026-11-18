@@ -11,7 +11,7 @@ window.TinyInview = (() => {
     const K = C.colours || {}, T = C.text || {};
     const css = document.createElement("style");
     css.textContent = `
-      #lstack { position: fixed; left: var(--tf-edge, 10px); top: max(var(--tf-edge, 10px), env(safe-area-inset-top)); z-index: 5; display: flex;
+      #lstack { position: fixed; left: calc(var(--tf-edge, 10px) + var(--tf-vl, 0px)); top: calc(max(var(--tf-edge, 10px), env(safe-area-inset-top)) + var(--tf-vt, 0px)); z-index: 5; display: flex;
                 flex-direction: column; align-items: flex-start; gap: var(--tf-gap, 6px); max-width: var(--iv-max, 60vw); }
       #lstack > .box { position: relative; max-width: 100%; }
       #iv { padding: 4px; width: var(--iv-w, 210px); }
@@ -46,13 +46,14 @@ window.TinyInview = (() => {
     box.append(hd, list, more); stack.prepend(box);
     const car = open => `<svg class="car" viewBox="0 0 5 5" aria-hidden="true"><path fill="currentColor" d="${open ? "M0 1h5v1h-5zM1 2h3v1h-3zM2 3h1v1h-1z" : "M1 0h1v5h-1zM2 1h1v3h-1zM3 2h1v1h-1z"}"/></svg>`;
     hd.innerHTML = `<b></b><span><span class="n">0</span>${car(false)}</span>`;
-    hd.querySelector("b").textContent = T.title || "in view";
+    const t = (s, v) => window.TFL ? TFL.t(s, v) : s;   // T43 German mode
+    hd.querySelector("b").textContent = t(T.title || "in view");
     const nEl = hd.querySelector(".n"), carEl = hd.querySelector(".car path");
     const uiChanged = () => L.uiChanged();
 
-    // width: config width, never past the progress chip (top right) on narrow screens
+    // width: config width, never past the language switch (top right) on narrow screens
     const fit = () => {
-      const Ly = TF.L(), edge = Ly.edge_px ?? 10, gap = Ly.gap_px ?? 6, pg = $("prog");
+      const Ly = TF.L(), edge = Ly.edge_px ?? 10, gap = Ly.gap_px ?? 6, pg = $("langSw");
       const right = pg && !pg.hidden && pg.offsetWidth ? pg.getBoundingClientRect().left : innerWidth - edge;
       de.style.setProperty("--iv-max", Math.max(C.min_w_px ?? 120, right - edge - gap * 2) + "px");
       de.style.setProperty("--iv-w", (C.width_px ?? 210) + "px");
@@ -75,7 +76,7 @@ window.TinyInview = (() => {
       if (b) return b;
       const l = L.lms[i].l;
       b = document.createElement("button"); b.className = "ivr"; b.type = "button";
-      b.innerHTML = `<i class="pin"></i><span></span>`; b.lastChild.textContent = l.n;
+      b.innerHTML = `<i class="pin"></i><span></span>`; b.lastChild.textContent = t(l.n);
       b.onclick = () => {
         hl(i, false); L.open(i); TF.track("inview", { poi: l.n });   // #10 analytics
         if (isPh()) { closed = true; head(); }
@@ -88,8 +89,9 @@ window.TinyInview = (() => {
       if (closed) return;   // closed: only the count changes
       const max = isPh() ? C.max_rows_phone ?? 6 : C.max_rows ?? 8;
       list.replaceChildren(...ids.slice(0, max).map(row));
-      more.textContent = ids.length > max ? (T.more || "+{n} more · zoom in").replace("{n}", ids.length - max) : ids.length ? "" : T.none || "no landmark here · zoom out";
+      more.textContent = ids.length > max ? t(T.more || "+{n} more · zoom in", { n: ids.length - max }) : ids.length ? "" : t(T.none || "no landmark here · zoom out");
     };
+    if (window.TFL) TFL.on(() => { hd.querySelector("b").textContent = t(T.title || "in view"); rows.clear(); fill(); uiChanged(); });
 
     // landmarks with the anchor on screen (margin_px inside the edge), rank order
     const calc = () => {

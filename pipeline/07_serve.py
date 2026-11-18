@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from common import base_args, load_config, path, resolve_squares, viewer_page_config
-from pages import PAGES, render_page
+from pages import PAGES, cards_json, render_page
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -68,6 +68,9 @@ class Handler(SimpleHTTPRequestHandler):
             body = json.dumps(viewer_page_config(load_config(), self.district, self.style, self.allowed)).encode("utf-8")
             self.send_bytes(body, "application/json")
             return
+        if p == "/" + load_config()["i18n"]["cards_file"]:   # T43: German card texts (made from config)
+            self.send_bytes(cards_json(load_config()), "application/json")
+            return
         page = "index.html" if p == "/" else p.lstrip("/")
         if page in PAGES:   # #6: filled from config live (edit config + reload, no restart for text)
             self.send_bytes(render_page(load_config(), self.district, page).encode("utf-8"), "text/html; charset=utf-8")
@@ -79,11 +82,69 @@ class Handler(SimpleHTTPRequestHandler):
             super().log_message(fmt, *a)
 
 
+class SiteHandler(SimpleHTTPRequestHandler):
+    """A built site (out/site) as Pages serves it: files only, Cache-Control from its _headers file (exact paths and
+    /prefix/* rules, like Pages), else ?v= URLs cached and the rest no-cache. #24: same caching as live, so local speed
+    tests compare like with like (no-cache tiles are revalidated on every load)."""
+    extensions_map = Handler.extensions_map
+    rules: list[tuple[str, str]] = []
+    r2: Path | None = None   # T42 preview: /r2/<hashed folder>/... served from this local mirror (one origin, one tunnel)
+
+    def translate_path(self, p: str) -> str:
+        u = urllib.parse.urlsplit(p).path
+        if self.r2 and u.startswith("/r2/"):
+            rel = Path(*[q for q in urllib.parse.unquote(u[4:]).split("/") if q not in ("", ".", "..")])
+            return str(self.r2 / rel)
+        return super().translate_path(p)
+
+    def end_headers(self) -> None:
+        u = urllib.parse.urlsplit(self.path)
+        cc = next((v for k, v in self.rules if (u.path.startswith(k[:-1]) if k.endswith("*") else u.path == k)), None)
+        if cc is None and self.r2 and u.path.startswith("/r2/"):
+            cc = "public, max-age=31536000, immutable"   # hashed folders, as on R2
+        if cc is None:
+            cc = "public, max-age=31536000, immutable" if "v" in urllib.parse.parse_qs(u.query) else "no-cache"
+        self.send_header("Cache-Control", cc)
+        self.send_header("Access-Control-Allow-Origin", "*")   # T42: a local --mirror tile host (CORS images, WebGL)
+        super().end_headers()
+
+    def log_message(self, fmt: str, *a: Any) -> None:
+        if a and str(a[1])[:1] in "45":
+            super().log_message(fmt, *a)
+
+
+def serve_site(site: Path, port: int, cfg: dict[str, Any], r2: Path | None = None) -> int:
+    if not ((site / "index.html").exists() or (site / "published.json").exists()):   # a site or an --images --mirror
+        print(f"no site in {site}: run 08_deploy.py --site first")
+        return 1
+    rules, key = [], None
+    hf = site / "_headers"
+    for line in (hf.read_text("utf-8").splitlines() if hf.exists() else []):
+        if line and not line[0].isspace():
+            key = line.strip()
+        elif key and line.strip().lower().startswith("cache-control:"):
+            rules.append((key, line.split(":", 1)[1].strip()))
+    SiteHandler.rules = rules
+    SiteHandler.r2 = r2.resolve() if r2 else None
+    ThreadingHTTPServer.request_queue_size = cfg["viewer"].get("listen_backlog", 128)
+    srv = ThreadingHTTPServer((cfg["viewer"]["host"], port), partial(SiteHandler, directory=str(site.resolve())))
+    print(f"site {site}: http://{cfg['viewer']['host']}:{port}/", flush=True)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
 def main() -> int:
     ap = base_args(__doc__.splitlines()[0])
     ap.add_argument("--styles", help="comma list of styles to serve (default: all in viewer.ports)")
     ap.add_argument("--port", type=int, help="serve the first style on this port instead (tests next to a running server)")
+    ap.add_argument("--site", help="#24: serve this built static site folder as it is (08_deploy --site output) on --port")
+    ap.add_argument("--r2", help="T42 preview: also serve this 08_deploy --images --mirror folder under /r2/ (build with --base-url /r2)")
     args = ap.parse_args()
+    if args.site:
+        return serve_site(Path(args.site), args.port or 8131, load_config(), Path(args.r2) if args.r2 else None)
     if not args.district:
         print("07_serve needs --district (tiles are per district)")
         return 1

@@ -21,16 +21,17 @@ in vec2 a_p; in vec2 a_uv;
 uniform vec4 u_xf;
 out vec2 v_uv; out vec2 v_m;
 void main() { v_uv = a_uv; v_m = a_p; gl_Position = vec4(a_p * u_xf.xy + u_xf.zw, 0.0, 1.0); }`;
-  // textured / solid / gradient quad; u_fade = (W, H, CSS px per map px / halo, 0): soft map edge (x ramp * y ramp)
+  // textured / solid / gradient quad; u_fade = (W, H, CSS px per map px / halo, 0): soft map edge (x ramp * y ramp) of the
+  // content box whose top left is u_fo (#24 city mode: the box may start at negative map px; sub-maps shift it)
   const FQ = `#version 300 es
 precision highp float;
 in vec2 v_uv; in vec2 v_m;
-uniform sampler2D u_t; uniform vec4 u_c; uniform vec4 u_c2; uniform vec4 u_g; uniform vec4 u_fade; uniform float u_a;
-uniform int u_mode; uniform float u_ch; uniform sampler2D u_pal;
+uniform sampler2D u_t; uniform vec4 u_c; uniform vec4 u_c2; uniform vec4 u_g; uniform vec4 u_fade; uniform vec2 u_fo; uniform float u_a;
+uniform int u_mode; uniform float u_ch; uniform sampler2D u_pal; uniform vec3 u_tint;
 uniform vec4 u_lut[64]; uniform vec4 u_lut2[32]; uniform vec4 u_hp; uniform vec4 u_h2; uniform vec4 u_h3;
 out vec4 o;
 void main() {
-  vec4 c;
+  vec4 c; vec3 tn = u_tint;
   if (u_mode == 0) c = texture(u_t, v_uv);
   else if (u_mode == 1) c = u_c;
   else if (u_mode == 4) {   // #23 history slider (web/history.js). Code texture RG8: r = year bucket of the standing building
@@ -78,8 +79,8 @@ void main() {
     c = mix(u_c, u_c2, clamp(t, 0.0, 1.0));
   }
   float a = u_a;
-  if (u_fade.z > 0.0) { vec2 e = clamp(min(v_m, u_fade.xy - v_m) * u_fade.z, 0.0, 1.0); a *= e.x * e.y; }
-  o = vec4(c.rgb * c.a, c.a) * a;
+  if (u_fade.z > 0.0) { vec2 m = v_m - u_fo; vec2 e = clamp(min(m, u_fade.xy - m) * u_fade.z, 0.0, 1.0); a *= e.x * e.y; }
+  o = vec4(c.rgb * tn * c.a, c.a) * a;
 }`;
   // instanced sprites / rects on an integer pixel grid (street life, light dots). Per instance: a_m = map px anchor
   // (snapped here: floor(a_m * k + 0.5)), a_r = offset + size (sprite px), a_t = atlas texel x, y, page, k it was made
@@ -99,18 +100,18 @@ void main() {
   const FS = `#version 300 es
 precision highp float; precision highp sampler2DArray;
 in vec3 v_uv; in vec4 v_c; in vec2 v_l;
-uniform sampler2DArray u_at; uniform vec4 u_g; uniform vec4 u_f; uniform float u_a;
+uniform sampler2DArray u_at; uniform vec4 u_g; uniform vec4 u_f; uniform vec2 u_fo; uniform float u_a; uniform vec3 u_tint;
 out vec4 o;
 void main() {
   vec4 c = v_c;
   if (c.a <= 0.0) { c = texelFetch(u_at, ivec3(floor(v_uv.xy), int(v_uv.z + 0.5)), 0); if (c.a < 0.5) discard; }
   float a = u_a;
   if (u_f.z > 0.0) {
-    vec2 m = (floor(v_l) + 0.5) / u_g.w;
+    vec2 m = (floor(v_l) + 0.5) / u_g.w - u_fo;
     if (m.x < 0.0 || m.y < 0.0 || m.x > u_f.x || m.y > u_f.y) discard;
     vec2 e = clamp(min(m, u_f.xy - m) * u_f.z, 0.0, 1.0); a *= e.x * e.y;
   }
-  o = vec4(c.rgb * c.a, c.a) * a;
+  o = vec4(c.rgb * u_tint * c.a, c.a) * a;
 }`;
   // occlusion mask chunk -> stencil bit: sampled at the life px centre (same grid as the sprites)
   const FM = `#version 300 es
@@ -140,15 +141,20 @@ void main() {
 }`;
   const FD = `#version 300 es
 precision highp float;
-in float v_d; uniform vec4 u_c; uniform vec2 u_dash; out vec4 o;
-void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o = vec4(u_c.rgb * u_c.a, u_c.a); }`;
+in float v_d; uniform vec4 u_c; uniform vec2 u_dash; uniform vec3 u_tint; out vec4 o;
+void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o = vec4(u_c.rgb * u_tint * u_c.a, u_c.a); }`;
 
   const hexRGB = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
 
   function create(el, o) {
     const cfg = o.cfg, G = cfg.gestures || {}, RC = cfg.render || {}, QC = RC.quality || {};
-    const W = o.w, H = o.h, TS = o.tile, OV = o.overlap || 0, FMT = o.fmt, BASE = o.base;
-    const MAXL = Math.ceil(Math.log2(Math.max(W, H))), MPR = cfg.min_pixel_ratio || 0.5;
+    // #24 city mode: content box (map px) = what home / bounds / soft edge use; the pyramid may be bigger (whole city
+    // frame, o.pyr = {w, h, ox, oy}: its px (0, 0) is map px (ox, oy)), sparse (o.has(l, x, y): tile exists) and
+    // versioned (o.url(l, x, y)). Without them: one district, pyramid = box = (0, 0, w, h) as before.
+    const BX = o.box || [0, 0, o.w, o.h], BX0 = BX[0], BY0 = BX[1], W = BX[2] - BX[0], H = BX[3] - BX[1];
+    const PY = o.pyr || { w: o.w, h: o.h, ox: 0, oy: 0 }, PW = PY.w, PH = PY.h, POX = PY.ox, POY = PY.oy;
+    const TS = o.tile, OV = o.overlap || 0, FMT = o.fmt, BASE = o.base, HAS = o.has || null;
+    const MAXL = Math.ceil(Math.log2(Math.max(PW, PH))), MPR = cfg.min_pixel_ratio || 0.5;
     const FR = (window.TF && TF.frame) || { request: f => requestAnimationFrame(f), cancel() {}, time() {} };
     const cv = document.createElement("canvas");
     cv.id = "gl";
@@ -159,6 +165,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
                     preserveDrawingBuffer: false, powerPreference: "high-performance" };
     let gl = cv.getContext("webgl2", attrs);
     if (!gl) { cv.remove(); return null; }
+    let gen = 0;   // GL context generation (+1 per restore): buffers / VAOs made for an older one are made again
     const ev = {};   // tiny emitter
     const on = (n, f) => { (ev[n] = ev[n] || []).push(f); };
     const off = (n, f) => { ev[n] = (ev[n] || []).filter(g => g !== f); };
@@ -179,10 +186,10 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     };
     function setup() {
       maxTex = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096, RC.max_texture_px || 4096);
-      P.q = compile(VQ, FQ, ["u_xf", "u_t", "u_c", "u_c2", "u_g", "u_fade", "u_a", "u_mode", "u_ch", "u_lut", "u_lut2", "u_hp", "u_h2", "u_h3", "u_pal"]);
-      P.s = compile(VS, FS, ["u_g", "u_cv", "u_at", "u_f", "u_a"]);
+      P.q = compile(VQ, FQ, ["u_xf", "u_t", "u_c", "u_c2", "u_g", "u_fade", "u_fo", "u_a", "u_mode", "u_ch", "u_lut", "u_lut2", "u_hp", "u_h2", "u_h3", "u_pal", "u_tint"]);
+      P.s = compile(VS, FS, ["u_g", "u_cv", "u_at", "u_f", "u_fo", "u_a", "u_tint"]);
       P.m = compile(VQ, FM, ["u_xf", "u_t", "u_g", "u_box", "u_ch"]);
-      P.d = compile(VD, FD, ["u_v", "u_cv", "u_w", "u_c", "u_dash"]);
+      P.d = compile(VD, FD, ["u_v", "u_cv", "u_w", "u_c", "u_dash", "u_tint"]);
       // quads: one stream buffer per frame (x, y, u, v per vertex, 6 vertices per quad)
       VB = gl.createBuffer(); P.q.vao = gl.createVertexArray(); P.m.vao = gl.createVertexArray();
       for (const pr of [P.q, P.m]) {
@@ -200,15 +207,31 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         gl.enableVertexAttribArray(P.s[a]); gl.vertexAttribPointer(P.s[a], n, gl.FLOAT, false, 44, off_); gl.vertexAttribDivisor(P.s[a], 1); }
       gl.enableVertexAttribArray(P.s.a_c); gl.vertexAttribPointer(P.s.a_c, 4, gl.UNSIGNED_BYTE, true, 44, 40); gl.vertexAttribDivisor(P.s.a_c, 1);
       gl.bindVertexArray(null);
+      if (look) makeLook();
       DB = null;   // dash buffers live with their owner (R.dashes)
       gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND);
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     }
-    setup();
+    // #19 tile look (night: web/time.js, sunset: web/sunset.js): a custom tile program that reads the colour tile (unit 0)
+    // + the look's own tile of the same grid (unit 1); look = {fs, names, bind(gl, U, R), aux: {base, fmt}, fallback()}.
+    // Same vertex shader + quad buffer as the plain tiles. Its program is compiled once per look (kept on the look).
+    let look = null;
+    function makeLook() {
+      if (look.prog && look.prog.gl === gl && look.prog.gen === progGen) { P.t = look.prog; return; }
+      P.t = compile(VQ, look.fs, ["u_xf", "u_t", "u_aux", "u_fade", "u_a", "u_lv", ...look.names]);
+      P.t.gl = gl; P.t.gen = progGen; look.prog = P.t;
+      P.t.vao = gl.createVertexArray(); gl.bindVertexArray(P.t.vao); gl.bindBuffer(gl.ARRAY_BUFFER, VB);
+      gl.enableVertexAttribArray(P.t.a_p); gl.vertexAttribPointer(P.t.a_p, 2, gl.FLOAT, false, 16, 0);
+      if (P.t.a_uv >= 0) { gl.enableVertexAttribArray(P.t.a_uv); gl.vertexAttribPointer(P.t.a_uv, 2, gl.FLOAT, false, 16, 8); }
+      gl.bindVertexArray(null);
+    }
+    // #phone-first: a driver that cannot build the shaders (old / blocklisted mobile GPU) = no map, the page shows its
+    // no-WebGL2 note instead of a loader that never ends
+    try { setup(); } catch (e) { console.error("map: WebGL2 setup failed", e); cv.remove(); return null; }
 
     // ---- view ----------------------------------------------------------------------------------------------------
     let vw = 1, vh = 1, dpr = 1, full = 1, bs = 1, cw = 1, ch = 1, qScale = 1;
-    let s = 1, cx = W / 2, cy = H / 2, anim = null, changed = true, dirty = true, frameNo = 0, lastMove = -1e9;
+    let s = 1, cx = BX0 + W / 2, cy = BY0 + H / 2, anim = null, changed = true, dirty = true, frameNo = 0, lastMove = -1e9;
     const homeS = () => Math.min(vw / W, vh / H);
     const minS = () => (G.min_zoom_ratio ?? 0.55) * homeS();
     const maxS = () => o.maxS || 4;
@@ -216,9 +239,9 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     // OSD's visibility_ratio rule: at least that share of the view stays over the map (or the map is centred)
     function constrain(sv, x, y) {
       const r = G.visibility_ratio ?? 0.5, out = [x, y];
-      for (const [i, Wd, bw] of [[0, W, vw / sv], [1, H, vh / sv]]) {
+      for (const [i, B0, Wd, bw] of [[0, BX0, W, vw / sv], [1, BY0, H, vh / sv]]) {
         let a = out[i] - bw / 2; const th = r * bw;
-        const rightDx = Wd - a - th, leftDx = th - (a + bw);
+        const rightDx = B0 + Wd - a - th, leftDx = B0 + th - (a + bw);
         if (th > Wd) a += (leftDx + rightDx) / 2; else if (rightDx < 0) a += rightDx; else if (leftDx > 0) a += leftDx;
         out[i] = a + bw / 2;
       }
@@ -321,7 +344,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     }
 
     // ---- tiles ---------------------------------------------------------------------------------------------------
-    const cache = new Map(), loading = new Set(), failed = new Map(), decoded = [];
+    const cache = new Map(), loading = new Set(), failed = new Map(), decoded = [], queued = new Set();   // queued: decoded, not yet a texture
     let bytes = 0, pin = null, pinBase = null, blendMs = 0, holes = false, complete = false, lastLevel = -1;
     const isPhone = !!o.phone;
     const hidpi = (window.devicePixelRatio || 1) >= (RC.tile_cache_hidpi_dpr || 2);   // GPU headroom: overlays are bigger there too
@@ -330,12 +353,20 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     let oomAt = 0, ooms = 0;
     const levelFor = sDev => pin ?? Math.max(0, Math.min(MAXL, Math.floor(MAXL + Math.log2(sDev / MPR) + 1e-9)));
     function range(l, margin = 0) {   // visible tile range of level l (current view)
-      const f = 2 ** (MAXL - l), lw = Math.ceil(W / f), lh = Math.ceil(H / f), m = margin / s;
-      const x0 = cx - vw / 2 / s - m, x1 = cx + vw / 2 / s + m, y0 = cy - vh / 2 / s - m, y1 = cy + vh / 2 / s + m;
+      const f = 2 ** (MAXL - l), lw = Math.ceil(PW / f), lh = Math.ceil(PH / f), m = margin / s;
+      const x0 = cx - POX - vw / 2 / s - m, x1 = cx - POX + vw / 2 / s + m, y0 = cy - POY - vh / 2 / s - m, y1 = cy - POY + vh / 2 / s + m;
       return { l, f, a: Math.max(0, Math.floor(x0 / f / TS)), b: Math.min(Math.ceil(lw / TS) - 1, Math.floor(x1 / f / TS)),
                c: Math.max(0, Math.floor(y0 / f / TS)), d: Math.min(Math.ceil(lh / TS) - 1, Math.floor(y1 / f / TS)) };
     }
-    const url = (l, x, y) => `${BASE}${l}/${x}_${y}.${FMT}`;
+    const url = o.url || ((l, x, y) => `${BASE}${l}/${x}_${y}.${FMT}`);
+    const has = HAS || (() => true);
+    // #19 aux light-data pyramid (same grid, pipeline/19_aux.py): fetched ONLY while a time look is on (map.useLook),
+    // only for the tiles drawn (by view, T37), counted in the same tile budget, all freed when the look goes off
+    let AUX = null, auxGen = 0, progGen = 0;
+    const auxLoading = new Set(), auxFailed = new Map(), auxDecoded = [], auxQueued = new Set();
+    let auxOn = false, auxMissing = 0;
+    const auxUrl = (l, x, y) => `${AUX.base}${l}/${x}_${y}.${AUX.fmt || FMT}${AUX.q || ""}`;   // q = content version (cached forever)
+    const decodeRaw = async blob => createImageBitmap(blob, { premultiplyAlpha: "none", colorSpaceConversion: "none" });
     const fetchOpts = o.crossOrigin ? { mode: "cors", credentials: "omit" } : {};
     async function blobOf(u) {
       const pre = window.TF && TF.pre && TF.pre.get(u);   // started by TF in <head> (first view, preview)
@@ -348,9 +379,91 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       if (window.createImageBitmap) return createImageBitmap(blob);
       const i = new Image(); i.src = URL.createObjectURL(blob); await i.decode(); return i;
     };
+    // #24 (DECISIONS T34): tiles are decoded (+ cut into sp px parts) in a worker, never on the main thread
+    const DW = RC.decode_worker && window.Worker && window.createImageBitmap ? (() => {
+      try {
+        const src = `onmessage = async e => { const { id, blob, sp } = e.data; try {
+          const bm = await createImageBitmap(blob), parts = [];
+          if (sp && (bm.width > sp || bm.height > sp)) {
+            for (let oy = 0; oy < bm.height; oy += sp) for (let ox = 0; ox < bm.width; ox += sp) {
+              const w = Math.min(sp, bm.width - ox), h = Math.min(sp, bm.height - oy);
+              let pb;
+              if (self.OffscreenCanvas) { const c = new OffscreenCanvas(w, h), g = c.getContext("2d"); g.drawImage(bm, ox, oy, w, h, 0, 0, w, h); pb = c.transferToImageBitmap(); }
+              else pb = await createImageBitmap(bm, ox, oy, w, h);
+              parts.push({ bm: pb, ox, oy, w, h }); }
+            bm.close();
+          } else parts.push({ bm, ox: 0, oy: 0, w: bm.width, h: bm.height });
+          postMessage({ id, parts }, parts.map(q => q.bm));
+        } catch (err) { postMessage({ id, err: String(err) }); } };`;
+        const w = new Worker(URL.createObjectURL(new Blob([src], { type: "text/javascript" })));
+        const pend = new Map(); let n = 0;
+        w.onmessage = e => { const p = pend.get(e.data.id); pend.delete(e.data.id); if (e.data.err) p[1](new Error(e.data.err)); else p[0](e.data.parts); };
+        return (blob, sp) => new Promise((res, rej) => { const id = ++n; pend.set(id, [res, rej]); w.postMessage({ id, blob, sp }); });
+      } catch (e) { return null; }
+    })() : null;
+    // #24 (T34): decode_img = <img>.decode() (async, off the main thread in every engine; Firefox's createImageBitmap(blob)
+    // decoded on the main thread inside the refresh tick) and upload each part straight from the image (UNPACK_SKIP_*)
+    // decode_img: true = every engine, "firefox" = Firefox only (Chromium: texImage2D from an <img> converts the picture
+    // on the main thread, ~6x the cost of an ImageBitmap from the decode worker: qa_perf js/frame 8 -> 2 ms)
+    const IMG = RC.decode_img === true || (RC.decode_img === "firefox" && /firefox/i.test(navigator.userAgent));
+    async function imgParts(blob, sp) {
+      const img = new Image(), u = URL.createObjectURL(blob);
+      img.src = u;
+      try { await img.decode(); } finally { URL.revokeObjectURL(u); }
+      return shared(img, sp);
+    }
+    // #24 perf (T42): grid parts of one decoded file (<img> or ImageBitmap) = uv rects of ONE shared texture (upload)
+    function shared(img, sp) {
+      const W2 = img.naturalWidth || img.width, H2 = img.naturalHeight || img.height, s2 = sp || Math.max(W2, H2), parts = [];
+      for (let oy = 0; oy < H2; oy += s2) for (let ox = 0; ox < W2; ox += s2) {
+        const w = Math.min(s2, W2 - ox), h = Math.min(s2, H2 - oy);
+        parts.push({ bm: { img, sx: ox, sy: oy }, ox, oy, w, h });
+      }
+      return parts;
+    }
+    async function partsOf(blob, sp) {
+      if (IMG) return imgParts(blob, sp);
+      if (DW) return sp ? shared((await DW(blob, 0))[0].bm, sp) : DW(blob, sp);   // T42: no per-part bitmaps (GPU-backed OffscreenCanvas parts uploaded slowly: 30-40 ms frames)
+      const bm = await decode(blob);
+      if (!sp || !bm.close || (bm.width <= sp && bm.height <= sp)) return [{ bm, ox: 0, oy: 0, w: bm.width, h: bm.height }];
+      const parts = [];
+      for (let oy = 0; oy < bm.height; oy += sp) for (let ox = 0; ox < bm.width; ox += sp) {
+        const w = Math.min(sp, bm.width - ox), h = Math.min(sp, bm.height - oy);
+        parts.push({ bm: await createImageBitmap(bm, ox, oy, w, h), ox, oy, w, h });
+      }
+      bm.close();
+      return parts;
+    }
+    // #24 (DECISIONS T34): city files are FSPLIT x FSPLIT grid tiles (512 px files, 256 px viewer grid: Firefox drew 30 fps with a
+    // 512 px grid - twice the frames with holes, so coarser fallback layers under most frames). One fetch + decode per
+    // file, shared by its grid tiles (kept file_keep_ms for the ones not asked for yet).
+    const FSPLIT = o.fileSplit || 1, files = new Map();
+    async function bitmapOf(l, x, y, again) {
+      const u = url(l, x, y);
+      if (FSPLIT === 1) return (await partsOf(await blobOf(u), 0))[0];
+      let f = files.get(u);
+      const fresh = !f;
+      if (!f) {
+        f = { p: blobOf(u).then(b => partsOf(b, TS)), left: FSPLIT * FSPLIT };
+        files.set(u, f);
+        f.timer = setTimeout(() => { if (files.get(u) === f) files.delete(u); f.p.then(ps => ps.forEach(q => q && q.bm.close && q.bm.close()), () => 0); }, RC.file_keep_ms || 10000);
+      }
+      const drop = () => { clearTimeout(f.timer); if (files.get(u) === f) files.delete(u); };
+      let ps;
+      try { ps = await f.p; } catch (e) { drop(); throw e; }
+      const i = ps.findIndex(q => q && q.ox === (x % FSPLIT) * TS && q.oy === (y % FSPLIT) * TS);
+      if (i < 0) { drop(); if (!fresh && !again) return bitmapOf(l, x, y, true); throw new Error("no part"); }   // taken before: fetch again
+      const q = ps[i]; ps[i] = null;
+      if (--f.left <= 0) { drop(); ps.forEach(v => v && v.bm.close && v.bm.close()); }
+      return q;
+    }
     async function load(key, l, x, y) {
       loading.add(key);
-      try { decoded.push({ key, l, x, y, bm: await decode(await blobOf(url(l, x, y))) }); failed.delete(key); }
+      try {
+        const q = await bitmapOf(l, x, y);
+        decoded.push({ key, l, x, y, w: q.w, h: q.h, parts: [{ bm: q.bm, ox: 0, oy: 0, w: q.w, h: q.h }], ps: [] });
+        queued.add(key); failed.delete(key);
+      }
       catch (e) {
         const n = (failed.get(key) || { n: 0 }).n + 1;
         failed.set(key, { n, at: performance.now() + (RC.retry_ms || 1500) });
@@ -358,20 +471,63 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       }
       loading.delete(key); request();
     }
+    // #24 perf: a decoded <img> (city 512 px file) becomes ONE texture shared by its grid tiles (uv rect each); it was 4
+    // uploads of the whole image with UNPACK_SKIP_* (texImage2D from an <img> converts the whole picture every call:
+    // ~6 ms JS per frame while zooming). Freed when its last grid tile is.
+    let texGen = 0;
+    const freeTile = e => { for (const p of e.ps) {
+      if (!p.img) { gl.deleteTexture(p.t); continue; }
+      if (p.img.__g === texGen && --p.img.__r <= 0) { gl.deleteTexture(p.t); p.img.__t = null; }
+    } };
+    async function loadAux(key, l, x, y) {
+      auxLoading.add(key); const g = auxGen;
+      try {
+        // prefetched (o.lookPre: url -> Blob, kept in memory: Safari / WebKit did not reuse the HTTP-cache prefetch)
+        const u = auxUrl(l, x, y), pb = o.lookPre && o.lookPre.get(u);
+        let blob = pb;
+        if (!blob) { const r = await fetch(u, { ...fetchOpts, priority: "high" }); if (!r.ok) throw new Error(r.status); blob = await r.blob(); }   // the look was just asked for
+        const abm = await decodeRaw(blob);
+        if (g !== auxGen) { if (abm.close) abm.close(); } else { auxDecoded.push({ key, abm }); auxQueued.add(key); auxFailed.delete(key); }
+      } catch (e) { auxFailed.set(key, (auxFailed.get(key) || 0) + 1); }
+      auxLoading.delete(key); request();
+    }
+    function auxFree() {
+      for (const e of cache.values()) if (e.a) { gl.deleteTexture(e.a); e.a = null; bytes -= e.w * e.h * 4; e.n = 1; }
+      for (const d of auxDecoded) if (d.abm.close) d.abm.close();
+      auxDecoded.length = 0; auxQueued.clear(); auxMissing = 0; auxFailed.clear(); auxGen++;
+    }
     function upload(now) {   // a few decoded tiles per frame -> textures
       let n = RC.uploads_per_frame || 4;
       const t0 = performance.now(), ms = RC.upload_ms || 2;   // and at most upload_ms (slow phones), but >= 1 per frame
       const made = [];
       while (decoded.length && n-- > 0 && (n === (RC.uploads_per_frame || 4) - 1 || performance.now() - t0 < ms)) {
-        const d = decoded.shift();
-        if (lost) { if (d.bm.close) d.bm.close(); continue; }
-        const t = texture(d.bm, gl.NEAREST);
-        const e = { t, w: d.bm.width, h: d.bm.height, l: d.l, x: d.x, y: d.y, born: blendMs ? 0 : -1, used: drawNo };
-        if (d.bm.close) d.bm.close();
-        const old = cache.get(d.key); if (old) { gl.deleteTexture(old.t); bytes -= old.w * old.h * 4; }
-        cache.set(d.key, e); bytes += e.w * e.h * 4; dirty = true; made.push(d.key);
+        const d = decoded[0];
+        if (lost) { decoded.shift(); queued.delete(d.key); for (const q of d.parts) if (q.bm.close) q.bm.close(); continue; }
+        const q = d.parts[d.ps.length];   // one texture per upload slot
+        let t;
+        let sh = null;
+        if (q.bm.img) {   // a part of a decoded <img>: the image's shared texture + this part's uv rect
+          const im = q.bm.img, W2 = im.naturalWidth || im.width, H2 = im.naturalHeight || im.height;
+          if (!im.__t || im.__g !== texGen) { im.__t = texture(im, gl.NEAREST); im.__g = texGen; im.__r = 0; }
+          t = im.__t; im.__r++;
+          sh = { img: im, uv: [q.bm.sx / W2, q.bm.sy / H2, (q.bm.sx + q.w) / W2, (q.bm.sy + q.h) / H2] };
+        } else t = texture(q.bm, gl.NEAREST);
+        d.ps.push({ t, ox: q.ox, oy: q.oy, w: q.w, h: q.h, ...sh });
+        if (q.bm.close) q.bm.close();
+        if (d.ps.length < d.parts.length) continue;
+        decoded.shift(); queued.delete(d.key);
+        const e = { ps: d.ps, w: d.w, h: d.h, l: d.l, x: d.x, y: d.y, born: blendMs ? 0 : -1, used: drawNo, n: 1, a: null };
+        const old = cache.get(d.key); if (old) drop(old);
+        cache.set(d.key, e); bytes += e.w * e.h * 4 * e.n; dirty = true; made.push(d.key);
         emit("tile", d.l);
       }
+      let na = RC.look_uploads_per_frame || 8;
+      while (auxDecoded.length && na-- > 0) {   // look tiles: own per-frame upload limit (a tap waits on them)
+        const d = auxDecoded.shift(), e = cache.get(d.key); auxQueued.delete(d.key);
+        if (lost || !auxOn || !e || e.a) { if (d.abm.close) d.abm.close(); continue; }
+        e.a = texture(d.abm, gl.NEAREST); e.n = 2; bytes += e.w * e.h * 4; if (d.abm.close) d.abm.close(); dirty = true;
+      }
+      if (auxDecoded.length) request();
       // hotfix 2026-11-13: GPU out of memory (Firefox on a Mac) -> a failed texture samples black. Checked at rest only
       // (getError waits for the GPU: a stall per frame in Firefox): the tiles made since the last check are dropped
       // (fetched again; coarser levels draw meanwhile) and the cache budget shrinks to what fits
@@ -379,7 +535,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       const rest = !anim && now - lastMove > 500, check = unchecked.length && rest && now - oomAt > 2000 && ooms < 3;   // every 2 s, 3 times max (never a drop loop)
       if (check) oomAt = now;
       if (check && gl.getError() === gl.OUT_OF_MEMORY) {
-        for (const k of unchecked) { const e = cache.get(k); if (e) { gl.deleteTexture(e.t); bytes -= e.w * e.h * 4; cache.delete(k); } }
+        for (const k of unchecked) { const e = cache.get(k); if (e) { drop(e); cache.delete(k); } }
         budget = Math.max(16 * 1048576, Math.min(budget, bytes) * 0.75); ooms++;
         console.warn("map: GPU out of memory, tile cache now", Math.round(budget / 1048576), "MB");
         schedule();
@@ -387,20 +543,23 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       if (check) unchecked.length = 0;
       if (decoded.length) request();
       // evict least recently used (never what the last two tile draws used, never the pinned base level)
-      if (bytes > budget) for (const [k, e] of cache) {
-        if (bytes <= budget) break;
+      // #19 while a look is on its tiles count too (2 textures per tile): the cache shrinks to look_tile_cache_mb
+      const bud = auxOn && RC.look_tile_cache_mb ? Math.min(budget, RC.look_tile_cache_mb * 1048576) : budget;
+      if (bytes > bud) for (const [k, e] of cache) {
+        if (bytes <= bud) break;
         if (e.used >= drawNo - 1 || e.l === pinBase) continue;
-        gl.deleteTexture(e.t); bytes -= e.w * e.h * 4; cache.delete(k);
+        drop(e); cache.delete(k);
       }
     }
+    function drop(e) { freeTile(e); if (e.a) gl.deleteTexture(e.a); bytes -= e.w * e.h * 4 * (e.n || 1); }
     function schedule() {   // centre first; one coarse level first so a fast move never shows paper
       const l = levelFor(s * bs), want = [];
       const add = (r, first) => {
         const list = [];
         for (let y = r.c; y <= r.d; y++) for (let x = r.a; x <= r.b; x++) {
-          const k = `${r.l}/${x}_${y}`; if (cache.has(k) || loading.has(k)) continue;
+          const k = `${r.l}/${x}_${y}`; if (cache.has(k) || loading.has(k) || queued.has(k) || !has(r.l, x, y)) continue;   // #24: queued = decoded, not uploaded (was fetched again and again with cached tiles)
           const fl = failed.get(k); if (fl && (fl.n > (RC.retry_max ?? 4) || fl.at > performance.now())) continue;
-          const mx = ((x + 0.5) * TS) * r.f - cx, my = ((y + 0.5) * TS) * r.f - cy;
+          const mx = ((x + 0.5) * TS) * r.f + POX - cx, my = ((y + 0.5) * TS) * r.f + POY - cy;
           list.push([mx * mx + my * my, k, r.l, x, y]);
         }
         list.sort((p, q) => p[0] - q[0]);
@@ -410,7 +569,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       add(range(Math.max(pinBase ?? 0, l - 2)), false);
       add(range(l), false);
       const par = RC.parallel_loads || 6;
-      for (const w of want) { if (loading.size >= par) break; load(w[1], w[2], w[3], w[4]); }
+      for (const w of want) { if (loading.size >= par) break; if (!loading.has(w[1])) load(w[1], w[2], w[3], w[4]); }   // a key can be in two lists (base level = l - 2)
     }
     // tile quads (map px) -> one buffer per frame, one draw per texture
     let qf = new Float32Array(24 * 512), qn = 0;
@@ -428,7 +587,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       let hole = false;
       for (let y = r.c; y <= r.d; y++) for (let x = r.a; x <= r.b; x++) {
         const e = cache.get(`${l}/${x}_${y}`);
-        if (!e) { hole = true; continue; }
+        if (!e) { if (has(l, x, y)) hole = true; continue; }   // #24: no tile there (outside every district) = no hole
         if (e.born === 0) e.born = now;
         const a = e.born > 0 && blendMs ? Math.min(1, (now - e.born) / blendMs) : 1;
         if (a < 1) { hole = true; dirty = true; request(); }   // fading in: draw again next frame
@@ -448,14 +607,45 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       const all = under.concat(draws);
       for (const [e] of all) {
         const f = 2 ** (MAXL - e.l), px = (e.x * TS - (e.x ? OV : 0)) * f, py = (e.y * TS - (e.y ? OV : 0)) * f;
-        e.q = qPush(px, py, Math.min(W, px + e.w * f), Math.min(H, py + e.h * f));
+        e.q = e.ps.map(p => qPush(px + p.ox * f + POX, py + p.oy * f + POY, Math.min(PW, px + (p.ox + p.w) * f) + POX, Math.min(PH, py + (p.oy + p.h) * f) + POY, ...(p.uv || [])));
         e.used = drawNo; cache.delete(`${e.l}/${e.x}_${e.y}`); cache.set(`${e.l}/${e.x}_${e.y}`, e);   // LRU order
       }
       if (!qn) return;
       qUpload();
-      R.quadState(R.xf, { fade: true });
+      if (P.t && auxOn) {   // #19 look (sunset): tiles with their aux tile use the look program, the rest plain (in order)
+        auxMissing = 0;
+        const par = RC.look_parallel_loads || 10;
+        // only the tiles of the level wanted now get a look tile (coarser stand-ins under them draw with the flat
+        // fallback tint): GPU memory = the view at one level, as the map tiles (DECISIONS T38)
+        for (const [e] of all) if (!e.a && e.l === lastLevel) {
+          auxMissing++;
+          const k = `${e.l}/${e.x}_${e.y}`;
+          if (!auxLoading.has(k) && !auxQueued.has(k) && (auxFailed.get(k) || 0) < 2 && auxLoading.size < par) loadAux(k, e.l, e.x, e.y);
+        }
+        const U = P.t;
+        let cur = 0, la = -1, ll = -1;   // 1 = look program bound, 2 = plain
+        for (const [e, a] of all) {
+          if (e.a) {
+            if (cur !== 1) { cur = 1; la = -1; ll = -1;
+              gl.useProgram(U.p); gl.bindVertexArray(U.vao); gl.uniform1i(U.u_t, 0); gl.uniform1i(U.u_aux, 1);
+              gl.uniform4fv(U.u_xf, R.xf); gl.uniform4f(U.u_fade, W, H, o.halo ? s / o.halo : 0, 0); R.blend(); look.bind(gl, U, R); }
+            if (a !== la) { gl.uniform1f(U.u_a, a); la = a; }
+            if (e.l !== ll) { ll = e.l; gl.uniform4f(U.u_lv, 2 ** (MAXL - e.l), e.l === MAXL ? 1 : 0, R.view.sDev, MAXL - e.l); }
+            gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, e.a);
+            gl.activeTexture(gl.TEXTURE0);
+          } else {   // its look tile not in yet: the look's flat stand-in tint (night: dark blue), never a bright day tile
+            if (cur !== 2) { cur = 2; la = -1; const t = R.tint; R.tint = (look.fallback && look.fallback()) || [1, 1, 1]; R.quadState(R.xf, { fade: true }); R.tint = t; }
+            if (a !== la) { gl.uniform1f(P.q.u_a, a); la = a; }
+          }
+          // #24: a tile = its parts (city: uv rects of a shared file texture; one district: one part)
+          for (let i = 0; i < e.ps.length; i++) { gl.bindTexture(gl.TEXTURE_2D, e.ps[i].t); gl.drawArrays(gl.TRIANGLES, e.q[i] * 6, 6); }
+        }
+        return;
+      }
+      const t = R.tint; R.tint = [1, 1, 1]; R.quadState(R.xf, { fade: true }); R.tint = t;   // tiles: never the overlay tint
       let la = -1;
-      for (const [e, a] of all) { if (a !== la) { gl.uniform1f(P.q.u_a, a); la = a; } gl.bindTexture(gl.TEXTURE_2D, e.t); gl.drawArrays(gl.TRIANGLES, e.q * 6, 6); }
+      for (const [e, a] of all) { if (a !== la) { gl.uniform1f(P.q.u_a, a); la = a; }
+        for (let i = 0; i < e.ps.length; i++) { gl.bindTexture(gl.TEXTURE_2D, e.ps[i].t); gl.drawArrays(gl.TRIANGLES, e.q[i] * 6, 6); } }
     }
 
     // ---- textures + drawing kit for layers -------------------------------------------------------------------------
@@ -519,6 +709,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       get gl() { return gl; }, P: () => P,
       W, H,
       view: {},
+      tint: [1, 1, 1],   // #19: overlays, life, lines, background x this colour (the tiles use their look)
       xf: [0, 0, 0, 0], xfDev: [0, 0, 0, 0],
       blend(b) {   // premultiplied: normal, multiply, screen (soft-light: approximated by a half-strength normal blend)
         if (b === "multiply") gl.blendFunc(gl.DST_COLOR, gl.ONE_MINUS_SRC_ALPHA);
@@ -528,8 +719,8 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       quadState(xf, opt = {}) {
         gl.useProgram(P.q.p); gl.bindVertexArray(P.q.vao); gl.activeTexture(gl.TEXTURE0); gl.uniform1i(P.q.u_t, 0);
         gl.uniform4fv(P.q.u_xf, xf);
-        gl.uniform4f(P.q.u_fade, W, H, opt.fade && o.halo ? s / o.halo : 0, 0);
-        gl.uniform1i(P.q.u_mode, opt.mode || 0); gl.uniform1f(P.q.u_a, opt.alpha ?? 1); gl.uniform1f(P.q.u_ch, ch);
+        gl.uniform4f(P.q.u_fade, W, H, opt.fade && o.halo ? s / o.halo : 0, 0); gl.uniform2f(P.q.u_fo, ...(opt.fo || [BX0, BY0]));
+        gl.uniform1i(P.q.u_mode, opt.mode || 0); gl.uniform1f(P.q.u_a, opt.alpha ?? 1); gl.uniform1f(P.q.u_ch, ch); gl.uniform3fv(P.q.u_tint, R.tint);
         R.blend(opt.blend);
       },
       // pictures (R.picture) in a map-px box: [x0, y0, x1, y1]; opt: alpha, blend, fade, snap (whole device px)
@@ -571,14 +762,14 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         }
         if (!runs.length) return;
         qUpload();
-        R.quadState(R.xf, opt);
+        R.quadState(opt.xf || R.xf, opt);   // #24: a city sub-map passes its shifted xf (quads in its district px)
         for (const [t, a, n] of runs) { gl.bindTexture(gl.TEXTURE_2D, t); gl.drawArrays(gl.TRIANGLES, a * 6, n * 6); }
         R.blend();
       },
       // solid / gradient fill of a map-px box; opt.mode 1 = u_c, 2 = linear (g = [gx, gy, 1 / len^2]), 3 = radial (g = [x, y, 1 / r])
       fill(box, c, opt = {}) {
         qn = 0; const i = qPush(...box); qUpload();
-        R.quadState(opt.dev ? R.xfDev : R.xf, { mode: opt.mode || 1, alpha: opt.alpha, blend: opt.blend, fade: opt.fade });
+        R.quadState(opt.dev ? R.xfDev : R.xf, { mode: opt.mode || 1, alpha: opt.alpha, blend: opt.blend, fade: opt.fade, fo: opt.fo });
         gl.uniform4fv(P.q.u_c, c); gl.uniform4fv(P.q.u_c2, opt.c2 || c); gl.uniform4fv(P.q.u_g, opt.g || [0, 0, 0, 0]);
         gl.drawArrays(gl.TRIANGLES, i * 6, 6); R.blend();
       },
@@ -587,7 +778,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       sprites(b, atlas, g, opt = {}) {
         if (!b.n) return;
         gl.useProgram(P.s.p); gl.bindVertexArray(P.s.vao);
-        if (!b.gb || b.ctx !== gl) { b.gb = gl.createBuffer(); b.ctx = gl; b.up = -1; }
+        if (!b.gb || b.ctx !== gen) { b.gb = gl.createBuffer(); b.ctx = gen; b.up = -1; }
         gl.bindBuffer(gl.ARRAY_BUFFER, b.gb);
         if (b.up !== b.ver) { gl.bufferData(gl.ARRAY_BUFFER, b.buf.subarray(0, b.n * 44), gl.DYNAMIC_DRAW); b.up = b.ver; }
         for (const [a, n, off_] of [["a_m", 2, 0], ["a_r", 4, 8], ["a_t", 4, 24]]) gl.vertexAttribPointer(P.s[a], n, gl.FLOAT, false, 44, off_);
@@ -598,8 +789,8 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
           gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST); }
         gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D_ARRAY, atlas || P.dummy); gl.uniform1i(P.s.u_at, 1);
         gl.uniform4fv(P.s.u_g, g); gl.uniform2f(P.s.u_cv, cw, ch);
-        gl.uniform4f(P.s.u_f, W, H, opt.fade ? (o.halo ? s / o.halo : 1e6) : 0, 0);
-        gl.uniform1f(P.s.u_a, opt.alpha ?? 1);
+        gl.uniform4f(P.s.u_f, W, H, opt.fade ? (o.halo ? s / o.halo : 1e6) : 0, 0); gl.uniform2f(P.s.u_fo, ...(opt.fo || [BX0, BY0]));
+        gl.uniform1f(P.s.u_a, opt.alpha ?? 1); gl.uniform3fv(P.s.u_tint, R.tint);
         R.blend();
         gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, b.n);
         gl.activeTexture(gl.TEXTURE0);
@@ -621,13 +812,13 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         return b;
       },
       // stencil masks: chunks = [{t, box: [x0, y0, w, h] map px}] -> stencil |= bit where the mask is set (life grid g)
-      stencilMask(chunks, bit, g) {
+      stencilMask(chunks, bit, g, xf = R.xf) {
         if (!chunks.length) return;
         gl.enable(gl.STENCIL_TEST); gl.stencilMask(bit); gl.stencilFunc(gl.ALWAYS, bit, bit); gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
         gl.colorMask(false, false, false, false);
         qn = 0; const list = chunks.map(c => [c, qPush(c.box[0], c.box[1], c.box[0] + c.box[2], c.box[1] + c.box[3])]); qUpload();
         gl.useProgram(P.m.p); gl.bindVertexArray(P.m.vao); gl.activeTexture(gl.TEXTURE0); gl.uniform1i(P.m.u_t, 0);
-        gl.uniform4fv(P.m.u_xf, R.xf); gl.uniform4fv(P.m.u_g, g); gl.uniform1f(P.m.u_ch, ch);
+        gl.uniform4fv(P.m.u_xf, xf); gl.uniform4fv(P.m.u_g, g); gl.uniform1f(P.m.u_ch, ch);
         for (const [c, i] of list) { gl.uniform4fv(P.m.u_box, c.box); gl.bindTexture(gl.TEXTURE_2D, c.t); gl.drawArrays(gl.TRIANGLES, i * 6, 6); }
         gl.colorMask(true, true, true, true); gl.disable(gl.STENCIL_TEST);
       },
@@ -660,11 +851,11 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       // width in CSS px, dash = [on, off] CSS px (or null), colour [r, g, b, a] 0..1
       drawDashes(D, width, dash, colour) {
         if (!D.n) return;
-        if (!D.vao || D.ctx !== gl) { D.make(); D.ctx = gl; }
+        if (!D.vao || D.ctx !== gen) { D.make(); D.ctx = gen; }
         gl.useProgram(P.d.p); gl.bindVertexArray(D.vao);
         gl.uniform4f(P.d.u_v, R.view.mx0 * 1, R.view.my0 * 1, s, bs);
         gl.uniform2f(P.d.u_cv, cw, ch); gl.uniform1f(P.d.u_w, width * bs); gl.uniform4fv(P.d.u_c, colour);
-        gl.uniform2f(P.d.u_dash, dash ? dash[0] : 0, dash ? dash[0] + dash[1] : 0);
+        gl.uniform2f(P.d.u_dash, dash ? dash[0] : 0, dash ? dash[0] + dash[1] : 0); gl.uniform3fv(P.d.u_tint, R.tint);
         R.blend(); gl.drawArrays(gl.TRIANGLES, 0, D.n);
       },
     };
@@ -712,7 +903,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         R.xf = [2 * sDev / cw, -2 * sDev / ch, -1 - 2 * v.mx0 * sDev / cw, 1 + 2 * v.my0 * sDev / ch];
         R.xfDev = [2 / cw, -2 / ch, -1, 1];
         gl.viewport(0, 0, cw, ch);
-        if (clear) gl.clearColor(clear[0], clear[1], clear[2], 1); else gl.clearColor(0, 0, 0, 0);
+        if (clear) gl.clearColor(clear[0] * R.tint[0], clear[1] * R.tint[1], clear[2] * R.tint[2], 1); else gl.clearColor(0, 0, 0, 0);
         gl.stencilMask(0xff); gl.clearStencil(0);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
         for (const L of layers) {
@@ -830,13 +1021,26 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       const [x, y] = local(e); zoomAt(e.shiftKey ? 1 / (G.zoom_per_click ?? 2) : G.zoom_per_click ?? 2, x, y, false);
     });
     cv.addEventListener("contextmenu", e => { if (pts.size) e.preventDefault(); });
-    addEventListener("resize", resize);
+    addEventListener("resize", resize); addEventListener("pageshow", resize);   // #29 fix: back from the bfcache = maybe new size
+    if (window.visualViewport) visualViewport.addEventListener("resize", resize);
 
     // ---- context loss -----------------------------------------------------------------------------------------------
     const restores = [];
-    cv.addEventListener("webglcontextlost", e => { e.preventDefault(); lost = true; });
+    // #phone-first: iOS / Android may drop the context (low memory, app in background) and sometimes never give it back:
+    // still lost after render.context_reload_s while the page is visible -> reload once (sessionStorage guard: no loop)
+    let lostT = 0;
+    const giveUp = () => {
+      if (!lost || document.hidden) return;
+      try { const k = "tf_ctx_reload", t = +sessionStorage.getItem(k) || 0; if (Date.now() - t < 60000) return; sessionStorage.setItem(k, Date.now()); } catch (e) { return; }
+      location.reload();
+    };
+    const armGiveUp = () => { clearTimeout(lostT); if (lost && RC.context_reload_s) lostT = setTimeout(giveUp, RC.context_reload_s * 1000); };
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) armGiveUp(); });
+    cv.addEventListener("webglcontextlost", e => { e.preventDefault(); lost = true; armGiveUp(); });
     cv.addEventListener("webglcontextrestored", () => {
-      lost = false; P = {}; cache.clear(); bytes = 0; decoded.length = 0; setup();
+      clearTimeout(lostT); gen++;
+      for (const d of decoded) for (const q of d.parts) if (q.bm.close) q.bm.close();
+      lost = false; texGen++; P = {}; progGen++; cache.clear(); bytes = 0; decoded.length = 0; queued.clear(); auxDecoded.length = 0; auxQueued.clear(); auxGen++; setup();
       for (const f of restores) { try { f(); } catch (e) { console.error(e); } }
       mark();
     });
@@ -849,16 +1053,84 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       get bs() { return bs; }, get dpr() { return dpr; }, get quality() { return qLevel; }, get qstep() { return QS[qLevel]; },
       get moving() { return !!anim || performance.now() - lastMove < 120; }, get animating() { return !!anim; },
       homeS, minS, maxS, toMap, toScreen, target, set, animTo, zoomAt, moveBy, settle, constrain,
-      home(immediate) { if (immediate) set(homeS(), W / 2, H / 2); else animTo(homeS(), W / 2, H / 2); },
+      home(immediate) { if (immediate) set(homeS(), BX0 + W / 2, BY0 + H / 2); else animTo(homeS(), BX0 + W / 2, BY0 + H / 2); },
+      box: [BX0, BY0, BX0 + W, BY0 + H],   // #24 content box (map px)
       // first view: only this level (prefetched by TF in <head>); base = always kept (drawn under holes)
       pin(l, base) { pin = l; pinBase = base ?? pinBase; mark(); },
       unpin(blend) { pin = null; blendMs = blend || 0; mark(); },
       get fullyLoaded() { return complete && !decoded.length; },
       onRestore(f) { restores.push(f); },
+      // #19 tile look (L.aux = its tile set {base, fmt, q}): setLook(L) compiles it once (null = none); useLook(on) draws with it
+      // + fetches the aux tiles of the view (off: aux textures freed, plain tiles again). auxReady = every drawn tile has its aux.
+      setLook(L) {
+        if (L === look) return;
+        if (auxOn) { auxOn = false; auxFree(); }
+        look = L; AUX = L && L.aux || null; P.t = null; if (L) makeLook(); mark();
+      },
+      get look() { return look; },
+      useLook(on) { on = !!(on && AUX && look); if (on === auxOn) return; auxOn = on; if (!on) auxFree(); else auxMissing = 1; redraw(); },
+      get lookOn() { return auxOn; },
+      // #19 sunset prefetch: URLs of the look tiles for the tiles drawn now at the wanted level (with a look tile set lk),
+      // nearest the screen centre first
+      lookUrls(lk) {
+        const out = [];
+        for (const e of cache.values()) if (e.l === lastLevel && e.used >= drawNo - 1) {
+          const f = 2 ** (MAXL - e.l), dx = (e.x + 0.5) * TS * f - cx, dy = (e.y + 0.5) * TS * f - cy;
+          out.push([dx * dx + dy * dy, `${lk.base}${e.l}/${e.x}_${e.y}.${lk.fmt || FMT}${lk.q || ""}`]);
+        }
+        return out.sort((a, b) => a[0] - b[0]).map(o => o[1]);
+      },
+      get auxReady() { return auxOn && complete && !decoded.length && auxMissing === 0 && !auxDecoded.length; },
+      auxDbg: () => ({   // QA: look tile loading state
+        missing: auxMissing, loading: auxLoading.size, decoded: auxDecoded.length, failed: auxFailed.size, budget: Math.round(budget / 1048576) }),
+      compile: (vs, fs, names) => compile(vs, fs, names), VQ,
       // fn(now) runs once at the start of the next map frame, before the view is drawn (camera flights: same frame)
       next(fn) { pre.add(fn); request(); }, cancelNext(fn) { pre.delete(fn); },
       level: () => levelFor(s * bs), MAXL,
       frameMs: () => performance.now() - frameT0,   // ms this map frame has used so far (a heavy layer step can wait a frame)
+    };
+    // #24 city mode: a district's overlay (life, light, towers, lines) works in its own mosaic px. sub(dx, dy, w, h) = the
+    // same map API seen from there (its px + (dx, dy) = map px): view, xf, toScreen, set, ..., layers and the drawing kit
+    // are shifted, so the overlay code stays as it was. destroy() takes its layers out again.
+    api.sub = (dx, dy, w, h) => {
+      const fo = [BX0 - dx, BY0 - dy], sh = b => [b[0] + dx, b[1] + dy, b[2] + dx, b[3] + dy];
+      let vSrc = null, xSrc = null, xS = null;
+      const view = {};
+      const sview = v => { const c = Object.assign({}, v); c.mx0 = v.mx0 - dx; c.my0 = v.my0 - dy; c.cx = v.cx - dx; c.cy = v.cy - dy; return c; };
+      const RS = Object.create(R, {
+        view: { get() { if (vSrc !== R.xf) { vSrc = R.xf; Object.assign(view, sview(R.view)); } return view; } },
+        xf: { get() { if (xSrc !== R.xf) { const x = xSrc = R.xf; xS = [x[0], x[1], x[2] + dx * x[0], x[3] + dy * x[1]]; } return xS; } },
+        W: { value: w }, H: { value: h },
+      });
+      RS.image = (pic, box, opt = {}) => R.image(pic, opt.dev ? box : sh(box), opt);
+      RS.fill = (box, c, opt = {}) => R.fill(opt.dev ? box : sh(box), c, opt);
+      RS.sprites = (b, atlas, g, opt = {}) => R.sprites(b, atlas, g, { ...opt, fo });
+      RS.stencilMask = (chunks, bit, g) => R.stencilMask(chunks, bit, g, RS.xf);
+      RS.quadState = (xf, opt = {}) => R.quadState(xf, { ...opt, fo: opt.fo || fo });
+      RS.quads = (groups, opt = {}) => R.quads(groups, { ...opt, xf: RS.xf, fo });
+      const wraps = new Map(), ons = [];
+      const m = Object.create(api, {
+        W: { value: w }, H: { value: h }, R: { value: RS }, box: { value: [BX0 - dx, BY0 - dy, BX0 + W - dx, BY0 + H - dy] },
+        cx: { get: () => cx - dx }, cy: { get: () => cy - dy },
+      });
+      Object.assign(m, {
+        toMap: (x, y) => { const p = toMap(x, y); return [p[0] - dx, p[1] - dy]; },
+        toScreen: (mx, my) => toScreen(mx + dx, my + dy),
+        target: () => { const t = target(); return { s: t.s, cx: t.cx - dx, cy: t.cy - dy }; },
+        set: (sv, x, y, free) => set(sv, x + dx, y + dy, free),
+        animTo: (s1, x1, y1, a) => animTo(s1, x1 + dx, y1 + dy, a),
+        constrain: (sv, x, y) => { const c = constrain(sv, x + dx, y + dy); return [c[0] - dx, c[1] - dy]; },
+        on: (n, f) => { const g = n === "change" ? v => f(sview(v)) : f; ons.push([n, g]); on(n, g); },
+        add: L => {
+          const w2 = { z: L.z, name: L.name, get on() { return L.on; }, draw: (_, now) => L.draw(RS, now),
+                       update: L.update ? now => L.update(now, RS) : undefined };
+          wraps.set(L, w2); add(w2); return L;
+        },
+        remove: L => { const w2 = wraps.get(L); if (w2) { wraps.delete(L); remove(w2); } },
+        destroy: () => { for (const w2 of wraps.values()) remove(w2); wraps.clear(); for (const [n, g] of ons) off(n, g); ons.length = 0; },
+        offset: [dx, dy],
+      });
+      return m;
     };
     return api;
   }

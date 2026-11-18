@@ -467,14 +467,21 @@ viewer:
     tile_cache_mb_phone: 96
     tile_cache_mb_hidpi: 80      # devicePixelRatio >= tile_cache_hidpi_dpr (Retina): keeps all WebGL textures well under qa_perf.rules.gpu_mb
     tile_cache_hidpi_dpr: 2
+    look_tile_cache_mb: 112      # #19 sunset on: tile cache (map + look tiles, 2 textures per tile) at most this (on-screen tiles never evicted)
+    look_parallel_loads: 48      # #19 sunset tiles fetched at once after a tap (high fetch priority; was 10: a DPR 2 laptop view = ~90 tiles, from the cache too)
+    look_uploads_per_frame: 32   # ... and uploaded per frame (own limit, beside uploads_per_frame; 256 px tiles, was 8)
     parallel_loads: 6            # tile downloads at once (centre first)
     uploads_per_frame: 4         # decoded tiles turned into textures per frame (decode itself is off the main thread) ...
+    decode_worker: true          # #24 (T34): tiles decoded (+ split) in a Web Worker, never on the main thread
+    decode_img: firefox          # #24 (T34): (Firefox only: Chromium uploads from an <img> slowly, T42) decode with <img>.decode() (async off the main thread; Firefox's createImageBitmap(blob) decoded in the refresh tick) + upload parts straight from it
+    file_keep_ms: 10000          # #24: a city file's decoded grid tiles nobody asked for yet are kept this long
     upload_ms: 2                 # ... and no more than this many ms of uploads per frame (at least one tile)
     fallback_levels: 4           # coarser levels drawn under missing / fading tiles (no holes)
     retry_max: 4                 # a failed tile is fetched again (network blip) ...
     retry_ms: 1500               # ... after this
     max_texture_px: 4096         # big pictures (background, overlays) are cut into pieces of at most this
     life_mask_mb: 24             # GPU memory for street-life occlusion + bridge-deck mask chunks (1 byte per px since #27 / T38; was 48 at 4 bytes)
+    context_reload_s: 4          # #phone-first: WebGL context lost (iOS low memory / background) and not given back this long while visible -> reload the page once
     gpu:                         # #27 per-view GPU memory (DECISIONS T38): byte budget per layer (MB). Memory depends on the view, never on the city size
       total_mb: {dpr1: 220, dpr2: 300}   # all WebGL textures together; qa_perf fails a case above the budget of its DPR (>= 2 -> dpr2)
       tiles_mb: {dpr1: 192, dpr2: 120}   # map tiles: the cache budget above (tile_cache_mb / _hidpi 80) + the tiles on screen, which are never evicted (2560 x 1400 at DPR 2 needs ~110)
@@ -487,6 +494,10 @@ viewer:
       life_mb: 48                # atlas (life_atlas_px^2 x pages x 4 = 16) + life_mask_mb (+ the chunks on screen, never evicted)
       history_mb: 36             # lo (~3 MB) + hi_max_blocks x 2 MB
       towers_mb: 4               # hand-made tower sprites (16_towers, small, always resident)
+      # #19 sunset (DECISIONS T41): its own tile per map tile (2 textures per tile on screen; the cache shrinks to
+      # look_tile_cache_mb). Measured 2026-11-16 centre: tiles max 113 MB desk, 173 MB at 2560 x 1400 DPR 2
+      look_tiles_mb: {dpr1: 192, dpr2: 240}
+      sunset_mb: 6               # sunset: sun2 light on the tower sprites (own small atlases)
     quality:                     # adaptive quality WHILE MOVING (sharp again at rest), same rule on every browser
       window_frames: 60          # judged over this many moving frames
       over: 1.6                  # p95 frame time > over x the screen's frame interval -> one step down
@@ -504,6 +515,7 @@ viewer:
   # all cached tiles say "Google") + "Google Maps" (logo, or text when space is short) and say which part is Google's.
   credits: "Map data ©2026 Google · © OpenStreetMap contributors · Geobasisdaten © HVBG"   # short on-map line (legal minimum); full list on about.html#credits
   credits_link: "credits"
+  credits_short: "©2026 Google · © OSM · © HVBG"   # phones (owner 2026-11-16): one small line; + " · credits" link to about.html#credits
 
 # D1: districts. bbox = [min_x, min_y, max_x, max_y] in EPSG:25832, snapped to the grid.
 # Squares are derived from bbox + grid.
@@ -614,7 +626,26 @@ districts:
     union_crop: true    # #24: keep every square's own area (3 corner squares missing from the rect), as east/northwest
     ai_base_seam_px: 96
     measure_seams: false
-    modal_serve_timeout_s: 4200   # 05b --modal hard stop (~80 s/square x 1.5; L40S ~$2.46/h -> <= $2.87)
+    modal_serve_timeout_s: 2600   # 05b --modal hard stop; run 2 (48 left + 2 pale): ~$1.78 (run 1 hit 4200 s = $2.87)
+  # #24 city gap fills (T42): north, west and centre were stitched with the old rectangle crop, so parts of their squares
+  # were never drawn (holes west/centre + east/centre in the city). A fill district = the squares whose own area has
+  # undrawn px; every finished district is ai_base (replayed), so only windows reaching into the holes are drawn.
+  # city_fill: 20_city keeps only its px no earlier district covers (+ feather_px), so finished districts stay as they are.
+  gapw:       # holes along west / centre / north (Gallus, Westend, Bockenheim edges); 21 squares
+    squares: [x14_y14, x15_y14, x17_y14, x17_y15, x14_y16, x17_y16, x14_y17, x14_y18, x18_y18, x14_y19, x17_y19,
+              x18_y15, x18_y16, x18_y17, x19_y18, x19_y19, x18_y19, x18_y20, x19_y20, x18_y21, x18_y22]
+    ai_base: [centre, north, west, south, northwest, north2, east]
+    ai_base_seam_px: 96
+    union_crop: true
+    city_fill: true
+    measure_seams: false
+  gape:       # holes along centre / east / north (Ostend, Nordend-Ost, Bornheim edges); 11 squares
+    squares: [x24_y15, x24_y16, x25_y19, x25_y20, x23_y21, x24_y21, x25_y21, x22_y22, x23_y22, x24_y22, x25_y22]
+    ai_base: [centre, north, east, north2, south, west, northwest]
+    ai_base_seam_px: 96
+    union_crop: true
+    city_fill: true
+    measure_seams: false
   northeast:  # Seckbach, Bergen-Enkheim, Fechenheim-Nord; rect cols 26-33 x rows 19-27; 52 squares, 3 nearly empty
     squares: [x26_y19, x27_y19, x28_y19, x29_y19, x30_y19,
               x26_y20, x27_y20, x28_y20, x29_y20, x30_y20, x31_y20, x32_y20,
@@ -723,6 +754,33 @@ districts:
     measure_seams: false
     modal_serve_timeout_s: 5700   # 05b --modal hard stop (~80 s/square x 1.5; L40S ~$2.46/h -> <= $3.89)
 
+
+# #24 city mode (DECISIONS T34): many districts = ONE map. Global image px (common.render_frame) -> one tile pyramid
+# for the whole city (pipeline/20_city.py, incremental per district), viewer map px = global px - anchor origin
+# (anchor = centre: centre-only looks + links exactly as before). Districts' overlay data stay per district, loaded by view.
+city:
+  anchor: centre                # its mosaic origin = map px (0, 0); its _ui (background, progress) is the city's
+  districts: [centre, north, west, east, south, northwest, north2, northeast, west2, southwest, farnorth_w, farnorth_e,
+              farwest, stadtwald, airport, gapw, gape]   # merge order; only those with a finished <d>_<style> mosaic are used
+  style: AIC3roads5             # style that is merged (= deploy.styles[0])
+  name: city                    # tiles at out/tiles/<name>_<style>/, cache at out/city/<style>/
+  frame_districts: all          # pyramid frame = bbox of every square of these districts (fixed, so adding one never moves tiles)
+  align_px: 4096                # frame origin = anchor origin - k * align_px: each level's 2x2 groups match the anchor's own pyramid
+  tile_size: 512                # T34: 512 px (Pages 20k files; ~7.4k tile files for 584 squares vs ~28.7k at 256)
+  feather_px: 512               # overlap of two districts: each fades in over this many px from its own cover edge
+  workers: 6                    # threads for tile building (pyvips + numpy release the GIL)
+  dedupe_px: 200                # merged labels / stations: same name within this many map px = one (districts overlap)
+  cache_png_level: 1            # lossless tile cache (out/city/<style>/cache/): PNG compression (fast)
+  # union crop (05_stitch): city batches keep every px of their squares' windows (no rectangle crop -> no gaps between
+  # batches); px outside the windows stay black + are masked out by the cover (mosaic JSON cover_px).
+  union_crop: [north, west, east, south, northwest, north2, northeast, west2, southwest, farnorth_w, farnorth_e, farwest,
+               stadtwald, airport]
+  view:                         # viewer (web/city.js): per-district overlays load by view
+    load_margin: 0.5            # a district's data loads when its box is within this share of the screen of the view
+    unload_after_s: 30          # ... and is freed when it has been out of that range this long (GPU memory)
+    max_life: 1                 # street life of at most this many districts at once (the one under the screen centre; 2 = 54-66 MB > life_mb 48)
+    grid_px: 256                # viewer tile grid: each 512 px file = 2 x 2 grid tiles (one fetch + decode, in a worker). A 512 px
+                                # grid made Firefox draw at 30 fps (twice the frames with holes -> fallback layers under most frames)
 # T1 + docs/DATA_SOURCES.md: Hessen open data download.
 fetch:
   api_url: "https://gds.hessen.de/INTERSHOP/rest/WFS/HLBG-Geodaten-Site/-/downloadcenter"
@@ -739,7 +797,7 @@ fetch:
 # 01 sends ONE Overpass query per fetch area (union of the squares' scene extents + margin_m) and caches the
 # raw JSON in data/raw/osm/ (index.json = file -> bbox); re-runs reuse it unless --force.
 osm:
-  overpass_urls: ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter", "https://overpass.kumi.systems/api/interpreter"]   # tried in order (busy -> 429/504)
+  overpass_urls: ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter", "https://overpass.kumi.systems/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter"]   # tried in order (busy -> 429/504)
   user_agent: "tiny-frankfurt/0.1 (hobby map, one query per district; github.com/amm98d/tiny-frankfurt)"
   timeout_s: 300
   margin_m: 50
@@ -1294,6 +1352,12 @@ qa:
               eschenheimer_turm: [477172, 5551722]}   # EPSG:25832, ground (z = 0)
       seams: [test, lora_test]    # crops on the edges of these districts' mosaics (old AI <-> new AI)
       seam_points: 3              # crops per edge
+  city_fake:                    # #24 qa_city_fake.py: fake neighbour (shifted copy of city.anchor) to test joining
+    shift_px: 4400              # moved north by this (global px)
+    overlap_px: 600             # reaches this far into the anchor (holds the anchor's own px there, like 05b ai_base)
+    cover_steps: [[0.5, 0, 2000], [1.0, 2000, -1]]   # [x1 share of the width, y0, y1 (-1 = bottom)]: stair-step union cover
+    squares_of: north           # its squares (progress count) = this district's
+    data: [life, ui, light, towers]   # data dirs hard-linked from the anchor
   seams_all:                    # #21 qa_seams_all.py --district <d> -> out/qa/seams_all/<d>/: every seam scored + sheets
     data_root: ""                # where out/ lives ("" = this repo; env TF_DATA_ROOT wins, e.g. the main checkout)
     out_dir: seams_all
@@ -1714,12 +1778,23 @@ life:
     glint_pad_m: 3
     glints_per_km: 150          # per km of glint lane
     shimmer_per_km: 4           # slow light bands along the river (per km of glint lane)
+  # owner 2026-11-16: neighbourhoods looked thin, the centre perfect. Cause: view.caps scale every street down alike
+  # (cars to ~36 %, walkers ~18 %, bikes ~23 %, crowds ~16 %); the centre only reads busy because its streets + plazas are
+  # dense. Fix: each path gets its share outside this centre outline (0 = inside .. 1 = fade_m or more outside, sampled
+  # every sample_m) -> life.json "zone"; the viewer multiplies density there by view.outside_boost. The caps still set
+  # the scale from the plain densities, so the centre keeps exactly today's numbers (and stays the busiest).
+  zone:
+    centre: [[476545, 5550446], [476118, 5550859], [476084, 5551304], [476336, 5551670], [476837, 5551756], [477409, 5551754],
+             [477872, 5551574], [478192, 5551128], [478248, 5550772], [477332, 5550620]]   # EPSG:25832: Altstadt + Innenstadt inside the Anlagenring, Bankenviertel towers, north bank (river middle)
+    fade_m: 150                 # soft edge: full boost from this far outside the outline
+    sample_m: 20
   # Drawn by web/index.html (copied into life.json). Scale: 1 m E-W = 2.8 px, N-S = 1.5 px, up = 2.5 px.
   view:
     # #15: must read at the DEFAULT view (whole pilot: desktop ~0.3, phone ~0.09 screen px per map px), so nothing is hidden there
     min_scale: {car: 0.05, tram: 0.05, walk: 0.35, crowd: 0.05, bike: 0.05, boat: 0.05, glint: 0.05, shimmer: 0.05}   # screen px per map px below which a kind is hidden
     full_scale: {car: 0.14, tram: 0.06, walk: 1.5, crowd: 0.12, bike: 0.12, boat: 0.06, glint: 0.5, shimmer: 0.06}  # ... and from which all are drawn (thinned out between)
     caps: {car: 700, tram: 30, walk: 2000, crowd: 190, bike: 260, boat: 16, glint: 1200, shimmer: 40}
+    outside_boost: {car: 4.0, walk: 4.3, crowd: 3.7, bike: 4.0}   # density x this outside the centre (life.zone); centre = 1. Per km2 the centre stays busiest (more streets + plaza crowds)
     spawn_vis: 0.15             # density x (spawn_vis + (1 - spawn_vis) x share of the path not hidden by buildings): life goes where it is seen
     # game scale: sprites grow when zoomed out. G = clamp((ref_scale / screen px per map px) ^ power, 1, max); G = 1 = true size.
     game: {ref_scale: 1.2, power: 0.8, max: 4}
@@ -1749,6 +1824,86 @@ life:
     glint: {kmh: 3.0, len_m: [1.2, 4.0], wid_m: 0.5, life_s: [2.5, 6.0], colour: "#ffffff", colour2: "#bcd6e6", show: [0.72, 0.4]}   # #16 solid 2-tone: core colour while sin(age) > show[0], colour2 > show[1], else off
     shimmer: {kmh: 2.0, len_m: [40, 130], wid_m: 1.6, life_s: [9, 18], alpha: 0.12, colour: "#d6e2ec"}
 
+# #28 trains at the Hauptbahnhof (owner: "as close to real as possible"; facts + sources: docs/plans/28_hbf_trains.md).
+# pipeline/21_trains.py: OSM rail graph (railway=rail, above ground) -> for each upper-hall platform edge (refs 1..24, 1a) its
+# track, the buffer stop, and turn-limited routes (no zig-zag through switches) to the main-line exits at the district edge
+# -> out/tiles/<district>_trains/trains.json (map px, switches per route for the timetable). Drawn by web/life.js (kind
+# "train", part of street life; ?trains=0 = off for QA; owner OK 2026-11-18): a timetable made in the browser at one constant, lively daytime-peak rate (owner:
+# no time of day, the station always looks busy, from the first look); trains arrive, stop at the platform, wait, reverse
+# out (terminus); routes that share a switch never use it at the same time.
+trains:
+  district: centre
+  station_box: [475300, 5550150, 476150, 5550800]   # EPSG:25832: the platform edges of the upper hall
+  platforms: ["1a", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18",
+              "19", "20", "21", "22", "23", "24"]   # OSM railway=platform_edge refs
+  track_m: 3.5                  # a platform's track centre is at most this far from its platform edge
+  stop_gap_m: 10                # the train front stops this far before the buffer stop
+  max_turn_deg: 35              # route search: largest heading change at one OSM node
+  yard_cost: 3                  # route search: yard tracks cost x this (main lines first)
+  against_cost: 4               # ... and tracks run against their OSM railway:preferred_direction (arrivals + departures keep right)
+  max_route_m: 2700             # longer routes (round the city to the east edge) are dropped
+  mask_z_m: 6.5                 # trains hide behind things taller than this (hall roof, buildings, road bridges), not behind platform roofs
+  directions:                   # where the routes leave the map: main-line exits within r_m of at (EPSG:25832); names from OSM
+    sw:    {at: [474415, 5549585], r_m: 150, name: "Taunus-Eisenbahn (3603), south-west: Niederrad, Stadion, airport"}
+    w:     {at: [474475, 5549800], r_m: 150, name: "Main-Lahn-Bahn (3610) / Homburger Damm (3613): Griesheim, Hoechst, Wiesbaden, Limburg"}
+    nw:    {at: [474572, 5550275], r_m: 150, name: "Main-Weser-Bahn (3900): Frankfurt West, Bad Vilbel, Friedberg, Giessen, Kassel"}
+    south: {at: [475600, 5549050], r_m: 450, name: "Main-Neckar-Bahn (3601) / Kinzigtalbahn (3600) over the Main: Darmstadt, Mannheim; Sued: Hanau, Fulda"}
+  view:
+    min_scale: 0.02             # screen px per map px below which trains are hidden (whole-city view still shows them)
+    gain: [0, 0.75]             # game scale share of (G - 1) for [length, width + height]: length stays true (fits the track)
+    fade_m: 10                  # cars this close to the route end (the district's map edge) are not drawn
+    dirs: 256                   # car headings (sprites made per heading in use): 16 left cars up to 11 deg askew = a staircase
+    gap_m: 0.6                  # dark gangway between coupled cars (the car body is this much shorter than the car)
+  move: {v_in_kmh: 65, brake_ms2: 0.3, v_out_kmh: 65, accel_ms2: 0.4}   # approach speed; long gentle braking / pulling away = slow near the platforms
+  gap_s: 8                      # a switch is free again this long after a train cleared it (compressed clock)
+  platform_gap_s: 15            # a platform is free again this long after a train left it (compressed clock)
+  retry_s: [0, 45, 90, 150, 240, 360]   # timetable: no free platform / switch -> try again this much later, else the train is dropped
+  plan_back_s: 400              # timetable made from this long before the page opened (the station is already busy at the first frame)
+  plan_chunk_s: 240             # timetable made ahead in pieces this long (one piece = a few ms, once every 4 min)
+  keep_s: 1800                  # bookings + trains older than this are forgotten
+  per_hour: {ld: 150, regio: 220, s7: 30}   # arrivals per hour, always (owner round 3: constant motion within 1-2 s of looking; compressed clock like street life, not the real ~25/h)
+  first_look: {moving: 10, near: 6, near_m: 700, standing: 0, search_s: 1800, step_s: 5}   # page load = the first moment within search_s with at least this many trains moving / moving within near_m of the platforms / standing
+  classes:                      # platforms (preferred ones listed twice), directions (weights), dwell_s = stop at the platform [min, max] s (owner round 3: a brief stop,
+                                # constant motion; fullness comes from frequent arrivals braking / pulling away slowly); through = share leaving another way
+    ld:    {platforms: ["4", "5", "6", "6", "7", "7", "8", "8", "9", "9", "10", "11", "12", "13"], dirs: {south: 3, sw: 2, nw: 1}, dwell_s: [1, 3], through: 0.6}
+    regio: {platforms: ["1", "2", "3", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24"], dirs: {w: 3, nw: 3, sw: 1, south: 1}, dwell_s: [1, 3], through: 0}
+    s7:    {platforms: ["1a", "1", "2", "3"], dirs: {sw: 1}, dwell_s: [1, 3], through: 0}
+  types:                        # share within its class; consist: E = end car with cab (nose outwards),
+                                # M = middle cars (n = choices), L = locomotive / power car, C = cab car (flat front); units = coupled units (choices)
+    ice4:  {class: ld, share: 0.32, consist: [E, M, E], car: ice4, n: [5, 10, 11], units: [1]}
+    ice3:  {class: ld, share: 0.3, consist: [E, M, E], car: ice3, n: [6], units: [1, 1, 2]}
+    ice1:  {class: ld, share: 0.12, consist: [L, M, L], car: ice1, n: [12], units: [1]}
+    icet:  {class: ld, share: 0.12, consist: [E, M, E], car: icet, n: [5], units: [1, 2]}
+    ic2:   {class: ld, share: 0.1, consist: [C, M, L], car: ic2, n: [4], units: [1]}
+    tgv:   {class: ld, share: 0.04, consist: [L, M, L], car: tgv, n: [8], units: [1]}
+    re:    {class: regio, share: 0.45, consist: [C, M, L], car: dd, n: [3, 4, 5], units: [1]}
+    vias:  {class: regio, share: 0.2, consist: [E, M, E], car: flirt_vias, n: [1, 3], units: [1, 2]}
+    hlb:   {class: regio, share: 0.2, consist: [E, E], car: lint_hlb, n: [0], units: [1, 2]}
+    vlexx: {class: regio, share: 0.15, consist: [E, M, E], car: lint_vlexx, n: [1], units: [1, 2]}
+    s7:    {class: s7, share: 1, consist: [E, M, E], car: et430, n: [2], units: [1, 2]}
+  wid_m: 2.9
+  cars:                         # car kinds E / M / L / C = [length m, height m]; nose_m = cab taper; decks = window rows
+    ice4:       {E: [28.75, 3.9], M: [28.75, 3.9], nose_m: 7, livery: ice}
+    ice3:       {E: [25.8, 3.9], M: [24.8, 3.9], nose_m: 8, livery: ice}
+    icet:       {E: [27.5, 3.8], M: [25.9, 3.8], nose_m: 6, livery: ice}
+    ice1:       {L: [20.6, 3.9], M: [26.4, 3.9], nose_m: 5, livery: ice}
+    ic2:        {C: [27.3, 4.6], M: [26.8, 4.6], L: [19.0, 4.0], nose_m: 0, livery: ic2}
+    tgv:        {L: [22.2, 4.1], M: [18.7, 4.3], nose_m: 7, livery: tgv}
+    dd:         {C: [27.3, 4.6], M: [26.8, 4.6], L: [19.0, 4.0], nose_m: 0, livery: regio}
+    flirt_vias: {E: [17.5, 3.9], M: [15.0, 3.9], nose_m: 3, livery: vias}
+    lint_hlb:   {E: [20.9, 3.8], nose_m: 2, livery: hlb}
+    lint_vlexx: {E: [18.6, 3.8], M: [17.1, 3.8], nose_m: 2, livery: vlexx}
+    et430:      {E: [18.1, 3.8], M: [16.7, 3.8], nose_m: 2.5, livery: sbahn}
+  liveries:                     # body, stripe (band = [z0, z1] shares of the height), glass (win = [z0, z1] per window row), roof, skirt, front (cab end)
+    ice:   {body: "#f0f0f0", stripe: "#ec0016", band: [0.17, 0.26], glass: "#2b2f33", win: [[0.42, 0.7]], roof: "#c3c8cc", skirt: "#5a5f66", front: "#f0f0f0"}
+    ic2:   {body: "#f0f0f0", stripe: "#ec0016", band: [0.1, 0.17], glass: "#2b2f33", win: [[0.2, 0.42], [0.55, 0.8]], roof: "#c3c8cc", skirt: "#5a5f66", front: "#ec0016"}
+    tgv:   {body: "#c9ced3", stripe: "#3b2f6e", band: [0.12, 0.3], glass: "#23262c", win: [[0.38, 0.6]], roof: "#b6bbc0", skirt: "#4a4f55", front: "#3b2f6e"}
+    regio: {body: "#ec0016", stripe: "#d7dce1", band: [0.1, 0.16], glass: "#2b2f33", win: [[0.2, 0.42], [0.55, 0.8]], roof: "#a7adb3", skirt: "#4a4f55", front: "#ec0016"}
+    sbahn: {body: "#eceef0", stripe: "#ec0016", band: [0.08, 0.42], glass: "#2b2f33", win: [[0.46, 0.74]], roof: "#b9bec3", skirt: "#4a4f55", front: "#ec0016"}
+    vias:  {body: "#f6f7f8", stripe: "#1d3c78", band: [0.1, 0.3], glass: "#2b2f33", win: [[0.4, 0.72]], roof: "#c9cdd1", skirt: "#4a4f55", front: "#1d3c78"}
+    hlb:   {body: "#f6f7f8", stripe: "#005ca9", band: [0.1, 0.28], glass: "#2b2f33", win: [[0.4, 0.72]], roof: "#c9cdd1", skirt: "#4a4f55", front: "#8cc63f"}
+    vlexx: {body: "#f6f7f8", stripe: "#a0c814", band: [0.1, 0.28], glass: "#2b2f33", win: [[0.4, 0.72]], roof: "#c9cdd1", skirt: "#4a4f55", front: "#1a1a1a"}
+
 # #10 visitor analytics: Umami Cloud (cookieless, events with properties; DECISIONS T32, docs/ANALYTICS.md). index.html
 # loads web/stats.js after the handoff + idle, only on the hosts below (or with ?umami=1; ?umami=0 = off), never when the
 # browser sends Do-Not-Track or Global Privacy Control. stats.js then loads the Umami script (pageview) and sends events.
@@ -1771,18 +1926,34 @@ deploy:
   site: "out/site"              # built static folder (Cloudflare Pages uploads this)
   site_url: "https://tinyfrankfurt.de"   # #6 public address: absolute og:image / canonical URLs (no trailing slash)
   styles: [AIC3roads5]          # public styles, first = default; others stay local only (AIC3roads5 = AIC3 + roads v5, owner 2026-11-12)
-  tiles_host: "pages"           # pages = tiles inside site/ | r2 = style pyramids in the R2 bucket (big areas)
+  # CI/CD (DECISIONS T40, docs/DEPLOY.md): every generated folder is on R2 under <name>-<content hash>/; the site on Pages
+  # is web/ + config + the manifest only. PC: 08_deploy --images (upload + manifest); GitHub Actions: --publish dev|main.
+  tiles_host: "r2"              # the only mode (T40); site/ never holds out/ files
+  data_kinds: [ui, life, light, towers, history, sunset, trains]   # data dirs out/tiles/<district>_<kind>/ that are published (viewer loads these)
+  manifest: "config/published.json"   # folder -> hashed R2 folder + what the pages need from out/ (written by --images, in git)
+  manifest_list_max: 50         # folders with at most this many files list them in the manifest (pages check og.jpg, bg lo)
+  marker: "_tf.json"            # uploaded last into every R2 folder = folder complete (check workflow HEADs it)
+  r2_api_rps: 3.5               # R2 REST uploads per second (Cloudflare API limit 1200 / 5 min per user)
+  r2_retries: 5                 # per request (429 / 5xx / network), backoff doubles from 2 s
+  check_workers: 16             # parallel HEADs in pipeline/ci_check.py
+  cleanup_keep_days: 7          # r2_cleanup.py never deletes folders uploaded in the last N days (helpers' branches)
+  city: false                   # #24 city mode (DECISIONS T34, T42: folders on R2 like every other): true = the site is every district merged by 20_city.py (owner flips it; --city forces it)
+  city_data: [life, light, towers, history, trains]   # per-district data dirs a city site ships (life/light/towers by view, web/city.js; history: anchor only for now)
+  city_light: {towers: mix3, golden: null}   # #24: a city site ships only this look's light files (= index.html default ?towers / ?golden)
   pages_project: "tinyfrankfurt"   # <project>.pages.dev; custom domain tinyfrankfurt.de set in the dashboard
-  pages_branch: "main"          # production branch
+  pages_branch: "main"          # production branch (git main -> tinyfrankfurt.de)
+  noindex_branches: [dev]       # Pages branch builds sent with X-Robots-Tag: noindex (dev.tinyfrankfurt.de)
+  wrangler_version: "4.156.2"   # npx wrangler@<this> when no local wrangler (CI)
   pages_max_files: 20000        # Cloudflare Pages free: files per deployment
   pages_max_file_mib: 25        # Cloudflare Pages: max size of one file
   pages_warn_frac: 0.8          # warn (switch to r2) above this share of pages_max_files
   r2_bucket: "tinyfrankfurt-tiles"
   r2_public_url: "https://tiles.tinyfrankfurt.de"   # bucket custom domain (dashboard, docs/DEPLOY.md)
-  r2_workers: 8                 # parallel `wrangler r2 object put` calls
-  cors_origins: ["https://tinyfrankfurt.de", "https://www.tinyfrankfurt.de", "https://tinyfrankfurt.pages.dev"]
-  hash_len: 8                   # style pyramid dirs get a content hash (<d>_<s>-<hash>) -> safe to cache forever
-  cache_tiles: "public, max-age=31536000, immutable"   # hashed pyramids
+  r2_workers: 4                 # parallel R2 REST uploads (paced by r2_api_rps)
+  cors_origins: ["https://tinyfrankfurt.de", "https://www.tinyfrankfurt.de", "https://tinyfrankfurt.pages.dev",
+                 "https://dev.tinyfrankfurt.de", "https://dev.tinyfrankfurt.pages.dev"]   # set on the bucket by --images
+  hash_len: 8                   # every published folder gets a content hash (<name>-<hash>) -> safe to cache forever
+  cache_tiles: "public, max-age=31536000, immutable"   # every R2 object (hashed folders)
   # #7b cache busting: pages.py adds ?v=<content hash> to every JS/CSS/font/icon/data URL (data dirs: one hash per dir,
   # config.json "v"), so those can be cached forever; HTML + config.json are always revalidated. Same in 07_serve.
   cache_versioned: "public, max-age=31536000, immutable"   # web/*.js, vendor/, tiles/<d>_ui|life/ (always loaded with ?v=)
@@ -2035,13 +2206,15 @@ ui:
           - h: "Besucherstatistik und Ladegeschwindigkeit (Umami)"
             when: umami
             p:
-              - "Um zu sehen, wie die Karte genutzt wird und ob sie auf echten Geräten flüssig läuft, nutze ich Umami Cloud. Die Seite lädt dafür ein Skript von cloud.umami.is, das anonyme Messwerte an Umami sendet: aufgerufene Seite, Referrer, Browser, Betriebssystem, Gerätetyp, Bildschirmgröße, Sprache und ungefähres Land; dazu Klicks auf Bedienelemente (z. B. Würfel, Beschriftungen, Ebenen an/aus, Wikipedia-Link, mit Name des Orts oder der Linie) und einmal pro Besuch Werte zur Ladegeschwindigkeit (Bildzeiten beim Bewegen der Karte, Pixeldichte, Maus oder Touch, Grafikchip, Qualitätsstufe)."
+              - "Um zu sehen, wie die Karte genutzt wird und ob sie auf echten Geräten flüssig läuft, nutze ich Umami Cloud. Die Seite lädt dafür ein Skript von cloud.umami.is, das anonyme Messwerte an Umami sendet: aufgerufene Seite, Referrer, Browser, Betriebssystem, Gerätetyp, Bildschirmgröße, Sprache und ungefähres Land; dazu Klicks auf Bedienelemente (z. B. Würfel, Beschriftungen, Ebenen an/aus, Sprachschalter, Wikipedia-Link, mit Name des Orts oder der Linie) und einmal pro Besuch Werte zur Ladegeschwindigkeit (Bildzeiten beim Bewegen der Karte, Pixeldichte, Maus oder Touch, Grafikchip, Qualitätsstufe)."
               - "Es werden keine Cookies gesetzt und nichts in Ihrem Browser gespeichert, es entstehen keine Profile über Websites hinweg. Laut Umami wird die IP-Adresse nicht in den Statistikdaten gespeichert, sondern nur kurz verarbeitet (Auslieferung, anonyme Besucherkennung, ungefähres Land). Ich sehe nur zusammengefasste Zahlen. Senden Sie „Do Not Track“ oder „Global Privacy Control“, wird das Skript gar nicht geladen."
               - "Anbieter: Umami Software, Inc., 28 Geary St, Suite 650 #243, San Francisco, CA, USA, als Auftragsverarbeiter (Data Processing Agreement von Umami). Daten können in die USA übertragen werden; Grundlage sind die EU-Standardvertragsklauseln (Art. 46 DSGVO). Rechtsgrundlage: Art. 6 Abs. 1 lit. f DSGVO (berechtigtes Interesse an einer einfachen Reichweiten- und Geschwindigkeitsmessung). Mehr: [Datenschutz bei Umami](https://umami.is/privacy)."
           - h: "Cookies und lokaler Speicher"
             p:
               - "Diese Website setzt **keine Cookies**."
-              - "Sie speichert nur Ihre eigenen Einstellungen in Ihrem Browser: ob „life“ (Straßenleben) und „labels“ (Beschriftungen) an oder aus sind (localStorage) und, falls per Link gewählt, die Schrift für die laufende Sitzung (sessionStorage). Diese Werte bleiben in Ihrem Browser und werden weder an mich noch an andere übertragen. Rechtsgrundlage: § 25 Abs. 2 Nr. 2 TDDDG (unbedingt erforderlich für eine von Ihnen gewünschte Funktion). Löschen können Sie sie jederzeit in den Browser-Einstellungen („Websitedaten löschen“)."
+              - "Sie speichert nur Ihre eigenen Einstellungen in Ihrem Browser: ob „life“ (Straßenleben) und „labels“ (Beschriftungen) an oder aus sind und welche Sprache (Deutsch oder Englisch) Sie über den Sprachschalter gewählt haben (localStorage) und, falls per Link gewählt, die Schrift für die laufende Sitzung (sessionStorage). Diese Werte bleiben in Ihrem Browser und werden weder an mich noch an andere übertragen. Rechtsgrundlage: § 25 Abs. 2 Nr. 2 TDDDG (unbedingt erforderlich für eine von Ihnen gewünschte Funktion). Löschen können Sie sie jederzeit in den Browser-Einstellungen („Websitedaten löschen“)."
+          - h: "Standort („zeig, wo ich bin“)"
+            p: ["Auf Handys gibt es einen Knopf, der zeigt, wo Sie gerade sind. Erst wenn Sie ihn antippen, fragt Ihr Browser, ob die Seite Ihren Standort verwenden darf. Der Standort wird nur auf Ihrem Gerät verwendet, um die Karte dorthin zu bewegen: Er wird nicht an mich oder andere gesendet und nirgends gespeichert. Ohne Antippen wird der Standort nie abgefragt. (Location: only after you tap the button, used only on your device, never sent or stored.)"]
           - h: "Schriften, Skripte und Kartenbilder"
             p: ["Alle Schriften, Skripte und Bilder liegen auf dieser Website selbst (Ausnahme: das Statistik-Skript von Umami, siehe oben); es werden keine Google Fonts und keine fremden CDNs geladen. Die Farben der Gebäude stammen aus Google Photorealistic 3D Tiles, sind aber fest in die eigenen Kartenbilder eingerechnet: Beim Besuch der Karte wird nichts von Google geladen und nichts an Google gesendet."]
           - h: "Links zu anderen Websites"
@@ -2056,6 +2229,7 @@ ui:
   # into out/tiles/<d>_ui/ and the favicons into web/icons/ (+ web/favicon.ico).
   share:
     description: "An isometric pixel-art map of Frankfurt am Main: zoom in, watch trams, boats and people. Growing square by square."
+    card_description: "Frankfurt as a tiny pixel-art city · Frankfurt als winzige Pixel-Stadt"   # og / twitter link preview: one card for everyone (EN + DE, T43)
     theme_colour: "#ece6d4"
     og:
       file: "og.jpg"            # JPEG: small enough for every preview bot (WhatsApp, Signal, ...)
@@ -2133,7 +2307,8 @@ ui:
     life_atlas_pages: 4         # up to this many atlas pages (other zoom steps) before it is cleared and refilled
     life_margin_phone_px: 160   # phones: life canvas reaches this far (CSS px) past each screen edge, so a pan only moves it
                                 # (no redraw) until the view leaves it; then it re-anchors (one full redraw)
-    life_phone_default: false   # #18 f: phones start with street life off (nothing loads until turned on); desktop always on
+    life_outside_boost_phone: true    # life.view.outside_boost on phones too? Owner 2026-11-17: on (costs +1-2 ms JS per frame, qa_perf CPU 4x). ?outside=1|0 overrides
+    life_phone_default: true    # #18 f: phones started with life off; owner 2026-11-18: on by default on phones too (works well now)
     life_fade_ms: 300           # #18 g: life fades in / out instead of popping
     life_slice_ms: 6            # #18 g: life setup runs in idle slices of at most this long (map stays smooth while it loads)
     life_still_wait_ms: 3000    # #18 g: zoom-dependent setup (masks, sprites) waits until the view holds (intro glide), at most this long
@@ -2153,6 +2328,28 @@ ui:
     dip_fill: 0.8               # far spot: zoom out on the way so start and spot both fit in this share of the screen
     roll_ms: 420                # die icon roll on tap: roll_faces faces in this time (none with prefers-reduced-motion)
     roll_faces: 3
+  locate:                       # #29 "locate me" (web/locate.js, DECISIONS T44): everyone, phones + desktop (owner 2026-11-18), under + / - / recenter
+    title: "show where I am"    # tooltip + aria-label
+    icon: a                     # a = crosshair, b = arrow (?locicon=a|b)
+    pin: c                      # a = red map pin, b = blue dot, c = red dot + "you are here" chip (?pin=a|b|c)
+    scale: 1.2                  # arrival zoom (screen CSS px per map px), lower when the accuracy ring needs more room
+    fit: 0.6                    # the ring (or pin + nearest drawn bit) fills at most this share of the screen
+    edge_scale: 0.8             # not drawn yet: at most this zoom for pin + nearest drawn bit
+    edge_in_px: 150             # the nearest drawn bit = this far inside a drawn square (map px)
+    chip_room_px: 30            # not drawn yet: the pin sits at least this far below the note (room for its chip)
+    ring_max_m: 250             # accuracy ring only when the browser says it is this exact or better
+    duration_ms: 1600           # one eased glide, like the dice
+    dip_fill: 0.8               # far: zoom out on the way so start and spot both fit in this share of the screen
+    timeout_ms: 15000           # geolocation wait, then "couldn't find you"
+    max_age_ms: 30000           # a browser-cached position this fresh is fine
+    note_ms: 4500               # notes stay this long
+    frankfurt_lonlat: [8.472, 50.015, 8.801, 50.228]   # fallback "in Frankfurt" box (lon, lat) until progress.json (city line) is in
+    text:
+      here: "you are here"
+      undrawn: "your part of frankfurt isn't drawn yet · here's the closest bit"
+      outside: "you're not in tiny frankfurt (yet)"
+      denied: "no location allowed · you can turn it on in your browser settings"
+      error: "couldn't find you · try again"
   inview:                       # #22 "in view" list (owner pick a): box top left, landmarks whose anchor is on screen (web/inview.js)
     width_px: 210               # box width when open (capped so it never reaches the progress chip)
     min_w_px: 120
@@ -2168,6 +2365,21 @@ ui:
     start_zoom: 0.72            # x the default (home) zoom (>= viewer.gestures.min_zoom_ratio)
     delay_ms: 80                # after the handoff (the loader fades while the glide starts)
     duration_ms: 2000
+    desktop_fit: 1.0            # desktop / landscape end view = the centre district fitted x this (owner 2026-11-17: city box zoomed out too far)
+    # #phone-first: portrait phones: "default" (no ?first); other keys = QA via ?first=<key> (?pick=1 + ?first=custom). The glide and the
+    # recenter button end with the map height = fill_h x the screen height, centred on at = [x, y] share of the map.
+    portrait:
+      default: {fill_h: 0.999, at: [0.472, 0.527], start_at: true}   # owner pick 2026-11-16: THE portrait-phone opening (no ?first)
+      a: {fill_h: 0.5, at: [0.5, 0.5]}                         # wider band: whole centre, less empty paper
+      b: {fill_h: 1.0, at: [0.47, 0.5]}                        # map fills the screen height: skyline to Altstadt
+      c: {fill_h: 1.7, at: [0.42, 0.47], duration_ms: 2600}    # close on the banking towers + the Main
+      # owner 2026-11-16: A's zoom, but the banking towers (Opernturm .. Commerzbank, tops to feet) at the screen centre
+      d: {fill_h: 0.5, at: [0.385, 0.445], start_at: true}      # starts framed on the towers, normal glide (zoom only)
+      d2: {fill_h: 0.575, at: [0.385, 0.445], start_at: true}   # owner 2026-11-16: d, ~15% closer
+      d3: {fill_h: 0.65, at: [0.385, 0.445], start_at: true}    # d, ~30% closer (c = 1.7: far closer)
+      d4: {fill_h: 0.725, at: [0.385, 0.445], start_at: true}   # owner 2026-11-16 (d3 good): d, ~45% closer
+      # any ?first=d<N> (N = 10..999) = d with fill_h x (1 + N/100) (web/index.html); d2/d3/d4 above stay as aliases
+      e: {fill_h: 0.5, at: [0.385, 0.445], via: [0.5, 0.5], pan_ms: 1500}   # glide as A, then a gentle pan to the towers
   # #6 background beyond the map edge (web/background.js). style = default; ?bg=<name> overrides in the browser.
   # Assets of sketch/night/atlas: pipeline/12_sketch.py -> out/tiles/<district>_ui/bg_<name>.png (OSM around the map).
   background:
@@ -2186,6 +2398,251 @@ ui:
       size_px: [400, 1400]      # cloud width (map px)
       cell_px: 30               # cloud pixel size (map px) -> chunky pixel clouds
       colours: {light: "#ffffff", mid: "#eef3f6", shade: "#c9d9e4", line: "#a7bccb"}
+
+# German language mode (DECISIONS T43). English is the default and stays the source text everywhere (this config,
+# web/*.html, the scripts, the data files). The tables below give the German for an English text: key = the English
+# text EXACTLY as it is written there, value = German. A missing entry just shows the English. {n}-style placeholders
+# stay as they are. Language: ?lang=de|en (not stored) > the EN / DE switch in the layers menu (localStorage) > browser
+# languages (first of en / de in navigator.languages; none = en). pipeline/pages.py inlines `de` into the pages (no
+# request), writes `de_cards` to <site>/lang-de.json (fetched only when German is on) and builds the about page in both
+# languages from `de_pages`. ci_check.py: every moment, landmark text and about text has a German entry.
+i18n:
+  langs: [en, de]
+  storage_key: tf_lang          # localStorage key of the switch
+  switch: {en: "EN", de: "DE"}  # switch button texts (layers menu)
+  cards_file: "lang-de.json"    # de_cards (site root, ?v=<content hash>)
+  de:
+    # interface (web/index.html + scripts): English text exactly as written there or in this config -> German
+    "language": "Sprache"
+    "about · tiny frankfurt": "über · tiny frankfurt"
+    "about tiny frankfurt / how it was made": "über tiny frankfurt / wie es gemacht wurde"
+    "drawing frankfurt": "frankfurt wird gezeichnet"
+    "Your browser can't show the map — please use a recent Chrome, Firefox, Safari or Edge.": "Dein Browser kann die Karte nicht zeigen – bitte nimm einen aktuellen Chrome, Firefox, Safari oder Edge."
+    "map layers": "Kartenebenen"
+    "animated street life on/off": "Straßenleben an/aus"
+    "map labels on/off": "Beschriftung an/aus"
+    "sunset on/off": "Abendrot an/aus"
+    "U-Bahn, S-Bahn, tram and bus lines on/off": "U-Bahn-, S-Bahn-, Tram- und Buslinien an/aus"
+    "history: year slider on/off": "Geschichte: Jahresregler an/aus"
+    "life": "Leben"
+    "labels": "Namen"
+    "lines": "Linien"
+    "sunset": "Abendrot"
+    "history": "Geschichte"
+    "loading": "lädt"
+    "random spot (r)": "Zufallsort (r)"
+    "random spot": "Zufallsort"
+    "zoom in (+)": "vergrößern (+)"
+    "zoom in": "vergrößern"
+    "zoom out (-)": "verkleinern (-)"
+    "zoom out": "verkleinern"
+    "back to start (0)": "zurück zum Start (0)"
+    "back to start": "zurück zum Start"
+    "show where I am": "zeig, wo ich bin"
+    "you are here": "du bist hier"
+    "your part of frankfurt isn't drawn yet · here's the closest bit": "dein teil von frankfurt ist noch nicht gezeichnet · hier ist das nächste stück"
+    "you're not in tiny frankfurt (yet)": "du bist (noch) nicht in tiny frankfurt"
+    "no location allowed · you can turn it on in your browser settings": "standort nicht erlaubt · du kannst ihn in den browser-einstellungen freigeben"
+    "couldn't find you · try again": "konnte dich nicht finden · versuch's nochmal"
+    "Map data ©2026 Google · © OpenStreetMap contributors · Geobasisdaten © HVBG": "Kartendaten ©2026 Google · © OpenStreetMap-Mitwirkende · Geobasisdaten © HVBG"
+    "credits": "Quellen"
+    "work in progress": "im Aufbau"
+    "{done} of {total} squares": "{done} von {total} Quadraten"
+    "more added over time": "wächst mit der Zeit"
+    "Frankfurt, square by square. More coming soon.": "Frankfurt, Quadrat für Quadrat. Bald kommt mehr."
+    "coming soon": "kommt bald"
+    "in view": "im Blick"
+    "+{n} more · zoom in": "+{n} weitere · vergrößern"
+    "no landmark here · zoom out": "hier kein Ort · verkleinern"
+    "Zoom in": "Heranzoomen"
+    "Close": "Schließen"
+    "European Central Bank": "Europäische Zentralbank"
+    "play the years": "Jahre abspielen"
+    "year": "Jahr"
+    "previous key moment": "voriger Meilenstein"
+    "next key moment": "nächster Meilenstein"
+    "today": "heute"
+    "Drag back in time, or press play.": "Zieh zurück in die Vergangenheit oder drück Play."
+    "Press play or ▶| to travel through the key moments.": "Drück Play oder ▶|, um durch die Meilensteine zu reisen."
+    "Outline = not built yet · pale = an earlier house stood here (until 1944) · {p} % of years estimated from the district's building era (slow fade)": "Umriss = noch nicht gebaut · blass = hier stand früher ein Haus (bis 1944) · {p} % der Jahre geschätzt aus der Bauzeit des Viertels (langsames Einblenden)"
+    "originally {o} · rebuilt {r}": "ursprünglich {o} · wiederaufgebaut {r}"
+    "built {y}": "erbaut {y}"
+    "built {y} · {r}": "erbaut {y} · {r}"
+    "around {y}": "um {y}"
+    "listed monument": "Kulturdenkmal"
+  de_cards:
+    # landmark card texts (poi.curated desc)
+    "City hall since 1405: three gabled houses on the Römerberg square.": "Rathaus seit 1405: drei Giebelhäuser am Römerberg."
+    "Imperial cathedral where German kings were elected and crowned. Its 95 m tower tops the old town.": "Kaiserdom, in dem deutsche Könige gewählt und gekrönt wurden. Sein 95 m hoher Turm überragt die Altstadt."
+    "Seat of Germany's first freely elected parliament (1848-49).": "Sitz des ersten frei gewählten deutschen Parlaments (1848-49)."
+    "Iron footbridge over the Main from 1869, covered in love locks.": "Eiserne Fußgängerbrücke über den Main von 1869, voller Liebesschlösser."
+    "Bridge on the oldest crossing of the Main, used since the 1200s.": "Brücke am ältesten Mainübergang, genutzt seit den 1200er-Jahren."
+    "200 m office tower with a public viewing deck on top.": "200 m hoher Büroturm mit öffentlicher Aussichtsplattform."
+    "259 m: the tallest building in Germany (1997), with sky gardens inside.": "259 m: das höchste Gebäude Deutschlands (1997), mit Himmelsgärten im Inneren."
+    "Art museum on the Museumsufer: 700 years of European painting.": "Kunstmuseum am Museumsufer: 700 Jahre europäische Malerei."
+    "Central station of 1888, one of Europe's busiest.": "Hauptbahnhof von 1888, einer der belebtesten Europas."
+    "170 m office tower next to the Alte Oper (2009).": "170 m hoher Büroturm neben der Alten Oper (2009)."
+    "Opera house of 1880, burnt out in 1944, reopened as a concert hall in 1981.": "Opernhaus von 1880, 1944 ausgebrannt, 1981 als Konzerthaus wiedereröffnet."
+    "ECB headquarters: a 185 m twin tower on the old market hall (2014).": "Sitz der EZB: ein 185 m hoher Doppelturm an der alten Großmarkthalle (2014)."
+    "Baroque guardhouse of 1730 on the city's busiest square, now a café.": "Barocke Wache von 1730 am belebtesten Platz der Stadt, heute ein Café."
+    "The city's history museum, by the river next to the Römer.": "Das Museum der Stadtgeschichte, am Fluss neben dem Römer."
+    "Exhibition hall for modern and contemporary art (1986).": "Ausstellungshalle für moderne und zeitgenössische Kunst (1986)."
+    "Gothic church on the Römerberg, once the council's own chapel.": "Gotische Kirche am Römerberg, einst die Kapelle des Rats."
+    "Covered food market from 1954, about 60 stalls.": "Markthalle von 1954 mit rund 60 Ständen."
+    "Birthplace of Johann Wolfgang von Goethe (1749), rebuilt after the war.": "Geburtshaus von Johann Wolfgang von Goethe (1749), nach dem Krieg wiederaufgebaut."
+    "Suspension footbridge of 1990 between the Städel and the city.": "Hängebrücke für Fußgänger von 1990 zwischen Städel und Innenstadt."
+    "Sculpture museum in an 1890s villa on the Museumsufer.": "Skulpturenmuseum in einer Villa aus den 1890ern am Museumsufer."
+    "Museum of applied arts: design, books and crafts.": "Museum für angewandte Kunst: Design, Bücher und Kunsthandwerk."
+    "German film museum and cinema on the Museumsufer.": "Deutsches Filmmuseum mit Kino am Museumsufer."
+    "Museum of post, phones and media.": "Museum für Post, Telefon und Medien."
+    "German architecture museum: a house built inside a house.": "Deutsches Architekturmuseum: ein Haus im Haus."
+    "Jewish life in Frankfurt, in the Rothschild palace.": "Jüdisches Leben in Frankfurt, im Rothschild-Palais."
+    "Modern art museum, nicknamed the 'slice of cake' for its shape.": "Museum für moderne Kunst, wegen seiner Form „Tortenstück“ genannt."
+    "Road bridge of 1874 between the city and Sachsenhausen.": "Straßenbrücke von 1874 zwischen Innenstadt und Sachsenhausen."
+    "Gothic revival church on the Sachsenhausen bank of the Main.": "Neugotische Kirche am Sachsenhäuser Mainufer."
+    "Gate tower of 1428 from the old city wall.": "Torturm der alten Stadtmauer von 1428."
+    "Stock exchange building of 1879, with the bull and bear outside.": "Börsengebäude von 1879, mit Bulle und Bär davor."
+    "166 m silver tower from 1978, once the tallest in Germany.": "166 m hoher silberner Turm von 1978, einst der höchste Deutschlands."
+    "257 m 'pencil' tower at the trade fair (1991).": "257 m hoher „Bleistift“ an der Messe (1991)."
+    # landmark card texts of the OSM extras (Wikidata descriptions, 10_poi.py)
+    "Skyscraper in Frankfurt, Germany.": "Hochhaus in Frankfurt."
+    "Skyscraper in Frankfurt.": "Hochhaus in Frankfurt."
+    "Skyscraper in Frankfurt am Main, Germany.": "Hochhaus in Frankfurt am Main."
+    "High-rise in Frankfurt, Germany.": "Hochhaus in Frankfurt."
+    "Highrise building in Frankfurt, Germany.": "Hochhaus in Frankfurt."
+    "High-rise in the Europaviertel quarter in Frankfurt, Germany.": "Hochhaus im Europaviertel in Frankfurt."
+    "Two highrises in Frankfurt, Germany.": "Zwei Hochhäuser in Frankfurt."
+    "Building in Frankfurt am Main, Germany.": "Gebäude in Frankfurt am Main."
+    "Building complex in Frankfurt, Germany.": "Gebäudekomplex in Frankfurt."
+    "English-speaking theatre in Frankfurt am Main.": "Englischsprachiges Theater in Frankfurt am Main."
+    "First new Protestant church in Frankfurt after the Reformation.": "Erste neu gebaute evangelische Kirche Frankfurts nach der Reformation."
+    "Church building in Sachsenhausen, Germany.": "Kirche in Sachsenhausen."
+    "Roman-catholic church in Frankfurt am Main, Germany.": "Römisch-katholische Kirche in Frankfurt am Main."
+    "Gothic Roman-Catholic church in Frankfurt am Main, Germany.": "Gotische römisch-katholische Kirche in Frankfurt am Main."
+    "Art museum in Frankfurt, Germany.": "Kunstmuseum in Frankfurt."
+    "Museum in Frankfurt, Germany.": "Museum in Frankfurt."
+    # history block in the landmark cards (history.landmarks note, same order)
+    "Burnt out in March 1944; rebuilt behind the old facades, reopened 1955.": "Im März 1944 ausgebrannt; hinter den alten Fassaden wiederaufgebaut, 1955 wiedereröffnet."
+    "Gothic cathedral built about 1250-1514; tower finished 1877 after the 1867 fire. Burnt out in 1944, restored by 1953.": "Gotischer Dom, erbaut etwa 1250-1514; der Turm wurde nach dem Brand von 1867 im Jahr 1877 vollendet. 1944 ausgebrannt, bis 1953 wiederhergestellt."
+    "Built 1789-1833; seat of the 1848 parliament. Burnt out in 1944, rebuilt with a new roof, reopened 1948.": "Erbaut 1789-1833; Sitz des Parlaments von 1848. 1944 ausgebrannt, mit neuem Dach wiederaufgebaut, 1948 wiedereröffnet."
+    "Footbridge since 1868, rebuilt bigger in 1912. Blown up in March 1945, rebuilt in 1946.": "Fußgängerbrücke seit 1868, 1912 größer neu gebaut. Im März 1945 gesprengt, 1946 wiederaufgebaut."
+    "A bridge here since at least 1222. Today's stone bridge opened in 1926; partly blown up in 1945, steel middle span 1965.": "Hier steht seit mindestens 1222 eine Brücke. Die heutige Steinbrücke wurde 1926 eröffnet; 1945 teils gesprengt, Mittelteil aus Stahl 1965."
+    "Helaba skyscraper built 1996-1999, opened January 2000.": "Hochhaus der Helaba, erbaut 1996-1999, eröffnet im Januar 2000."
+    "Commerzbank headquarters, built 1994-1997; Europe's tallest building until 2003.": "Zentrale der Commerzbank, erbaut 1994-1997; bis 2003 das höchste Gebäude Europas."
+    "Museum building on the Main of 1878. Badly damaged in the war, rebuilt by 1963; underground wing 2012.": "Museumsbau am Main von 1878. Im Krieg schwer beschädigt, bis 1963 wiederaufgebaut; unterirdischer Anbau 2012."
+    "Opened in 1888, then one of Europe's largest stations. Hit hard by bombs in 1944 and repaired.": "1888 eröffnet, damals einer der größten Bahnhöfe Europas. 1944 schwer von Bomben getroffen und repariert."
+    "Opera house of 1880. Burnt out in 1944, a ruin for decades, rebuilt as a concert hall and reopened in 1981.": "Opernhaus von 1880. 1944 ausgebrannt, jahrzehntelang eine Ruine, als Konzerthaus wiederaufgebaut und 1981 wiedereröffnet."
+    "ECB tower finished 2014 (seat since 2015), built around the Grossmarkthalle market hall of 1928.": "EZB-Turm, fertig 2014 (Sitz seit 2015), gebaut um die Großmarkthalle von 1928."
+    "Baroque guardhouse of 1730. Burnt out in 1944, rebuilt 1954; taken down and put up again in 1968 over the U-Bahn.": "Barocke Wache von 1730. 1944 ausgebrannt, 1954 wiederaufgebaut; 1968 abgetragen und über der U-Bahn neu aufgestellt."
+    "Museum founded 1878. Its new exhibition building next to the medieval Saalhof opened in 2017.": "Museum gegründet 1878. Sein neues Ausstellungshaus neben dem mittelalterlichen Saalhof wurde 2017 eröffnet."
+    "Art hall opened in 1986 on land left empty since the 1944 air raids.": "Kunsthalle, 1986 eröffnet auf einer Fläche, die seit den Luftangriffen von 1944 leer stand."
+    "Gothic church finished about 1290, remodelled 1466-67. Its roof burnt in 1944 and was rebuilt in 1947-48.": "Gotische Kirche, um 1290 vollendet, 1466-67 umgebaut. Ihr Dach brannte 1944 ab und wurde 1947-48 neu gebaut."
+    "Market hall of 1954; the old hall, destroyed in 1944, stood about 200 m away.": "Markthalle von 1954; die alte Halle, 1944 zerstört, stand etwa 200 m entfernt."
+    "Goethe's birthplace, rebuilt by his father in 1755-56. Destroyed in 1944, faithfully reconstructed 1947-51.": "Goethes Geburtshaus, von seinem Vater 1755-56 umgebaut. 1944 zerstört, 1947-51 originalgetreu rekonstruiert."
+    "Footbridge for walkers and cyclists over the Main, built in 1990.": "Brücke für Fußgänger und Radfahrer über den Main, gebaut 1990."
+    "Villa built in 1896 for Baron von Liebieg; a sculpture museum since 1909.": "Villa, 1896 für Baron von Liebieg gebaut; seit 1909 ein Skulpturenmuseum."
+    "Richard Meier's museum building opened in 1985, joined to the Villa Metzler of 1804.": "Museumsbau von Richard Meier, eröffnet 1985, verbunden mit der Villa Metzler von 1804."
+    "Glass building by Günter Behnisch, opened 1990; the museum dates from 1958.": "Glasbau von Günter Behnisch, eröffnet 1990; das Museum gibt es seit 1958."
+    "A villa of 1912, rebuilt inside as the German Architecture Museum (O. M. Ungers), opened 1984.": "Eine Villa von 1912, innen zum Deutschen Architekturmuseum umgebaut (O. M. Ungers), eröffnet 1984."
+    "Classicist palais of 1820, later a Rothschild home. Museum since 1988; new wing opened 2020.": "Klassizistisches Palais von 1820, später Wohnhaus der Rothschilds. Museum seit 1988; Neubau eröffnet 2020."
+    "First built 1872-74. Blown up in 1945, rebuilt in 1949, and rebuilt down to its piers in 1989-90.": "Zuerst gebaut 1872-74. 1945 gesprengt, 1949 wiederaufgebaut und 1989-90 bis auf die Pfeiler neu gebaut."
+    "Neo-Gothic church built 1875-1880. Only light war damage, repaired by 1954.": "Neugotische Kirche, erbaut 1875-1880. Nur leichte Kriegsschäden, bis 1954 repariert."
+    "Gate tower of the city wall, built 1426-1428 by Madern Gerthener; it has survived almost unchanged.": "Torturm der Stadtmauer, 1426-1428 von Madern Gerthener erbaut; fast unverändert erhalten."
+    "Stock exchange building opened in 1879. Heavily damaged in 1944 and repaired; trading restarted in 1945.": "Börsengebäude, eröffnet 1879. 1944 schwer beschädigt und repariert; der Handel begann 1945 wieder."
+    "Former Dresdner Bank tower, built 1975-1978; Germany's tallest building until 1990.": "Früherer Turm der Dresdner Bank, erbaut 1975-1978; bis 1990 das höchste Gebäude Deutschlands."
+    "Trade fair tower built 1988-1990; Europe's tallest building until 1997.": "Messeturm, erbaut 1988-1990; bis 1997 das höchste Gebäude Europas."
+    "DZ Bank tower with its crown, finished in 1993.": "Turm der DZ Bank mit seiner Krone, fertig 1993."
+    "Office tower near the fair, built 2008-2011.": "Büroturm nahe der Messe, erbaut 2008-2011."
+    "Office and flats tower with a twist ('hip swing') in the middle, built 2016-2019.": "Turm mit Büros und Wohnungen und einem Knick („Hüftschwung“) in der Mitte, erbaut 2016-2019."
+    "Hotel and office tower, built 2017-2022.": "Hotel- und Büroturm, erbaut 2017-2022."
+    "Office tower finished in 1993.": "Büroturm, fertig 1993."
+    "Germany's tallest residential tower, built 2016-2020.": "Höchstes Wohnhochhaus Deutschlands, erbaut 2016-2020."
+    "Office tower built 2007-2009 where the Zürich-Haus of 1962 stood.": "Büroturm, erbaut 2007-2009, wo das Zürich-Haus von 1962 stand."
+    "Office tower built 2011-2014.": "Büroturm, erbaut 2011-2014."
+    "Theatre founded in 1979; since 2003 in the Gallileo tower, built 2000-2003.": "Theater, gegründet 1979; seit 2003 im Gallileo-Turm, erbaut 2000-2003."
+    "Hotel and office tower of 1976, then Germany's tallest building.": "Hotel- und Büroturm von 1976, damals das höchste Gebäude Deutschlands."
+    "Office tower built 2015-2019 in the banking district.": "Büroturm im Bankenviertel, erbaut 2015-2019."
+    "Tower finished in 2004, joined by a glass hall to a villa of 1915.": "Turm, fertig 2004, durch eine Glashalle mit einer Villa von 1915 verbunden."
+    "Built 1971-1977 for a bank; seat of the European Central Bank 1998-2015.": "Erbaut 1971-1977 für eine Bank; 1998-2015 Sitz der Europäischen Zentralbank."
+    "Hotel and flats tower on the old AfE tower site, built 2017-2020.": "Turm mit Hotel und Wohnungen auf dem Gelände des alten AfE-Turms, erbaut 2017-2020."
+    "Office tower built 1971-1974.": "Büroturm, erbaut 1971-1974."
+    "Office tower left as a shell in the 1970s oil crisis, finished in 1981.": "Büroturm, in der Ölkrise der 1970er als Rohbau liegen gelassen, fertig 1981."
+    "Baroque church of 1678-81 where Goethe was baptised. Burnt out in 1944, rebuilt 1950-54.": "Barocke Kirche von 1678-81, in der Goethe getauft wurde. 1944 ausgebrannt, 1950-54 wiederaufgebaut."
+    "Flats tower of 2017, shaped like the brewery silo tower of 1961 that was pulled down in 2013.": "Wohnturm von 2017 in der Form des Brauerei-Siloturms von 1961, der 2013 abgerissen wurde."
+    "Twin office towers Kastor and Pollux, built 1994-1997.": "Die Zwillings-Bürotürme Kastor und Pollux, erbaut 1994-1997."
+    "Office tower of the PalaisQuartier, beside a copy of the Thurn und Taxis palace; finished 2011.": "Büroturm des PalaisQuartiers neben einem Nachbau des Thurn-und-Taxis-Palais; fertig 2011."
+    "Hotel and office tower with a twisted top, built 2018-2023.": "Hotel- und Büroturm mit gedrehter Spitze, erbaut 2018-2023."
+    "Gothic church of 1309, baroque front 1751. Badly damaged in 1943, rebuilt 1963-65.": "Gotische Kirche von 1309, barocke Fassade 1751. 1943 schwer beschädigt, 1963-65 wiederaufgebaut."
+    "Built 1973-76 as a bank headquarters; renovated 2003-05 as Garden Tower.": "Erbaut 1973-76 als Bankzentrale; 2003-05 zum Garden Tower umgebaut."
+    "Gothic church finished by about 1321. Burnt out in 1944, rebuilt 1955-56.": "Gotische Kirche, um 1321 vollendet. 1944 ausgebrannt, 1955-56 wiederaufgebaut."
+    "Classicist garden pavilion of 1810; it came through the war undamaged.": "Klassizistisches Gartenhaus von 1810; es überstand den Krieg unbeschadet."
+    "Hans Hollein's 'slice of cake' museum building, opened 1991.": "Hans Holleins Museumsbau, das „Tortenstück“, eröffnet 1991."
+    "Begun in 1219 as a Romanesque church, later made Gothic. It came through the war almost unharmed.": "1219 als romanische Kirche begonnen, später gotisch umgebaut. Sie überstand den Krieg fast unversehrt."
+    "Film museum opened in 1984 in a converted old villa; remodelled 2009-2011.": "Filmmuseum, 1984 in einer umgebauten alten Villa eröffnet; 2009-2011 umgestaltet."
+    # ... and its rebuild lines (history.landmarks r)
+    "1951-55 after the 1944 fire": "1951-55 nach dem Brand von 1944"
+    "restored 1948-53": "wiederhergestellt 1948-53"
+    "1947-48 after the 1944 fire": "1947-48 nach dem Brand von 1944"
+    "1946 (blown up 1945)": "1946 (1945 gesprengt)"
+    "middle span 1965": "Mittelteil 1965"
+    "by 1963 after war damage": "bis 1963 nach Kriegsschäden"
+    "1976-81 as a concert hall": "1976-81 als Konzerthaus"
+    "1954, re-erected 1968": "1954, 1968 neu aufgestellt"
+    "roof rebuilt 1947-48": "Dach neu 1947-48"
+    "1947-51 reconstruction": "1947-51 rekonstruiert"
+    "1949 and again 1989-90": "1949 und erneut 1989-90"
+    "1950-54 after the 1944 fire": "1950-54 nach dem Brand von 1944"
+    "1963-65 after war damage": "1963-65 nach Kriegsschäden"
+    "1955-56 after the 1944 fire": "1955-56 nach dem Brand von 1944"
+    # history key moments (history.ui.moments text)
+    "About 1180-1300: the Staufen wall rings the old town, which fills with houses; St. Leonhard (1219) and the Nikolaikirche (about 1290) rise": "Etwa 1180-1300: die Staufenmauer umschließt die Altstadt, die sich mit Häusern füllt; St. Leonhard (1219) und die Nikolaikirche (um 1290) entstehen"
+    "1333: Emperor Ludwig lets the city triple its area; the Neustadt fills up over the next centuries": "1333: Kaiser Ludwig erlaubt der Stadt, ihre Fläche zu verdreifachen; die Neustadt füllt sich in den folgenden Jahrhunderten"
+    "1405: the city buys the Römer as its town hall": "1405: die Stadt kauft den Römer als Rathaus"
+    "1428: the Eschenheimer Turm, a gate tower of the new city wall, is finished": "1428: der Eschenheimer Turm, ein Torturm der neuen Stadtmauer, ist fertig"
+    "1514: the Gothic Dom is finished; emperors are crowned here from 1562": "1514: der gotische Dom ist fertig; ab 1562 werden hier Kaiser gekrönt"
+    "1681: the baroque Katharinenkirche is built": "1681: die barocke Katharinenkirche wird gebaut"
+    "1730: the Hauptwache, the city guard's baroque guardhouse": "1730: die Hauptwache, das barocke Wachhaus der Stadtwache"
+    "1804-1812: the city walls are razed into a ring park; garden houses like the Nebbiensches Gartenhaus (1810) appear": "1804-1812: die Stadtmauern werden zu einem Grüngürtel geschleift; Gartenhäuser wie das Nebbiensche Gartenhaus (1810) entstehen"
+    "1848: the first German parliament meets in the Paulskirche": "1848: das erste deutsche Parlament tagt in der Paulskirche"
+    "1879-1880: the Stock Exchange and the opera house open": "1879-1880: die Börse und das Opernhaus öffnen"
+    "1850-1905: villas and town houses fill the Westend": "1850-1905: Villen und Stadthäuser füllen das Westend"
+    "1888: the Hauptbahnhof opens; the Bahnhofsviertel is built in front of it": "1888: der Hauptbahnhof öffnet; davor entsteht das Bahnhofsviertel"
+    "1870-1914: Gründerzeit blocks fill the Nordend": "1870-1914: Gründerzeit-Blocks füllen das Nordend"
+    "1870-1914: the Ostend and Bornheim grow": "1870-1914: Ostend und Bornheim wachsen"
+    "1870-1912: Sachsenhausen grows south of its old village core": "1870-1912: Sachsenhausen wächst südlich seines alten Ortskerns"
+    "1920s-30s: new housing estates south of Sachsenhausen": "1920er-30er: neue Siedlungen südlich von Sachsenhausen"
+    "March 1944: air raids burn out the old town and the inner city": "März 1944: Luftangriffe brennen Altstadt und Innenstadt aus"
+    "1948-1960s: rebuilding: Paulskirche (1948), Römer (1955) and a new, modern inner city": "1948-1960er: Wiederaufbau: Paulskirche (1948), Römer (1955) und eine neue, moderne Innenstadt"
+    "1974-1978: the first bank towers: City-Haus, WestendGate, Eurotower, Silberturm": "1974-1978: die ersten Banktürme: City-Haus, WestendGate, Eurotower, Silberturm"
+    "1990: the Messeturm, Europe's tallest building until 1997": "1990: der Messeturm, bis 1997 das höchste Gebäude Europas"
+    "1997: the Commerzbank Tower takes the record": "1997: der Commerzbank Tower holt sich den Rekord"
+    "1999: the Main Tower is finished (opened January 2000)": "1999: der Main Tower ist fertig (eröffnet im Januar 2000)"
+    "2005-2020: the Europaviertel rises on the old freight yard; Tower 185 (2011)": "2005-2020: auf dem alten Güterbahnhof wächst das Europaviertel; Tower 185 (2011)"
+    "2014: the European Central Bank moves into its new tower": "2014: die Europäische Zentralbank zieht in ihren neuen Turm"
+    "2018: the new old town between Dom and Römer opens (the Römerberg east row was rebuilt in 1984)": "2018: die neue Altstadt zwischen Dom und Römer öffnet (die Ostzeile am Römerberg wurde 1984 wiederaufgebaut)"
+    "2019-2022: a new tower boom: Omniturm, Grand Tower, ONE": "2019-2022: ein neuer Hochhausboom: Omniturm, Grand Tower, ONE"
+  de_pages:
+    # about page (ui.about), built by pipeline/pages.py in both languages
+    "Frankfurt as a tiny pixel-art city, square by square.": "Frankfurt als winzige Pixel-Stadt, Quadrat für Quadrat."
+    "made with ❤️ by {author}": "gemacht mit ❤️ von {author}"
+    "← back to the map": "← zurück zur Karte"
+    "Frankfurt's banking towers, the Main and the Altstadt as pixel art": "Frankfurts Banktürme, der Main und die Altstadt als Pixel-Art"
+    "So far: **{done} of {total} squares** ({pct} %): Altstadt, Innenstadt, Sachsenhausen and the banking towers. Growing district by district.": "Bisher: **{done} von {total} Quadraten** ({pct} %): Altstadt, Innenstadt, Sachsenhausen und die Banktürme. Es wächst Viertel für Viertel."
+    "What is this?": "Was ist das?"
+    "An isometric pixel-art map of Frankfurt am Main. Zoom in, pan around, and watch the trams, boats, bikes and people.": "Eine isometrische Pixel-Art-Karte von Frankfurt am Main. Reinzoomen, herumschieben und den Trams, Booten, Rädern und Menschen zuschauen."
+    "A weekend hobby project. Free, no ads, no cookies.": "Ein Hobbyprojekt fürs Wochenende. Kostenlos, ohne Werbung, ohne Cookies."
+    "How it was made": "Wie es gemacht wurde"
+    "**A 3D Frankfurt** from open data: every building with its real roof shape, plus streets, the river, parks and trees.": "**Ein 3D-Frankfurt** aus offenen Daten: jedes Gebäude mit seiner echten Dachform, dazu Straßen, der Fluss, Parks und Bäume."
+    "**Real colours** from Google Maps.": "**Echte Farben** aus Google Maps."
+    "**Pixel art**: the 3D city is turned into pixel art, then redrawn by an AI ([Qwen-Image-Edit](https://huggingface.co/Qwen/Qwen-Image-Edit-2509)) so it looks hand-drawn.": "**Pixel-Art**: Die 3D-Stadt wird zu Pixel-Art und dann von einer KI ([Qwen-Image-Edit](https://huggingface.co/Qwen/Qwen-Image-Edit-2509)) neu gezeichnet, damit sie wie von Hand gemalt aussieht."
+    "Credits & licences": "Quellen & Lizenzen"
+    "Map data ©2026 Google: [Google Maps](https://www.google.com/maps) Photorealistic 3D Tiles (used for the colours and shapes of the buildings).": "Kartendaten ©2026 Google: [Google Maps](https://www.google.com/maps) Photorealistic 3D Tiles (für Farben und Formen der Gebäude)."
+    "Geobasisdaten © [Hessische Verwaltung für Bodenmanagement und Geoinformation (HVBG)](https://gds.hessen.de): 3D buildings and aerial photos.": "Geobasisdaten © [Hessische Verwaltung für Bodenmanagement und Geoinformation (HVBG)](https://gds.hessen.de): 3D-Gebäude und Luftbilder."
+    "Trees: Baumkataster, [Stadt Frankfurt am Main, Grünflächenamt](https://offenedaten.frankfurt.de/#app/dcat/1819) ([dl-de/by-2.0](https://www.govdata.de/dl-de/by-2-0)).": "Bäume: Baumkataster, [Stadt Frankfurt am Main, Grünflächenamt](https://offenedaten.frankfurt.de/#app/dcat/1819) ([dl-de/by-2.0](https://www.govdata.de/dl-de/by-2-0))."
+    "© [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL 1.0): streets, water, parks.": "© [OpenStreetMap-Mitwirkende](https://www.openstreetmap.org/copyright) (ODbL 1.0): Straßen, Wasser, Parks."
+    "Building years and monument texts: [Landesamt für Denkmalpflege Hessen](https://denkxweb.denkmalpflege-hessen.de) ([dl-de/by-2.0](https://www.govdata.de/dl-de/by-2-0)); [Wikidata](https://www.wikidata.org) (CC0); OpenStreetMap. Landmark histories checked against Wikipedia.": "Baujahre und Denkmaltexte: [Landesamt für Denkmalpflege Hessen](https://denkxweb.denkmalpflege-hessen.de) ([dl-de/by-2.0](https://www.govdata.de/dl-de/by-2-0)); [Wikidata](https://www.wikidata.org) (CC0); OpenStreetMap. Die Geschichte der Wahrzeichen ist mit Wikipedia abgeglichen."
+    "Thanks": "Danke"
+    "[tiny.london](https://tiny.london), [isometric.nyc](https://isometric.nyc) and [Pixel Berlin](https://pixelberlin.com) showed the way. More tiny cities: [tiny-world](https://github.com/PennyroyalTea/tiny-world).": "[tiny.london](https://tiny.london), [isometric.nyc](https://isometric.nyc) und [Pixel Berlin](https://pixelberlin.com) haben den Weg gezeigt. Mehr winzige Städte: [tiny-world](https://github.com/PennyroyalTea/tiny-world)."
 
 # #6 12_sketch.py: the rest of the city around the map as background pictures (OSM, cached Overpass query, prefix
 # "sketch"), in the map's own projection (mosaic px, buildings extruded). One PNG per style, scale px per mosaic px.
@@ -2511,7 +2968,7 @@ light:
   style: AIC3                   # overlays repaint this style's pixels (other styles: not drawn)
   block_px: 512                 # hotfix 2026-11-13: light.json lists the blocks of this size with visible px; only those become GPU textures
   view:                         # #27 per-view GPU memory (DECISIONS T38): light.js draws these layers from per-view files (15_light: <stem>_b/ blocks, <stem>_lo.png)
-    layers: ["towers_", "golden_", "water_", "spr_"]   # name prefixes (the parked sun_ / ss_ mockup layers keep the old whole-layer upload)
+    layers: ["towers_", "golden_", "water_", "spr_", "ss_", "sun_warm_"]   # name prefixes (#19 sunset button: ss_ + sun_warm_ too; sun_cool_ mockups keep the whole-layer upload)
     cell_px: 128                # visible-px squares packed into atlas pages (the overlays are ~3 % opaque: 512 blocks were 97 % air)
     lo_factor: 4                # zoomed out (mip >= 2 = 1/4): one low-res copy of the whole layer, packed the same way (1/8 made from it)
     page_px: 1024               # atlas page size (4 MB); pages are LRU, freed off-screen
@@ -2915,12 +3372,20 @@ qa_perf:
   warm_s: 8                     # after the loader: intro glide, life + background picture in
   phase_s: 4
   long_ms: 50                   # a frame longer than this = a visible hitch
-  cases:                        # w, h, dpr, cpu = CPU throttle (4 = mid-range phone), q = URL query
+  cases:                        # w, h, dpr, cpu = CPU throttle (4 = mid-range phone), touch = phone page, q = URL query
     desk:        {w: 1600, h: 900, dpr: 1, cpu: 1, q: ""}
     desk_hidpi:  {w: 2560, h: 1400, dpr: 2, cpu: 1, q: ""}
     desk_nolife: {w: 2560, h: 1400, dpr: 2, cpu: 1, q: "?life=0"}
     desk_all:    {w: 2560, h: 1400, dpr: 2, cpu: 1, q: "?life=1&history=1"}   # #27 GPU budget: every layer on (history slider open)
     phone_cpu4:  {w: 412, h: 915, dpr: 2.625, cpu: 4, q: ""}
+    # #phone-first: real phone pages (touch = mobile emulation + coarse pointer, so TF.phone is on), LinkedIn / X visitors.
+    # JS budget a bit wider: CPU 4-6x on a shared dev PC swings 2-4 ms per frame between runs of the same code
+    iphone_cpu4:  {w: 390, h: 844, dpr: 3, cpu: 4, touch: true, q: "", budget: {js_ms_per_frame: 5, job_max_ms: 40}}
+    android_cpu6: {w: 360, h: 800, dpr: 2.6, cpu: 6, touch: true, q: "", budget: {js_ms_per_frame: 5, job_max_ms: 40}}
+    # #19 sunset button on (DECISIONS T41): same cases with the look on (needs the district's _sunset tiles)
+    desk_sunset:    {w: 1600, h: 900, dpr: 1, cpu: 1, q: "?sunset_qa=1"}
+    hidpi_sunset:   {w: 2560, h: 1400, dpr: 2, cpu: 1, q: "?sunset_qa=1"}
+    phone_sunset:   {w: 412, h: 915, dpr: 2.625, cpu: 4, q: "?sunset_qa=1"}
   engines:                      # T28 round 3 (owner on Firefox + Safari, Mac Retina): Playwright browsers (python -m playwright install firefox webkit)
     # headed = real GPU (a window opens briefly). Old OSD viewer 2026-11-12: pinch p50 62 ms, 52-75 long frames. #27 one-canvas
     # viewer: ~17 ms (60 Hz). Budget = 2 frames at 60 Hz: headed Firefox on the dev PC is noisy (runs swing 17 <-> 31 ms).
@@ -3209,3 +3674,22 @@ local_test:
   port: 8141
   strip_side_px: 768            # batch border strip: Modal context left/right of the PC window
   strip_h_px: 512
+
+# #19 sunset button (owner 2026-11-16, DECISIONS T41): the #26 sun2 sunset at one moment, baked into its own tile
+# pyramid (pipeline/20_sunset.py -> out/tiles/<d>_sunset/), drawn by web/sunset.js as a map look. Viewer config.json
+# "sunset_button". Always off on every page load (never remembered). ?sunset_qa=1 = on at load (qa_perf only).
+sunset_button:
+  at_min: -6                    # moment on light.sunset.timeline (minutes vs sunset) baked into the tiles
+  towers: mix3                  # tower overlay baked in (= the default ?towers look); light.js fades it out while sunset is on
+  style: AIC3roads5             # colour mosaic (live style)
+  strip_px: 512                 # 20_sunset works in strips of this many rows
+  # tap (owner 2026-11-16: no tint / glow, no slow fades): the button changes at once, the sunset tiles of the view load
+  # (top priority, prefetched when the map rested), then one short eased fade in / out
+  fade_s: 0.3
+  fade_out_s: 0.3
+  wait_s: 15                    # sunset tiles of the view not in after this: give up (button back to off)
+  # quiet prefetch: once the map rests (idle_ms after the last move) the sunset tiles of the view are fetched into the
+  # page memory as compressed files (no decode, no GPU; at most keep_kb, oldest dropped), at low priority, centre first,
+  # `parallel` at once; skipped with Save-Data / 2g / 3g and on phones with phone: false. max_kb per run: a DPR 2 laptop /
+  # DPR 3 phone view = ~2.7 MB (was 1500: half the view). Memory, not the HTTP cache: WebKit did not reuse that.
+  prefetch: {idle_ms: 1500, max_kb: 4500, keep_kb: 8000, parallel: 4, phone: false}   # phones off: ~2.6 MB per view on mobile data for a button most never tap

@@ -6,6 +6,12 @@ file still works (defaults) and rendering twice gives the same result. Used live
 Text in config may use **bold** and [text](url).
 #7b: every local src/href/url() to a file (JS, CSS, fonts, icons, tiles/<d>_ui images) gets ?v=<content hash>, so a
 new deploy can never mix a new page with old cached scripts (HTML itself is always revalidated).
+T43 German mode: index + about carry an inline script (lang_head: picks the language, window.TFL.t = English -> German
+from config i18n.de); build-time texts are rendered in both languages (dual: <span class="l-en">/<span class="l-de">, CSS
+shows the one of <html lang>); the long card texts (i18n.de_cards) are a separate file (cards_file) the page fetches
+only in German.
+CI/CD (DECISIONS T40): 08_deploy sets PUB = the manifest (config/published.json); tiles/<folder>/<file> refs then point
+to the folder's hashed copy on the R2 tile host (no ?v=: the folder name carries the hash) and nothing is read from out/.
 """
 from __future__ import annotations
 
@@ -23,6 +29,7 @@ MARK = re.compile(r"<!--tf:(\w+)-->.*?<!--/tf-->", re.S)
 ATTR_MARK = re.compile(r"(=\"[^\"<>]*)<!--tf:(\w+)-->[^\"]*?<!--/tf-->")
 PAGES = ("index.html", "about.html", "impressum.html", "datenschutz.html")
 LEGAL = {"impressum.html": "impressum", "datenschutz.html": "datenschutz"}   # page -> ui.legal.pages key
+PUB: dict[str, Any] | None = None   # 08_deploy --site: published manifest (config/published.json)
 REF = re.compile(r"""((?:src|href)=")([^"#?:]+)(")|(url\()([^)"'?:]+)(\))""")   # local refs only (no scheme, no query yet)
 
 
@@ -34,12 +41,89 @@ def inline(text: str) -> str:
                   lambda m: f'<a href="{html.escape(m[2])}" target="_blank" rel="noopener">{m[1]}</a>', t)
 
 
+def de(cfg: dict[str, Any], text: str) -> str:
+    """T43: German for an English text (i18n.de + de_pages + de_cards; missing = the English)."""
+    I = cfg.get("i18n") or {}
+    for k in ("de", "de_pages", "de_cards"):
+        if text in (I.get(k) or {}):
+            return I[k][text]
+    return text
+
+
+def dual(en: str, de_: str) -> str:
+    """Both languages of a rendered bit of HTML; the CSS of lang_head shows the one of <html lang>."""
+    return en if en == de_ else f'<span class="l-en">{en}</span><span class="l-de" lang="de">{de_}</span>'
+
+
+def cards_json(cfg: dict[str, Any]) -> bytes:
+    """T43: the German card texts (i18n.de_cards), fetched by the page only in German."""
+    return json.dumps((cfg.get("i18n") or {}).get("de_cards") or {}, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+
+def cards_url(cfg: dict[str, Any]) -> str:
+    return f'{cfg["i18n"]["cards_file"]}?v={hashlib.sha1(cards_json(cfg)).hexdigest()[:cfg["deploy"]["hash_len"]]}'
+
+
+# T43 language pick + English -> German lookup (window.TFL). __DE__ / __KEY__ / __URL__ filled by lang_head.
+LANG_JS = r"""(function(){var D=__DE__,K=__KEY__,U=__URL__,ls=[],C=null,q=null,s=null,T0=null,h=document.documentElement;
+try{q=new URLSearchParams(location.search).get("lang")}catch(e){}if(q!=="de"&&q!=="en")q=null;
+try{s=localStorage.getItem(K)}catch(e){}if(s!=="de"&&s!=="en")s=null;
+function br(){var a=navigator.languages&&navigator.languages.length?navigator.languages:[navigator.language||""];
+for(var i=0;i<a.length;i++){var x=String(a[i]).slice(0,2).toLowerCase();if(x==="de"||x==="en")return x}return"en"}
+var L={lang:q||s||br(),q:q};
+L.t=function(x,v){var r=x;if(L.lang==="de"&&x!=null&&Object.prototype.hasOwnProperty.call(D,x))r=D[x];
+if(v)for(var k in v)r=String(r).split("{"+k+"}").join(v[k]);return r};
+L.on=function(f){ls.push(f)};
+function fire(){for(var i=0;i<ls.length;i++)try{ls[i](L.lang)}catch(e){console.warn(e)}}
+L.cards=function(){if(L.lang!=="de"||C||!U)return C;C=fetch(U).then(function(r){return r.ok?r.json():Promise.reject(r.status)})
+.then(function(j){for(var k in j)D[k]=j[k];fire()}).catch(function(e){C=null;console.warn("no lang file:",e)});return C};
+L.apply=function(){h.lang=L.lang;if(T0===null)T0=document.title;document.title=L.t(T0);
+var es=document.querySelectorAll("[data-i18n]"),i,e,o;for(i=0;i<es.length;i++){e=es[i];o=e._en;
+if(!o)o=e._en={t:e.getAttribute("data-i18n")==="t"?e.textContent:null,ti:e.getAttribute("title"),a:e.getAttribute("aria-label")};
+if(o.t!=null)e.textContent=L.t(o.t);if(o.ti!=null)e.setAttribute("title",L.t(o.ti));if(o.a!=null)e.setAttribute("aria-label",L.t(o.a))}
+es=document.querySelectorAll("a[href]");for(i=0;i<es.length;i++){e=es[i];if(e._h==null)e._h=e.getAttribute("href");
+if(!/^(\.\/|[\w-]+\.html)(#.*)?$/.test(e._h))continue;o=e._h.split("#");
+e.setAttribute("href",L.q?o[0]+"?lang="+L.q+(o[1]!=null?"#"+o[1]:""):e._h)}};
+L.set=function(l){if(l===L.lang||(l!=="de"&&l!=="en"))return;L.lang=l;try{localStorage.setItem(K,l)}catch(e){}
+if(L.q){L.q=null;try{var u=new URL(location.href);u.searchParams.delete("lang");history.replaceState(history.state,"",u)}catch(e){}}
+L.apply();L.cards();fire()};
+h.lang=L.lang;L.cards();window.TFL=L})();"""
+
+
+def lang_head(cfg: dict[str, Any]) -> list[str]:
+    """T43: <html lang> before the body is parsed (no flash of the other language) + window.TFL."""
+    I = cfg["i18n"]
+    js = (LANG_JS.replace("__DE__", json.dumps(I.get("de") or {}, ensure_ascii=False, separators=(",", ":")))
+          .replace("__KEY__", json.dumps(I["storage_key"])).replace("__URL__", json.dumps(cards_url(cfg))))
+    return ['<style>html[lang="de"] .l-en, html:not([lang="de"]) .l-de { display: none !important; }</style>',
+            f"<script>{js}</script>"]
+
+
+def pub_url(ref: str) -> str | None:
+    """Published mode: tiles/<folder>/<file> -> its URL on the R2 tile host (None: not published / not in the folder)."""
+    if not PUB or not ref.startswith("tiles/"):
+        return None
+    name, _, rest = ref[len("tiles/"):].partition("/")
+    f = PUB["folders"].get(name)
+    if not f or ("list" in f and rest not in f["list"]):
+        return None
+    return f"{PUB['base'].rstrip('/')}/{f['dir']}/{rest}"
+
+
+def tile_exists(cfg: dict[str, Any], ref: str) -> bool:
+    """tiles/<folder>/<file> exists: in the manifest (published mode) or in out/tiles."""
+    return pub_url(ref) is not None if PUB else (path(cfg, "tiles") / ref[len("tiles/"):]).is_file()
+
+
 def version_refs(cfg: dict[str, Any], text: str) -> str:
     """#7b: local refs to existing files (not pages) get ?v=<content hash>; tiles/... = out/tiles, rest = web/."""
     web, tiles, n = path(cfg, "web"), path(cfg, "tiles"), cfg["deploy"]["hash_len"]
 
     def sub(m: re.Match[str]) -> str:
         pre, ref, post = (m[1], m[2], m[3]) if m[1] else (m[4], m[5], m[6])
+        if PUB and ref.startswith("tiles/"):
+            u = pub_url(ref)
+            return f"{pre}{u}{post}" if u else m[0]
         f = (tiles / ref[len("tiles/"):]) if ref.startswith("tiles/") else web / ref
         if ref.endswith(".html") or not f.is_file():
             return m[0]
@@ -87,6 +171,8 @@ def made_by(a: dict[str, Any]) -> str:
 
 
 def progress_data(cfg: dict[str, Any], district: str) -> dict[str, Any] | None:
+    if PUB:
+        return PUB.get("progress")
     f = path(cfg, "tiles") / f"{district}_ui" / "progress.json"
     return json.loads(f.read_text(encoding="utf-8")) if f.exists() else None
 
@@ -127,7 +213,7 @@ def fonts_head(cfg: dict[str, Any]) -> list[str]:
             f"<script>{js}</script>"]
 
 
-def head(cfg: dict[str, Any], district: str, page: str) -> str:
+def head(cfg: dict[str, Any], district: str, page: str, bg_ui: str | None = None) -> str:
     a, sh, site = cfg["ui"]["about"], cfg["ui"]["share"], cfg["deploy"]["site_url"].rstrip("/")
     bg = cfg["ui"]["background"]
     bg_col = bg["styles"][bg["style"]]["bg"]
@@ -135,10 +221,14 @@ def head(cfg: dict[str, Any], district: str, page: str) -> str:
     title = a["title"] if page == "index.html" else legal["pages"][LEGAL[page]]["title"] if page in LEGAL else a["page_title"]
     url = site + "/" + ("" if page == "index.html" else page)
     rel, og_file = og_rel(cfg, district)
-    ver = hashlib.sha1(og_file.read_bytes()).hexdigest()[:8] if og_file.exists() else "0"
-    img = f"{site}/{rel}?v={ver}"
+    if PUB:   # hashed folder on the tile host
+        img = pub_url(rel) or f"{site}/{rel}"
+    else:
+        ver = hashlib.sha1(og_file.read_bytes()).hexdigest()[:8] if og_file.exists() else "0"
+        img = f"{site}/{rel}?v={ver}"
     w, h = sh["og"]["size"]
     e = lambda s: html.escape(str(s))  # noqa: E731
+    card = sh.get("card_description") or sh["description"]   # T43: one preview card for everyone (EN + DE)
     tags = [
         f'<title>{e(title)}</title>',
         f'<meta name="description" content="{e(sh["description"])}">',
@@ -150,37 +240,48 @@ def head(cfg: dict[str, Any], district: str, page: str) -> str:
         '<meta property="og:type" content="website">',
         f'<meta property="og:site_name" content="{e(a["title"])}">',
         f'<meta property="og:title" content="{e(title)}">',
-        f'<meta property="og:description" content="{e(sh["description"])}">',
+        f'<meta property="og:description" content="{e(card)}">',
         f'<meta property="og:url" content="{e(url)}">',
         f'<meta property="og:image" content="{e(img)}">',
+        f'<meta property="og:image:type" content="image/{"png" if rel.endswith(".png") else "jpeg"}">',
         f'<meta property="og:image:width" content="{w}">',
         f'<meta property="og:image:height" content="{h}">',
         f'<meta property="og:image:alt" content="{e(a["hero_alt"])}">',
         f'<meta property="og:locale" content="{"de_DE" if page in LEGAL else "en"}">',
+        *(['<meta property="og:locale:alternate" content="de_DE">'] if page not in LEGAL else []),
         *(['<meta name="robots" content="noindex, follow">'] if page in LEGAL and legal.get("noindex") else []),
         '<meta name="twitter:card" content="summary_large_image">',
         f'<meta name="twitter:title" content="{e(title)}">',
-        f'<meta name="twitter:description" content="{e(sh["description"])}">',
+        f'<meta name="twitter:description" content="{e(card)}">',
         f'<meta name="twitter:image" content="{e(img)}">',
         f'<meta name="twitter:image:alt" content="{e(a["hero_alt"])}">',
         f'<style>:root {{ --tf-bg: {e(bg_col)}; }}</style>',
         *fonts_head(cfg),
+        *(lang_head(cfg) if page not in LEGAL else []),
     ]
     if page == "index.html":   # #6 first frame: page colour of the default background + its low-res picture right away
         img = bg["styles"][bg["style"]].get("image")
-        lo = path(cfg, "tiles") / f"{district}_ui" / f"bg_{img}_lo.webp"
+        ui = bg_ui or f"{district}_ui"   # #24 city mode: the city-wide picture (T39)
+        lo = f"tiles/{ui}/bg_{img}_lo.webp"
         tags.append(f'<style>html, body {{ background: {e(bg_col if bg_col.startswith("#") else "#ece6d4")}; }}</style>')
-        if img and lo.exists():   # TF (index.html) takes this exact URL (incl. ?v=) for #bglo
-            tags.append(f'<link rel="preload" as="image" href="tiles/{district}_ui/{lo.name}" fetchpriority="high" data-tf="bglo">')
+        if img and tile_exists(cfg, lo):   # TF (index.html) takes this exact URL (incl. ?v=) for #bglo
+            co = " crossorigin=\"anonymous\"" if PUB else ""   # tile host: CORS image (WebGL texture), same mode as TF's <img>
+            tags.append(f'<link rel="preload" as="image" href="{lo}" fetchpriority="high"{co} data-tf="bglo">')
     return "\n" + "\n".join(tags) + "\n"
 
 
-def about_body(cfg: dict[str, Any], district: str) -> str:
-    a = cfg["ui"]["about"]
-    pr = progress_data(cfg, district)
-    rel, og_file = og_rel(cfg, district)
+def about_body(cfg: dict[str, Any], district: str, progress_ui: str | None = None) -> str:
+    """T43: the whole body twice (English, German), the CSS of lang_head shows one."""
+    return ('\n<div class="l-en">' + about_lang(cfg, district, progress_ui, str) +'</div>\n<div class="l-de" lang="de">'
+            + about_lang(cfg, district, progress_ui, lambda s: de(cfg, s)) + "</div>\n")
+
+
+def about_lang(cfg: dict[str, Any], district: str, progress_ui: str | None, T: Any) -> str:
+    a = {k: T(v) if isinstance(v, str) and k not in ("author", "link", "title") else v for k, v in cfg["ui"]["about"].items()}
+    pr = progress_data(cfg, progress_ui or district)   # #24 city mode: the city's progress (tiles/<city>_ui)
+    rel, _ = og_rel(cfg, district)
     out = [f'<p class="back"><a href="./">{html.escape(a["back"])}</a></p>']
-    if og_file.exists():
+    if tile_exists(cfg, rel):
         w, h = cfg["ui"]["share"]["og"]["size"]
         out.append(f'<img class="hero" src="{rel}" width="{w}" height="{h}" alt="{html.escape(a["hero_alt"])}">')
     out.append(f'<h1>{html.escape(a["title"])}</h1>')
@@ -191,12 +292,13 @@ def about_body(cfg: dict[str, Any], district: str) -> str:
         out.append(f'<p class="prog">{inline(txt)}</p><div class="bar"><i style="width:{pct}%"></i></div>')
     bf = f'{body_font(cfg)["name"]} ({body_font(cfg)["licence"]})'
     for s in a["sections"]:
-        out.append(f'<h2>{inline(s["h"])}</h2>')
-        out += [f"<p>{inline(p)}</p>" for p in s.get("p", [])]
+        out.append(f'<h2>{inline(T(s["h"]))}</h2>')
+        out += [f"<p>{inline(T(p))}</p>" for p in s.get("p", [])]
         if s.get("steps"):
-            out.append("<ol>" + "".join(f"<li>{inline(x)}</li>" for x in s["steps"]) + "</ol>")
-        if s.get("list"):
-            out.append('<ul class="credits" id="credits">' + "".join(f"<li>{inline(x.replace('{body_font}', bf))}</li>" for x in s["list"]) + "</ul>")
+            out.append("<ol>" + "".join(f"<li>{inline(T(x))}</li>" for x in s["steps"]) + "</ol>")
+        if s.get("list"):   # T43: id only on the English copy; about.html's script moves it to the shown copy
+            cid = ' id="credits"' if T is str else ""
+            out.append(f'<ul class="credits"{cid}>' +"".join(f"<li>{inline(T(x).replace('{body_font}', bf))}</li>" for x in s["list"]) + "</ul>")
     links = " · ".join(f'<a href="{html.escape(l["url"])}" target="_blank" rel="noopener">{html.escape(l["text"])}</a>'
                        for l in a.get("links", []))
     out.append(f'<footer><p>{made_by(a)}</p>{f"<p>{links}</p>" if links else ""}<p class="legal">{legal_links(cfg)}</p>'
@@ -204,22 +306,28 @@ def about_body(cfg: dict[str, Any], district: str) -> str:
     return "\n" + "\n".join(out) + "\n"
 
 
-def parts(cfg: dict[str, Any], district: str, page: str) -> dict[str, str]:
+def parts(cfg: dict[str, Any], district: str, page: str, progress_ui: str | None = None,
+          bg_ui: str | None = None) -> dict[str, str]:
     a, L = cfg["ui"]["about"], cfg["ui"]["loader"]
-    p = {"head": head(cfg, district, page), "title": html.escape(a["title"]), "tagline": inline(a["tagline"]),
-         "made_by": made_by(a), "chip_about": html.escape(a["chip_about"]),
-         "chip_label": html.escape(a["chip_about_label"]), "loader_text": html.escape(L["text"]),
-         "loader_pass": str(int(L["pass_ms"])), "recenter_title": html.escape(cfg["ui"]["recenter"]["title"]), "dice_title": html.escape(cfg["ui"]["dice"]["title"]), "legal_links": legal_links(cfg)}
+    ad = {**a, "made_by": de(cfg, a["made_by"])}
+    p = {"head": head(cfg, district, page, bg_ui), "title": html.escape(a["title"]),
+         "tagline": dual(inline(a["tagline"]), inline(de(cfg, a["tagline"]))),
+         "made_by": dual(made_by(a), made_by(ad)), "chip_about": html.escape(a["chip_about"]),
+         "chip_label": html.escape(a["chip_about_label"]), "loader_text": dual(html.escape(L["text"]), html.escape(de(cfg, L["text"]))),
+         "lang_en": html.escape(cfg["i18n"]["switch"]["en"]), "lang_de": html.escape(cfg["i18n"]["switch"]["de"]),
+         "loader_pass": str(int(L["pass_ms"])), "recenter_title": html.escape(cfg["ui"]["recenter"]["title"]), "dice_title": html.escape(cfg["ui"]["dice"]["title"]),
+         "locate_title": html.escape(cfg["ui"]["locate"]["title"]), "legal_links": legal_links(cfg)}
     if page == "about.html":
-        p["about"] = about_body(cfg, district)
+        p["about"] = about_body(cfg, district, progress_ui)
     if page in LEGAL:
         p["legal"] = legal_body(cfg, page)
     return p
 
 
-def render_page(cfg: dict[str, Any], district: str, page: str) -> str:
+def render_page(cfg: dict[str, Any], district: str, page: str, progress_ui: str | None = None,
+                bg_ui: str | None = None) -> str:
     src = (path(cfg, "web") / page).read_text(encoding="utf-8")
-    P = parts(cfg, district, page)
+    P = parts(cfg, district, page, progress_ui, bg_ui)
     out = ATTR_MARK.sub(lambda m: m[1] + P[m[2]] if m[2] in P else m[0], src)
     out = MARK.sub(lambda m: f"<!--tf:{m[1]}-->{P[m[1]]}<!--/tf-->" if m[1] in P else m[0], out)
     return version_refs(cfg, out)

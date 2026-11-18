@@ -1,0 +1,44 @@
+# push to main (owner merges the dev -> main PR) -> check -> Cloudflare Pages production (tinyfrankfurt.de).
+# Deployment ID goes to the job summary. DECISIONS T40.
+name: publish-live
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: publish-live
+  cancel-in-progress: false
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/check.yml
+  publish:
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # GitHub Release per live publish (owner 2026-11-16: option a)
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: pip install "pyyaml>=6.0"
+      - name: build + deploy (Pages production)
+        working-directory: pipeline
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TF_ALLOW_PRODUCTION: "1"
+        run: python 08_deploy.py --publish main
+      - name: GitHub Release (one per live publish; AI copies it into docs/RELEASES.md on dev)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="release-$(date -u +%Y%m%d)-${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --generate-notes --notes "Live on tinyfrankfurt.de. Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"

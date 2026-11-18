@@ -4,6 +4,7 @@
 // default view, more when zoomed in; greedy by rank, no overlaps. DOM overlay (one transform per label per view change).
 "use strict";
 window.TinyLabels = (() => {
+  const t = (s, v) => window.TFL ? TFL.t(s, v) : s;   // T43 German mode: English -> German (index.html head)
   function init(data, map, opts = {}) {
     const U = data.ui, C = U.colours, W = data.size[0];
     const root = document.createElement("div");
@@ -54,10 +55,10 @@ window.TinyLabels = (() => {
     const items = data.labels.map(l => {
       const el = document.createElement("div");
       el.className = "lb " + (l.k === "d" ? "ds" : "lm");
-      if (l.k === "d") el.textContent = l.n;
+      if (l.k === "d") el.textContent = t(l.n);
       else {
         el.innerHTML = `<span class="chip"></span>${TAIL}`;
-        el.firstChild.textContent = l.n;
+        el.firstChild.textContent = t(l.n);
         el.onclick = ev => { ev.stopPropagation(); open(it); TF.track("label", { poi: l.n }); };   // #10 analytics
       }
       root.appendChild(el);
@@ -70,7 +71,7 @@ window.TinyLabels = (() => {
     const hooks = {};
     function decorate(h) { Object.assign(hooks, h); }
     // #18 every UI box labels keep clear of (the landmark card is added per layout: it moves with its label)
-    const UI_IDS = ["title", "prog", "tools", "dice", "zoom", "credits", "linecard", "lstack", "mm", "hslider"];   // lstack: #22 in-view box (top left); mm: #13 minimap mock (?minimap=b); hslider: #23 history slider
+    const UI_IDS = ["title", "prog", "langSw", "tools", "dice", "zoom", "credits", "linecard", "lstack", "hslider"];   // lstack: #22 in-view box (top left); hslider: #23 history slider
     const LY = opts.layout || {}, PK = LY.card || {}, SH = LY.sheet || {};
     const isPhone = opts.isPhone || (() => innerWidth < U.phone_px);
     let ui = null;
@@ -199,7 +200,9 @@ window.TinyLabels = (() => {
 
     function close() {
       if (card.hidden && !sel) return;
-      card.hidden = true; ui = null; arrowSide = null;
+      const q = card._quiet; card._quiet = false;
+      if (q || !TF.hideSheet) card.hidden = true; else TF.hideSheet(card, () => { card.hidden = true; });   // owner 2026-11-17: phone slide-down
+      ui = null; arrowSide = null;
       if (sel) sel.el.classList.remove("sel");
       sel = null; req();
     }
@@ -208,9 +211,9 @@ window.TinyLabels = (() => {
       if (sel) sel.el.classList.remove("sel");
       sel = it; it.el.classList.add("sel"); arrowSide = null;
       const l = it.l, K = U.card;
-      card.innerHTML = `<button class="x" aria-label="${K.close}" title="${K.close}">×</button><h3></h3>${l.d ? "<p></p>" : ""}<div class="row"><button class="act">${K.zoom}</button>${l.w ? `<a target="_blank" rel="noopener">${K.wiki} ↗</a>` : ""}</div>`;
-      card.querySelector("h3").textContent = l.n;
-      if (l.d) card.querySelector("p").textContent = l.d;
+      card.innerHTML = `<button class="x" aria-label="${t(K.close)}" title="${t(K.close)}">×</button><h3></h3>${l.d ? "<p></p>" : ""}<div class="row"><button class="act">${t(K.zoom)}</button>${l.w ? `<a target="_blank" rel="noopener">${t(K.wiki)} ↗</a>` : ""}</div>`;
+      card.querySelector("h3").textContent = t(l.n);
+      if (l.d) card.querySelector("p").textContent = t(l.d);
       if (hooks.card) { const x = hooks.card(l); if (x) card.querySelector(".row").before(x); }   // #23 history block
       if (l.w) { const a = card.querySelector("a"); a.href = K.wiki_base + encodeURIComponent(l.w.replace(/ /g, "_"));
         a.addEventListener("click", () => TF.track("wiki", { poi: l.n })); }
@@ -218,7 +221,8 @@ window.TinyLabels = (() => {
       card.querySelector(".act").onclick = () => {
         map.animTo(Math.max(map.target().s, K.zoom_to), l.x, l.y);
       };
-      card.hidden = false; ui = null;
+      if (TF.cancelHide) TF.cancelHide(card);
+      card.hidden = false; ui = null; card._quiet = !!quiet;
       if (quiet) return;
       layout();   // place the card now (no frame with the card at its old place)
       // #18 phone: a landmark under the sheet (or under the top edge / off the side) is panned into the free map above it
@@ -242,6 +246,11 @@ window.TinyLabels = (() => {
     function set(v) { on = v; if (!on) close(); req(); }
     const F = document.fonts;  // re-measure once the pixel fonts are in (widths change)
     if (F) Promise.all([F.load(`14px "${U.fonts.label}"`), F.load(`16px "${U.fonts.district}"`)]).catch(() => 0).then(() => { phone = null; req(); });
+    // T43: language change -> label names (measured again) + the open card in the new language
+    if (window.TFL) TFL.on(() => {
+      for (const it of items) { if (it.l.k === "d") it.el.textContent = t(it.l.n); else it.el.firstChild.textContent = t(it.l.n); }
+      phone = null; if (sel && !card.hidden) open(sel, true); req();
+    });
     req();
     return { set, get on() { return on; }, open: (i, quiet) => open(lms[i], quiet), close, lms, layout, items, uiChanged, decorate };   // lms / close: #11 dice
   }
