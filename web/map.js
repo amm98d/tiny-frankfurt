@@ -984,12 +984,16 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     });
     el.addEventListener("gestureend", e => e.preventDefault());
     const twoOf = () => { const [a, b] = [...pts.values()]; return { d: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
-    cv.addEventListener("pointerdown", e => {
+    // owner 2026-11-19: a drag / pinch that starts on a map overlay (landmark label, district name, line badge) must pan /
+    // zoom the map like anywhere else; a tap on it still opens its card (its own click). over = started on an overlay.
+    const OVER = "#labels .lb, #distw .dc, .bd";
+    let noClickTill = 0;
+    const down = (e, over) => {
       if (e.button > 0) return;
-      try { cv.setPointerCapture(e.pointerId); } catch (x) { /* synthetic */ }
+      if (!over) try { cv.setPointerCapture(e.pointerId); } catch (x) { /* synthetic */ }
       lastType = e.pointerType; lastTypeAt = performance.now();
       const [x, y] = local(e), now = performance.now();
-      pts.set(e.pointerId, { x, y, x0: x, y0: y, t0: now, type: e.pointerType });
+      pts.set(e.pointerId, { x, y, x0: x, y0: y, t0: now, type: e.pointerType, over });
       anim = null;   // a touch stops the spring (Google Maps)
       if (pts.size === 1) {
         drag = { last: [x, y], hist: [[now, x, y]], moved: false };
@@ -1003,8 +1007,12 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         const g = twoOf(); pinch = { d0: g.d, s0: s, m: toMap(g.x, g.y) };
         two = { t: now, moved: false };
       }
-    });
-    cv.addEventListener("pointermove", e => {
+    };
+    cv.addEventListener("pointerdown", e => down(e, false));
+    addEventListener("pointerdown", e => { const t = e.target; if (t && t !== cv && t.closest && t.closest(OVER)) down(e, true); }, true);
+    // after a drag that began on an overlay, its click must not open the card
+    addEventListener("click", e => { if (performance.now() < noClickTill && e.target.closest && e.target.closest(OVER)) { e.stopPropagation(); e.preventDefault(); } }, true);
+    addEventListener("pointermove", e => {
       const p = pts.get(e.pointerId); if (!p) return;
       const [x, y] = local(e);
       if (Math.hypot(x - p.x0, y - p.y0) > (G.tap_move_px ?? 12) && two) two.moved = true;
@@ -1049,7 +1057,8 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         drag = null; tap = null; return;
       }
       const t = tap; tap = null;
-      if (t && e.type === "pointerup" && (!drag || !drag.moved) && now - t.t < (G.click_ms ?? 300)) {
+      if (p.over && drag && drag.moved) noClickTill = now + 400;
+      if (t && !p.over && e.type === "pointerup" && (!drag || !drag.moved) && now - t.t < (G.click_ms ?? 300)) {
         emit("click", { x, y, quick: true, pointerType: t.type, shift: e.shiftKey });
         lastTap = t.type !== "mouse" ? { x, y, t: now } : null;
       }
@@ -1060,7 +1069,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       }
       drag = null;
     }
-    cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
+    addEventListener("pointerup", up); addEventListener("pointercancel", up);   // window: also pointers that began on an overlay
     cv.addEventListener("dblclick", e => {   // mouse double-click = zoom in at the pointer, shift = out (touch: pointer handler)
       if (lastType !== "mouse" && performance.now() - lastTypeAt < 1500) return;
       const [x, y] = local(e); zoomAt(e.shiftKey ? 1 / (G.zoom_per_click ?? 2) : G.zoom_per_click ?? 2, x, y, false);

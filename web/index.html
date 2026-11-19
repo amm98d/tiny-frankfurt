@@ -15,7 +15,7 @@
   @font-face { font-family: "Silkscreen"; src: url(vendor/fonts/silkscreen-400.woff2) format("woff2"); font-weight: 400; font-display: swap; }
   @font-face { font-family: "Silkscreen"; src: url(vendor/fonts/silkscreen-700.woff2) format("woff2"); font-weight: 700; font-display: swap; }
   #map { position: fixed; inset: 0; z-index: 1; }   /* the one map canvas (web/map.js) */
-  #map, #map * { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+  #map, #map *, #labels .lb, #distw .dc, .bd { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
   /* #18 round 2 layout (owner pick: desktop A, phone A with +/-). Sizes: config ui.layout -> CSS vars (TF.layoutVars);
      html.ph = phone (innerWidth < ui.layout.phone_px). One control column bottom right: layer toggles, dice, joined
      + / - / recenter block (clear gaps between the 3 groups). About box bottom left, progress chip top right.
