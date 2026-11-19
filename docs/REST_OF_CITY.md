@@ -22,8 +22,8 @@ styled, mosaic) ~0.44 GB per square; the 1.1 GB/square `mesh/` dir is deleted af
 | farnorth_e (Bonames, Harheim, Nieder-Erlenbach) | 40 | 44.0k | 3.5 | 18 | $2.27 |
 | farwest (Unterliederbach, Zeilsheim, Sindlingen) | 35 | 38.5k | 3.0 | 15 | $2.00 |
 | **core (12 batches)** | **432** | **475k** | **38** | **190** | **$24.7** |
-| stadtwald (optional, 49 of 64 nearly empty) | 64 | 70.4k | 5.6 | 28 | $3.58 |
-| airport (optional) | 47 | 51.7k | 4.1 | 21 | $2.65 |
+| stadtwald (49 of 64 nearly empty) | 64 | 70.4k | 5.6 | 28 | $3.58 |
+| airport | 47 | 51.7k | 4.1 | 21 | $2.65 |
 | **all** | **543** | **597k** | **47** | **239** | **$30.9** |
 
 Google quota is not the limit: 495k tile requests/day usable -> core in 1 day, all in 2. Roots: 1 per hour-long
@@ -40,7 +40,7 @@ Report the last line `RESULT {...}` (stop, squares_done_now, requests_today, fre
   fetched, not rendered) -> normal, try tomorrow.
 - 11 disk below `min_free_gb` (20) / 14 key or billing (HTTP 401/403) -> stop the job, tell owner.
 - 13 download errors, 1 other -> retry tomorrow once; twice in a row -> tell owner.
-Never `--force`, never `--optional` unless the owner says so, never run 03 / google_tiles / 05b / Modal, never edit config.
+Never `--force`, never run 03 / google_tiles / 05b / Modal, never edit config.
 
 ## Blockers
 1. **Disk**: ~190 GB (core) vs free E: 44 GB, C: 21 GB. Lasts ~3 batches. Owner: more disk. Help: delete a finished
