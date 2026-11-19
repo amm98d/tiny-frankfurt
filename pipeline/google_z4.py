@@ -13,6 +13,10 @@ Called from google_pixel.style_google when the variant has `z4` (03_render.py --
   3. OUR outlines (shader_style.outline_mask, B's numbers; not on our trees / street objects / rooftop objects,
      Z shows Google's; not on Z's green pixels = Google trees in front), darkened and snapped to the drawn
      palette exactly as Z does.
+  3b. #24 (z4.soil, DECISIONS T46): bare soil in Z's palette is salmon pink (ploughed fields, nurseries); the AI read it as
+     roofs and drew whole villages on farmland. Soil colours on open ground (mat ground / tree, OSM class in soil.classes)
+     inside a field-sized patch (>= soil.min_share of a (2 soil.r + 1)^2 box) are drawn as soil browns (soil.map, drawn hex
+     -> new hex; the one place Z4b draws a colour Z does not).
   4. #3 (z4.details): crisp details drawn in (OSM lines, B's street / roof objects, small 3D models, landmark
      colours) + a stamp layer for after the AI (pipeline/z4_details.py).
 Fixed small windows, same parameters everywhere -> overlaps match.
@@ -24,11 +28,11 @@ from typing import Any
 import numpy as np
 from PIL import Image
 
-from common import path
+from common import box_sum, path
 from google_clean import NONE, interior, region_codes
 from google_pixel import z_index
 from google_sharp import shift
-from shader_style import TREE, load_passes, oklab, osm_ground_ids, outline_mask, palette_index, to_hex
+from shader_style import GROUND, TREE, load_passes, oklab, osm_ground_ids, outline_mask, palette_index, to_hex
 
 
 def our_edges(p: dict[str, np.ndarray], o: dict[str, Any], cfg: dict[str, Any], skip: list[str]) -> np.ndarray:
@@ -109,6 +113,30 @@ def region_mode(idx: np.ndarray, code: np.ndarray, passes: int) -> np.ndarray:
     return idx.astype(np.int64)
 
 
+def soil(out: np.ndarray, pi: np.ndarray, show: np.ndarray, mat: np.ndarray, osm: np.ndarray | None,
+         s: dict[str, Any], cfg: dict[str, Any]) -> tuple[np.ndarray, int]:
+    """Salmon soil -> soil browns on whole fields (see 3b). pi = drawn palette index per px."""
+    hexes = to_hex(show)
+    src = [hexes.index(h) for h in s["map"] if h in hexes]
+    if not src:
+        return out, 0
+    m = np.isin(pi, src) & np.isin(mat, [GROUND, TREE])
+    if osm is not None:
+        names = list(cfg["osm_ground"]["classes"])
+        m &= np.isin(osm, [names.index(c) for c in s["classes"]])
+    r = s["r"]
+    seed = box_sum(m, r, "edge") >= s["min_share"] * (2 * r + 1) ** 2
+    m &= box_sum(seed, r, "edge") > 0.5
+    tgt = np.array([[int(h[i:i + 2], 16) for i in (1, 3, 5)] for h in s["map"].values()], np.uint8)
+    lut = np.full(len(show), -1)
+    for k, h in enumerate(s["map"]):
+        if h in hexes:
+            lut[hexes.index(h)] = k
+    out = out.copy()
+    out[m] = tgt[lut[pi[m]]]
+    return out, int(m.sum())
+
+
 def style_z4(frame: dict[str, Any], v: dict[str, Any], cfg: dict[str, Any]) -> Image.Image:
     st = cfg["style"]
     z = v["z4"]
@@ -125,7 +153,7 @@ def style_z4(frame: dict[str, Any], v: dict[str, Any], cfg: dict[str, Any]) -> I
     lab = oklab(show)
     green = (lab[:, 1] < g["a_max"]) & (np.linalg.norm(lab[:, 1:], axis=1) > g["c_min"]) if g else np.zeros(len(show), bool)
     t = z.get("tidy")
-    osm = osm_ground_ids(frame, cfg, idx.shape) if (t or z.get("details")) else None
+    osm = osm_ground_ids(frame, cfg, idx.shape) if (t or z.get("details") or z.get("soil")) else None
     if t:
         code, _ = region_codes(p, osm, {"bins": t["bins"]})
         if "tree" in t["skip"]:
@@ -137,7 +165,11 @@ def style_z4(frame: dict[str, Any], v: dict[str, Any], cfg: dict[str, Any]) -> I
     e = our_edges(p, st["variants"][z["outline_from"]]["outline"], cfg, z["outline_skip"])
     e &= ~green[idx]  # Google tree canopy in front of our building edge: no line through the tree
     out[e] = (out[e] * st["variants"][z["from"]]["outline"]["darken"]).astype(np.uint8)  # Z's darken
-    out = show[palette_index(out, to_hex(show), st)]  # as Z: outline colours snap into the drawn palette
+    pi = palette_index(out, to_hex(show), st)
+    out = show[pi]  # as Z: outline colours snap into the drawn palette
+    if z.get("soil"):
+        out, n = soil(out, pi, show, p["mat"], osm, z["soil"], cfg)
+        print(f"z4 {square}: {n} soil px", flush=True)
     if z.get("details"):  # #3: crisp OSM / 3D details before the AI + stamp layer for after it (z4_details.py)
         from z4_details import z4_details
         out = z4_details(out, p, frame, cfg, show, green[idx], e, osm)

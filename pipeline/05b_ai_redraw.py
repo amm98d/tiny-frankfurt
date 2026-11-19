@@ -20,6 +20,10 @@ so the base map's AI pixels stay as they are and the new area joins them without
 (later bases only fill px the earlier ones left, minus district ai_base_seam_px next to them, which is redrawn);
 #24: a base may also only partly overlap this mosaic (neighbour batch): its overlap is used;
 district measure_seams overrides ai_map.measure_seams.
+#24 T46 (owner: no invented buildings): check() also counts AI buildings where the real data has none (built_mask.guard_alpha
+vs the LoD2 mask) -> invented_bldg, a failed check above checks.invented_bldg_max. --redraw <ids>|auto draws windows again
+from scratch with the current input (tile + conditioning deleted; auto = finished windows with >= redraw_auto.soil_min of
+Z4b soil colour or >= redraw_auto.guard_min invented-building px, e.g. after the soil colour change).
 --lora (#16): same run with the trained style LoRA (lora_train.name, from the Modal weights volume / local loras) on top
 of Lightning, trigger words before the prompt, no ai_base (all windows drawn), own work dir <district>_<style> and
 output out/mosaic/<district>_<lora_train.redraw.styles.AI>.tif (AI stays untouched).
@@ -45,6 +49,7 @@ import pyvips
 import requests
 from PIL import Image
 
+from built_mask import built_mask, guard_alpha
 from common import box_sum, ROOT, base_args, load_config, lora_styles, path, resolve_squares
 from qa_t5c_redraw import dilate, edges, shift_px, upload
 from tools import comfy_alive, comfy_dir, comfy_url, start_comfy, stop_comfy
@@ -120,7 +125,8 @@ def water_mask(img: np.ndarray, c: dict[str, Any]) -> np.ndarray:
     return m & (box(m, c["density_r"]) >= c["density"])
 
 
-def check(inp: np.ndarray, out: np.ndarray, cls: np.ndarray, regen: np.ndarray, cfg: dict[str, Any]) -> dict:
+def check(inp: np.ndarray, out: np.ndarray, cls: np.ndarray, regen: np.ndarray, cfg: dict[str, Any],
+          bm: np.ndarray | None = None) -> dict:
     c = cfg["ai_map"]["checks"]
     wo, wi = water_mask(out, c["water_out"]), water_mask(cls, c["water_in"])
     invented = wo & ~(box(wi, c["water_tol_px"]) > 0) & regen
@@ -145,10 +151,13 @@ def check(inp: np.ndarray, out: np.ndarray, cls: np.ndarray, regen: np.ndarray, 
     # #24 forest: the AI may draw a whole town over dense tree canopy -> a window must keep most of its green
     need = c.get("green_keep_min", 0) * green_in if green_in >= c.get("green_in_min", 1.0) else 0.0
     green_loss = max(0.0, need - green_out) / need if need > 0 else 0.0
+    ib = float(((guard_alpha(out, bm, cfg["ai_recolour"]["guard"], wi) > 0.5) & regen).sum() / nreg) if bm is not None else 0.0
+    ib_max = c.get("invented_bldg_max", 1.0)
     return {"invented_water": round(float(inv), 4), "lost_blocks": round(float(lb), 3),
             "green_in": round(green_in, 3), "green_out": round(green_out, 3), "green_ok": green_loss == 0,
-            "ok": bool(inv <= c["invented_water_max"] and lb <= c["lost_blocks_max"] and green_loss == 0),
-            "score": float(inv / c["invented_water_max"] + lb / c["lost_blocks_max"] + 4 * green_loss),
+            "invented_bldg": round(ib, 4),
+            "ok": bool(inv <= c["invented_water_max"] and lb <= c["lost_blocks_max"] and green_loss == 0 and ib <= ib_max),
+            "score": float(inv / c["invented_water_max"] + lb / c["lost_blocks_max"] + 4 * green_loss + ib / ib_max),
             "_invented": invented}
 
 
@@ -475,6 +484,8 @@ def main() -> int:
     ap.add_argument("--modal", action="store_true", help="run ComfyUI on a Modal cloud GPU (tunnel)")
     ap.add_argument("--redo-green", action="store_true", help="#24: redraw finished windows that fail the green check")
     ap.add_argument("--lora", action="store_true", help="#16: with the style LoRA -> lora_train.redraw.styles.AI")
+    ap.add_argument("--redraw", default="", help="#24 T46: comma list of window ids, or auto, drawn again from scratch with "
+                    "the current input (tile + conditioning deleted, normal tries)")
     ap.add_argument("--redo", default="", help="#24: comma list of window ids (e.g. c1_r7) drawn again with the forest "
                     "prompt + its seeds (a bad window the checks let through: flat paper patch, town over forest)")
     args = ap.parse_args()
@@ -554,6 +565,7 @@ def run(cfg: dict[str, Any], args: Any) -> int:
         del cm
         print(f"cover: {sum(wi['empty'] for wi in wins)} of {len(wins)} windows empty (black), not drawn")
     draw = [wi for wi in wins if not wi.get("base") and not wi.get("empty")]
+    bmask = built_mask(cfg, args.district) if m["checks"].get("invented_bldg_max") is not None and not cfg.get("_lora") else None
     ost = m["out_style"]
     work = Path(m["workdir"]) / (args.district if ost == "AI" else f"{args.district}_{ost}")
     for sub in ("in", "cond", "raw", "tiles", "indep", "logs"):
@@ -592,6 +604,37 @@ def run(cfg: dict[str, Any], args: Any) -> int:
                 tp.unlink(missing_ok=True)
         print(f"redo green: {len(redo)} windows {redo}", flush=True)
         args.redo_set = set(redo)
+    if args.redraw:  # #24 T46: windows drawn again from scratch (new input, e.g. soil colour): tile + conditioning go
+        if args.redraw == "auto":
+            ra, g = m["redraw_auto"], cfg["ai_recolour"]["guard"]
+            soil = np.array([[int(h[i:i + 2], 16) for i in (1, 3, 5)]
+                             for h in cfg["style"]["variants"]["Z4b"]["z4"]["soil"]["map"].values()], np.uint8)
+            ids = []
+            for wi in draw:
+                tp = work / "tiles" / f"{wi['id']}.png"
+                if not tp.exists():
+                    continue
+                x0, y0 = wi["x0"], wi["y0"]
+                win = src[y0:y0 + n, x0:x0 + n]
+                sh = float((win[..., None, :] == soil).all(-1).any(-1).mean())
+                old = np.asarray(Image.open(tp).convert("RGB"))
+                wat = water_mask(cls[y0:y0 + n, x0:x0 + n], m["checks"]["water_in"])
+                gb = float((guard_alpha(old, bmask[y0:y0 + n, x0:x0 + n], g, wat) > 0.5).mean()) if bmask is not None else 0.0
+                if sh >= ra["soil_min"] or gb >= ra["guard_min"]:
+                    ids.append(wi["id"])
+                    print(f"  redraw {wi['id']}: soil {sh:.3f}, invented buildings {gb:.3f}", flush=True)
+        else:
+            ids = [t for t in args.redraw.split(",") if t]
+            bad = [t for t in ids if t not in {wi["id"] for wi in draw}]
+            if bad:
+                print(f"--redraw: not drawn windows of {args.district}: {bad}")
+                return 1
+        for t in ids:
+            (work / "tiles" / f"{t}.png").unlink(missing_ok=True)
+            for f in (work / "cond").glob(f"{t}*.pt"):
+                if f.stem in (t, f"{t}_dry", f"{t}_forest"):
+                    f.unlink()
+        print(f"redraw: {len(ids)} windows {ids}", flush=True)
     if args.redo:  # #24: named windows -> deleted tile, forest-prompt tries (other seeds than the kept try)
         ids = [t for t in args.redo.split(",") if t]
         bad = [t for t in ids if t not in {wi["id"] for wi in draw}]
@@ -665,6 +708,7 @@ def run(cfg: dict[str, Any], args: Any) -> int:
             inp = src[y0:y0 + n, x0:x0 + n]
             k = known[y0:y0 + n, x0:x0 + n]
             regen = ~(box(k, blend) >= 0.999) if k.any() else np.ones((n, n), bool)
+            bwin = bmask[y0:y0 + n, x0:x0 + n] if bmask is not None else None
             if not tp.exists():
                 ctx = np.where(k[..., None], canvas[y0:y0 + n, x0:x0 + n], inp)
                 cp = save_png(ctx, work / "in" / f"{tid}_canvas.png")
@@ -673,7 +717,7 @@ def run(cfg: dict[str, Any], args: Any) -> int:
                 tries = []
                 best = None
                 dn = 1.0
-                plan = [(so, cond) for so in m["attempts"]]
+                plan = [(so, cond) for so in dcfg.get("ai_attempts", m["attempts"])]  # #24: district may take fewer tries (local GPU time)
                 if tid in getattr(args, "redo_set", ()):  # the normal tries (same seeds) already failed the green check
                     plan, wi["forest"] = [], True
                 if wi["forest"]:  # #24: after the normal tries, forest-prompt tries (only while the green check fails)
@@ -690,7 +734,7 @@ def run(cfg: dict[str, Any], args: Any) -> int:
                     dx, dy = shift_px(Image.fromarray(inp), Image.fromarray(out))
                     if wi["round"] == 0 and 2 <= max(abs(dx), abs(dy)) <= m["align_max_px"]:
                         out = crop(out, int(dx), int(dy), n)  # move content back by (dx, dy)
-                    c = check(inp, out, cls[y0:y0 + n, x0:x0 + n], regen, cfg)
+                    c = check(inp, out, cls[y0:y0 + n, x0:x0 + n], regen, cfg, bwin)
                     tries.append({"attempt": ai, "seed": seed, "denoise": dn, "seconds": jobs[-1],
                                   "prompt": "forest" if ai >= nn else wi["prompt"],
                                   "shift": [dx, dy], **{k2: v for k2, v in c.items() if not k2.startswith("_")}})
@@ -712,7 +756,7 @@ def run(cfg: dict[str, Any], args: Any) -> int:
                                                                  up(cfg, fmp), seed, 1.0)))
                     jobs.append(round(time.time() - t, 1))
                     Image.fromarray(out2).save(work / "raw" / f"{tid}_fix.png")
-                    c2 = check(inp, out2, cls[y0:y0 + n, x0:x0 + n], regen, cfg)
+                    c2 = check(inp, out2, cls[y0:y0 + n, x0:x0 + n], regen, cfg, bwin)
                     tries.append({"attempt": "fix", "seed": seed, "seconds": jobs[-1],
                                   **{k2: v for k2, v in c2.items() if not k2.startswith("_")}})
                     print(f"{tid} fix: {tries[-1]}", flush=True)

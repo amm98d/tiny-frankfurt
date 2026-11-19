@@ -30,9 +30,12 @@ def main() -> int:
     if dzi.exists() and dzi.stat().st_mtime > tif.stat().st_mtime and not args.force:
         print(f"skip {name} (up to date)")
         return 0
-    if out.exists():
+    if out.is_symlink() or (hasattr(out, "is_junction") and out.is_junction()):
+        for c in out.iterdir():  # linked out dir (worktrees share tiles): clear its contents, keep the link + target
+            shutil.rmtree(c) if c.is_dir() and not c.is_symlink() else c.unlink()
+    elif out.exists():
         shutil.rmtree(out)  # dzsave does not remove stale tiles
-    out.mkdir(parents=True)
+    out.mkdir(parents=True, exist_ok=True)
     t = cfg["tiles"]
     img = pyvips.Image.new_from_file(str(tif), access="sequential")
     img.dzsave(str(out / name), tile_size=t["tile_size"], overlap=t["overlap_px"], layout="dz",
