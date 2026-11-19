@@ -18,6 +18,15 @@
    "files": 897,
    "bytes": 11988140
   },
+  "city_districts": {
+   "dir": "city_districts-de9be7ca",
+   "kind": "districts",
+   "files": 1,
+   "bytes": 64430,
+   "list": [
+    "districts.json"
+   ]
+  },
   "centre_ui": {
    "dir": "centre_ui-dc2cf5c1",
    "kind": "ui",
@@ -30,12 +39,6 @@
     "poi.json",
     "progress.json"
    ]
-  },
-  "city_sunset": {
-   "dir": "city_sunset-c024a743",
-   "kind": "sunset",
-   "files": 4074,
-   "bytes": 337676927
   },
   "centre_life": {
    "dir": "centre_life-80ea6e6b",
@@ -70,27 +73,6 @@
    "files": 93,
    "bytes": 2469867
   },
-  "centre_trains": {
-   "dir": "centre_trains-1f74f16e",
-   "kind": "trains",
-   "files": 13,
-   "bytes": 219757,
-   "list": [
-    "tmask_0_4.png",
-    "tmask_0_5.png",
-    "tmask_0_6.png",
-    "tmask_1_4.png",
-    "tmask_1_5.png",
-    "tmask_1_6.png",
-    "tmask_2_4.png",
-    "tmask_2_5.png",
-    "tmask_2_6.png",
-    "tmask_3_4.png",
-    "tmask_3_5.png",
-    "tmask_3_6.png",
-    "trains.json"
-   ]
-  },
   "north_life": {
    "dir": "north_life-ee7bc40b",
    "kind": "life",
@@ -109,11 +91,12 @@
    ]
   },
   "north_towers": {
-   "dir": "north_towers-b638f5e0",
+   "dir": "north_towers-788cc418",
    "kind": "towers",
-   "files": 1,
-   "bytes": 637,
+   "files": 2,
+   "bytes": 57416,
    "list": [
+    "europaturm.png",
     "towers.json"
    ]
   },
@@ -199,11 +182,14 @@
    ]
   },
   "west_towers": {
-   "dir": "west_towers-c2631449",
+   "dir": "west_towers-6ea7b6a9",
    "kind": "towers",
-   "files": 1,
-   "bytes": 641,
+   "files": 4,
+   "bytes": 5718,
    "list": [
+    "antonius_roedelheim.png",
+    "bockenheimer_warte.png",
+    "galluswarte.png",
     "towers.json"
    ]
   },
@@ -265,13 +251,61 @@
     "lo.png"
    ]
   },
-  "city_districts": {
-   "dir": "city_districts-de9be7ca",
-   "kind": "districts",
-   "files": 1,
-   "bytes": 64430,
+  "centre_trains": {
+   "dir": "centre_trains-1f74f16e",
+   "kind": "trains",
+   "files": 13,
+   "bytes": 219757,
    "list": [
-    "districts.json"
+    "tmask_0_4.png",
+    "tmask_0_5.png",
+    "tmask_0_6.png",
+    "tmask_1_4.png",
+    "tmask_1_5.png",
+    "tmask_1_6.png",
+    "tmask_2_4.png",
+    "tmask_2_5.png",
+    "tmask_2_6.png",
+    "tmask_3_4.png",
+    "tmask_3_5.png",
+    "tmask_3_6.png",
+    "trains.json"
+   ]
+  },
+  "city_sunset": {
+   "dir": "city_sunset-c024a743",
+   "kind": "sunset",
+   "files": 4074,
+   "bytes": 337676927
+  },
+  "west2_towers": {
+   "dir": "west2_towers-f33bd90c",
+   "kind": "towers",
+   "files": 2,
+   "bytes": 2679,
+   "list": [
+    "roedelheim_water.png",
+    "towers.json"
+   ]
+  },
+  "south_towers": {
+   "dir": "south_towers-03cf1743",
+   "kind": "towers",
+   "files": 2,
+   "bytes": 2473,
+   "list": [
+    "goetheturm.png",
+    "towers.json"
+   ]
+  },
+  "north2_towers": {
+   "dir": "north2_towers-770747bb",
+   "kind": "towers",
+   "files": 2,
+   "bytes": 3592,
+   "list": [
+    "peter_paul_heddernheim.png",
+    "towers.json"
    ]
   }
  },

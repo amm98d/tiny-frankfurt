@@ -22,13 +22,14 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import pyvips
 import shapely
 from PIL import Image
 from pyproj import Transformer
 from shapely.geometry import Point, Polygon
 from shapely.geometry.polygon import orient
 
-from common import base_args, load_config, m_per_px, path, view_axes
+from common import base_args, data_root, load_config, m_per_px, path, render_frame, view_axes
 
 Image.MAX_IMAGE_PIXELS = None
 light = importlib.import_module("15_light")   # stitch(): render passes -> mosaic px (cached npz)
@@ -192,9 +193,9 @@ def folded(bot: np.ndarray, top: np.ndarray, z0: float, z1: float, step: float, 
 
 
 def mast(mesh: Mesh, c: np.ndarray, z0: float, mc: dict[str, Any], step: float, back: np.ndarray) -> None:
-    """Antenna mast (tapered 8-gon, red/white bands via the 'mast' material) + its light point on top."""
+    """Antenna mast (tapered 8-gon, red/white bands via the 'mast' material or mc.mat) + its light point on top."""
     P, N, U, V = loft(circle(c, mc["r_m"][0], 8), circle(c, mc["r_m"][1], 8), z0, mc["top_m"], step / 2, back, smooth=True)
-    mesh.add(P, N, U, V, "mast")
+    mesh.add(P, N, U, V, mc.get("mat", "mast"))
     mesh.lights.append(np.array([c[0], c[1], mc["top_m"]]))
 
 
@@ -444,8 +445,127 @@ def build_igmetall(F: np.ndarray, tc: dict[str, Any], step: float, back: np.ndar
     return mesh
 
 
+def build_tv_tower(F: np.ndarray, tc: dict[str, Any], step: float, back: np.ndarray) -> Mesh:
+    """Round TV tower (#30 Europaturm): stacked round sections (shaft, pod rings, antenna rings) on the footprint
+    centre, each a frustum r[0] -> r[1] from z[0] to z[1] in its material, + the striped mast with its light."""
+    mesh = Mesh()
+    c = np.asarray(Polygon(F).centroid.coords[0])
+    for sec in tc["sections"]:
+        (r0, r1), (z0, z1) = sec["r"], sec["z"]
+        n = sec.get("n") or max(16, int(2 * math.pi * max(r0, r1) / tc["seg_m"]))   # n: polygon (8 = octagon storey / spire)
+        P, N, U, V = loft(circle(c, r0, n), circle(c, r1, n), z0, z1, step, back, smooth=True)
+        mesh.add(P, N, U, V, np.where(N[:, 2] > ROOF_N, sec.get("top", "roof"), sec["mat"]))
+    mast(mesh, c, tc["sections"][-1]["z"][1], tc["mast"], step, back)
+    return mesh
+
+
+def build_lattice(F: np.ndarray, tc: dict[str, Any], step: float, back: np.ndarray) -> Mesh:
+    """#30 Goetheturm: square timber lattice tower on the footprint frame, base_m -> top_m wide up to platform_m. Its
+    sides are solid tapered faces in the 'lattice' material: raster() keeps only the members of the pattern (corner
+    posts, a ring per landing, an X per panel) and leaves the gaps see-through (U = m across the face, V = z). Covered
+    platform on top: slatted cabin + overhanging flat roof with a low peak."""
+    mesh = Mesh()
+    c, a, b, _, _ = square_frame(F)
+    H = tc["platform_m"]
+    # square of width w (not ccw(): its first == last check uses allclose, which merges close corners at UTM coordinates)
+    sq = lambda w: np.asarray(orient(Polygon([c + (a * x + b * y) * w / 2 for x, y in ((1, -1), (1, 1), (-1, 1), (-1, -1))]), 1).exterior.coords)[:-1]
+    bot, top = sq(tc["base_m"]), sq(tc["top_m"])
+    for k in range(4):
+        j = (k + 1) % 4
+        P, N, _, _ = loft(bot[[k, j]], top[[k, j]], 0.0, H, step, back, cap=False)   # one face (2-vertex 'polygon')
+        if not len(P):
+            continue
+        e0 = bot[k] + (top[k] - bot[k]) * (P[:, 2:3] / H)   # face start corner at the point's height
+        mesh.add(P, N, np.linalg.norm(P[:, :2] - e0, axis=1), P[:, 2], "lattice")
+    cab, rf = tc["cabin"], tc["roof"]
+    P, N, U, V = loft(sq(cab["w_m"]), sq(cab["w_m"]), H, H + cab["h_m"], step, back, cap=False)
+    mesh.add(P, N, U, V, "slats")
+    P, N, U, V = loft(sq(rf["w_m"]), sq(rf["w_m"]), H + cab["h_m"], H + cab["h_m"] + rf["slab_m"], step, back)
+    mesh.add(P, N, U, V, np.where(N[:, 2] > ROOF_N, "roof_wood", "timber"))
+    z = H + cab["h_m"] + rf["slab_m"]
+    P, N, U, V = loft(sq(rf["w_m"]), sq(0.4), z, z + rf["peak_m"], step, back, cap=False)
+    mesh.add(P, N, U, V, "roof_wood")
+    return mesh
+
+
+def build_church(F: np.ndarray, tc: dict[str, Any], step: float, back: np.ndarray) -> Mesh:
+    """#30 old churches: square brick tower (+ belfry openings, slate spire, cross mast) at the footprint end facing
+    tower_az, gabled nave over the rest of the footprint's rectangle (walls to eave_m, slate roof to ridge_m)."""
+    mesh = Mesh()
+    c, a, b, L, W = square_frame(F)
+    if abs((az_of(a) - tc["tower_az"] + 180) % 360 - 180) > 90:
+        a = -a
+    b = np.array([-a[1], a[0]])   # a: towards the tower, b: left of it (a x b = +z: ccw corners below)
+    t = tc["tower_m"]
+    rect = lambda u0, u1, w: np.array([c + a * u0 - b * w / 2, c + a * u1 - b * w / 2, c + a * u1 + b * w / 2, c + a * u0 + b * w / 2])
+    tw0 = L / 2 - t   # tower from here to the end
+    nave = rect(-L / 2, tw0 + 0.5, tc.get("nave_w_m", W))
+    P, N, U, V = loft(nave, nave, 0.0, tc["eave_m"], step, back, cap=False)
+    mesh.add(P, N, U, V, tc.get("wall", "brick"))
+    ridge = rect(-L / 2, tw0 + 0.5, 0.2)
+    P, N, U, V = loft(nave, ridge, tc["eave_m"], tc["ridge_m"], step, back, cap=False)
+    mesh.add(P, N, U, V, np.where(np.abs(N[:, 2]) > 0.2, tc.get("roof", "slate_roof"), tc.get("wall", "brick")))   # gables = wall
+    tow = rect(tw0, L / 2, t)
+    P, N, U, V = loft(tow, tow, 0.0, tc["tower_body_m"], step, back)
+    mesh.add(P, N, U, V, np.where(N[:, 2] > ROOF_N, tc.get("roof", "slate_roof"), tc.get("tower_wall", "brick_tower")))
+    tc_ = c + a * (tw0 + t / 2)
+    sp = circle(tc_, t / 2 * 1.02, 8)
+    P, N, U, V = loft(sp, circle(tc_, 0.15, 8), tc["tower_body_m"], tc["spire_m"], step, back, cap=False)
+    mesh.add(P, N, U, V, tc.get("spire", "slate_dome"))
+    mast(mesh, tc_, tc["spire_m"], tc["mast"], step, back)
+    return mesh
+
+
+def google_heights(cfg: dict[str, Any], origin: list[int], box: list[int]) -> np.ndarray:
+    """Height (m) of the Google mesh surface seen at each px of a window (mosaic px of `origin`), -inf where none;
+    window centre of a square wins (as 09_life.height_map, but reading the data checkout's out/google)."""
+    right, up, bk = view_axes(cfg)
+    g = cfg["grid"]
+    o2 = [origin[0] + box[0], origin[1] + box[1]]
+    W, H = box[2] - box[0], box[3] - box[1]
+    hm = np.full((H, W), -np.inf, np.float32)
+    best = np.full((H, W), -1.0, np.float32)
+    gt = importlib.import_module("google_tiles")
+    for f in sorted((data_root() / "out" / "google").glob("x*_y*_depth.exr")):
+        s = f.stem[:-6]
+        fr = render_frame(cfg, s)
+        x0, y0, w, h = fr["px_window"]
+        ax0, ay0 = x0 - o2[0], y0 - o2[1]
+        sx0, sy0, sx1, sy1 = max(0, ax0), max(0, ay0), min(W, ax0 + w), min(H, ay0 + h)
+        if sx1 <= sx0 or sy1 <= sy0:
+            continue
+        d = gt.read_channel(f, "Depth.Z")[sy0 - ay0:sy1 - ay0, sx0 - ax0:sx1 - ax0]
+        m = fr["m_per_px"]
+        yy, xx = np.mgrid[sy0 - ay0:sy1 - ay0, sx0 - ax0:sx1 - ax0].astype(np.float32)
+        u, v = (x0 + xx + 0.5) * m, -(y0 + yy + 0.5) * m
+        px, py, pz = u * right[0] + v * up[0], u * right[1] + v * up[1], v * up[2]
+        t = -pz / bk[2]
+        gx, gy = g["origin_x"] + px + t * bk[0], g["origin_y"] + py + t * bk[1]
+        tx, ty = fr["target"]
+        ground = cfg["render"]["camera_distance_m"] + (tx - gx) * bk[0] + (ty - gy) * bk[1]
+        z = np.where(d < 1e6, (ground - d) * bk[2], -np.inf).astype(np.float32)
+        wt = np.minimum(np.minimum(xx, w - 1 - xx), np.minimum(yy, h - 1 - yy))
+        tgt, bw = hm[sy0:sy1, sx0:sx1], best[sy0:sy1, sx0:sx1]
+        take = wt > bw
+        tgt[take], bw[take] = z[take], wt[take]
+    return hm
+
+
+def stitch_window(cfg: dict[str, Any], origin: list[int], box: list[int], cache: Path) -> dict[str, np.ndarray]:
+    """Render passes (light.stitch) for a window box (mosaic px) that leaves the district mosaic: every rendered
+    square whose render window overlaps it (#30: the Europaturm stands on north's cropped south edge)."""
+    o2 = [origin[0] + box[0], origin[1] + box[1]]
+    size = [box[2] - box[0], box[3] - box[1]]
+    sq = []
+    for f in sorted(path(cfg, "render").glob("x*_y*.exr")):
+        x0, y0, w, h = render_frame(cfg, f.stem)["px_window"]
+        if x0 < o2[0] + size[0] and o2[0] < x0 + w and y0 < o2[1] + size[1] and o2[1] < y0 + h:
+            sq.append(f.stem)
+    return light.stitch(cfg, sq, o2, size, cache)
+
+
 BUILDERS = {"commerzbank": build_commerzbank, "messeturm": build_messeturm, "main_tower": build_main_tower, "ecb": build_ecb,
-            "igmetall": build_igmetall}
+            "igmetall": build_igmetall, "tv_tower": build_tv_tower, "lattice": build_lattice, "church": build_church}
 
 
 # --- footprints from the cached OSM files ---------------------------------------------------------------------------
@@ -499,6 +619,18 @@ def raster(mesh: Mesh, cam: Cam, cfg: dict[str, Any], ts: dict[str, Any], seed: 
         for n in nb:
             take = hole & (n >= 0) & (pi < 0)
             pi[take] = n[take]
+    lat = ts["materials"].get("lattice")
+    if lat and "lattice" in mesh.mats:   # #30: lattice faces keep only their members (gaps see-through)
+        ys, xs = np.nonzero(pi >= 0)
+        i = pi[ys, xs]
+        on = M[i] == mesh.mats.index("lattice")
+        z, u = P[i, 2], U[i]
+        H0, (w0, w1) = lat["h_m"], lat["w_m"]
+        w = w0 + (w1 - w0) * z / H0
+        f = frac(z / lat["panel_m"])
+        k = lat["brace_m"] * np.sqrt(1 + (w / lat["panel_m"]) ** 2) / 2   # horizontal half width of a diagonal
+        member = (u < lat["post_m"]) | (u > w - lat["post_m"]) | (f * lat["panel_m"] < lat["ring_m"])             | (np.abs(u - w * f) < k) | (np.abs(u - w * (1 - f)) < k)
+        pi[ys[on & ~member], xs[on & ~member]] = -1
     mask = pi >= 0
     ys, xs = np.nonzero(mask)
     i = pi[ys, xs]
@@ -561,7 +693,7 @@ def raster(mesh: Mesh, cam: Cam, cfg: dict[str, Any], ts: dict[str, Any], seed: 
         a = (slice(0, H - dy), slice(0, W - dx))
         bsl = (slice(dy, H), slice(dx, W))
         both = mask[a] & mask[bsl]
-        diff = both & ((pmap[a] != pmap[bsl]) | ((nmap[a] * nmap[bsl]).sum(-1) < cosmax)
+        diff = both & (((pmap[a] != pmap[bsl]) & oc.get("parts", True)) | ((nmap[a] * nmap[bsl]).sum(-1) < cosmax)
                        | (np.abs(dmap[a] - dmap[bsl]) > oc["crease_depth_m"]))
         far = dmap[a] >= dmap[bsl]   # line goes on the farther px (keeps the nearer face whole)
         crease[a] |= diff & far
@@ -609,6 +741,30 @@ def fill_from_around(rgb: np.ndarray, hole: np.ndarray, iters: int = 400) -> np.
     return np.clip(out, 0, 255).astype(np.uint8)
 
 
+def fill_mirror(rgb: np.ndarray, hole: np.ndarray) -> np.ndarray:
+    """#30: each row's hole run: its left half = the px just left of it shifted right, its right half = the px just
+    right shifted left (keeps the drawn texture crisp: trees, roads keep their direction; tall thin holes like a
+    tower's ghost). Px with no known source: fill_from_around."""
+    out = rgb.copy()
+    H, W = hole.shape
+    left = hole.copy()
+    for y in range(H):
+        row = hole[y]
+        if not row.any():
+            continue
+        d = np.diff(np.r_[0, row.astype(np.int8), 0])
+        for a, b in zip(np.flatnonzero(d == 1), np.flatnonzero(d == -1)):
+            mid = (a + b) // 2
+            for i in range(a, b):
+                j = i - (mid - a) if i < mid else i + (b - mid)   # shifted copy (lines keep their direction)
+                if not (0 <= j < W) or hole[y, j]:
+                    j = i + (b - a) if i < mid else i - (b - a)   # the other side
+                if 0 <= j < W and not hole[y, j]:
+                    out[y, i] = rgb[y, j]
+                    left[y, i] = False
+    return fill_from_around(out, left) if left.any() else out
+
+
 def place(sp: dict[str, Any], F: np.ndarray, A: dict[str, np.ndarray], cam: Cam, mos: np.ndarray, ts: dict[str, Any]) -> tuple[Image.Image, list[int], dict[str, int]]:
     """Sprite on the map: hide px where a nearer building of our render covers it; old tower px (render parts of
     this footprint) the sprite leaves bare are filled from the surroundings. Returns RGBA + box + stats."""
@@ -616,6 +772,8 @@ def place(sp: dict[str, Any], F: np.ndarray, A: dict[str, np.ndarray], cam: Cam,
     x0, y0, x1, y1 = sp["box"]
     g = ts["patch_grow_px"] + 2
     bx0, by0, bx1, by1 = max(0, x0 - g), max(0, y0 - g), min(Wm, x1 + g), min(Hm, y1 + g)
+    if ts.get("ghost") is not None:   # put() window: the ghost + the mirror sources reach past the sprite box
+        bx0, by0, bx1, by1 = 0, 0, Wm, Hm
     gg = A["g"][by0:by1, bx0:bx1]
     zz = A["z"][by0:by1, bx0:bx1]
     # own render parts: building ids whose px mostly sit over this footprint (wall/roof px back-projected at their z)
@@ -626,7 +784,7 @@ def place(sp: dict[str, Any], F: np.ndarray, A: dict[str, np.ndarray], cam: Cam,
     tot = np.bincount(ids, minlength=int(gg.max()) + 1)
     ins = np.bincount(ids[inside], minlength=len(tot))
     own_ids = np.flatnonzero((ins > ts["own_min_px"]) & (ins >= ts["own_share"] * np.maximum(tot, 1)))
-    own = np.isin(gg, own_ids)
+    own = np.isin(gg, own_ids) & ts.get("patch", True)   # patch false: the render has no old tower (nothing to refill)
     # sprite in this window
     S = np.zeros((by1 - by0, bx1 - bx0, 4), np.uint8)
     sz = np.full(S.shape[:2], -1e9, np.float32)
@@ -638,6 +796,9 @@ def place(sp: dict[str, Any], F: np.ndarray, A: dict[str, np.ndarray], cam: Cam,
     on = S[..., 3] > 0
     other = (gg >= 0) & ~own
     hidden = on & other & (zz > sz + ts["occlude_tol_m"])
+    if ts.get("hm") is not None:   # #30: Google surface clearly above the sprite point = something in front (trees)
+        gh = ts["hm"][by0:by1, bx0:bx1]
+        hidden |= on & np.isfinite(gh) & (gh > sz + ts["google_tol_m"])
     # the AI drew the buildings in front a little bigger than our render: grow the cut by occlude_grow_px (never
     # into the old tower) and drop thin sprite slivers next to buildings (gaps between them in the render)
     hidden = light.morph(hidden, ts["occlude_grow_px"], True) & on
@@ -661,16 +822,22 @@ def place(sp: dict[str, Any], F: np.ndarray, A: dict[str, np.ndarray], cam: Cam,
     S[hidden] = 0
     on &= ~hidden
     # patch: old tower px (grown a little: the AI drew soft edges) outside the sprite silhouette, not another building
+    if ts.get("ghost") is not None:   # put(): the AI's drawn tower (no render part): refilled where the sprite is not
+        own = own | ts["ghost"][by0:by1, bx0:bx1]
     old = light.morph(own, ts["patch_grow_px"], True)
     patch = old & ~sil & ~other
     src = mos[by0:by1, bx0:bx1]
-    fill = fill_from_around(src, old)
+    fill = fill_mirror(src, old) if ts.get("fill") == "mirror" else fill_from_around(src, old)
     out = np.zeros_like(S)
     out[patch, :3] = fill[patch]
     out[patch, 3] = 255
     out[on] = S[on]
     stats = {"own_px": int(own.sum()), "own_not_covered": int((own & ~on).sum()), "patch_px": int(patch.sum()),
              "hidden_px": int(hidden.sum()), "sprite_px": int(on.sum())}
+    ys_, xs_ = np.nonzero(out[..., 3])   # ghost window: trim to the painted px
+    if ts.get("ghost") is not None and len(ys_):
+        out = out[ys_.min():ys_.max() + 1, xs_.min():xs_.max() + 1]
+        bx0, by0, bx1, by1 = bx0 + int(xs_.min()), by0 + int(ys_.min()), bx0 + int(xs_.max()) + 1, by0 + int(ys_.max()) + 1
     return Image.fromarray(out, "RGBA"), [bx0, by0, bx1, by1], stats
 
 
@@ -704,23 +871,87 @@ def main() -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     cam = Cam(cfg, origin)
     back = cam.b
-    A = light.stitch(cfg, squares, origin, size, path(cfg, "mosaic") / f"{args.district}_light_aov.npz")
-    mos = np.asarray(Image.open(path(cfg, "mosaic") / f"{args.district}_{ts['style']}.tif").convert("RGB"))
+    lazy: dict[str, Any] = {}   # district render passes + mosaic: only loaded when a tower is placed on them (#30: towers
+                                # with a district use a small window; south / east are ~30k px wide)
+
+    def dA() -> dict[str, np.ndarray]:
+        if "A" not in lazy:
+            lazy["A"] = light.stitch(cfg, squares, origin, size, path(cfg, "mosaic") / f"{args.district}_light_aov.npz")
+        return lazy["A"]
+
+    def dmos() -> np.ndarray:
+        if "mos" not in lazy:
+            lazy["mos"] = np.asarray(Image.open(path(cfg, "mosaic") / f"{args.district}_{ts['style']}.tif").convert("RGB"))
+        return lazy["mos"]
     qa = path(cfg, "qa") / "tower_sprites"
     if args.qa:
         qa.mkdir(parents=True, exist_ok=True)
     data: dict[str, Any] = {"v": 1, "key": key, "district": args.district, "style": ts["style"], "size": size,
                             "layers": [], "lights": [], "light": ts["lights"], "towers": []}
     built: dict[str, tuple[np.ndarray, Mesh]] = {}
+
+    def put(name: str, sp: dict[str, Any], F: np.ndarray, tsx: dict[str, Any]) -> tuple[Image.Image, list[int], dict[str, int]]:
+        """place() on the district mosaic, or on a window around the sprite (+ ghost) when it leaves the mosaic or has
+        a ghost (render passes stitched for the window; picture = tc.picture districts' live-style mosaics, else this
+        mosaic, black outside). tc.ghost: sections of what the AI drew (no LoD2 part = no 'own' px): those px outside
+        the new sprite are refilled from around too (#30 Europaturm: the AI's wider shaft / rings)."""
+        tc = ts["towers"][name]
+        tsx = {**tsx, "patch": tc.get("patch", True), "fill": tc.get("fill")}
+        x0, y0, x1, y1 = sp["box"]
+        gh = raster(BUILDERS["tv_tower"](F, {"seg_m": tc.get("seg_m", 1.5), **tc["ghost"]}, ts["step_m"], back), cam, cfg, ts,
+                    cfg["seed"]) if tc.get("ghost") else None
+        if gh is None and not tc.get("district") and x0 >= 0 and y0 >= 0 and x1 <= size[0] and y1 <= size[1]:
+            return place(sp, F, dA(), cam, dmos(), tsx)
+        g = tsx["patch_grow_px"] + 2
+        ub = sp["box"] if gh is None else [min(x0, gh["box"][0]), min(y0, gh["box"][1]), max(x1, gh["box"][2]), max(y1, gh["box"][3])]
+        gx = g + ((ub[2] - ub[0]) // 2 + 2 if tc.get("fill") == "mirror" else 0)   # mirror refill reads beside the ghost
+        wb = [ub[0] - gx, ub[1] - g, ub[2] + gx, ub[3] + g]
+        Aw = stitch_window(cfg, origin, wb, path(cfg, "mosaic") / f"{args.district}_{name}_aov.npz")
+        H, W = wb[3] - wb[1], wb[2] - wb[0]
+        mw = np.zeros((H, W, 3), np.uint8)
+        pics = tc.get("picture") or ([d for d in cfg["city"]["districts"] if (path(cfg, "mosaic") / f"{d}_{cfg['city']['style']}.json").exists()]
+                                     if tc.get("district") else [])   # default: the city's merge order (earlier wins)
+        for dn in pics:   # first district with a non-black px wins
+            mj = json.loads((path(cfg, "mosaic") / f"{dn}_{cfg['city']['style']}.json").read_text("utf-8"))
+            vi = pyvips.Image.new_from_file(str(path(cfg, "mosaic") / f"{dn}_{cfg['city']['style']}.tif"))
+            ox, oy = origin[0] + wb[0] - mj["origin_px"][0], origin[1] + wb[1] - mj["origin_px"][1]
+            cx0, cy0, cx1, cy1 = max(0, ox), max(0, oy), min(vi.width, ox + W), min(vi.height, oy + H)
+            if cx1 <= cx0 or cy1 <= cy0:
+                continue
+            cut = np.ndarray(buffer=vi.crop(cx0, cy0, cx1 - cx0, cy1 - cy0).extract_band(0, n=3).write_to_memory(),
+                             dtype=np.uint8, shape=(cy1 - cy0, cx1 - cx0, 3))
+            dst = mw[cy0 - oy:cy1 - oy, cx0 - ox:cx1 - ox]
+            empty = dst.max(-1) == 0
+            dst[empty] = cut[empty]
+        if not pics:
+            mos = dmos()
+            cx0, cy0, cx1, cy1 = max(0, wb[0]), max(0, wb[1]), min(size[0], wb[2]), min(size[1], wb[3])
+            if cx1 > cx0 and cy1 > cy0:
+                mw[cy0 - wb[1]:cy1 - wb[1], cx0 - wb[0]:cx1 - wb[0]] = mos[cy0:cy1, cx0:cx1]
+        if tc.get("google_occlude"):
+            tsx = {**tsx, "hm": google_heights(cfg, origin, wb)}
+        if gh is not None:
+            gm = np.zeros((H, W), bool)
+            a = gh["img"][..., 3] > 0
+            gx, gy = gh["box"][0] - wb[0], gh["box"][1] - wb[1]
+            gm[gy:gy + a.shape[0], gx:gx + a.shape[1]] = a
+            tsx = {**tsx, "ghost": gm}
+        spw = {**sp, "box": [x0 - wb[0], y0 - wb[1], x1 - wb[0], y1 - wb[1]]}
+        im, b, st = place(spw, F, Aw, Cam(cfg, [origin[0] + wb[0], origin[1] + wb[1]]), mw, tsx)
+        return im, [b[0] + wb[0], b[1] + wb[1], b[2] + wb[0], b[3] + wb[1]], st
     for name, tc in ts["towers"].items():
-        F = osm_footprint(cfg, tc.get("osm_id", tc.get("osm")), ts["osm_files"])
+        # tc.at: world xy of an OSM node (towers without a building way, #30 Bockenheimer Warte) -> a small circle
+        F = ccw(circle(np.array(tc["at"], float), tc.get("at_r_m", 4.0), 24)) if tc.get("at") else             osm_footprint(cfg, tc.get("osm_id", tc.get("osm")), ts["osm_files"])
         if tc.get("base"):   # second OSM way (low base building) for the builder
             tc = {**tc, "base_xy": osm_footprint(cfg, tc["base"]["osm_id"], ts["osm_files"])}
         mesh = BUILDERS[tc["kind"]](F, tc, ts["step_m"], back)
         built[name] = (F, mesh)
-        sp = raster(mesh, cam, cfg, ts, cfg["seed"])
+        sp = raster(mesh, cam, cfg, {**ts, "outline": {**ts["outline"], **tc.get("outline", {})}}, cfg["seed"])
         x0, y0, x1, y1 = sp["box"]
-        on_map = x1 > 0 and y1 > 0 and x0 < size[0] and y0 < size[1]
+        # tc.district: only that district draws it (#30: sprite reaches past its mosaic edge, place() uses a window)
+        # towers without one: on any district whose mosaic their box touches, but only in the districts that had them
+        # before #30 (tower_sprites.box_districts); the newer districts draw only their own towers (no centre duplicates)
+        on_map = tc["district"] == args.district if tc.get("district") else             args.district in ts["box_districts"] and x1 > 0 and y1 > 0 and x0 < size[0] and y0 < size[1]
         print(f"  {name}: {len(mesh.arrays()[0]) / 1e6:.1f} M points, sprite {x1 - x0}x{y1 - y0} px at {x0},{y0}"
               + ("" if on_map else " (outside the district: preview only)"))
         if args.qa:
@@ -728,15 +959,15 @@ def main() -> int:
         data["towers"].append({"name": tc.get("osm", tc.get("label")), "key": name, "on_map": on_map, "box": sp["box"]})
         if not on_map:
             continue
-        im, box, st = place(sp, F, A, cam, mos, ts)
+        im, box, st = put(name, sp, F, ts)
         print(f"    {st}")
         im.save(out_dir / f"{name}.png", optimize=True)
-        data["layers"].append({"file": f"{name}.png", "box": box})
+        data["layers"].append({"file": f"{name}.png", "box": box, **({"always": True} if tc.get("always") else {})})
         data["lights"] += [[round(a, 1), round(b, 1)] for a, b in sp["lights"]]
         if args.qa:
             m = ts["qa_margin_px"]
             cb = [max(0, box[0] - m), max(0, box[1] - m), min(size[0], box[2] + m), min(size[1], box[3] + m)]
-            base = Image.fromarray(mos[cb[1]:cb[3], cb[0]:cb[2]]).convert("RGBA")
+            base = Image.fromarray(dmos()[cb[1]:cb[3], cb[0]:cb[2]]).convert("RGBA")
             base.convert("RGB").save(qa / f"{name}_old.png")
             lay = Image.new("RGBA", base.size)
             lay.paste(im, (box[0] - cb[0], box[1] - cb[1]))
@@ -748,7 +979,7 @@ def main() -> int:
             sp = raster(mesh, cam, cfg, tsv, cfg["seed"])
             if not next(t["on_map"] for t in data["towers"] if t["key"] == name):
                 continue
-            im, box, st = place(sp, F, A, cam, mos, tsv)
+            im, box, st = put(name, sp, F, tsv)
             print(f"  {name}_{vname}: {st}")
             im.save(out_dir / f"{name}_{vname}.png", optimize=True)
             data["layers"].append({"file": f"{name}_{vname}.png", "box": box, "variant": vname})
@@ -756,7 +987,7 @@ def main() -> int:
                 Image.fromarray(sp["img"], "RGBA").save(qa / f"{name}_{vname}_sprite.png")
                 m = ts["qa_margin_px"]
                 cb = [max(0, box[0] - m), max(0, box[1] - m), min(size[0], box[2] + m), min(size[1], box[3] + m)]
-                base = Image.fromarray(mos[cb[1]:cb[3], cb[0]:cb[2]]).convert("RGBA")
+                base = Image.fromarray(dmos()[cb[1]:cb[3], cb[0]:cb[2]]).convert("RGBA")
                 lay = Image.new("RGBA", base.size)
                 lay.paste(im, (box[0] - cb[0], box[1] - cb[1]))
                 Image.alpha_composite(base, lay).convert("RGB").save(qa / f"{name}_{vname}_new.png")
