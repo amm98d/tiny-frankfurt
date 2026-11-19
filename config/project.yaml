@@ -1763,16 +1763,25 @@ ai_recolour:
   patches:                      # #24 T46 owner reports (global px rects x0, y0, x1, y1): Z4b instead of the AI
     northwest: [[13110, -27760, 13380, -27380, fill],    # pylon drawn as a stone / church tower in a field (pylon drawn: pylons)
                 [13180, -26780, 13440, -26400, fill],    # pylon drawn as a grey tower stump
+                [13262, -27690, 13336, -27400, mean],    # mean: Z4b's own pale pylon ghost under the three drawn pylons
+                [13313, -26600, 13387, -26330, mean],
+                [13238, -28180, 13312, -27990, mean],    # ghost pylon (owner 2026-11-19)
+                [12030, -23330, 12840, -22900, fill],    # Sossenheim black corner: fake town on a dark field at the city
+                                                         # boundary (guard keeps everything outside Frankfurt), owner 2026-11-19
+                [12252, -23080, 12328, -22845, mean],    # its pylon ghost (pylon drawn)
                 [10650, -23060, 11320, -22400, z4b]]     # Sossenheim high-rise drawn half see-through
+    south: [[44850, -18060, 47520, -17540, fill]]       # grey block at the south edge: fake town in the Stadtwald (Z4b + render = forest), owner 2026-11-19
   clone_fill: {tile_px: 256, step_px: 32, max_px: 448, feat_r: 24, feat_max: 0.06, loose: 3, loose2: 10, bld_px: 12, grow_px: 32, mean_radii: [32, 96, 256, 512]}   # #24 T46 guard / patch px: copied from a nearby clean AI px with alike Z4b surroundings (no dark Z4b smudges)
   soil_guard: {r: 12, share: 0.35, min_share: 0.2, far_px: 0, feather_px: 3, tol: 0.035, extra_hex: ["#f4c092", "#dfb68b", "#e6957e", "#866b68", "#ab867e"]}   # r 12 / low shares: tree-nursery rows on soil count too   # #24 T46 bare soil fields (Z4b soil colours) on open land -> Z4b (no faint AI house outlines)
   field_house: {r: 10, field_share: 0.4, green_l_min: 0.5, de_min: 0.11, share: 0.45, grow_px: 6, far_px: 12, feather_px: 3}   # #24 T46 AI houses on fields (any colour) -> clone fill
-  clean: {stripe_px: 1024, black_r: 8, black_share: 0.9}
+  clean: {stripe_px: 1024, black_r: 8, black_share: 0.9, skip: [centre], patch_feather_px: 64, close: {r: 16, share: 0.45, bld_px: 6}}   # skip: owner-approved look, never cleaned (05f restores its preclean)
+  lut: {bins: [24, 16, 16], coarse_bins: [8, 6, 6], lo: [0.0, -0.25, -0.25], hi: [1.0, 0.25, 0.25], min_n: 30, max_shift: 0.25,
+        fit_stride: 2, fit_step: 3, fake_grow_px: 16, tree_source: B, tree_min_chroma: 0.1,
+        tree_detail: {r: 3, gain: 1.7}}   # #24 T46 round 3: 05f fill = Z4b + learned Z4b -> AI colour shift per Z4b colour bin (tree / other; tree px read from tree_source = the 3D render's crowns), fitted on clean px (every fit_stride-th stripe, every fit_step-th px)
   field: {classes: [0, 8, 9, 17], tree_px: 3, r: 12, share: 0.85, far_px: 12, feather_px: 4, near_px: 64}   # #24 T46 05f open land (roadcls ids: paving base = fields, grass, garden, construction) -> Z4b in the AI's colours
-  transfer: {ring_px: 0, radii: [48, 160], ratio: [0.6, 1.4]}      # #24 T46 05f_clean.py row stripes (+ clone reach as context)
   pylon_style: {hex: "#2a2c30", line_px: 3, shadow_alpha: 60}
   pylons:                       # #24 T46 owner: pylons the AI drew as towers -> drawn pylon (global px base centre x, y, height)
-    northwest: [[13299, -27510, 160], [13350, -26417, 170]]
+    northwest: [[13299, -27510, 160], [13350, -26417, 170], [13275, -28020, 150], [12290, -22860, 210]]
   rail_guard: {hex: ["#a39a8d", "#55575c"], r: 16, share: 0.6, min_share: 0.35, margin_px: 6, feather_px: 3}
   preview_px: 300
   preview_scale: 2              # nearest upscale
@@ -3977,3 +3986,22 @@ sunset_button:
   # `parallel` at once; skipped with Save-Data / 2g / 3g and on phones with phone: false. max_kb per run: a DPR 2 laptop /
   # DPR 3 phone view = ~2.7 MB (was 1500: half the view). Memory, not the HTTP cache: WebKit did not reuse that.
   prefetch: {idle_ms: 1500, max_kb: 4500, keep_kb: 8000, parallel: 4, phone: false}   # phones off: ~2.6 MB per view on mobile data for a button most never tap
+
+# #24 city fixes before/after sheet (pipeline/qa_city_fixes.py -> out/qa/city_fixes/sheet.png). box = global map px x, y, w, h.
+qa_city_fixes:
+  before: out/mirror/city_AIC3roads5-1dea4ccc     # dev's published city tiles (local mirror)
+  title: "#24 city fixes: left = dev now, right = branch t3/city-fixes"
+  row_w: 1800
+  gap: 8
+  label_h: 34
+  font_px: 22
+  bg_rgb: [200, 0, 200]                           # not drawn (transparent) shows magenta
+  spots:
+    - {label: "1 dark smudges (north park): grey Z4b blocks -> tree crowns", box: [33300, -26950, 1300, 850], level: 15}
+    - {label: "2 ghost pylon (north-west fields) + fake houses on the dark fields", box: [12900, -28350, 900, 1450], level: 15}
+    - {label: "3 Sossenheim black corner: dark fake town on a field + pylon ghost", box: [11900, -23450, 1100, 700], level: 15}
+    - {label: "4a dark streak near Nordend (black band)", box: [33600, -25900, 1400, 1000], level: 15}
+    - {label: "4b black wedge at the west edge (Main, south of Gallus)", box: [18400, -19600, 1600, 1700], level: 14}
+    - {label: "4c grey block at the south edge: fake town in the Stadtwald", box: [44700, -18350, 3000, 850], level: 14}
+    - {label: "5a fake houses on fields (north-west)", box: [11900, -28600, 1800, 1300], level: 14}
+    - {label: "5b fake suburb in a forest (east)", box: [45000, -20200, 1600, 1100], level: 15}

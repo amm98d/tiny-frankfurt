@@ -331,3 +331,46 @@ def open_field_alpha(cls_ids: np.ndarray, tree: np.ndarray, bm: np.ndarray, vali
         m &= ~(box_sum(water, 8, "constant") > 0.5)
     f = h["feather_px"]
     return np.clip(box_sum(m, f, "edge") / (2 * f + 1) ** 2, 0, 1)
+
+
+class ColourLut:
+    """#24 T46 round 3: learned colour map Z4b -> AI look of one district (owner 2026-11-19: no dark smudges, no washed
+    blotches). Fit: on clean px (no fake, not a fill) the mean Oklab shift (AI picture - Z4b) per Z4b colour bin, per class
+    (tree / other), fine bins with a coarse-bin and class-mean fallback. Apply: Z4b + shift of its bin, so the fill keeps
+    Z4b's crisp texture (real fields, trees, pylons) in the colours the AI gives those Z4b colours nearby."""
+
+    def __init__(self, c: dict[str, Any]) -> None:
+        self.c = c
+        self.lv = [tuple(c["bins"]), tuple(c["coarse_bins"])]
+        self.s = [np.zeros((2, int(np.prod(b)), 4), np.float64) for b in self.lv]   # sum dL da db, count
+
+    def _idx(self, lab: np.ndarray, bins: tuple[int, int, int]) -> np.ndarray:
+        lo, hi = np.array(self.c["lo"], np.float32), np.array(self.c["hi"], np.float32)
+        q = np.clip(((lab - lo) / (hi - lo) * np.array(bins)).astype(np.int32), 0, np.array(bins) - 1)
+        return (q[..., 0] * bins[1] + q[..., 1]) * bins[2] + q[..., 2]
+
+    def fit(self, src: np.ndarray, ref: np.ndarray, w: np.ndarray, tree: np.ndarray) -> None:
+        rl = oklab(ref[w])
+        t = tree[w].astype(np.int64)
+        k = (t == 0) | (np.hypot(rl[:, 1], rl[:, 2]) >= self.c["tree_min_chroma"])   # trees: learn the AI's green crowns only
+        zl, rl, t = oklab(src[w][k]), rl[k], t[k]
+        d = rl - zl
+        for s, bins in zip(self.s, self.lv):
+            i = self._idx(zl, bins)
+            for k in range(3):
+                np.add.at(s[..., k], (t, i), d[:, k])
+            np.add.at(s[..., 3], (t, i), 1.0)
+
+    def apply(self, src: np.ndarray, tree: np.ndarray) -> np.ndarray:
+        zl = oklab(src)
+        t = tree.astype(np.int64)
+        n0 = self.c["min_n"]
+        g = self.s[1].sum(1)                                  # class mean shift (last fallback)
+        out = (g[:, :3] / np.maximum(g[:, 3:], 1)).astype(np.float32)[t]
+        for s, bins in zip(self.s[::-1], self.lv[::-1]):    # coarse, then fine overwrites where it has enough px
+            m = s[..., :3] / np.maximum(s[..., 3:], 1)
+            i = self._idx(zl, bins)
+            ok = s[..., 3][t, i] >= n0
+            out[ok] = m[t[ok], i[ok]]
+        lim = self.c["max_shift"]
+        return to_rgb(zl + np.clip(out, -lim, lim))
