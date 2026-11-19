@@ -307,6 +307,18 @@
     "peter_paul_heddernheim.png",
     "towers.json"
    ]
+  },
+  "farnorth_e_towers": {
+   "dir": "farnorth_e_towers-4864a465",
+   "kind": "towers",
+   "files": 4,
+   "bytes": 9178,
+   "list": [
+    "ev_kirche_niedererlenbach.png",
+    "friedenskirche_harheim.png",
+    "jakobus_harheim.png",
+    "towers.json"
+   ]
   }
  },
  "config": {
