@@ -134,8 +134,12 @@ def soil_alpha(src: np.ndarray, bm: np.ndarray, hexes: list[str], s: dict[str, A
                water: np.ndarray | None = None) -> np.ndarray:
     """0..1 per px: bare soil fields (Z4b drawn in the soil colours, field-sized, on open land, away from real buildings):
     the AI left faint house outlines there (owner 2026-11-19) -> 05c shows the Z4b field (clean soil)."""
-    hx = np.array([[int(h[i:i + 2], 16) for i in (1, 3, 5)] for h in hexes], np.uint8)
-    soil = (src[..., None, :] == hx).all(-1).any(-1)
+    hx = np.array([[int(h[i:i + 2], 16) for i in (1, 3, 5)] for h in [*hexes, *s.get("extra_hex", [])]], np.uint8)
+    zl, tl = oklab(src), oklab(hx)
+    soil = np.zeros(src.shape[:2], bool)
+    for t in tl:  # Oklab distance to any soil / sand colour (shading tolerant)
+        soil |= np.sqrt(((zl - t) ** 2).sum(-1)) < s.get("tol", 0.0)
+    soil |= (src[..., None, :] == hx).all(-1).any(-1)
     r = s["r"]
     m = soil | (box_sum(soil, r, "edge") >= s["share"] * (2 * r + 1) ** 2)
     m &= box_sum(soil, r, "edge") >= s["min_share"] * (2 * r + 1) ** 2
@@ -248,6 +252,80 @@ def field_house_alpha(ai: np.ndarray, src: np.ndarray, bm: np.ndarray, soil_hex:
     house = field & ~agreen & (de > h["de_min"])
     seed = box_sum(house, r, "edge") >= h["share"] * (2 * r + 1) ** 2
     m = (box_sum(seed, h["grow_px"], "constant") > 0.5) & field & ~agreen
+    m &= ~(box_sum(bm, h["far_px"], "constant") > 0.5)
+    if water is not None:
+        m &= ~(box_sum(water, 8, "constant") > 0.5)
+    f = h["feather_px"]
+    return np.clip(box_sum(m, f, "edge") / (2 * f + 1) ** 2, 0, 1)
+
+
+M1I = np.linalg.inv(M1)
+M2I = np.linalg.inv(M2)
+
+
+def to_rgb(lab: np.ndarray) -> np.ndarray:
+    lin = np.clip((lab @ M2I.T) ** 3 @ M1I.T, 0, 1)
+    c = np.where(lin <= 0.0031308, lin * 12.92, 1.055 * np.power(lin, 1 / 2.4) - 0.055)
+    return np.clip(c * 255 + 0.5, 0, 255).astype(np.uint8)
+
+
+def field_alpha(ai: np.ndarray, src: np.ndarray, bm: np.ndarray, soil_hex: list[str], h: dict[str, Any],
+                water: np.ndarray | None = None) -> np.ndarray:
+    """0..1 per px: open fields (Z4b soil colour or light open green, dense, no real building near): the AI drew houses on
+    them in every colour, also field-green ones (owner 2026-11-19) -> 05f shows Z4b recoloured to the AI's colours."""
+    hx = np.array([[int(c[i:i + 2], 16) for i in (1, 3, 5)] for c in soil_hex], np.uint8)
+    zl = oklab(src)
+    soil = (src[..., None, :] == hx).all(-1).any(-1)
+    fgreen = (zl[..., 1] < -0.02) & (zl[..., 0] > h["green_l_min"])
+    r = h["r"]
+    m = box_sum(soil | fgreen, r, "edge") >= h["field_share"] * (2 * r + 1) ** 2
+    m &= ~(box_sum(bm, h["far_px"], "constant") > 0.5)
+    if water is not None:
+        m &= ~(box_sum(water, 8, "constant") > 0.5)
+    f = h["feather_px"]
+    return np.clip(box_sum(m, f, "edge") / (2 * f + 1) ** 2, 0, 1)
+
+
+def transfer(src: np.ndarray, ref: np.ndarray, w: np.ndarray, radii: list[int], ratio: list[float]) -> np.ndarray:
+    """Z4b (src) recoloured to the local colours of ref (the AI picture): per px Oklab mean / std over the w px in a box
+    (smallest radius with enough w px), src normalised by its own stats over the same px."""
+    zl, rl = oklab(src), oklab(ref)
+    out = zl.copy()
+    done = np.zeros(w.shape, bool)
+    wf = w.astype(np.float32)
+    for rr in radii:
+        n = box_sum(wf, rr, "edge")
+        m = (n > 0.2 * (2 * rr + 1) ** 2 * 0.05) & ~done
+        if not m.any():
+            continue
+        def st(l: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+            s1 = box_sum(l * wf[..., None], rr, "edge")[m] / n[m][:, None]
+            s2 = box_sum(l * l * wf[..., None], rr, "edge")[m] / n[m][:, None]
+            return s1, np.sqrt(np.maximum(s2 - s1 * s1, 1e-6))
+        mz, sz = st(zl)
+        mr, sr = st(rl)
+        k = np.clip(sr / sz, ratio[0], ratio[1])
+        k[:, 1:] = np.minimum(k[:, 1:], 1.0)        # colour detail never above Z4b's own (no neon spots)
+        o = (zl[m] - mz) * k + mr
+        c0 = np.hypot(mr[:, 1], mr[:, 2]) + 0.03     # chroma at most the reference's local chroma + a little
+        c1 = np.hypot(o[:, 1], o[:, 2])
+        sc = np.minimum(1.0, c0 / np.maximum(c1, 1e-6))
+        o[:, 1:] *= sc[:, None]
+        out[m] = o
+        done |= m
+        if done.all():
+            break
+    return to_rgb(out)
+
+
+def open_field_alpha(cls_ids: np.ndarray, tree: np.ndarray, bm: np.ndarray, valid: np.ndarray, h: dict[str, Any],
+                     water: np.ndarray | None = None) -> np.ndarray:
+    """0..1 per px: open land from the real data (OSM ground class base / grass / garden / construction in
+    <d>_roadcls.png, no rendered tree, no real building near, no water): fields, meadows, lawns. The AI drew houses there
+    in every colour (owner 2026-11-19) -> 05f shows Z4b in the AI's colours."""
+    ok = np.isin(cls_ids, h["classes"]) & ~(box_sum(tree, h["tree_px"], "constant") > 0.5) & valid
+    r = h["r"]
+    m = ok & (box_sum(ok, r, "edge") >= h["share"] * (2 * r + 1) ** 2)
     m &= ~(box_sum(bm, h["far_px"], "constant") > 0.5)
     if water is not None:
         m &= ~(box_sum(water, 8, "constant") > 0.5)
