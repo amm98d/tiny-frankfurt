@@ -81,7 +81,7 @@ def main() -> int:
         ox, oy, w, h = ox + cx, oy + cy, cw, ch
     soil_hex = list(cfg["style"]["variants"]["Z4b"]["z4"]["soil"]["map"].values())
     cf = r["clone_fill"]
-    sh, ov = r["clean"]["stripe_px"], cf["max_px"] + cf["feat_r"] + 64
+    sh, ov = r["clean"]["stripe_px"], max(cf["max_px"] + cf["feat_r"], max(r["transfer"]["radii"]), r["field"]["near_px"]) + 64
     out_all = np.lib.format.open_memmap(mos.parent / "city" / f"_05f_{d}.npy", "w+", np.uint8, (h, w, 3)) \
         if h * w > r["stripe_above_px"] and not args.crop else np.empty((h, w, 3), np.uint8)
     stats = {"fill": 0, "z4b": 0, "black": 0}
