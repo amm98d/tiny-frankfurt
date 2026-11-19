@@ -1563,8 +1563,8 @@ google:
 # terrain -> Google tile selection -> .glb download into google.cache_dir. No mesh, no Blender (03 / google_tiles
 # render later). Stops cleanly at the quota, low disk or too far ahead of rendering; re-runs resume.
 fetch_batch:
-  order: [north, west, east, south, northwest, north2, northeast, west2, southwest, farnorth_w, farnorth_e, farwest]
-  optional: [stadtwald, airport]   # mostly forest / runway: fetched only with --optional (owner decides)
+  order: [north, west, east, south, northwest, north2, northeast, west2, southwest, farnorth_w, farnorth_e, farwest, stadtwald, airport]
+  optional: []   # owner: Stadtwald + airport are NOT optional, they are part of the map (DECISIONS T48)
   tile_per_run: 450000          # own cap per run (google.limits.tile_per_day still applies, minus day_reserve)
   est_tiles_per_square: 1100    # #20 actual: 32,454 requests for ~30 new squares (dry-run estimate only)
   est_gb_per_square: 0.09       # #20 actual: 3.57 GB .glb cache for 41 squares (dry-run estimate only)
