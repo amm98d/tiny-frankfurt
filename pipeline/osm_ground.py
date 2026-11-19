@@ -72,13 +72,45 @@ def load_osm(src: Path, crs: str) -> Osm:
                     xy = proj(m["geometry"])
                     if len(xy) >= 2:
                         rings["inner" if m["role"] == "inner" else "outer"].append(LineString(xy))
-            outer = unary_union(list(polygonize(linemerge(rings["outer"])))) if rings["outer"] else None
-            if outer is None or outer.is_empty:
-                continue
-            if rings["inner"]:
-                outer = outer.difference(unary_union(list(polygonize(linemerge(rings["inner"])))))
-            areas.append((tags, outer))
+            area = relation_area(e["id"], rings)
+            if area is not None:
+                areas.append((tags, area))
     return Osm(ways, areas, nodes)
+
+
+def _rings_union(lines: list[LineString]) -> Any:
+    return unary_union(list(polygonize(linemerge(lines))))
+
+
+def _rings_union_valid(lines: list[LineString]) -> Any:
+    return unary_union([shapely.make_valid(p) for p in polygonize(linemerge(lines))]).buffer(0)
+
+
+def relation_area(rel_id: int, rings: dict[str, list[LineString]]) -> Polygon | MultiPolygon | None:
+    """Outer minus inner rings. Broken OSM rings (self-crossing / overlapping) make GEOS throw:
+    then retry with make_valid pieces (valid input takes the first path unchanged). Drops are logged."""
+    if not rings["outer"]:
+        return None
+    try:
+        outer = _rings_union(rings["outer"])
+        if outer.is_empty:
+            return None
+        return outer.difference(_rings_union(rings["inner"])) if rings["inner"] else outer
+    except shapely.errors.GEOSException as err:
+        try:
+            outer = _rings_union_valid(rings["outer"])
+            if rings["inner"]:
+                outer = outer.difference(_rings_union_valid(rings["inner"]))
+            outer = shapely.make_valid(outer)
+            outer = unary_union([g for g in getattr(outer, "geoms", [outer]) if isinstance(g, (Polygon, MultiPolygon))])
+        except shapely.errors.GEOSException as err2:
+            print(f"  OSM relation {rel_id}: invalid geometry, dropped ({err2})")
+            return None
+        if outer.is_empty:
+            print(f"  OSM relation {rel_id}: invalid geometry, empty after repair, dropped")
+            return None
+        print(f"  OSM relation {rel_id}: invalid geometry repaired ({str(err).split(':')[1].strip()})")
+        return outer
 
 
 def find_osm(raw_osm: Path, ext: Bbox, prefix: str = "osm") -> Path:
