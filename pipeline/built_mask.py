@@ -128,3 +128,128 @@ def rail_alpha(cls: np.ndarray, bm: np.ndarray, r: dict[str, Any]) -> np.ndarray
     m = yard & ~(box_sum(bm, r["margin_px"], "constant") > 0.5)
     f = r["feather_px"]
     return np.clip(box_sum(m, f, "edge") / (2 * f + 1) ** 2, 0, 1)
+
+
+def soil_alpha(src: np.ndarray, bm: np.ndarray, hexes: list[str], s: dict[str, Any], g: dict[str, Any],
+               water: np.ndarray | None = None) -> np.ndarray:
+    """0..1 per px: bare soil fields (Z4b drawn in the soil colours, field-sized, on open land, away from real buildings):
+    the AI left faint house outlines there (owner 2026-11-19) -> 05c shows the Z4b field (clean soil)."""
+    hx = np.array([[int(h[i:i + 2], 16) for i in (1, 3, 5)] for h in hexes], np.uint8)
+    soil = (src[..., None, :] == hx).all(-1).any(-1)
+    r = s["r"]
+    m = soil | (box_sum(soil, r, "edge") >= s["share"] * (2 * r + 1) ** 2)
+    m &= box_sum(soil, r, "edge") >= s["min_share"] * (2 * r + 1) ** 2
+    m &= ~(box_sum(bm, s["far_px"], "constant") > 0.5)   # real sheds / farm buildings keep their AI drawing
+    if water is not None:
+        m &= ~(box_sum(water, g["water_px"], "constant") > 0.5)
+    f = s["feather_px"]
+    return np.clip(box_sum(m, f, "edge") / (2 * f + 1) ** 2, 0, 1)
+
+
+def clone_map(fill: np.ndarray, bad: np.ndarray, feat: np.ndarray, c: dict[str, Any]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """For each px to fill: a source px at a nearby shift (8 directions, step .. max_px) that is not bad and whose Z4b
+    surroundings (feat: box-mean Oklab) look alike (field from field, forest from forest), nearest shift first.
+    Returns (iy, ix) source index maps (identity elsewhere) and the px left unfilled. Tiled, so only areas to fill cost."""
+    H, W = fill.shape
+    iy, ix = np.mgrid[0:H, 0:W].astype(np.int32)
+    left = fill.copy()
+    t, M = c["tile_px"], c["max_px"]
+    sh = sorted({(dy * d, dx * d) for d in range(c["step_px"], M + 1, c["step_px"])
+                 for dy in (-1, 0, 1) for dx in (-1, 0, 1) if dy or dx}, key=lambda s: s[0] ** 2 + s[1] ** 2)
+    for fm in (c["feat_max"], c["feat_max"] * c["loose"], c["feat_max"] * c.get("loose2", c["loose"])):  # later passes: looser likeness
+     for ty in range(0, H, t):
+        for tx in range(0, W, t):
+            sl = (slice(ty, min(H, ty + t)), slice(tx, min(W, tx + t)))
+            todo = left[sl]
+            if not todo.any():
+                continue
+            yy, xx = np.nonzero(todo)
+            yy, xx = yy + ty, xx + tx
+            for dy, dx in sh:
+                sy, sx = yy + dy, xx + dx
+                ok = (sy >= 0) & (sy < H) & (sx >= 0) & (sx < W)
+                sy2, sx2 = np.clip(sy, 0, H - 1), np.clip(sx, 0, W - 1)
+                ok &= ~bad[sy2, sx2] & (np.abs(feat[sy2, sx2] - feat[yy, xx]).sum(-1) < fm)
+                if ok.any():
+                    iy[yy[ok], xx[ok]], ix[yy[ok], xx[ok]] = sy2[ok], sx2[ok]
+                    left[yy[ok], xx[ok]] = False
+                    yy, xx = yy[~ok], xx[~ok]
+                    if not len(yy):
+                        break
+    return iy, ix, left
+
+
+def draw_pylon(img: np.ndarray, cx: int, by: int, h: int, p: dict[str, Any]) -> None:
+    """Line-art lattice pylon (as the AI draws them) standing at (cx, by) (img px, base centre), h px tall, in place."""
+    from PIL import Image, ImageDraw
+    W = int(h * 0.6) + 8
+    x0, y0 = cx - W // 2, by - h - 4
+    lay = Image.new("RGBA", (W, h + 8 + int(h * 0.15)), (0, 0, 0, 0))
+    dr = ImageDraw.Draw(lay)
+    col, lw = tuple(int(p["hex"][i:i + 2], 16) for i in (1, 3, 5)), p["line_px"]
+    c, top = W // 2, 4
+    sh = (0, 0, 0, p["shadow_alpha"])  # soft ground shadow to the lower right
+    dr.line([(c, h + 4), (c + int(h * 0.45), h + 4 + int(h * 0.12))], fill=sh, width=max(3, lw * 3))
+    bw, tw = h * 0.16, h * 0.03
+    def lx(f): return c - (bw + (tw - bw) * f)
+    def rx(f): return c + (bw + (tw - bw) * f)
+    def yy(f): return top + h * (1 - f)
+    dr.line([(lx(0), yy(0)), (lx(1), yy(1))], fill=col + (255,), width=lw)
+    dr.line([(rx(0), yy(0)), (rx(1), yy(1))], fill=col + (255,), width=lw)
+    for f0, f1 in ((0, .2), (.2, .38), (.38, .55), (.55, .7), (.7, .85), (.85, 1)):
+        dr.line([(lx(f0), yy(f0)), (rx(f1), yy(f1))], fill=col + (255,), width=max(1, lw - 1))
+        dr.line([(rx(f0), yy(f0)), (lx(f1), yy(f1))], fill=col + (255,), width=max(1, lw - 1))
+    for f, arm in ((.62, .5), (.8, .42), (.95, .3)):
+        y = yy(f)
+        dr.line([(c - h * arm, y), (c + h * arm, y)], fill=col + (255,), width=lw)
+        for s in (-1, 1):  # insulators
+            dr.line([(c + s * h * arm * .92, y), (c + s * h * arm * .92, y + h * .05)], fill=col + (255,), width=max(1, lw - 1))
+    a = np.asarray(lay).astype(np.float32)
+    H, Wimg = img.shape[:2]
+    ya, xa = max(0, y0), max(0, x0)
+    yb, xb = min(H, y0 + a.shape[0]), min(Wimg, x0 + a.shape[1])
+    if yb <= ya or xb <= xa:
+        return
+    sub = a[ya - y0:yb - y0, xa - x0:xb - x0]
+    al = sub[..., 3:] / 255
+    img[ya:yb, xa:xb] = (img[ya:yb, xa:xb] * (1 - al) + sub[..., :3] * al + 0.5).astype(np.uint8)
+
+
+def mean_fill(img: np.ndarray, ok: np.ndarray, radii: list[int]) -> np.ndarray:
+    """Per px: mean of the ok px in the smallest box (radius from radii) that has any (for px clone_map left)."""
+    out = np.zeros(img.shape, np.float32)
+    done = np.zeros(ok.shape, bool)
+    okf = ok.astype(np.float32)
+    for rr in radii:
+        n = box_sum(okf, rr, "edge")
+        m = (n > 0.5) & ~done
+        if m.any():
+            out[m] = (box_sum(img * okf[..., None], rr, "edge")[m] / n[m][:, None])
+            done |= m
+        if done.all():
+            break
+    return out
+
+
+def field_house_alpha(ai: np.ndarray, src: np.ndarray, bm: np.ndarray, soil_hex: list[str], h: dict[str, Any],
+                      water: np.ndarray | None = None) -> np.ndarray:
+    """0..1 per px: AI house shapes on fields (owner 2026-11-19: faint / soil-coloured houses left on farmland). Field = Z4b
+    soil colour or open green (not dark tree green); house px = AI not green and far from the Z4b colour under it (walls,
+    roofs, outlines); dense in a box, no real building near (bm + far_px)."""
+    hx = np.array([[int(c[i:i + 2], 16) for i in (1, 3, 5)] for c in soil_hex], np.uint8)
+    zl, al = oklab(src), oklab(ai)
+    zc = np.hypot(zl[..., 1], zl[..., 2])
+    soil = (src[..., None, :] == hx).all(-1).any(-1)
+    fgreen = (zl[..., 1] < -0.02) & (zl[..., 0] > h["green_l_min"])          # open field green, not dark canopy
+    r = h["r"]
+    field = box_sum(soil | fgreen, r, "edge") >= h["field_share"] * (2 * r + 1) ** 2
+    agreen = (al[..., 1] < -0.02) & (np.hypot(al[..., 1], al[..., 2]) > 0.03)
+    de = np.sqrt(((al - zl) ** 2).sum(-1))
+    house = field & ~agreen & (de > h["de_min"])
+    seed = box_sum(house, r, "edge") >= h["share"] * (2 * r + 1) ** 2
+    m = (box_sum(seed, h["grow_px"], "constant") > 0.5) & field & ~agreen
+    m &= ~(box_sum(bm, h["far_px"], "constant") > 0.5)
+    if water is not None:
+        m &= ~(box_sum(water, 8, "constant") > 0.5)
+    f = h["feather_px"]
+    return np.clip(box_sum(m, f, "edge") / (2 * f + 1) ** 2, 0, 1)

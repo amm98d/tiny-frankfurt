@@ -36,7 +36,7 @@ import numpy as np
 import pyvips
 from PIL import Image, ImageDraw
 
-from built_mask import built_mask, guard_alpha, rail_alpha, water_px
+from built_mask import built_mask, clone_map, draw_pylon, mean_fill, guard_alpha, rail_alpha, soil_alpha, water_px
 from common import box_sum, base_args, load_config, lora_styles, path
 
 Image.MAX_IMAGE_PIXELS = None
@@ -274,28 +274,70 @@ def main() -> int:
         wa = water_alpha(ai, cfg["ai_map"]["water_rgb"], r["water"])[..., None]
         cls = rows(cls_tif, a, b)[..., :3] if need_cls else None
         wat = water_px(cls, cfg["ai_map"]["checks"]["water_in"]) if cls is not None else None
-        ga = guard_alpha(ai, bmask[a:b], r["guard"], wat)[..., None] if r.get("guard") else None
+        # #24 T46: two kinds of replaced px. gc = AI fakes (guard: invented houses; owner patches) -> filled from the AI's own
+        # surroundings (clone_map: field from field, forest from forest; Z4b there was often dark = smudges, owner 2026-11-19).
+        # gz = Z4b on purpose (rail: track fields; soil: bare fields with faint house outlines) -- never where Z4b is black.
+        gc = guard_alpha(ai, bmask[a:b], r["guard"], wat) if r.get("guard") else None
+        ox, oy = meta["origin_px"]
+        gz = None
         pr = (r.get("patches") or {}).get(d)
-        if pr:  # #24 T46 owner patches (global px rects): AI fakes the guards miss -> Z4b there
-            ox, oy = meta["origin_px"]
-            pm = np.zeros((b - a, w), np.float32)
-            for px0, py0, px1, py1 in pr:
-                pm[max(0, py0 - oy - a):max(0, py1 - oy - a), max(0, px0 - ox):max(0, px1 - ox)] = 1
-            f = r["guard"]["feather_px"] * 4
-            pa = np.clip(box_sum(pm, f, "edge") / (2 * f + 1) ** 2, 0, 1)[..., None]
-            ga = pa if ga is None else np.maximum(ga, pa)
-        if r.get("rail_guard") and cls is not None:  # #24 T46: track fields show Z4b's tracks (no AI houses on rails)
-            ra = rail_alpha(cls, bmask[a:b], r["rail_guard"])[..., None]
-            ga = ra if ga is None else np.maximum(ga, ra)
-        if ga is not None:
-            guard_px += int((ga[y0 - a:y1 - a] > 0.5).sum())
+        if pr:  # owner patches (global px rects + mode): fill = AI surroundings (pylon towers), z4b = Z4b (solid real building)
+            for mode in ("fill", "z4b"):
+                pm = np.zeros((b - a, w), np.float32)
+                for px0, py0, px1, py1, md in pr:
+                    if md == mode:
+                        pm[max(0, py0 - oy - a):max(0, py1 - oy - a), max(0, px0 - ox):max(0, px1 - ox)] = 1
+                if not pm.any():
+                    continue
+                f = r["guard"]["feather_px"] * 4
+                pa = np.clip(box_sum(pm, f, "edge") / (2 * f + 1) ** 2, 0, 1)
+                if mode == "fill":
+                    gc = pa if gc is None else np.maximum(gc, pa)
+                else:
+                    gz = pa if gz is None else np.maximum(gz, pa)
+        if r.get("rail_guard") and cls is not None:
+            ra = rail_alpha(cls, bmask[a:b], r["rail_guard"])
+            gz = ra if gz is None else np.maximum(gz, ra)
+        if r.get("soil_guard"):
+            sa = soil_alpha(src, bmask[a:b], list(cfg["style"]["variants"]["Z4b"]["z4"]["soil"]["map"].values()),
+                            r["soil_guard"], r["guard"], wat)
+            gz = sa if gz is None else np.maximum(gz, sa)
+        if gz is not None:
+            gz = gz * (src.max(-1) > 0)  # Z4b black (outside its drawn area) never shows (the north / south streaks)
+        cmap = None
+        if gc is not None and (gc > 0.02).any():
+            cf = r["clone_fill"]
+            fill = gc > 0.02
+            bad = (box_sum(fill, cf["grow_px"], "constant") > 0.5) | (box_sum(bmask[a:b], cf["bld_px"], "constant") > 0.5) | (ai.max(-1) == 0)
+            if gz is not None:
+                bad |= gz > 0.02
+            feat = box_sum(oklab(src), cf["feat_r"], "edge") / (2 * cf["feat_r"] + 1) ** 2
+            iy, ix, left = clone_map(fill, bad, feat, cf)
+            cmap = (iy, ix, left)
+            del feat, bad
+        if gc is not None:
+            guard_px += int((gc[y0 - a:y1 - a] > 0.5).sum())
+        if gz is not None:
+            guard_px += int((gz[y0 - a:y1 - a] > 0.5).sum())
         for k, v in r["variants"].items():
             out = to_rgb(variant(base, la, big, v)).astype(np.float32)
             out = out * (1 - wa) + ai * wa
             if v.get("src_water"):
                 out = src_water(out, ai, wa, src, cls, cfg)
-            if ga is not None:
-                out = out * (1 - ga) + src.astype(np.float32) * ga
+            if cmap is not None:
+                iy, ix, left = cmap
+                fy, fx = np.nonzero(gc > 0.02)
+                fo = out[iy[fy, fx], ix[fy, fx]]
+                lf = left[fy, fx]
+                if lf.any():  # nothing alike within reach: mean of the clean (not black) px around, growing boxes
+                    mean = mean_fill(out, (gc <= 0.02) & (out.max(-1) > 0), r["clone_fill"]["mean_radii"])
+                    fo[lf] = mean[fy[lf], fx[lf]]
+                    del mean
+                g1 = gc[fy, fx][:, None]
+                out[fy, fx] = out[fy, fx] * (1 - g1) + fo * g1
+                del fo
+            if gz is not None:
+                out = out * (1 - gz[..., None]) + src.astype(np.float32) * gz[..., None]
             out = np.clip(out + 0.5, 0, 255).astype(np.uint8)
             if k in stamps:
                 out = stamp(out, rows(stamps[k], a, b), r["stamp_green"], r["stamp_recolour"])
