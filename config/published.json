@@ -2171,7 +2171,7 @@
      "data": {
       "life": false,
       "light": false,
-      "towers": false,
+      "towers": true,
       "history": false,
       "trains": false
      },
@@ -3551,7 +3551,7 @@
      "data": {
       "life": false,
       "light": false,
-      "towers": false,
+      "towers": true,
       "history": false,
       "trains": false
      },
