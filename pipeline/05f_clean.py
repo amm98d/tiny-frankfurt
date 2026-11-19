@@ -104,6 +104,9 @@ def main() -> int:
         gt = np.maximum(np.maximum(ga, fh), of * near)
         del fh, of, near
         black = (out.max(-1) < 8) & (ai.max(-1) > 0) & cva
+        bk = r["clean"]["black_r"]  # only solid black areas (the north streak), never the AI's thin ink outlines
+        black &= box_sum(black, bk, "edge") >= r["clean"]["black_share"] * (2 * bk + 1) ** 2
+        black = (box_sum(black, bk, "constant") > 0.5) & (out.max(-1) < 8) & cva
         gz = np.maximum(rail_alpha(cls, bma, r["rail_guard"]), soil_alpha(src, bma, soil_hex, r["soil_guard"], r["guard"], wat))
         for x0p, y0p, x1p, y1p, md in (r.get("patches") or {}).get(d) or []:
             pm = np.zeros((b - a, w), np.float32)
