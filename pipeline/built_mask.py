@@ -250,6 +250,9 @@ def field_house_alpha(ai: np.ndarray, src: np.ndarray, bm: np.ndarray, soil_hex:
     agreen = (al[..., 1] < -0.02) & (np.hypot(al[..., 1], al[..., 2]) > 0.03)
     de = np.sqrt(((al - zl) ** 2).sum(-1))
     house = field & ~agreen & (de > h["de_min"])
+    n = (2 * r + 1) ** 2  # houses = strong light / dark contrast (walls, roofs, ink); plain striped fields are calm
+    lm = box_sum(al[..., 0], r, "edge") / n
+    house &= np.sqrt(np.maximum(box_sum(al[..., 0] ** 2, r, "edge") / n - lm * lm, 0)) >= h["l_std_min"]
     seed = box_sum(house, r, "edge") >= h["share"] * (2 * r + 1) ** 2
     m = (box_sum(seed, h["grow_px"], "constant") > 0.5) & field & ~agreen
     m &= ~(box_sum(bm, h["far_px"], "constant") > 0.5)

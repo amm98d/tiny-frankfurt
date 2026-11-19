@@ -94,6 +94,7 @@ def main() -> int:
     out_all = np.lib.format.open_memmap(mos.parent / "city" / f"_05f_{d}.npy", "w+", np.uint8, (h, w, 3)) \
         if h * w > r["stripe_above_px"] and not args.crop else np.empty((h, w, 3), np.uint8)
     stats = {"fill": 0, "z4b": 0, "black": 0}
+    dbg = np.zeros((h, w, 3), np.uint8) if args.crop else None   # QA: R fill, G Z4b, B copied / mean
 
     def rows(im: pyvips.Image, a: int, b: int) -> np.ndarray:
         return np.ndarray(buffer=im.crop(0, a, w, b - a).write_to_memory(), dtype=np.uint8, shape=(b - a, w, im.bands))[..., :3]
@@ -121,12 +122,19 @@ def main() -> int:
         of = open_field_alpha(rcls[a:b], tree[a:b], bma, (src.max(-1) > 0) & cva, r["field"], wat)
         near = box_sum((ga > 0.5) | (fh > 0.5), r["field"]["near_px"], "constant") > 0.5   # open land only where a fake is
         gt = np.maximum(np.maximum(ga, fh), of * near)
-        del fh, of, near
+        fh0 = fh
+        del of, near
         black = (out.max(-1) < 8) & (ai.max(-1) > 0) & cva
         bk = r["clean"]["black_r"]  # only solid black areas (the north streak), never the AI's thin ink outlines
         black &= box_sum(black, bk, "edge") >= r["clean"]["black_share"] * (2 * bk + 1) ** 2
         black = (box_sum(black, bk, "constant") > 0.5) & (out.max(-1) < 8) & cva
-        gz = np.maximum(rail_alpha(cls, bma, r["rail_guard"]), soil_alpha(src, bma, soil_hex, r["soil_guard"], r["guard"], wat))
+        sg = r["soil_guard"]  # seeds: guard fakes or a dense patch of field houses (not the thin field-edge hits)
+        seed = (ga > 0.5) | (box_sum(fh0 > 0.5, sg["seed_r"], "edge") >= sg["seed_share"] * (2 * sg["seed_r"] + 1) ** 2)
+        snear = box_sum(seed, sg["near_px"], "constant") > 0.5
+        del seed   # soil fields only near a fake:
+        gz = np.maximum(rail_alpha(cls, bma, r["rail_guard"]),                                  # clean ones keep the AI furrows
+                        soil_alpha(src, bma, soil_hex, r["soil_guard"], r["guard"], wat) * snear)
+        del snear, fh0, fh
         meanm = np.zeros((b - a, w), bool)
         for x0p, y0p, x1p, y1p, md in (r.get("patches") or {}).get(d) or []:
             pm = np.zeros((b - a, w), np.float32)
@@ -193,6 +201,10 @@ def main() -> int:
             draw_pylon(o8, px - ox, py - oy - a, hh, r["pylon_style"])
         s = slice(y0 - a, y1 - a)
         out_all[y0:y1] = o8[s]
+        if args.crop:
+            dbg[y0:y1, ..., 0] = (gt[s] * 255).astype(np.uint8)
+            dbg[y0:y1, ..., 1] = (gz[s] * 255).astype(np.uint8)
+            dbg[y0:y1, ..., 2] = (black[s] | meanm[s]) * 255
         stats["fill"] += int(fill[s].sum())
         stats["z4b"] += int((gz[s] > 0.5).sum())
         stats["black"] += int(black[s].sum())
@@ -202,6 +214,7 @@ def main() -> int:
         before = np.ndarray(buffer=img[0:3].write_to_memory(), dtype=np.uint8, shape=(h, w, 3))
         q = path(cfg, "qa") / f"clean_{d}_crop.png"
         pyvips.Image.new_from_array(np.concatenate([before, np.asarray(out_all)], 1)).write_to_file(str(q))
+        pyvips.Image.new_from_array(dbg).write_to_file(str(q.with_name(f"clean_{d}_mask.png")))
         print(q, stats)
         return 0
     t = cfg["stitch"]["tiff"]
