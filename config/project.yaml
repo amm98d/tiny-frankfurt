@@ -3344,6 +3344,15 @@ tower_sprites:
     logo:       {tones: [["#d8312a"], ["#c42a24"], ["#ad241f"]]}   # IG Metall red
     logo_white: {tones: [["#f6f3ec"], ["#e6e2da"], ["#d2cdc4"]]}
     roof_ig:    {tones: [["#a3a4ab", "#7f8089"], ["#93949c", "#76777f"], ["#7e7f88", "#62636b"]]}   # IG Metall roofs: grey-blue as the AI drew them
+    rubble:     {tones: [["#c2b6a0", "#c2b6a0", "#b07a62"], ["#9f9584", "#9f9584", "#8f604c"], ["#726a5e", "#726a5e", "#664437"]],
+                 noise: {cell_m: 0.9, share: 0.22}}   # farnorth_e Nieder-Erlenbach: unplastered stone, red sandstone bits
+    rubble_win: {tones: [["#c2b6a0", "#3a3430"], ["#9f9584", "#302b28"], ["#726a5e", "#252220"]], storey_m: 7.5, bay_m: 4.6, windows: [[0.25, 0.75], [0.42, 0.58]]}
+    red_sandstone: {tones: [["#b5604c", "#b5604c"], ["#94503f", "#94503f"], ["#6b3a2e", "#6b3a2e"]]}   # cornices + rings
+    slate_belfry: {tones: [["#6b7078", "#2a2c30"], ["#55595f", "#232528"], ["#3b3e43", "#1c1d20"]], storey_m: 5.0, bay_m: 7.0, windows: [[0.25, 0.45], [0.38, 0.62]]}   # louvre under the clock
+    brick_frame: {tones: [["#b4553e", "#dedad0"], ["#954533", "#bdb9b0"], ["#6a3226", "#8a877f"]], storey_m: 3.6, band: 0.12, bay_m: 4.6, mullion: 0.1}   # Friedenskirche Harheim: brick panels in a pale concrete frame
+    louvre:     {tones: [["#6b5a48", "#dedad0"], ["#54473a", "#bdb9b0"], ["#3b322a", "#8a877f"]], storey_m: 0.5, band: 0.25, bay_m: 4.6, mullion: 0.1}   # dark timber slats, concrete posts
+    concrete_cap: {tones: [["#dedad0", "#dedad0"], ["#bdb9b0", "#bdb9b0"], ["#8a877f", "#8a877f"]]}
+    brick_jak:  {tones: [["#a8573f", "#2d2624"], ["#8a4834", "#272120"], ["#62352a", "#1f1a19"]], storey_m: 17.5, bay_m: 8.0, windows: [[0.66, 0.86], [0.4, 0.6]]}   # St. Jakobus Harheim: one tall arched window high up
   variants:                     # extra looks of a sprite (same model): layer <key>_<variant>.png in towers.json (?towers=mix2)
     mix2:                       # Commerzbank gloss touch: as glossy as the towers c around it, same white cores + gardens + mast
       towers: [commerzbank]
@@ -3581,6 +3590,70 @@ tower_sprites:
       roof: {w_m: 7.8, slab_m: 0.5, peak_m: 0.9}
       outline: {hex: "#5a3d22", px: 0, parts: false}   # thin timber: any silhouette outline (+ a line at every joint) eats the 2 px members
                                 # (lattice pattern: material 'lattice')
+    ev_kirche_niedererlenbach:  # #30 farnorth_e: Ev. Kirche Nieder-Erlenbach (late gothic, tower 1715): the AI drew the nave only, the
+                                # west tower + spire were lost. Commons photos: unplastered stone tower, red sandstone cornices,
+                                # slate-clad clock storey, octagonal slate lantern, slate spire, ball + cross; stone nave, slate roof
+      osm_id: 111239862
+      label: "Ev. Kirche Nieder-Erlenbach"
+      kind: church
+      district: farnorth_e
+      always: true
+      google_occlude: true
+      fill: mirror
+      tower_az: 274             # west end (OSM bell tower part 796506273 sits there)
+      tower_m: 7.0
+      tower_body_m: 15.5
+      wall: rubble_win
+      tower_wall: rubble
+      eave_m: 7.5
+      ridge_m: 15.0
+      tower_sections:
+        - {w: [7.4, 7.4], z: [15.5, 16.0], mat: red_sandstone}
+        - {w: [7.0, 7.0], z: [16.0, 21.0], mat: slate_belfry, top: slate_roof}
+        - {w: [7.6, 7.6], z: [21.0, 21.5], mat: red_sandstone, top: slate_roof}
+        - {w: [7.6, 3.4], z: [21.5, 22.4], mat: slate_roof, top: slate_roof}
+        - {r: [1.8, 1.8], z: [22.4, 25.0], mat: slate_watch, n: 8, top: slate_roof}
+        - {r: [2.2, 2.2], z: [25.0, 25.4], mat: red_sandstone, n: 8, top: slate_roof}
+      spire_base_m: 25.4
+      spire_r_m: 2.2
+      spire_m: 31.0
+      mast: {top_m: 33.0, r_m: [0.2, 0.05], mat: spire, light: false}
+    jakobus_harheim:            # #30 farnorth_e: St. Jakobus, Harheim (1932/33, brick): the AI lost the whole church (smear). Commons
+                                # photo: red-brown brick, heavy square tower with a low gable roof at the street end, slate nave roof
+      osm_id: 193981946
+      label: "St. Jakobus"
+      kind: church
+      district: farnorth_e
+      always: true
+      google_occlude: true
+      fill: mirror
+      tower_az: 47              # tower at the NE end ...
+      tower_at: [477983.0, 5558944.0]   # ... beside the church way (LoD2 render: own part, roof top 20.3 m)
+      tower_m: 6.5
+      tower_body_m: 17.0
+      tower_wall: brick_jak
+      eave_m: 9.0
+      ridge_m: 15.5
+      tower_roof: gable
+      spire_m: 20.5
+      mast: {top_m: 22.5, r_m: [0.2, 0.05], mat: spire, light: false}
+    friedenskirche_harheim:     # #30 farnorth_e: Friedenskirche, Harheim (1964/65, Wimmenauer): the AI drew only a thin red stroke for
+                                # the 26 m bell tower. Commons photo: square tower, red brick panels in a pale concrete frame,
+                                # dark timber louvres on top, cross. Tower: own LoD2 part SW of the church way (top 26.1 m)
+      at: [478098.2, 5559374.5]
+      at_r_m: 2.3
+      az: 123                   # faces along the church's axes
+      label: "Friedenskirche"
+      kind: tv_tower
+      district: farnorth_e
+      always: true
+      google_occlude: true
+      fill: mirror
+      sections:
+        - {w: [4.6, 4.6], z: [0, 18.5], mat: brick_frame}
+        - {w: [4.6, 4.6], z: [18.5, 25.6], mat: louvre}
+        - {w: [4.8, 4.8], z: [25.6, 26.1], mat: concrete_cap, top: concrete_cap}
+      mast: {top_m: 28.5, r_m: [0.15, 0.1], mat: spire, light: false}
 
 # roads: post-AI road + bike-lane stamps (pipeline/17_roads.py). The AI redraw smooths roads; this brings Z4b's crisp
 # road structure back onto AIC3 (lines + road tone), only on visible ground of our render (buildings, trees, bridges,

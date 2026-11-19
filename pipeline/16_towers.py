@@ -196,7 +196,8 @@ def mast(mesh: Mesh, c: np.ndarray, z0: float, mc: dict[str, Any], step: float, 
     """Antenna mast (tapered 8-gon, red/white bands via the 'mast' material or mc.mat) + its light point on top."""
     P, N, U, V = loft(circle(c, mc["r_m"][0], 8), circle(c, mc["r_m"][1], 8), z0, mc["top_m"], step / 2, back, smooth=True)
     mesh.add(P, N, U, V, mc.get("mat", "mast"))
-    mesh.lights.append(np.array([c[0], c[1], mc["top_m"]]))
+    if mc.get("light", True):   # light: false = a cross on a church (#30 farnorth_e), no blinking mast light
+        mesh.lights.append(np.array([c[0], c[1], mc["top_m"]]))
 
 
 def corners3(F: np.ndarray, c: np.ndarray) -> np.ndarray:
@@ -450,13 +451,31 @@ def build_tv_tower(F: np.ndarray, tc: dict[str, Any], step: float, back: np.ndar
     centre, each a frustum r[0] -> r[1] from z[0] to z[1] in its material, + the striped mast with its light."""
     mesh = Mesh()
     c = np.asarray(Polygon(F).centroid.coords[0])
-    for sec in tc["sections"]:
-        (r0, r1), (z0, z1) = sec["r"], sec["z"]
-        n = sec.get("n") or max(16, int(2 * math.pi * max(r0, r1) / tc["seg_m"]))   # n: polygon (8 = octagon storey / spire)
-        P, N, U, V = loft(circle(c, r0, n), circle(c, r1, n), z0, z1, step, back, smooth=True)
-        mesh.add(P, N, U, V, np.where(N[:, 2] > ROOF_N, sec.get("top", "roof"), sec["mat"]))
+    a = np.array([math.sin(math.radians(tc.get("az", 0))), math.cos(math.radians(tc.get("az", 0)))])
+    stack(mesh, c, a, tc["sections"], tc.get("seg_m", 1.5), step, back)
     mast(mesh, c, tc["sections"][-1]["z"][1], tc["mast"], step, back)
     return mesh
+
+
+def sec_ring(c: np.ndarray, a: np.ndarray, sec: dict[str, Any], k: int, seg_m: float) -> np.ndarray:
+    """Ring k (0 bottom, 1 top) of a stacked section: square of side w[k] with faces along a (#30 farnorth_e church
+    towers) or a round / n-gon of radius r[k]."""
+    if sec.get("w"):
+        b = np.array([-a[1], a[0]])
+        h = sec["w"][k] / 2
+        return np.array([c + (a * x + b * y) * h for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))])   # ccw
+    r = sec["r"]
+    return circle(c, r[k], sec.get("n") or max(16, int(2 * math.pi * max(r) / seg_m)))   # n: 8 = octagon storey / spire
+
+
+def stack(mesh: Mesh, c: np.ndarray, a: np.ndarray, secs: list[dict[str, Any]], seg_m: float, step: float,
+          back: np.ndarray) -> None:
+    """Stacked sections (z: [bottom, top] m) on centre c, each in its wall material, caps in sec.top (default roof)."""
+    for sec in secs:
+        z0, z1 = sec["z"]
+        P, N, U, V = loft(sec_ring(c, a, sec, 0, seg_m), sec_ring(c, a, sec, 1, seg_m), z0, z1, step, back,
+                          smooth=not sec.get("w"))
+        mesh.add(P, N, U, V, np.where(N[:, 2] > ROOF_N, sec.get("top", "roof"), sec["mat"]))
 
 
 def build_lattice(F: np.ndarray, tc: dict[str, Any], step: float, back: np.ndarray) -> Mesh:
@@ -498,20 +517,32 @@ def build_church(F: np.ndarray, tc: dict[str, Any], step: float, back: np.ndarra
     b = np.array([-a[1], a[0]])   # a: towards the tower, b: left of it (a x b = +z: ccw corners below)
     t = tc["tower_m"]
     rect = lambda u0, u1, w: np.array([c + a * u0 - b * w / 2, c + a * u1 - b * w / 2, c + a * u1 + b * w / 2, c + a * u0 + b * w / 2])
-    tw0 = L / 2 - t   # tower from here to the end
-    nave = rect(-L / 2, tw0 + 0.5, tc.get("nave_w_m", W))
+    tw = tc.get("tower_w_m", t)
+    box = lambda m, u0, u1, w: np.array([m + a * u0 - b * w / 2, m + a * u1 - b * w / 2, m + a * u1 + b * w / 2, m + a * u0 + b * w / 2])
+    if tc.get("tower_at"):   # farnorth_e St. Jakobus: own LoD2 tower beside the footprint end; nave up to it
+        tc_ = np.asarray(tc["tower_at"], float)
+        end = min(float((tc_ - c) @ a) - t / 2, L / 2)
+    else:                    # tower = the footprint's end facing tower_az
+        end = L / 2 - t + 0.5
+        tc_ = c + a * (L / 2 - t / 2)
+    nave = rect(-L / 2, end, tc.get("nave_w_m", W))
     P, N, U, V = loft(nave, nave, 0.0, tc["eave_m"], step, back, cap=False)
     mesh.add(P, N, U, V, tc.get("wall", "brick"))
-    ridge = rect(-L / 2, tw0 + 0.5, 0.2)
+    ridge = rect(-L / 2, end, 0.2)
     P, N, U, V = loft(nave, ridge, tc["eave_m"], tc["ridge_m"], step, back, cap=False)
     mesh.add(P, N, U, V, np.where(np.abs(N[:, 2]) > 0.2, tc.get("roof", "slate_roof"), tc.get("wall", "brick")))   # gables = wall
-    tow = rect(tw0, L / 2, t)
+    tow = box(tc_, -t / 2, t / 2, tw)
     P, N, U, V = loft(tow, tow, 0.0, tc["tower_body_m"], step, back)
     mesh.add(P, N, U, V, np.where(N[:, 2] > ROOF_N, tc.get("roof", "slate_roof"), tc.get("tower_wall", "brick_tower")))
-    tc_ = c + a * (tw0 + t / 2)
-    sp = circle(tc_, t / 2 * 1.02, 8)
-    P, N, U, V = loft(sp, circle(tc_, 0.15, 8), tc["tower_body_m"], tc["spire_m"], step, back, cap=False)
-    mesh.add(P, N, U, V, tc.get("spire", "slate_dome"))
+    stack(mesh, tc_, a, tc.get("tower_sections", []), 1.0, step, back)   # farnorth_e: slate belfry + octagonal lantern
+    z0 = tc.get("spire_base_m", tc["tower_body_m"])
+    if tc.get("tower_roof") == "gable":   # farnorth_e St. Jakobus: low gable roof across the tower (ridge along b)
+        P, N, U, V = loft(tow, box(tc_, -0.1, 0.1, tw), z0, tc["spire_m"], step, back, cap=False)
+        mesh.add(P, N, U, V, np.where(np.abs(N[:, 2]) > 0.2, tc.get("roof", "slate_roof"), tc.get("tower_wall", "brick_tower")))
+    else:
+        sp = circle(tc_, tc.get("spire_r_m", t / 2 * 1.02), 8)
+        P, N, U, V = loft(sp, circle(tc_, 0.15, 8), z0, tc["spire_m"], step, back, cap=False)
+        mesh.add(P, N, U, V, tc.get("spire", "slate_dome"))
     mast(mesh, tc_, tc["spire_m"], tc["mast"], step, back)
     return mesh
 
