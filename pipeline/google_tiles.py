@@ -729,7 +729,7 @@ def main() -> int:
                 with ThreadPoolExecutor(g["workers"]) as ex:
                     list(ex.map(fx.get, missing))
             t0 = time.time()
-            mesh_dir = sq / "mesh"
+            mesh_dir = (Path(g["mesh_root"]) / s if g.get("mesh_root") else sq) / "mesh"  # SSD: Blender reads ~2000 small files
             params = {k: g.get(k) for k in ("ecef_crs", "local_crs", "itrf_crs", "itrf_epoch", "shift_m", "terrain")}
             names = convert(sel, fx, fwd, ter, meta["origin"], mesh_dir, params, g["convert_workers"])
             print(f"  {len(names)} mesh parts ({time.time() - t0:.0f} s)")

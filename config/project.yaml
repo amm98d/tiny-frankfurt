@@ -1469,6 +1469,7 @@ google:
   root_url: "https://tile.googleapis.com/v1/3dtiles/root.json"
   cache_dir: "data/google"
   out_dir: "out/google"
+  mesh_root: "D:/tiny-frankfurt-work/google_mesh"   # per-square mesh parts (npz + textures) on the SSD; "" = inside cache_dir (E: HDD was the Blender bottleneck)
   limits: {root_per_run: 3, tile_per_run: 20000, root_per_day: 30, tile_per_day: 500000, day_reserve: {root: 2, tile: 5000}}   # #1: owner raised renderer quota to 500k/day (2026-11-02)
   timeout_s: 60
   workers: 8
