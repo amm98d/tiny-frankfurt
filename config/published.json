@@ -7,25 +7,16 @@
  },
  "folders": {
   "city_AIC3roads5": {
-   "dir": "city_AIC3roads5-5c27100b",
+   "dir": "city_AIC3roads5-dcae5d6c",
    "kind": "style",
-   "files": 4074,
-   "bytes": 332254452
+   "files": 4073,
+   "bytes": 332717590
   },
   "city_ui": {
    "dir": "city_ui-a5357c0e",
    "kind": "ui",
    "files": 897,
    "bytes": 11988140
-  },
-  "city_districts": {
-   "dir": "city_districts-de9be7ca",
-   "kind": "districts",
-   "files": 1,
-   "bytes": 64430,
-   "list": [
-    "districts.json"
-   ]
   },
   "centre_ui": {
    "dir": "centre_ui-dc2cf5c1",
@@ -39,6 +30,12 @@
     "poi.json",
     "progress.json"
    ]
+  },
+  "city_sunset": {
+   "dir": "city_sunset-afde0dd5",
+   "kind": "sunset",
+   "files": 4073,
+   "bytes": 329310062
   },
   "centre_life": {
    "dir": "centre_life-80ea6e6b",
@@ -72,6 +69,27 @@
    "kind": "history",
    "files": 93,
    "bytes": 2469867
+  },
+  "centre_trains": {
+   "dir": "centre_trains-1f74f16e",
+   "kind": "trains",
+   "files": 13,
+   "bytes": 219757,
+   "list": [
+    "tmask_0_4.png",
+    "tmask_0_5.png",
+    "tmask_0_6.png",
+    "tmask_1_4.png",
+    "tmask_1_5.png",
+    "tmask_1_6.png",
+    "tmask_2_4.png",
+    "tmask_2_5.png",
+    "tmask_2_6.png",
+    "tmask_3_4.png",
+    "tmask_3_5.png",
+    "tmask_3_6.png",
+    "trains.json"
+   ]
   },
   "north_life": {
    "dir": "north_life-ee7bc40b",
@@ -251,32 +269,15 @@
     "lo.png"
    ]
   },
-  "centre_trains": {
-   "dir": "centre_trains-1f74f16e",
-   "kind": "trains",
-   "files": 13,
-   "bytes": 219757,
+  "north2_towers": {
+   "dir": "north2_towers-770747bb",
+   "kind": "towers",
+   "files": 2,
+   "bytes": 3592,
    "list": [
-    "tmask_0_4.png",
-    "tmask_0_5.png",
-    "tmask_0_6.png",
-    "tmask_1_4.png",
-    "tmask_1_5.png",
-    "tmask_1_6.png",
-    "tmask_2_4.png",
-    "tmask_2_5.png",
-    "tmask_2_6.png",
-    "tmask_3_4.png",
-    "tmask_3_5.png",
-    "tmask_3_6.png",
-    "trains.json"
+    "peter_paul_heddernheim.png",
+    "towers.json"
    ]
-  },
-  "city_sunset": {
-   "dir": "city_sunset-841638b5",
-   "kind": "sunset",
-   "files": 4074,
-   "bytes": 328702460
   },
   "west2_towers": {
    "dir": "west2_towers-f33bd90c",
@@ -298,14 +299,13 @@
     "towers.json"
    ]
   },
-  "north2_towers": {
-   "dir": "north2_towers-770747bb",
-   "kind": "towers",
-   "files": 2,
-   "bytes": 3592,
+  "city_districts": {
+   "dir": "city_districts-de9be7ca",
+   "kind": "districts",
+   "files": 1,
+   "bytes": 64430,
    "list": [
-    "peter_paul_heddernheim.png",
-    "towers.json"
+    "districts.json"
    ]
   }
  },
@@ -333,7 +333,7 @@
    "districts": [
     {
      "name": "centre",
-     "gen": 28,
+     "gen": 40,
      "offset": [
       0,
       0
@@ -366,7 +366,7 @@
     },
     {
      "name": "north",
-     "gen": 29,
+     "gen": 55,
      "offset": [
       -2262,
       -2967
@@ -399,7 +399,7 @@
     },
     {
      "name": "west",
-     "gen": 30,
+     "gen": 56,
      "offset": [
       -8443,
       1254
@@ -432,7 +432,7 @@
     },
     {
      "name": "east",
-     "gen": 31,
+     "gen": 57,
      "offset": [
       11779,
       -2193
@@ -1455,7 +1455,7 @@
     },
     {
      "name": "south",
-     "gen": 32,
+     "gen": 58,
      "offset": [
       -9317,
       4847
@@ -2171,7 +2171,7 @@
      "data": {
       "life": false,
       "light": false,
-      "towers": true,
+      "towers": false,
       "history": false,
       "trains": false
      },
@@ -2184,7 +2184,7 @@
     },
     {
      "name": "northwest",
-     "gen": 33,
+     "gen": 59,
      "offset": [
       -17125,
       -4369
@@ -2907,7 +2907,7 @@
     },
     {
      "name": "north2",
-     "gen": 34,
+     "gen": 60,
      "offset": [
       -6309,
       -8209
@@ -3551,7 +3551,7 @@
      "data": {
       "life": false,
       "light": false,
-      "towers": true,
+      "towers": false,
       "history": false,
       "trains": false
      },
@@ -3564,7 +3564,7 @@
     },
     {
      "name": "northeast",
-     "gen": 35,
+     "gen": 61,
      "offset": [
       11635,
       -11089
@@ -4665,7 +4665,7 @@
     },
     {
      "name": "southwest",
-     "gen": 36,
+     "gen": 62,
      "offset": [
       -27501,
       8815
@@ -5532,7 +5532,7 @@
     },
     {
      "name": "gapw",
-     "gen": 37,
+     "gen": 63,
      "offset": [
       -10517,
       -2705
@@ -6044,215 +6044,23 @@
        -9997,
        3119,
        -7933,
-       3183
+       3159
       ],
       [
        -949,
        3119,
        507,
-       3183
+       3159
       ],
       [
-       -9965,
-       3183,
-       -7933,
-       3247
-      ],
-      [
-       -949,
-       3183,
-       507,
-       3247
-      ],
-      [
-       -9933,
-       3247,
-       -7933,
-       3311
-      ],
-      [
-       -949,
-       3247,
-       507,
-       3311
-      ],
-      [
-       -9893,
-       3311,
-       -7933,
-       3375
-      ],
-      [
-       -949,
-       3311,
-       507,
-       3375
-      ],
-      [
-       -9861,
-       3375,
-       -7933,
-       3439
-      ],
-      [
-       -949,
-       3375,
-       507,
-       3439
-      ],
-      [
-       -9829,
-       3439,
-       -7933,
-       3503
-      ],
-      [
-       -949,
-       3439,
-       507,
-       3503
-      ],
-      [
-       -9789,
-       3503,
-       -7933,
-       3567
-      ],
-      [
-       -949,
-       3503,
-       507,
-       3567
-      ],
-      [
-       -9757,
-       3567,
-       -7933,
-       3631
-      ],
-      [
-       -949,
-       3567,
-       507,
-       3631
-      ],
-      [
-       -9725,
-       3631,
-       -7933,
-       3695
-      ],
-      [
-       -949,
-       3631,
-       507,
-       3695
-      ],
-      [
-       -9693,
-       3695,
-       -7933,
-       3759
-      ],
-      [
-       -949,
-       3695,
-       507,
-       3759
-      ],
-      [
-       -9653,
-       3759,
-       -7933,
-       3823
-      ],
-      [
-       -949,
-       3759,
-       507,
-       3823
-      ],
-      [
-       -9621,
-       3823,
-       -7933,
-       3887
-      ],
-      [
-       -949,
-       3823,
-       507,
-       3887
-      ],
-      [
-       -9589,
-       3887,
-       -7933,
-       3951
-      ],
-      [
-       -949,
-       3887,
-       507,
-       3951
-      ],
-      [
-       -9549,
-       3951,
-       -7933,
-       4015
-      ],
-      [
-       -949,
-       3951,
-       507,
-       4015
-      ],
-      [
-       -9517,
-       4015,
-       -7933,
-       4079
-      ],
-      [
-       -949,
-       4015,
-       507,
-       4079
-      ],
-      [
-       -9485,
-       4079,
-       -7933,
-       4143
-      ],
-      [
-       -949,
-       4079,
-       507,
-       4143
-      ],
-      [
-       -9453,
-       4143,
-       -7933,
-       4207
-      ],
-      [
-       -949,
-       4143,
-       507,
-       4207
-      ],
-      [
-       -9413,
-       4207,
+       -9397,
+       3159,
        -7933,
        4271
       ],
       [
        -949,
-       4207,
+       3159,
        507,
        4271
       ],
@@ -6741,7 +6549,7 @@
     },
     {
      "name": "gape",
-     "gen": 38,
+     "gen": 64,
      "offset": [
       3723,
       -4561
@@ -7026,7 +6834,7 @@
     },
     {
      "name": "gaps2",
-     "gen": 39,
+     "gen": 65,
      "offset": [
       -5109,
       -465
