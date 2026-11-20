@@ -1472,6 +1472,8 @@ google:
   limits: {root_per_run: 3, tile_per_run: 20000, root_per_day: 30, tile_per_day: 500000, day_reserve: {root: 2, tile: 5000}}   # #1: owner raised renderer quota to 500k/day (2026-11-02)
   timeout_s: 60
   workers: 8
+  traverse_workers: 8            # parallel json sub-tileset fetches in the traversal (same tiles, order and requests)
+  convert_workers: 8             # threads for glb -> local mesh (cold .glb reads on the HDD cache dominate; ~1 glb in RAM each)
   max_geometric_error_m: 1.0     # select tiles whose geometricError <= this, else the finest leaf (Frankfurt leaves: 2.006 m)
   session_max_age_s: 3600        # reuse the tile session this long (data/google/session.json) before a new root request
   margin_m: 30                   # grow the camera view volume for culling
