@@ -50,7 +50,10 @@ Never `--force`, never run 03 / google_tiles / 05b / Modal, never edit config.
 3. **One district per site does not scale.** Solved by city mode (DECISIONS T34, branch t3/city-mode): batches stay
    districts, 05_stitch keeps the bbox of the squares' own areas (`union_crop`, black outside = cover_px), `20_city.py --district <batch>` merges each
    finished batch into one sparse city pyramid (only its own tiles + parents), overlays load per district by view.
-   Per batch after its AIC3roads5 mosaic: `20_city.py --district <batch>`, then 08_deploy as usual.
+   Per batch after its AIC3roads5 mosaic (#24 QC, DECISIONS T49): `05f_clean` -> `23_qc` -> `05g_repair` -> `23_qc`
+   (report `out/qa/qc/<batch>/report.html`: count per fault type + ?at= link per spot; fix or accept every spot in
+   `qc.accept`) -> `20_city.py --district <batch>` (refuses without a fresh report with no open spots; `--qc-ok` only
+   with a note) -> 20_sunset --mosaic -> 20_city --look sunset -> 08_deploy as usual.
 4. **Hosting**: R2 hashed folders (DECISIONS T40 + T42); 512 px city tiles, ~7.4k tile files + ~2.3k data files for all 584 squares.
 5. **Per batch data**: 01 (done by 19_fetch_batch), then 09, 10, 14, 16, 15, 13, 12 as for centre. Before the drawing:
    09 / 10 / 14 / 19_history need only the render JSONs (crop = `common.planned_crop`, same rule as 05_stitch) + the

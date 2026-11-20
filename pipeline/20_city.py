@@ -476,12 +476,33 @@ def look_main(cfg: dict[str, Any], args: Any) -> int:
     return 0
 
 
+def qc_ok(cfg: dict[str, Any], d: str, tif: Path, override: bool) -> bool:
+    """#24 QC gate (owner 2026-11-20): a district goes into the city only after pipeline/23_qc.py checked this exact
+    mosaic and every spot is fixed (05g_repair) or accepted (config qc.accept); --qc-ok merges with open spots."""
+    if d in (cfg["qc"].get("skip") or []) or d == cfg["city"]["anchor"]:
+        return True
+    fj = path(cfg, "qa") / "qc" / d / "faults.json"
+    if not fj.exists() or fj.stat().st_mtime < tif.stat().st_mtime:
+        print(f"{d}: QC gate: run pipeline/23_qc.py --district {d} on the current mosaic first (no / older report)")
+        return False
+    open_ = [f for f in json.loads(fj.read_text("utf-8")) if not f.get("accepted")]
+    if open_ and not override:
+        print(f"{d}: QC gate: {len(open_)} open spots ({fj.parent / 'report.html'}): fix (05g_repair) or accept (qc.accept), "
+              f"or merge anyway with --qc-ok")
+        return False
+    if open_:
+        print(f"{d}: QC gate overridden with {len(open_)} open spots")
+    return True
+
+
 def main() -> int:
     ap = base_args(__doc__.splitlines()[0])
     ap.add_argument("--style", help="merged style (default city.style)")
     ap.add_argument("--name", help="output name (default city.name); test builds use their own")
     ap.add_argument("--extra", default="", help="comma list of extra districts not in config (mosaic JSON must hold squares)")
     ap.add_argument("--remove", action="store_true", help="take --district out of the city")
+    ap.add_argument("--qc-ok", action="store_true", help="#24 QC gate override: merge although 23_qc lists open spots "
+                    "(say so in the commit / TASKS note); a missing or stale QC report still blocks")
     ap.add_argument("--look", help="#19: merge out/<paths.LOOK>/<d>_LOOK.tif with the colour city's covers (e.g. sunset)")
     args = ap.parse_args()
     if not args.district:
@@ -525,6 +546,8 @@ def main() -> int:
         if old and old["sig"] == sig and not args.force:
             print(f"{d}: up to date")
             continue
+        if not qc_ok(cfg, d, tif, args.qc_ok):
+            return 1
         cover = cover_of(meta)
         if cfg["districts"].get(d, {}).get("city_fill"):   # T42: only where no other district has px (+ feather)
             others = [tuple(r) for o, st in ds.items() if o != d for r in st["cover"]]
