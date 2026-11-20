@@ -404,7 +404,35 @@ def naive_blend(wins: list[Win], tiles: dict[str, np.ndarray], h: int, w: int, f
     return (acc / np.maximum(ws, 1e-6)[..., None] + 0.5).astype(np.uint8)
 
 
+def base_inputs_mtime(cfg: dict[str, Any], base: str) -> float:
+    """Newest input of base_canvas(base), its own bases included (mosaic tif/json, run meta, window tiles)."""
+    m = cfg["ai_map"]
+    mos, work = path(cfg, "mosaic"), Path(m["workdir"]) / base
+    t = max(f.stat().st_mtime for f in (mos / f"{base}_{m['source_style']}.tif", mos / f"{base}_{m['source_style']}.json",
+                                         work / "meta.json"))
+    with os.scandir(work / "tiles") as it:
+        t = max([t] + [e.stat().st_mtime for e in it])
+    return max([t] + [base_inputs_mtime(cfg, b) for b in base_list(cfg, base)])
+
+
 def base_canvas(cfg: dict[str, Any], base: str) -> tuple[np.ndarray, np.ndarray, list[int]]:
+    """Cached on the SSD (ai_map.base_cache_dir): the replay is recursive (bases of bases) and read the same huge
+    mosaics + thousands of tiles ~250x per run from the HDD (farwest: 87 min of Modal GPU idle before 1 window)."""
+    cd = cfg["ai_map"].get("base_cache_dir")
+    if not cd:
+        return base_canvas_build(cfg, base)
+    cd = Path(cd); cd.mkdir(parents=True, exist_ok=True)
+    fc, fk, fo = cd / f"{base}_canvas.npy", cd / f"{base}_known.npy", cd / f"{base}_origin.json"
+    if fo.exists() and fo.stat().st_mtime > base_inputs_mtime(cfg, base):
+        print(f"ai_base {base}: from cache", flush=True)
+        return np.load(fc, mmap_mode="r"), np.load(fk, mmap_mode="r"), json.loads(fo.read_text("utf-8"))
+    canvas, known, origin = base_canvas_build(cfg, base)
+    np.save(fc, canvas); np.save(fk, known)
+    fo.write_text(json.dumps(origin), "utf-8")  # written last = marks a complete cache entry
+    return canvas, known, origin
+
+
+def base_canvas_build(cfg: dict[str, Any], base: str) -> tuple[np.ndarray, np.ndarray, list[int]]:
     """Replay the base district's AI windows (same pastes as its run) -> canvas before the water pass, known mask,
     and its mosaic origin_px (global image). #20: a base that has its own ai_base gets that replayed first (its
     meta lists those windows with base=True and they have no tiles of their own)."""

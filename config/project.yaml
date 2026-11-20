@@ -1468,6 +1468,7 @@ google:
   key_file: ".secrets/google_maps_key.txt"
   root_url: "https://tile.googleapis.com/v1/3dtiles/root.json"
   cache_dir: "data/google"
+  cache_store: "D:/tiny-frankfurt-work/google_cache"   # tile cache on the SSD (cache/ + COPY_DONE); "" = cache_dir/cache
   out_dir: "out/google"
   mesh_root: "D:/tiny-frankfurt-work/google_mesh"   # per-square mesh parts (npz + textures) on the SSD; "" = inside cache_dir (E: HDD was the Blender bottleneck)
   limits: {root_per_run: 3, tile_per_run: 20000, root_per_day: 30, tile_per_day: 500000, day_reserve: {root: 2, tile: 5000}}   # #1: owner raised renderer quota to 500k/day (2026-11-02)
@@ -1606,6 +1607,7 @@ ai_map:
   class_style: B                # same pixel space; its flat OSM colours give water masks
   out_style: AI                 # out/mosaic/<d>_<this>.tif (05b --lora: lora_train.redraw.styles.AI)
   workdir: "E:/tiny-frankfurt-work/ai"   # tiles, conditioning, logs (big for a whole city; C: is full)
+  base_cache_dir: "D:/tiny-frankfurt-work/ai_base_cache"   # 05b: replayed ai_base canvases (SSD); rebuilt when any input is newer
   encode_workflow: "comfy/qwen_edit_encode.json"
   sample_workflow: "comfy/qwen_edit_inpaint.json"
   custom_node: "comfy/custom_nodes/tf_cond_io.py"   # copied into ComfyUI/custom_nodes

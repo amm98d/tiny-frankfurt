@@ -62,13 +62,13 @@ class Fetcher:
         self.key = (ROOT / g["key_file"]).read_text("utf-8").strip()
         self.session: str | None = None
         self.lock = threading.RLock()
-        self.count_file = cache.parent / "requests.json"
+        self.count_file = ROOT / g["cache_dir"] / "requests.json"  # stays in cache_dir when the tile cache is on cache_store
         self.counts = json.loads(self.count_file.read_text("utf-8")) if self.count_file.exists() else {}
         # Google quotas reset at midnight Pacific time (approx. UTC-8)
         self.day = (datetime.now(timezone.utc) - timedelta(hours=8)).strftime("%Y-%m-%d")
         self.run = {"root": 0, "tile": 0}
         self.http = requests.Session()
-        self.session_file = cache.parent / "session.json"  # gitignored; reused while young (saves root requests)
+        self.session_file = ROOT / g["cache_dir"] / "session.json"  # gitignored; reused while young (saves root requests)
         if self.session_file.exists():
             d = json.loads(self.session_file.read_text("utf-8"))
             if time.time() - d["t"] < g["session_max_age_s"]:
@@ -87,7 +87,7 @@ class Fetcher:
             finally:
                 self._xdepth -= 1
             return
-        lf = self.cache.parent / "requests.lock"
+        lf = ROOT / self.g["cache_dir"] / "requests.lock"
         while True:
             try:
                 fd = os.open(lf, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
@@ -682,6 +682,9 @@ def main() -> int:
     g = cfg["google"]
     cache_root = ROOT / g["cache_dir"]
     cache = cache_root / "cache"
+    st = Path(g["cache_store"]) if g.get("cache_store") else None  # SSD copy of the glb/json cache (E: HDD was slow)
+    if st and (st / "COPY_DONE").exists():  # used only once the full copy finished
+        cache = st / "cache"
     cache.mkdir(parents=True, exist_ok=True)
     out = ROOT / g["out_dir"]
     out.mkdir(parents=True, exist_ok=True)
