@@ -170,7 +170,7 @@
   #nogl .nm { display: block; margin-bottom: 6px; font-weight: 700; font-size: 15px; }
   @media (prefers-reduced-motion: reduce) { #loader .scene .tram { animation: none; transform: translateX(44px); } #loader .dots { animation: none; } }
 </style>
-<template id="tfjs"><script data-n="hud" src="hud.js"></script><script data-n="history" src="history.js"></script><script data-n="districts" src="districts.js"></script><script data-n="light" src="light.js"></script><script data-n="sunset" src="sunset.js"></script><script data-n="towers" src="towers.js"></script></template>
+<template id="tfjs"><script data-n="hud" src="hud.js"></script><script data-n="history" src="history.js"></script><script data-n="districts" src="districts.js"></script><script data-n="light" src="light.js"></script><script data-n="sunset" src="sunset.js"></script><script data-n="towers" src="towers.js"></script><script data-n="edge" src="edge.js"></script></template>
 <script>
 // #6 fast first view (round 3 + loader v2), #27 one-canvas viewer (DECISIONS T29). Runs in <head>, before the (deferred)
 // scripts: fetches config.json at once and starts the downloads of (1) a tiny preview of the whole map (a coarse DZI
@@ -477,6 +477,8 @@ addEventListener("DOMContentLoaded", async () => {
     TF.mark("nogl"); return;
   }
   window.TFHUD_drawer = "own webgl2";
+  // edge prototype (owner 2026-11-21): ?edge=clouds|paper|diorama = one way of ending the map, on one stretch of the west edge only (web/edge.js); off by default = nothing loads
+  { const ek = params.get("edge"); if (/^(clouds|paper|diorama)$/.test(ek || "")) TF.ready.then(() => { const sc = document.createElement("script"); sc.src = TF.js("edge"); sc.onload = () => { window.tinyEdge = TinyEdge.init(map, ek); }; document.head.append(sc); }); }
   const W = map.W, H = map.H, BX0 = map.box[0], BY0 = map.box[1];   // #24: content box (city mode: may start at negative map px)
   const centre = () => [map.vw / 2, map.vh / 2];
   // +/- buttons and keys (not while typing; ctrl/cmd + key stays browser zoom)
