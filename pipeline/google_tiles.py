@@ -26,10 +26,11 @@ import subprocess
 import sys
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 from urllib.parse import parse_qs, urljoin, urlparse
 
 import numpy as np
@@ -73,12 +74,58 @@ class Fetcher:
             if time.time() - d["t"] < g["session_max_age_s"]:
                 self.session = d["session"]
 
+    @contextmanager
+    def _xlock(self) -> Iterator[None]:
+        """Lock shared by all google_tiles processes (batch drivers run squares in parallel): request counts and the
+        root session are read-modified-written under it, so no process overwrites another's counts or makes a second
+        root request for a session another process just fetched. A lock older than 60 s is stale (killed process)."""
+        # every caller holds self.lock, so one thread per process is in here: a plain depth counter is enough
+        if getattr(self, "_xdepth", 0):  # re-entered (root request under the session lock)
+            self._xdepth += 1
+            try:
+                yield
+            finally:
+                self._xdepth -= 1
+            return
+        lf = self.cache.parent / "requests.lock"
+        while True:
+            try:
+                fd = os.open(lf, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                break
+            except (FileExistsError, PermissionError):  # Windows: PermissionError while the holder deletes it
+                try:
+                    if time.time() - lf.stat().st_mtime > 60:
+                        lf.unlink()
+                        continue
+                except OSError:
+                    pass
+                time.sleep(0.01)
+        self._xdepth = 1
+        try:
+            yield
+        finally:
+            self._xdepth = 0
+            os.close(fd)
+            try:
+                lf.unlink()
+            except OSError:
+                pass
+
     def redact(self, s: str) -> str:
         return s.replace(self.key, "<KEY>") if self.key else s
 
     def _count(self, kind: str) -> None:
         lim = self.g["limits"]
-        with self.lock:
+        with self.lock, self._xlock():
+            try:  # other processes count too: start from the file (never below what this process knows)
+                disk = json.loads(self.count_file.read_text("utf-8"))
+                mem = self.counts.get(self.day, {})
+                self.counts = disk
+                d = self.counts.setdefault(self.day, {"root": 0, "tile": 0})
+                for k, v in mem.items():
+                    d[k] = max(d.get(k, 0), v)
+            except (OSError, ValueError):
+                pass
             day = self.counts.setdefault(self.day, {"root": 0, "tile": 0})
             if self.run[kind] >= lim[f"{kind}_per_run"] or day[kind] >= lim[f"{kind}_per_day"] - lim["day_reserve"][kind]:
                 raise QuotaStop(f"{kind} request limit reached (run {self.run[kind]}, today {day[kind]})")
@@ -160,7 +207,13 @@ class Fetcher:
             return None
         with self.lock:
             if self.session is None:
-                self._fresh_root()
+                with self._xlock():  # another process may have fetched a fresh root meanwhile: reuse its session
+                    if self.session_file.exists():
+                        d = json.loads(self.session_file.read_text("utf-8"))
+                        if time.time() - d["t"] < self.g["session_max_age_s"]:
+                            self.session = d["session"]
+                    if self.session is None:
+                        self._fresh_root()
         data = self._get(url, "tile")
         tmp = f.with_suffix(f.suffix + ".part")
         tmp.write_bytes(data)
@@ -245,16 +298,21 @@ def tile_matrix(t: dict) -> np.ndarray:
 
 
 def traverse(fx: Fetcher, P: np.ndarray, g: dict[str, Any]) -> tuple[list[dict], dict[str, int]]:
-    """Selected glb tiles [{url, T}] and stats. JSON sub-tilesets are always fetched (cached)."""
+    """Selected glb tiles [{url, T}] and stats. JSON sub-tilesets are always fetched (cached).
+
+    Sub-tilesets are fetched in parallel (google.traverse_workers); the tree walk itself runs in this thread. Each
+    selected tile gets the path of (content 0 / child 1, index) steps that leads to it, and sorting by that path gives
+    exactly the depth-first order of a one-by-one walk: same tiles, same order, same requests."""
     target, margin = g["max_geometric_error_m"], g["margin_m"]
     root, root_url = fx.root()
-    sel: list[dict] = []
+    sel: list[tuple[tuple, dict]] = []
     stats = {"json": 0, "culled": 0, "max_depth": 0}
+    subs: list[tuple[str, np.ndarray, int, tuple]] = []  # sub-tilesets found by the last walk
 
     def content_uris(t: dict) -> list[str]:
         return [c["uri"] for c in [t.get("content", {})] + t.get("contents", []) if "uri" in c]
 
-    def visit(t: dict, T: np.ndarray, base: str, depth: int) -> None:
+    def visit(t: dict, T: np.ndarray, base: str, depth: int, key: tuple) -> None:
         T = T @ tile_matrix(t)
         box = box_of(t["boundingVolume"], T)
         if box is not None and not sat_intersects(*box, P, margin):
@@ -262,20 +320,43 @@ def traverse(fx: Fetcher, P: np.ndarray, g: dict[str, Any]) -> tuple[list[dict],
             return
         stats["max_depth"] = max(stats["max_depth"], depth)
         kids = t.get("children", [])
-        for uri in content_uris(t):
+        for i, uri in enumerate(content_uris(t)):
             url = urljoin(base, uri)
             if urlparse(url).path.endswith(".json"):
-                sub = json.loads(fx.get(url))
-                stats["json"] += 1
-                visit(sub["root"], T, url, depth + 1)
+                subs.append((url, T, depth + 1, key + ((0, i),)))
             elif t["geometricError"] <= target or not kids:
-                sel.append({"url": url, "T": T.tolist(), "ge": t["geometricError"]})
+                sel.append((key + ((0, i),), {"url": url, "T": T.tolist(), "ge": t["geometricError"]}))
                 return
-        for ch in kids:
-            visit(ch, T, base, depth + 1)
+        for j, ch in enumerate(kids):
+            visit(ch, T, base, depth + 1, key + ((1, j),))
 
-    visit(root["root"], np.eye(4), root_url, 0)
-    return sel, stats
+    def load(url: str) -> dict:
+        return json.loads(fx.get(url))
+
+    pending: dict[Future, tuple[str, np.ndarray, int, tuple]] = {}
+    with ThreadPoolExecutor(g["traverse_workers"]) as ex:
+        def submit() -> None:
+            for job in subs:
+                pending[ex.submit(load, job[0])] = job
+            subs.clear()
+
+        try:
+            visit(root["root"], np.eye(4), root_url, 0, ())
+            submit()
+            while pending:
+                done, _ = wait(pending, return_when=FIRST_COMPLETED)
+                for f in sorted(done, key=lambda f: pending[f][3]):  # deterministic walk order within a batch
+                    url, T, depth, key = pending.pop(f)
+                    sub = f.result()
+                    stats["json"] += 1
+                    visit(sub["root"], T, url, depth, key)
+                submit()
+        except BaseException:
+            for f in pending:
+                f.cancel()
+            raise
+    sel.sort(key=lambda kv: kv[0])
+    return [t for _, t in sel], stats
 
 
 # --- terrain from LoD2 base heights --------------------------------------------------------------
@@ -421,9 +502,10 @@ def glb_parts(data: bytes) -> list[dict]:
 
 
 def convert(sel: list[dict], fx: Fetcher, fwd: Any, ter: dict, origin: list[float], mesh_dir: Path,
-            params: dict[str, Any]) -> list[str]:
+            params: dict[str, Any], workers: int = 1) -> list[str]:
     """Each selected glb -> mesh_dir/<hash>_<k>.npz (local verts float32, faces, uv) + texture file.
-    mesh_dir/params.json = the transform settings used; if they change, everything is converted again."""
+    mesh_dir/params.json = the transform settings used; if they change, everything is converted again.
+    Returns the part names in selection order (parts of one glb sorted by name when they were already on disk)."""
     shift = params["shift_m"]
     pf = mesh_dir / "params.json"
     if mesh_dir.exists() and (not pf.exists() or json.loads(pf.read_text("utf-8")) != params):
@@ -431,15 +513,15 @@ def convert(sel: list[dict], fx: Fetcher, fwd: Any, ter: dict, origin: list[floa
             f.unlink()
     mesh_dir.mkdir(parents=True, exist_ok=True)
     pf.write_text(json.dumps(params), "utf-8")
-    names = []
-    for s in sel:
-        stem = fx.cache_path(s["url"]).stem
-        done = sorted(mesh_dir.glob(f"{stem}_*.npz"))
-        if done:
-            names += [p.name for p in done]
-            continue
-        T = np.array(s["T"])
-        for k, p in enumerate(glb_parts(fx.get(s["url"]))):
+    have: dict[str, list[str]] = {}  # npz parts already on disk per glb (one listing, not one glob per tile)
+    for f in sorted(p.name for p in mesh_dir.glob("*.npz")):
+        have.setdefault(f.rsplit("_", 1)[0], []).append(f)
+
+    def one(url: str, T_list: list) -> list[str]:
+        stem = fx.cache_path(url).stem
+        T = np.array(T_list)
+        out = []
+        for k, p in enumerate(glb_parts(fx.get(url))):
             M = T @ Y_UP_TO_Z_UP @ p["M"]
             ecef = p["points"] @ M[:3, :3].T + M[:3, 3]
             e, n, h = fwd(ecef[:, 0], ecef[:, 1], ecef[:, 2])
@@ -453,7 +535,21 @@ def convert(sel: list[dict], fx: Fetcher, fwd: Any, ter: dict, origin: list[floa
                 (mesh_dir / tex).write_bytes(p["img"][0])
             uv = p["uv"] if p["uv"] is not None else np.zeros((len(v), 2), np.float32)
             np.savez(mesh_dir / f"{stem}_{k}.npz", v=v, f=p["faces"], uv=uv, tex=tex)
-            names.append(f"{stem}_{k}.npz")
+            out.append(f"{stem}_{k}.npz")
+        return out
+
+    # tiles in parallel (google.convert_workers threads: pyproj + numpy release the GIL); each glb once
+    todo: dict[str, tuple[str, list]] = {}
+    for s in sel:
+        stem = fx.cache_path(s["url"]).stem
+        if stem not in have and stem not in todo:
+            todo[stem] = (s["url"], s["T"])
+    with ThreadPoolExecutor(workers) as ex:
+        for stem, parts in zip(todo, ex.map(lambda a: one(*a), todo.values())):
+            have[stem] = parts
+    names = []
+    for s in sel:
+        names += have[fx.cache_path(s["url"]).stem]
     return names
 
 
@@ -635,7 +731,7 @@ def main() -> int:
             t0 = time.time()
             mesh_dir = sq / "mesh"
             params = {k: g.get(k) for k in ("ecef_crs", "local_crs", "itrf_crs", "itrf_epoch", "shift_m", "terrain")}
-            names = convert(sel, fx, fwd, ter, meta["origin"], mesh_dir, params)
+            names = convert(sel, fx, fwd, ter, meta["origin"], mesh_dir, params, g["convert_workers"])
             print(f"  {len(names)} mesh parts ({time.time() - t0:.0f} s)")
             if not blender:
                 print("Blender not found, run pipeline/00_check_env.py")
