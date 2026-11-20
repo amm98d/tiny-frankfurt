@@ -22,6 +22,7 @@ import hashlib
 import importlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -165,7 +166,13 @@ class Fetcher:
     def cache_path(self, url: str) -> Path:
         p = urlparse(url).path
         ext = Path(p).suffix or ".bin"
-        return self.cache / f"{hashlib.sha1(p.encode()).hexdigest()}{ext}"
+        f = self.cache / f"{hashlib.sha1(p.encode()).hexdigest()}{ext}"
+        old = getattr(self, "old", None)  # cache moved to the SSD: take an old HDD copy over on first use
+        if old is not None and not f.exists() and (o := old / f.name).exists():
+            tmp = f.with_suffix(f.suffix + f".{os.getpid()}.mv")
+            shutil.copyfile(o, tmp)
+            tmp.replace(f)
+        return f
 
     def root(self) -> tuple[dict, str]:
         """Root tileset (cached). A fresh copy is fetched only when a session is needed for downloads."""
@@ -682,13 +689,15 @@ def main() -> int:
     g = cfg["google"]
     cache_root = ROOT / g["cache_dir"]
     cache = cache_root / "cache"
-    st = Path(g["cache_store"]) if g.get("cache_store") else None  # SSD copy of the glb/json cache (E: HDD was slow)
-    if st and (st / "COPY_DONE").exists():  # used only once the full copy finished
+    st = Path(g["cache_store"]) if g.get("cache_store") else None  # glb/json cache on the SSD (E: HDD was slow);
+    if st:                                                           # old HDD files move over on first use
         cache = st / "cache"
     cache.mkdir(parents=True, exist_ok=True)
     out = ROOT / g["out_dir"]
     out.mkdir(parents=True, exist_ok=True)
     fx = Fetcher(g, cache, args.dry)
+    if cache != cache_root / "cache":
+        fx.old = cache_root / "cache"
     fwd, inv = transformers(g, cache_root / "grids")
     blender = find_blender()
     try:
