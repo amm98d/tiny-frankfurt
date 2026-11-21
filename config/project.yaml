@@ -1750,6 +1750,7 @@ ai_map:
     green_a_max: -0.02          # #24: tree / lawn green = Oklab a below this
     green_in_min: 0.2           # #24 forest: window input with at least this green share (of regenerated px) ...
     green_keep_min: 0.5         # ... must keep this share of it, else not ok (the AI invented a town over the Stadtwald)
+    blank: {r: 16, min_rgb: 246, share: 0.97, max: 0.005}   # #24 round 4: blank white paper over a drawn input (-> grey box in 05c): next seed
   forest_prompt: prompt_forest  # #24: windows that fail the green check get forest_attempts more tries with this prompt
   redraw_auto: {soil_min: 1.1, guard_min: 1.1}   # #24 T46 05b --redraw auto: finished windows drawn again (Z4b soil share: off, 05c browns the fields anyway; invented-building share: the worst only, the guard cleans the rest)
   forest_attempts: [10, 11, 12]  # seed offsets for those tries; the best (score) of all tries is kept

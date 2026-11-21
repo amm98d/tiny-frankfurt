@@ -153,11 +153,20 @@ def check(inp: np.ndarray, out: np.ndarray, cls: np.ndarray, regen: np.ndarray, 
     green_loss = max(0.0, need - green_out) / need if need > 0 else 0.0
     ib = float(((guard_alpha(out, bm, cfg["ai_recolour"]["guard"], wi) > 0.5) & regen).sum() / nreg) if bm is not None else 0.0
     ib_max = c.get("invented_bldg_max", 1.0)
+    bk = c.get("blank")   # #24 round 4: blank paper (dense pure white) where the input has a drawing that is not white ->
+    blank = 0.0           # 05c turned it into a flat grey box (Main riverbank)
+    if bk:
+        r = bk["r"]
+        wo_ = box_sum((out.min(-1) >= bk["min_rgb"]).astype(np.float32), r, "edge") >= bk["share"] * (2 * r + 1) ** 2
+        blank = float((wo_ & regen & (inp.max(-1) > 8) & (inp.min(-1) < bk["min_rgb"] - 30)).sum() / nreg)
+    bmax = bk["max"] if bk else 1.0
     return {"invented_water": round(float(inv), 4), "lost_blocks": round(float(lb), 3),
             "green_in": round(green_in, 3), "green_out": round(green_out, 3), "green_ok": green_loss == 0,
-            "invented_bldg": round(ib, 4),
-            "ok": bool(inv <= c["invented_water_max"] and lb <= c["lost_blocks_max"] and green_loss == 0 and ib <= ib_max),
-            "score": float(inv / c["invented_water_max"] + lb / c["lost_blocks_max"] + 4 * green_loss + ib / ib_max),
+            "invented_bldg": round(ib, 4), "blank": round(blank, 4),
+            "ok": bool(inv <= c["invented_water_max"] and lb <= c["lost_blocks_max"] and green_loss == 0 and ib <= ib_max
+                       and blank <= bmax),
+            "score": float(inv / c["invented_water_max"] + lb / c["lost_blocks_max"] + 4 * green_loss + ib / ib_max
+                           + 4 * blank / bmax),
             "_invented": invented}
 
 
