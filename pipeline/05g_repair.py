@@ -297,11 +297,15 @@ def edge_fix(cfg: dict[str, Any], out: np.ndarray, x0: int, y0: int, x1: int, y1
     reg = out[b0:b1, a0:a1].astype(np.float32)
     if min(reg.shape[:2]) < 2 * k + 8:
         return 0
+    drawn = reg.max(-1) >= 8   # undrawn (black, outside the cover) px: never measured, never changed
+    if drawn.mean() < 0.5:
+        return 0
     best = None
     for ax in (0, 1):
         r = reg if ax == 0 else reg.transpose(1, 0, 2)
+        dw = (drawn if ax == 0 else drawn.T).astype(np.float32)
         lo, hi = (y0 - b0, y1 - b0) if ax == 0 else (x0 - a0, x1 - a0)
-        prof = r.mean(1)   # mean colour per line
+        prof = (r * dw[..., None]).sum(1) / np.maximum(dw.sum(1), 1)[:, None]   # mean drawn colour per line
         for p in range(max(k, lo), min(r.shape[0] - k, hi)):
             s = np.linalg.norm(prof[p - k:p].mean(0) - prof[p:p + k].mean(0))
             if best is None or s > best[0]:
@@ -310,8 +314,12 @@ def edge_fix(cfg: dict[str, Any], out: np.ndarray, x0: int, y0: int, x1: int, y1
         return 0
     _, ax, p = best
     r = reg if ax == 0 else reg.transpose(1, 0, 2).copy()
+    dw = (drawn if ax == 0 else drawn.T).astype(np.float32)
     n_al = r.shape[1]
-    up, dn = r[p - k:p].mean(0), r[p:p + k].mean(0)       # per position along the line
+    nu, nd = dw[p - k:p].sum(0), dw[p:p + k].sum(0)
+    up = (r[p - k:p] * dw[p - k:p, :, None]).sum(0) / np.maximum(nu, 1)[:, None]   # per position along the line
+    dn = (r[p:p + k] * dw[p:p + k, :, None]).sum(0) / np.maximum(nd, 1)[:, None]
+    okp = (nu > k * 0.8) & (nd > k * 0.8)   # both sides drawn there
     sm = e["smooth_px"]
     kern = np.ones(2 * sm + 1) / (2 * sm + 1)
     dd = np.pad(up - dn, ((sm, sm), (0, 0)), mode="edge")
@@ -319,10 +327,11 @@ def edge_fix(cfg: dict[str, Any], out: np.ndarray, x0: int, y0: int, x1: int, y1
     lo_al, hi_al = (x0 - a0, x1 - a0) if ax == 0 else (y0 - b0, y1 - b0)
     pos = np.arange(n_al)
     taper = np.clip(np.minimum(pos - lo_al + e["taper_px"], hi_al + e["taper_px"] - pos) / e["taper_px"], 0, 1)
+    taper *= np.convolve(np.pad(okp.astype(np.float32), sm, mode="edge"), kern, "valid")   # fades out where a side is undrawn
     dist = np.arange(r.shape[0]) - p + 0.5
     ramp = np.clip(1 - np.abs(dist) / R, 0, 1)
     side = np.where(dist < 0, -0.5, 0.5)
-    r += (side * ramp)[:, None, None] * (delta * taper[:, None])[None]
+    r += (side * ramp)[:, None, None] * (delta * taper[:, None])[None] * dw[..., None]   # drawn px only
     reg = r if ax == 0 else r.transpose(1, 0, 2)
     out[b0:b1, a0:a1] = np.clip(reg + 0.5, 0, 255).astype(np.uint8)
     return 1
