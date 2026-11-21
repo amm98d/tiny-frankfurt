@@ -13,7 +13,7 @@
    "bytes": 334131352
   },
   "city_ui": {
-   "dir": "city_ui-a5357c0e",
+   "dir": "city_ui-70f20d67",
    "kind": "ui",
    "files": 897,
    "bytes": 11988140
@@ -50,14 +50,15 @@
    "bytes": 9451794
   },
   "centre_towers": {
-   "dir": "centre_towers-31085455",
+   "dir": "centre_towers-ec500d39",
    "kind": "towers",
-   "files": 7,
-   "bytes": 79810,
+   "files": 8,
+   "bytes": 82744,
    "list": [
     "commerzbank.png",
     "commerzbank_mix2.png",
     "ecb.png",
+    "eschenheimer_turm.png",
     "igmetall.png",
     "main_tower.png",
     "messeturm.png",
