@@ -1823,7 +1823,7 @@ qc:
   repair:                       # 05g_repair.py (after 23_qc finds the spots)
     skip: [centre]              # owner-approved look, never changed
     slate: {classes: [grass, garden, pitch], open_classes: [paving, construction], open_far_px: 64, z_l_max: 0.5, z_hf_max: 0.03, not_classes: [water, road, road_minor, rail, ballast, parking, cobble, kerb, marking, platform],
-            zone_bld_px: 6, c_lo: 0.03, c_hi: 0.06, l_min: 0.2, l_max: 0.85, good_c: 0.08, bins: 12, l_gain: 0.7, chroma: 0.85}
+            zone_bld_px: 6, c_lo: 0.03, c_hi: 0.06, l_min: 0.2, l_max: 0.85, good_c: 0.08, bins: 12, l_gain: 0.7, chroma: 1.0, tree_b_lo: 0.01, tree_b_hi: 0.05, crown_bld_px: 12, tree_a_green: 0.04}
     fill: {margin_px: 160, radii: [16, 40, 100], detail: 1.0, detail_max: 0.025, smooth_px: 12, feather_px: 12, z_c_min: 0.03, busy: 0.03, house_grow_px: 10, bld_px: 60, photo_house_px: 24}
     reforest: {enabled: false, q: 8, tile_px: 512, diff: 40, diff_share: 0.3, clean_far: 8, search_px: 4096, min_share: 0.05, donor_share: 0.97, feather_px: 48}   # 05f tree fills -> nearby clean AI forest
     pylon_strip: {width_px: 180, above_px: 80, below_px: 60, feather_px: 40}   # drawn pylons (ai_recolour.pylons): smeared column rebuilt from both sides

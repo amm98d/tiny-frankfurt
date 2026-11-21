@@ -64,12 +64,16 @@ def fit_green(cfg: dict[str, Any], D: dict[str, Any]) -> dict[str, np.ndarray]:
     return {"edges": edges, "a": am, "b": bm_, "qg": qg, "qt": np.quantile(gl, qs)}
 
 
-def slate_fix(cfg: dict[str, Any], rgb: np.ndarray, zone: np.ndarray, g: dict[str, np.ndarray]) -> np.ndarray:
+def slate_fix(cfg: dict[str, Any], rgb: np.ndarray, zone: np.ndarray, g: dict[str, np.ndarray],
+              tr: np.ndarray | None = None) -> np.ndarray:
     s = cfg["qc"]["repair"]["slate"]
     lab = oklab(rgb)
     L, A, B = lab[..., 0], lab[..., 1], lab[..., 2]
     C = np.hypot(A, B)
     w = np.clip((s["c_hi"] - C) / (s["c_hi"] - s["c_lo"]), 0, 1)
+    if tr is not None:   # rendered tree crowns: also the grey-BLUE ones with some chroma (Oklab b at / below 0 = not green)
+        wb = np.clip((s["tree_b_hi"] - B) / (s["tree_b_hi"] - s["tree_b_lo"]), 0, 1) * (A > -s["tree_a_green"])
+        w = np.where(tr, np.maximum(w, wb), w)
     w *= np.clip((L - s["l_min"]) / 0.06, 0, 1) * np.clip((s["l_max"] - L) / 0.05, 0, 1)
     w *= zone
     if not (w > 0.01).any():
@@ -122,6 +126,8 @@ def main() -> int:
         c = rc[a:b]
         sl = rp["slate"]
         hard = np.isin(c, cls_ids(sl["not_classes"]))
+        # crowns: the render's trees, or any non-ground px away from a real structure (the AI also draws trees there)
+        crown = tree[a:b] | ((c == 255) & ~(box_sum(bm[a:b], sl["crown_bld_px"], "constant") > 0.5))
         hb_ = (hard | bm[a:b]).astype(np.float32)
         far = 1.0 - 0.5 * (box_sum(hb_, sl["open_far_px"], "constant") > 0.5) - 0.5 * (box_sum(hb_, sl["open_far_px"] // 2, "constant") > 0.5)
         open_ = (np.isin(c, cls_ids(sl["open_classes"])) | (c == 255)) & (far > 0)
@@ -133,11 +139,11 @@ def main() -> int:
         zone &= ((zl_[..., 0] < sl["z_l_max"]) & (zl_[..., 0] > 0.05)) | ((zl_[..., 1] < -0.03) & (zl_[..., 2] > 0.02))
         zone &= ~(box_sum(qc.house_px(zl_, cfg["qc"]["field"]).astype(np.float32), rp["fill"]["photo_house_px"] // 2, "constant") > 0.5)   # photo house
         zhf = box_sum(np.abs(zl_[..., 0] - box_sum(zl_[..., 0], 2, "edge") / 25), 6, "edge") / 169
-        zone &= tree[a:b] | (zhf < sl["z_hf_max"])   # off the render's trees: only where the photo is smooth (field, lawn)
+        zone &= crown | (zhf < sl["z_hf_max"])   # off the render's trees: only where the photo is smooth (field, lawn)
         del zhf
         del zl_
-        zone = feather(zone, 2) * np.where(tree[a:b] | np.isin(c, cls_ids(sl["classes"])), 1.0, far)   # fades near roads / structures
-        o = slate_fix(cfg, px, zone, g)
+        zone = feather(zone, 2) * np.where(crown | np.isin(c, cls_ids(sl["classes"])), 1.0, far)   # fades near roads / structures
+        o = slate_fix(cfg, px, zone, g, crown)
         out[y0:y1] = o[y0 - a:y1 - a]
         print(f"  slate rows {y0}-{y1}", flush=True)
     ox, oy = meta["origin_px"]
