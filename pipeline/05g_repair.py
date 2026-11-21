@@ -122,10 +122,20 @@ def main() -> int:
         c = rc[a:b]
         sl = rp["slate"]
         hard = np.isin(c, cls_ids(sl["not_classes"]))
-        open_ = (np.isin(c, cls_ids(sl["open_classes"])) | (c == 255)) & ~(box_sum(hard | bm[a:b], sl["open_far_px"], "constant") > 0.5)
+        hb_ = (hard | bm[a:b]).astype(np.float32)
+        far = 1.0 - 0.5 * (box_sum(hb_, sl["open_far_px"], "constant") > 0.5) - 0.5 * (box_sum(hb_, sl["open_far_px"] // 2, "constant") > 0.5)
+        open_ = (np.isin(c, cls_ids(sl["open_classes"])) | (c == 255)) & (far > 0)
         zone = (tree[a:b] | np.isin(c, cls_ids(sl["classes"])) | open_) & ~hard   # paving = base class: only far from roads / rails / houses
         zone &= ~(box_sum(bm[a:b], zr, "constant") > 0.5)
-        zone = feather(zone, 2)
+        zl_ = oklab(np.ndarray(buffer=Z.crop(0, a, w, b - a).write_to_memory(), dtype=np.uint8, shape=(b - a, w, 3)))
+        # photo input must look like plants here (green, or the dark slate Z4b uses for canopy): never light roofs or
+        # grey tracks the 3D data lacks (new buildings are in the photo but not in the render)
+        zone &= ((zl_[..., 0] < sl["z_l_max"]) & (zl_[..., 0] > 0.05)) | ((zl_[..., 1] < -0.03) & (zl_[..., 2] > 0.02))
+        zhf = box_sum(np.abs(zl_[..., 0] - box_sum(zl_[..., 0], 2, "edge") / 25), 6, "edge") / 169
+        zone &= tree[a:b] | (zhf < sl["z_hf_max"])   # off the render's trees: only where the photo is smooth (field, lawn)
+        del zhf
+        del zl_
+        zone = feather(zone, 2) * np.where(tree[a:b] | np.isin(c, cls_ids(sl["classes"])), 1.0, far)   # fades near roads / structures
         o = slate_fix(cfg, px, zone, g)
         out[y0:y1] = o[y0 - a:y1 - a]
         print(f"  slate rows {y0}-{y1}", flush=True)
@@ -143,6 +153,9 @@ def main() -> int:
             inbox = np.zeros(reg.shape[:2], bool)
             inbox[y0 - b0:y1 - b0, x0 - a0:x1 - a0] = True
             fld = np.isin(rc[b0:b1, a0:a1], field_ids) & ~(box_sum(bm[b0:b1, a0:a1], rp["fill"]["bld_px"], "constant") > 0.5)
+            zlab = oklab(np.ndarray(buffer=Z.crop(a0, b0, a1 - a0, b1 - b0).write_to_memory(), dtype=np.uint8, shape=(b1 - b0, a1 - a0, 3)))
+            zh = box_sum(np.abs(zlab[..., 0] - box_sum(zlab[..., 0], 2, "edge") / 25), 6, "edge") / 169
+            fld &= (zh < rp["slate"]["z_hf_max"]) & (np.hypot(zlab[..., 1], zlab[..., 2]) > rp["fill"]["z_c_min"])   # photo = field
             if f["type"] == "hole":
                 fld = reg.max(-1) < 8
             labr = oklab(np.clip(reg, 0, 255).astype(np.uint8))
@@ -221,7 +234,7 @@ def reforest(cfg: dict[str, Any], d: str, pre: Any, out: np.ndarray, tree: np.nd
     feathered. Fill px = where 05f changed the picture (preclean vs its output) on rendered trees."""
     rf = cfg["qc"]["repair"]["reforest"]
     pc = pre.with_name(pre.name.replace("_prerepair", "_preclean"))
-    if not rf["on"] or not pc.exists():
+    if not rf["enabled"] or not pc.exists():
         return 0
     q, T = rf["q"], rf["tile_px"]
     a_ = pyvips.Image.new_from_file(str(pre))[:3].shrink(q, q).numpy().astype(np.int16)

@@ -1805,7 +1805,7 @@ qc:
   overview_px: 4000             # overview.jpg width (all spots boxed, colour = type)
   grey: {c_max: 0.045, l_min: 0.22, l_max: 0.8, share: 0.3, veg_share: 0.5}   # Oklab chroma / L of a grey tree px
   field: {classes: [paving, construction], bld_far_cells: 10, share: 0.6, dark_l: 0.42, dark_c: 0.05, dark_share: 0.6,
-          fake_hf: 5.0, fake_share: 0.06, wall_l: 0.84, wall_c: 0.05, roof_a: 0.06, roof_c: 0.09}
+          fake_hf: 5.0, fake_zhf: 4.0, fake_share: 0.06, wall_l: 0.84, wall_c: 0.05, roof_a: 0.06, roof_c: 0.09}
   mush: {garden_classes: [garden, grass], share: 0.6, ratio: 0.4, z_ratio: 0.6}
   streak: {e_min: 6.0, aniso: 0.33, z_aniso: 0.15}
   edge: {k_cells: 6, ab_w: 2.0, t: 0.07, z_mult: 2.0, z_add: 0.015, run_cells: 48, line_share: 0.75, bld_cells: 6}   # not next to real buildings (towns: AI vs input differ anyway)   # signed step mean along a 48-cell line
@@ -1815,10 +1815,10 @@ qc:
   not_in_city: [west2, farnorth_w, farnorth_e]
   repair:                       # 05g_repair.py (after 23_qc finds the spots)
     skip: [centre]              # owner-approved look, never changed
-    slate: {classes: [grass, garden, pitch], open_classes: [paving, construction], open_far_px: 24, not_classes: [water, road, road_minor, rail, ballast, parking, cobble, kerb, marking, platform],
+    slate: {classes: [grass, garden, pitch], open_classes: [paving, construction], open_far_px: 64, z_l_max: 0.5, z_hf_max: 0.03, not_classes: [water, road, road_minor, rail, ballast, parking, cobble, kerb, marking, platform],
             zone_bld_px: 6, c_lo: 0.03, c_hi: 0.06, l_min: 0.2, l_max: 0.85, good_c: 0.08, bins: 12, l_gain: 0.7, chroma: 0.85}
-    fill: {margin_px: 160, radii: [16, 40, 100], detail: 1.0, detail_max: 0.025, smooth_px: 12, feather_px: 12, busy: 0.03, house_grow_px: 10, bld_px: 60}
-    reforest: {on: true, q: 8, tile_px: 512, diff: 40, diff_share: 0.3, clean_far: 8, search_px: 4096, min_share: 0.05, donor_share: 0.97, feather_px: 48}   # 05f tree fills -> nearby clean AI forest
+    fill: {margin_px: 160, radii: [16, 40, 100], detail: 1.0, detail_max: 0.025, smooth_px: 12, feather_px: 12, z_c_min: 0.03, busy: 0.03, house_grow_px: 10, bld_px: 60}
+    reforest: {enabled: true, q: 8, tile_px: 512, diff: 40, diff_share: 0.3, clean_far: 8, search_px: 4096, min_share: 0.05, donor_share: 0.97, feather_px: 48}   # 05f tree fills -> nearby clean AI forest
     pylon_strip: {width_px: 180, above_px: 80, below_px: 60, feather_px: 40}   # drawn pylons (ai_recolour.pylons): smeared column rebuilt from both sides
     edge: {ramp_px: 192, k_px: 24, min_step: 6.0, smooth_px: 48, taper_px: 96}
     sharpen: {r: 2, amount: 0.8, feather_px: 32}

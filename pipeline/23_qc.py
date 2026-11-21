@@ -28,7 +28,7 @@ import numpy as np
 import pyvips
 from PIL import Image, ImageDraw
 
-from built_mask import oklab
+from built_mask import oklab, real_mask
 from common import base_args, load_config, path
 
 Image.MAX_IMAGE_PIXELS = None
@@ -94,7 +94,7 @@ def render_buildings(cfg: dict[str, Any], d: str) -> np.ndarray:
     mos = path(cfg, "mosaic")
     rc = np.asarray(Image.open(mos / f"{d}_roadcls.png")) == 255
     rm = np.asarray(Image.open(mos / f"{d}_{cfg['roads_stamp']['v3']['mask_file']}.png"))
-    return rc & ((rm & 1) == 0)
+    return (rc & ((rm & 1) == 0)) | real_mask(cfg, d)   # roadcls has roofs as ground (class 0) in places
 
 
 def load(cfg: dict[str, Any], d: str, q: int, tif: Path | None = None) -> dict[str, Any]:
@@ -172,7 +172,7 @@ def find(cfg: dict[str, Any], d: str, tif: Path | None = None) -> tuple[list[dic
     dark_px = field & inner & (L < f["dark_l"]) & (C < f["dark_c"])
     masks["dark"] = (bl(dark_px) > f["dark_share"] * np.maximum(fb, 1e-6)) & (fb > f["share"])
     house = house_px(lab, f) & field & inner   # wall white / roof red on open land the render has no building on
-    masks["fake"] = (bl(house) > f["fake_share"] * np.maximum(fb, 1e-6)) & (fb > f["share"]) &         (bl(D["hf"] * field * inner) / np.maximum(fb, 1e-6) > f["fake_hf"])
+    masks["fake"] = (bl(house) > f["fake_share"] * np.maximum(fb, 1e-6)) & (fb > f["share"]) &         (bl(D["hf"] * field * inner) / np.maximum(fb, 1e-6) > f["fake_hf"]) &         (bl(D["zhf"] * field * inner) / np.maximum(fb, 1e-6) < f["fake_zhf"])   # the photo input there is a plain field
     # mush: far less detail than the district's own drawing of the same ground group
     m = c["mush"]
     hb, zb = bl(D["hf"] * inner), bl(D["zhf"] * inner)
