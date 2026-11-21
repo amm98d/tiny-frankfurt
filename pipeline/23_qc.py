@@ -172,7 +172,7 @@ def find(cfg: dict[str, Any], d: str, tif: Path | None = None) -> tuple[list[dic
     fb = bl(field & inner)
     dark_px = field & inner & (L < f["dark_l"]) & (C < f["dark_c"])
     masks["dark"] = (bl(dark_px) > f["dark_share"] * np.maximum(fb, 1e-6)) & (fb > f["share"])
-    house = house_px(lab, f) & field & inner   # wall white / roof red on open land the render has no building on
+    house = house_px(lab, f) & field & inner & ~grow(house_px(zl, f), 2)   # not where the photo has a house too   # wall white / roof red on open land the render has no building on
     masks["fake"] = (bl(house) > f["fake_share"] * np.maximum(fb, 1e-6)) & (fb > f["share"]) &         (bl(D["hf"] * field * inner) / np.maximum(fb, 1e-6) > f["fake_hf"]) &         (bl(D["zhf"] * field * inner) / np.maximum(fb, 1e-6) < f["fake_zhf"])   # the photo input there is a plain field
     # mush: far less detail than the district's own drawing of the same ground group
     m = c["mush"]
@@ -246,7 +246,7 @@ def find(cfg: dict[str, Any], d: str, tif: Path | None = None) -> tuple[list[dic
     faults = []
     ox, oy = D["meta"]["origin_px"]
     ax0, ay0 = anchor(cfg)
-    accept = set((c.get("accept") or {}).get(d) or [])
+    accept = set((c.get("accept") or {}).get(d) or []) | set(accepted_file(cfg).get(d, {}))
     for t in TYPES:
         mb = masks[t]
         for y0, x0, y1, x1, n in components(mb):
@@ -269,6 +269,14 @@ def house_px(lab: np.ndarray, f: dict[str, Any]) -> np.ndarray:
     L, A, B = lab[..., 0], lab[..., 1], lab[..., 2]
     C = np.hypot(A, B)
     return ((L > f["wall_l"]) & (C < f["wall_c"])) | ((A > f["roof_a"]) & (C > f["roof_c"]))
+
+
+def accepted_file(cfg: dict[str, Any]) -> dict[str, dict[str, str]]:
+    """config qc.accept_file: {district: {fault key: reason}} (spots looked at and accepted as they are)."""
+    import yaml
+    from common import ROOT
+    f = ROOT / cfg["qc"]["accept_file"]
+    return (yaml.safe_load(f.read_text("utf-8")) or {}) if f.exists() else {}
 
 
 def anchor(cfg: dict[str, Any]) -> tuple[int, int]:

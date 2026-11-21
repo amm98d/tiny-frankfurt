@@ -131,6 +131,7 @@ def main() -> int:
         # photo input must look like plants here (green, or the dark slate Z4b uses for canopy): never light roofs or
         # grey tracks the 3D data lacks (new buildings are in the photo but not in the render)
         zone &= ((zl_[..., 0] < sl["z_l_max"]) & (zl_[..., 0] > 0.05)) | ((zl_[..., 1] < -0.03) & (zl_[..., 2] > 0.02))
+        zone &= ~(box_sum(qc.house_px(zl_, cfg["qc"]["field"]).astype(np.float32), rp["fill"]["photo_house_px"] // 2, "constant") > 0.5)   # photo house
         zhf = box_sum(np.abs(zl_[..., 0] - box_sum(zl_[..., 0], 2, "edge") / 25), 6, "edge") / 169
         zone &= tree[a:b] | (zhf < sl["z_hf_max"])   # off the render's trees: only where the photo is smooth (field, lawn)
         del zhf
@@ -156,6 +157,8 @@ def main() -> int:
             zlab = oklab(np.ndarray(buffer=Z.crop(a0, b0, a1 - a0, b1 - b0).write_to_memory(), dtype=np.uint8, shape=(b1 - b0, a1 - a0, 3)))
             zh = box_sum(np.abs(zlab[..., 0] - box_sum(zlab[..., 0], 2, "edge") / 25), 6, "edge") / 169
             fld &= (zh < rp["slate"]["z_hf_max"]) & (np.hypot(zlab[..., 1], zlab[..., 2]) > rp["fill"]["z_c_min"])   # photo = field
+            zhouse = box_sum(qc.house_px(zlab, cfg["qc"]["field"]).astype(np.float32), rp["fill"]["photo_house_px"], "constant") > 0.5
+            fld &= ~zhouse   # the photo shows a house there (real farm outside the 3D data): never filled
             if f["type"] == "hole":
                 fld = reg.max(-1) < 8
             labr = oklab(np.clip(reg, 0, 255).astype(np.uint8))
