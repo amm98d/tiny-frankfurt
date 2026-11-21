@@ -287,7 +287,7 @@ def images_only(cfg: dict[str, Any], names: list[str], dry: bool, force: bool) -
         if not d.is_dir():
             raise SystemExit(f"no folder {d}")
         fs = publish_files(cfg, d, bool(man.get("config", {}).get("city")))   # same filters as a full --images run
-        meta: dict[str, Any] = {"dir": f"{name}-{content_hash(d, fs, dep['hash_len'])}", "kind": name.rsplit("_", 1)[1],
+        meta: dict[str, Any] = {"dir": f"{name}-{content_hash(d, fs, dep['hash_len'])}", "kind": man["folders"].get(name, {}).get("kind") or name.rsplit("_", 1)[1],   # keep a known kind (city_<style> = style)
                                 "files": len(fs), "bytes": sum(p.stat().st_size for p in fs)}
         if len(fs) <= dep["manifest_list_max"]:
             meta["list"] = [p.relative_to(d).as_posix() for p in fs]
