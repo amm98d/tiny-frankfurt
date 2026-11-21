@@ -123,6 +123,13 @@ def main() -> int:
         ga = guard_alpha(ai, bma, r["guard"], wat)
         fh = field_house_alpha(ai, src, fma, soil_hex, r["field_house"], wat)
         of = open_field_alpha(rcls[a:b], tree[a:b], fma, (src.max(-1) > 0) & cva, r["field"], wat)
+        ps = r["field_house"].get("photo_smooth")
+        if ps:   # #24 round 4: field rules only where the photo is a smooth field; allotments / gardens are busy in the
+            zl0 = oklab(src)[..., 0]   # photo (many small sheds + beds), the AI's sheds there are real -> never filled
+            zhf = box_sum(np.abs(zl0 - box_sum(zl0, 2, "edge") / 25), ps["r"], "edge") / (2 * ps["r"] + 1) ** 2
+            sm = box_sum((zhf < ps["hf_max"]).astype(np.float32), ps["feather_px"], "edge") / (2 * ps["feather_px"] + 1) ** 2
+            fh, of = fh * sm, of * sm
+            del zl0, zhf, sm
         near = box_sum((ga > 0.5) | (fh > 0.5), r["field"]["near_px"], "constant") > 0.5   # open land only where a fake is
         gt = np.maximum(np.maximum(ga, fh), of * near)
         fh0 = fh
