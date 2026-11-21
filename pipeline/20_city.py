@@ -219,6 +219,7 @@ class City:
         w, h = bx1 - bx0, by1 - by0
         acc = np.zeros((h, w, 3), np.float32)
         wsum = np.zeros((h, w), np.float32)
+        prio = self.c.get("priority", False)   # #24 round 4: earlier districts win (no 50/50 double pictures in deep overlaps)
         for d in self.order():
             st = self.state["districts"][d]
             cover = [tuple(r) for r in st["cover"]]
@@ -235,7 +236,11 @@ class City:
             reg = im.crop(a0, b0, a1 - a0, b1 - b0)
             px = np.ndarray((b1 - b0, a1 - a0, 3), np.uint8, reg.write_to_memory()).astype(np.float32)
             sl = (slice(b0 + oy - box[1], b1 + oy - box[1]), slice(a0 + ox - box[0], a1 + ox - box[0]))
-            if isinstance(wt, float):
+            if prio:   # this district only fills what the earlier ones leave (their feather ramps): w * (1 - sum so far)
+                ws = (np.full((b1 - b0, a1 - a0), wt, np.float32) if isinstance(wt, float) else wt[sl]) * np.clip(1 - wsum[sl], 0, 1)
+                acc[sl] += px * ws[..., None]
+                wsum[sl] += ws
+            elif isinstance(wt, float):
                 acc[sl] += px
                 wsum[sl] += 1.0
             else:
@@ -540,7 +545,7 @@ def main() -> int:
                 return 1
             continue
         tif, meta = fm
-        sig = [tif.stat().st_size, tif.stat().st_mtime_ns, json.dumps(meta.get("cover_px")), c["feather_px"],
+        sig = [tif.stat().st_size, tif.stat().st_mtime_ns, json.dumps(meta.get("cover_px")), c["feather_px"], *([1] if c.get("priority") else []),
                cfg["tiles"]["quality"]]
         old = ds.get(d)
         if old and old["sig"] == sig and not args.force:

@@ -784,6 +784,7 @@ city:
   align_px: 4096                # frame origin = anchor origin - k * align_px: each level's 2x2 groups match the anchor's own pyramid
   tile_size: 512                # T34: 512 px (Pages 20k files; ~7.4k tile files for 584 squares vs ~28.7k at 256)
   feather_px: 512               # overlap of two districts: each fades in over this many px from its own cover edge
+  priority: true                # #24 round 4: in an overlap the earlier district (merge order) wins; later ones only fill its feather ramp (no 50/50 ghosts)
   workers: 6                    # threads for tile building (pyvips + numpy release the GIL)
   dedupe_px: 200                # merged labels / stations: same name within this many map px = one (districts overlap)
   cache_png_level: 1            # lossless tile cache (out/city/<style>/cache/): PNG compression (fast)
@@ -1679,6 +1680,38 @@ ai_redraw:
 # T5D: AI map = Qwen redraw of a stitched district mosaic (pipeline/05b_ai_redraw.py -> out/mosaic/<d>_AI.tif).
 # Uses ai_redraw (models, prompt_ink, steps, shift). Two ComfyUI sessions: A = text encoder only (all tiles ->
 # conditioning .pt), B = diffusion model only (all tiles); both in one session crash on 16 GB RAM.
+# #24 round 4 root fix (pipeline/05a_deslate.py): Z4b paints forests / orchards / some fields flat dark slate; the AI and
+# the colour steps copied it (grey trees, dark field rectangles with invented houses). <d>_<out_style> = Z4b with grey
+# plant / open-land px in the clean colours around them; 05b draws from it, 05c / 05f take colours from it.
+deslate:
+  enabled: true
+  out_style: Z4bd
+  skip: [centre]                # owner-approved look, never redrawn / recoloured
+  no_open: [airport]            # open-land rule off (runways / aprons have no OSM class in B, = base colour like fields)
+  q: 8                          # grid (px) for zones + colour targets
+  b_green_a: -0.03              # B mosaic px with Oklab a below this = tree / lawn (tree zone)
+  base_classes: [paving, footpath, grass]   # B colours of open land (base = no OSM class = fields; field tracks; meadows) ...
+  b_base_tol: 0.03              # ... within this Oklab distance
+  bld_px: 8                     # tree zone: no real building (3D render) this close
+  open_far_px: 24               # open zone: no road / rail / house / other class this close
+  good_c: 0.06                  # clean colour px: Oklab chroma above this
+  c_lo: 0.03                    # slate weight 1 below this chroma ...
+  c_hi: 0.055                   # ... 0 above
+  l_min: 0.15                   # lightness window of slate px (soft 0.05 at both ends)
+  l_max: 0.6
+  radii: [160, 480, 1200]       # px: colour target = smooth (tent) mean of the clean px; next radius where too few
+  slate_radii: [120, 480]       # px: mean lightness of the slate area (lifted as a whole toward the target)
+  l_gain: 0.7
+  chroma: 1.0
+  ab_tex: 0.5                   # share of the px's own a/b texture kept
+  tex_px: 3
+  feather_cells: 2
+  stripe_px: 1024
+
+# #24 round 4 (built_mask.field_mask): "real building near" for the field rules (05c soil guard, 05f field / field-house /
+# open-field fills). built_mask counts all px outside Frankfurt as built, so fakes on farmland there were never cleaned.
+field_mask: {enabled: true, skip: [airport], grow_px: 32, dense_r: 2, dense: 0.3}   # outside Frankfurt: built only near photo house px (Z4b walls / red roofs, qc.field)
+
 ai_map:
   source_style: Z4b             # mosaic redrawn
   class_style: B                # same pixel space; its flat OSM colours give water masks
@@ -1697,6 +1730,7 @@ ai_map:
   min_overlap_px: 224           # windows spread evenly over the mosaic, overlap >= this
   rounds: [[0, 0], [1, 0], [0, 1], [1, 1]]   # Berlin-style checkerboard: (col % 2, row % 2) per round
   blend_px: 24                  # regenerate this far into already drawn context, feather the paste over it
+  late_blend_px: 160            # #24 round 4 05b --late: redrawn windows go last, regenerate + feather this far into their neighbours
   pre_shift_px: [-4, 1]         # Qwen moves content ~(+4, -1) px: feed the reference moved back (T5C)
   align_max_px: 12              # round-1 tiles: undo any left-over shift up to this
   attempts: [0, 1, 2]           # seed offsets (denoise 1.0) until a window passes the checks (0.9 tested: pale, washed out)

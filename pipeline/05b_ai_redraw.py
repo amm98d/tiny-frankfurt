@@ -50,7 +50,7 @@ import requests
 from PIL import Image
 
 from built_mask import built_mask, guard_alpha
-from common import box_sum, ROOT, base_args, load_config, lora_styles, path, resolve_squares
+from common import box_sum, ROOT, base_args, load_config, lora_styles, path, photo_tif, resolve_squares
 from qa_t5c_redraw import dilate, edges, shift_px, upload
 from tools import comfy_alive, comfy_dir, comfy_url, start_comfy, stop_comfy
 
@@ -488,6 +488,11 @@ def main() -> int:
                     "the current input (tile + conditioning deleted, normal tries)")
     ap.add_argument("--redo", default="", help="#24: comma list of window ids (e.g. c1_r7) drawn again with the forest "
                     "prompt + its seeds (a bad window the checks let through: flat paper patch, town over forest)")
+    ap.add_argument("--late", action="store_true", help="#24 round 4: the --redraw / --redo windows are drawn after all others "
+                    "with every neighbour as fixed context and a wide feather (ai_map.late_blend_px): no box edge, colours "
+                    "continue the neighbours. Kept in meta (tiles.<id>.late), so later runs paste them last too")
+    ap.add_argument("--attempts", default="", help="#24 round 4: comma list of seed offsets for this run (e.g. 0 = one try; "
+                    "forest tries still follow when the green check fails)")
     ap.add_argument("--redo-prompt", default="", help="#24 QC: prompt key for the --redo tries instead of ai_map.forest_prompt "
                     "(e.g. prompt_field for fake houses on farmland)")
     args = ap.parse_args()
@@ -497,6 +502,8 @@ def main() -> int:
     cfg = load_config()
     if args.redo_prompt:
         cfg["ai_map"]["forest_prompt"] = args.redo_prompt
+    if args.attempts:
+        cfg["districts"][args.district]["ai_attempts"] = [int(v) for v in args.attempts.split(",")]
     if args.lora:
         cfg["_lora"] = True
         cfg["ai_map"]["out_style"] = lora_styles(cfg)["AI"]
@@ -541,7 +548,9 @@ def run(cfg: dict[str, Any], args: Any) -> int:
         if not p.exists():
             print(f"missing {p}: run 05_stitch.py --district {args.district} --style ...")
             return 1
-    src = np.asarray(Image.open(src_tif).convert("RGB"))
+    pic = photo_tif(cfg, args.district)   # #24 round 4: deslated photo (05a) when there is one
+    print(f"input picture {pic.name}", flush=True)
+    src = np.asarray(Image.open(pic).convert("RGB"))
     cls = np.asarray(Image.open(cls_tif).convert("RGB"))
     h, w = src.shape[:2]
     wins = windows(cfg, w, h)
@@ -650,6 +659,13 @@ def run(cfg: dict[str, Any], args: Any) -> int:
             (work / "tiles" / f"{t}.png").unlink(missing_ok=True)
         args.redo_set = set(getattr(args, "redo_set", set())) | set(ids)
         print(f"redo: {ids}", flush=True)
+    if getattr(args, "late", False):
+        for t in set(getattr(args, "redo_set", set())) | {t for t in args.redraw.split(",") if t and args.redraw != "auto"}:
+            meta["tiles"].setdefault(t, {})["late"] = True
+    late = {t for t, v in meta["tiles"].items() if v.get("late")}
+    if late:   # #24 round 4: drawn + pasted after every other window (all neighbours known), wide feather
+        draw = [wi for wi in draw if wi["id"] not in late] + [wi for wi in draw if wi["id"] in late]
+        print(f"late windows (full context, blend {m['late_blend_px']} px): {sorted(late)}", flush=True)
     t_all = time.time()
     if not cfg.get("_modal"):
         install_node(cfg)
@@ -712,7 +728,8 @@ def run(cfg: dict[str, Any], args: Any) -> int:
             x0, y0 = wi["x0"], wi["y0"]
             inp = src[y0:y0 + n, x0:x0 + n]
             k = known[y0:y0 + n, x0:x0 + n]
-            regen = ~(box(k, blend) >= 0.999) if k.any() else np.ones((n, n), bool)
+            bl = m["late_blend_px"] if tid in late else blend
+            regen = ~(box(k, bl) >= 0.999) if k.any() else np.ones((n, n), bool)
             bwin = bmask[y0:y0 + n, x0:x0 + n] if bmask is not None else None
             if not tp.exists():
                 ctx = np.where(k[..., None], canvas[y0:y0 + n, x0:x0 + n], inp)
@@ -771,9 +788,9 @@ def run(cfg: dict[str, Any], args: Any) -> int:
                                       replace_invented=not c["ok"])
                 Image.fromarray(out).save(tp)
                 meta["tiles"][tid] = {**{k2: wi[k2] for k2 in ("x0", "y0", "round", "index", "water", "prompt")}, "chosen": ai,
-                                      "tries": tries, "fix": info}
+                                      "tries": tries, "fix": info, **({"late": True} if tid in late else {})}
                 meta_p.write_text(json.dumps(meta, indent=1), "utf-8")
-            paste(canvas, known, wi, np.asarray(Image.open(tp).convert("RGB")), regen, blend)
+            paste(canvas, known, wi, np.asarray(Image.open(tp).convert("RGB")), regen, bl)
 
         # "before": rounds 2-4 windows drawn alone (no context), for the seam numbers + naive mosaic
         if dcfg.get("measure_seams", m["measure_seams"]):  # #20: district may switch it off (GPU cost)

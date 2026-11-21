@@ -22,9 +22,9 @@ import sys
 import numpy as np
 import pyvips
 
-from built_mask import (box_sum, built_mask, clone_map, ColourLut, draw_pylon, field_house_alpha, open_field_alpha, guard_alpha, mean_fill,
+from built_mask import (box_sum, built_mask, field_mask, clone_map, ColourLut, draw_pylon, field_house_alpha, open_field_alpha, guard_alpha, mean_fill,
                         oklab, rail_alpha, soil_alpha, to_rgb, water_px)
-from common import base_args, load_config, path
+from common import base_args, load_config, path, photo_tif
 
 
 def main() -> int:
@@ -63,6 +63,8 @@ def main() -> int:
     ox, oy = meta["origin_px"]
     files = {k: mos / f"{d}_{s}.tif" for k, s in (("ai", "AI"), ("src", cfg["ai_recolour"]["source_style"]),
                                                    ("cls", cfg["ai_map"]["class_style"]))}
+    if cfg["ai_recolour"]["source_style"] == cfg["ai_map"]["source_style"]:
+        files["src"] = photo_tif(cfg, d)   # #24 round 4: fills in the deslated photo's colours (05a), no dark slate
     ims = {k: pyvips.Image.new_from_file(str(f)) for k, f in files.items()}
     img = pyvips.Image.new_from_file(str(pre))
     w, h = img.width, img.height
@@ -71,6 +73,7 @@ def main() -> int:
             print(f"{files[k].name} {im.width}x{im.height} != {pre.name} {w}x{h}: re-cut first (05e)")
             return 1
     bm = built_mask(cfg, d)
+    fm = field_mask(cfg, d) if cfg.get("field_mask", {}).get("enabled") else bm   # #24 round 4: field rules outside Frankfurt too
     from PIL import Image
     Image.MAX_IMAGE_PIXELS = None
     rcls = np.asarray(Image.open(mos / f"{d}_roadcls.png"))
@@ -85,7 +88,7 @@ def main() -> int:
         cx, cy, cw, ch = (int(v) for v in args.crop.split(","))
         ims = {k: im.crop(cx, cy, cw, ch) for k, im in ims.items()}
         img = img.crop(cx, cy, cw, ch)
-        bm, cov = bm[cy:cy + ch, cx:cx + cw], cov[cy:cy + ch, cx:cx + cw]
+        bm, cov, fm = bm[cy:cy + ch, cx:cx + cw], cov[cy:cy + ch, cx:cx + cw], fm[cy:cy + ch, cx:cx + cw]
         rcls, tree = rcls[cy:cy + ch, cx:cx + cw], tree[cy:cy + ch, cx:cx + cw]
         ox, oy, w, h = ox + cx, oy + cy, cw, ch
     soil_hex = list(cfg["style"]["variants"]["Z4b"]["z4"]["soil"]["map"].values())
@@ -115,11 +118,11 @@ def main() -> int:
         a, b = max(0, y0 - ov), min(h, y1 + ov)
         out = rows(img, a, b).astype(np.float32)
         ai, src, cls = rows(ims["ai"], a, b), rows(ims["src"], a, b), rows(ims["cls"], a, b)
-        bma, cva = bm[a:b], cov[a:b]
+        bma, cva, fma = bm[a:b], cov[a:b], fm[a:b]
         wat = water_px(cls, cfg["ai_map"]["checks"]["water_in"])
         ga = guard_alpha(ai, bma, r["guard"], wat)
-        fh = field_house_alpha(ai, src, bma, soil_hex, r["field_house"], wat)
-        of = open_field_alpha(rcls[a:b], tree[a:b], bma, (src.max(-1) > 0) & cva, r["field"], wat)
+        fh = field_house_alpha(ai, src, fma, soil_hex, r["field_house"], wat)
+        of = open_field_alpha(rcls[a:b], tree[a:b], fma, (src.max(-1) > 0) & cva, r["field"], wat)
         near = box_sum((ga > 0.5) | (fh > 0.5), r["field"]["near_px"], "constant") > 0.5   # open land only where a fake is
         gt = np.maximum(np.maximum(ga, fh), of * near)
         fh0 = fh
@@ -133,7 +136,7 @@ def main() -> int:
         snear = box_sum(seed, sg["near_px"], "constant") > 0.5
         del seed   # soil fields only near a fake:
         gz = np.maximum(rail_alpha(cls, bma, r["rail_guard"]),                                  # clean ones keep the AI furrows
-                        soil_alpha(src, bma, soil_hex, r["soil_guard"], r["guard"], wat) * snear)
+                        soil_alpha(src, fma, soil_hex, r["soil_guard"], r["guard"], wat) * snear)
         del snear, fh0, fh
         meanm = np.zeros((b - a, w), bool)
         for x0p, y0p, x1p, y1p, md in (r.get("patches") or {}).get(d) or []:
