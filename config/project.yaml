@@ -1632,6 +1632,13 @@ ai_redraw:
     cloud-like clusters with ink outlines, light grey streets and paved squares with thin white lane markings, calm muted
     natural colours with a warm tone. There is no water in this image: no river, no pond, no lake, no fountain pool.
     No text, no labels.
+  prompt_field: >-
+    Redraw this image as a detailed hand-drawn isometric illustration with pen-and-ink linework of open farmland.
+    Keep the exact same layout, camera angle and position of every field, field edge, path, tree row and building.
+    These are plain crop fields and meadows: flat areas of green, yellow-green and soil brown with faint furrow lines.
+    Do not add any houses, greenhouses, sheds, roofs, walls or city blocks on the fields. Only the few buildings and
+    roads that are visible stay, with fine ink outlines. Calm muted natural colours with a warm tone. No water, no text,
+    no labels.
   prompt_forest: >-
     Redraw this image as a detailed hand-drawn isometric illustration with pen-and-ink linework of a dense forest.
     Keep the exact same layout, camera angle and position of every tree, clearing, path and building.
@@ -1772,7 +1779,7 @@ ai_recolour:
                                                          # boundary (guard keeps everything outside Frankfurt), owner 2026-11-19
                 [12252, -23080, 12328, -22845, mean],    # its pylon ghost (pylon drawn)
                 [10650, -23060, 11320, -22400, z4b]]     # Sossenheim high-rise drawn half see-through
-    south: [[44850, -18060, 47520, -17540, fill]]       # grey block at the south edge: fake town in the Stadtwald (Z4b + render = forest), owner 2026-11-19
+    # south: [[44850, -18060, 47520, -17540, fill]]   # round 3: windows c34-c37_r3 redrawn as forest (05b --redo), patch not needed; was: grey block at the south edge: fake town in the Stadtwald (Z4b + render = forest), owner 2026-11-19
   clone_fill: {tile_px: 256, step_px: 32, max_px: 448, feat_r: 24, feat_max: 0.06, loose: 3, loose2: 10, bld_px: 12, grow_px: 32, mean_radii: [32, 96, 256, 512]}   # #24 T46 guard / patch px: copied from a nearby clean AI px with alike Z4b surroundings (no dark Z4b smudges)
   soil_guard: {r: 12, share: 0.35, min_share: 0.2, far_px: 0, feather_px: 3, tol: 0.035, near_px: 48, seed_r: 24, seed_share: 0.35, extra_hex: ["#f4c092", "#dfb68b", "#e6957e", "#866b68", "#ab867e"]}   # r 12 / low shares: tree-nursery rows on soil count too   # #24 T46 bare soil fields (Z4b soil colours) on open land -> Z4b (no faint AI house outlines)
   field_house: {r: 10, field_share: 0.4, green_l_min: 0.5, de_min: 0.11, l_std_min: 0.19, share: 0.45, grow_px: 6, far_px: 12, feather_px: 3}   # #24 T46 AI houses on fields (any colour) -> clone fill
@@ -1818,7 +1825,7 @@ qc:
     slate: {classes: [grass, garden, pitch], open_classes: [paving, construction], open_far_px: 64, z_l_max: 0.5, z_hf_max: 0.03, not_classes: [water, road, road_minor, rail, ballast, parking, cobble, kerb, marking, platform],
             zone_bld_px: 6, c_lo: 0.03, c_hi: 0.06, l_min: 0.2, l_max: 0.85, good_c: 0.08, bins: 12, l_gain: 0.7, chroma: 0.85}
     fill: {margin_px: 160, radii: [16, 40, 100], detail: 1.0, detail_max: 0.025, smooth_px: 12, feather_px: 12, z_c_min: 0.03, busy: 0.03, house_grow_px: 10, bld_px: 60}
-    reforest: {enabled: true, q: 8, tile_px: 512, diff: 40, diff_share: 0.3, clean_far: 8, search_px: 4096, min_share: 0.05, donor_share: 0.97, feather_px: 48}   # 05f tree fills -> nearby clean AI forest
+    reforest: {enabled: false, q: 8, tile_px: 512, diff: 40, diff_share: 0.3, clean_far: 8, search_px: 4096, min_share: 0.05, donor_share: 0.97, feather_px: 48}   # 05f tree fills -> nearby clean AI forest
     pylon_strip: {width_px: 180, above_px: 80, below_px: 60, feather_px: 40}   # drawn pylons (ai_recolour.pylons): smeared column rebuilt from both sides
     edge: {ramp_px: 192, k_px: 24, min_step: 6.0, smooth_px: 48, taper_px: 96}
     sharpen: {r: 2, amount: 0.8, feather_px: 32}

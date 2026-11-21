@@ -159,7 +159,7 @@ def main() -> int:
             if f["type"] == "hole":
                 fld = reg.max(-1) < 8
             labr = oklab(np.clip(reg, 0, 255).astype(np.uint8))
-            if f["type"] == "fake":   # only the drawn houses (+ a small margin), never the whole field
+            if f["type"] == "fake":   # only the drawn houses / their outlines (+ a small margin), never the whole field
                 hp_ = qc.house_px(labr, cfg["qc"]["field"])
                 hp_ = box_sum(hp_.astype(np.float32), rp["fill"]["house_grow_px"], "constant") > 0.5
                 mk = inbox & fld & hp_
@@ -169,7 +169,7 @@ def main() -> int:
                 continue
             ll = labr[..., 0]
             busy = box_sum(np.abs(ll - box_sum(ll, 2, "edge") / 25), 6, "edge") / 169 > rp["fill"]["busy"]
-            ring = fld & ~busy & ~mk & (reg.max(-1) >= 8)   # plain field px (no fake-house detail), also inside the spot
+            ring = fld & ~busy & ~(box_sum(mk.astype(np.float32), 2, "constant") > 0.5) & (reg.max(-1) >= 8)   # plain field px (no fake-house detail), also inside the spot
             from built_mask import mean_fill
             base = mean_fill(reg, ring, rp["fill"]["radii"])
             has = base.max(-1) > 0

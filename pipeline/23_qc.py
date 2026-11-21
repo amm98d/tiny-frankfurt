@@ -94,7 +94,8 @@ def render_buildings(cfg: dict[str, Any], d: str) -> np.ndarray:
     mos = path(cfg, "mosaic")
     rc = np.asarray(Image.open(mos / f"{d}_roadcls.png")) == 255
     rm = np.asarray(Image.open(mos / f"{d}_{cfg['roads_stamp']['v3']['mask_file']}.png"))
-    return (rc & ((rm & 1) == 0)) | real_mask(cfg, d)   # roadcls has roofs as ground (class 0) in places
+    del rc, rm   # "not ground and not tree" also hits the gaps between tree crowns: the render's own structure px only
+    return real_mask(cfg, d)
 
 
 def load(cfg: dict[str, Any], d: str, q: int, tif: Path | None = None) -> dict[str, Any]:
