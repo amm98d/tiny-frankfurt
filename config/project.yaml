@@ -2137,7 +2137,7 @@ poi:
     - {match: "^(MMK|Museum für Moderne Kunst)", label: "MMK", wiki: "Museum für Moderne Kunst", desc: "Modern art museum, nicknamed the 'slice of cake' for its shape."}
     - {match: "^Untermainbrücke$", wiki: "Untermainbrücke", desc: "Road bridge of 1874 between the city and Sachsenhausen."}
     - {match: "^Dreikönigskirche$", wiki: "Dreikönigskirche", desc: "Gothic revival church on the Sachsenhausen bank of the Main."}
-    - {match: "^Eschenheimer Turm$", wiki: "Eschenheimer Turm", desc: "Gate tower of 1428 from the old city wall."}
+    - {match: "^Eschenheimer Turm$", at: [477099.8, 5551682.6, 49], wiki: "Eschenheimer Turm", desc: "Gate tower of 1428 from the old city wall."}
     - {match: "^Börse$", label: "Börse", wiki: "Frankfurt Stock Exchange", desc: "Stock exchange building of 1879, with the bull and bear outside."}
     - {match: "^Silberturm$", wiki: "Silberturm", desc: "166 m silver tower from 1978, once the tallest in Germany."}
     - {match: "^Messeturm$", wiki: "Messeturm", desc: "257 m 'pencil' tower at the trade fair (1991)."}
@@ -3282,6 +3282,10 @@ tower_sprites:
     lightstone: {tones: [["#e2dccd", "#cfc8b8"], ["#c3bcad", "#b1aa9b"], ["#8f897e", "#827c71"]], storey_m: 0.9, band: 0.06}   # Galluswarte
     lightstone_win: {tones: [["#e2dccd", "#3b3a3a"], ["#c3bcad", "#333232"], ["#8f897e", "#2a2929"]], storey_m: 1.8, bay_m: 4.0, windows: [[0.35, 0.75], [0.45, 0.6]]}
     slate_watch: {tones: [["#5f646b", "#2a2c30"], ["#4b4f55", "#232528"], ["#34373c", "#1c1d20"]], storey_m: 2.4, bay_m: 1.7, windows: [[0.35, 0.7], [0.3, 0.7]]}
+    gatestone:  {tones: [["#d8d0bd", "#c4bba6"], ["#b0a793", "#9f9682"], ["#7f7769", "#71695c"]], storey_m: 1.1, band: 0.05}   # Eschenheimer Turm: grey-sand quarry stone
+    gatestone_win: {tones: [["#d8d0bd", "#2f2b28"], ["#b0a793", "#292523"], ["#7f7769", "#211e1c"]], storey_m: 4.2, bay_m: 3.47, windows: [[0.35, 0.62], [0.42, 0.58]]}   # small slit windows
+    gatestone_gate: {tones: [["#d8d0bd", "#2a2725"], ["#b0a793", "#242120"], ["#7f7769", "#1d1b1a"]], storey_m: 7.0, bay_m: 10.4, windows: [[0.0, 0.62], [0.36, 0.64]]}   # gate arch, one per face
+    gatestone_frieze: {tones: [["#d8d0bd", "#6c6457"], ["#b0a793", "#5a5348"], ["#7f7769", "#45403a"]], storey_m: 1.6, bay_m: 0.9, windows: [[0.0, 0.55], [0.2, 0.8]]}   # pointed-arch corbel frieze
     brick:      {tones: [["#b4624a", "#2d2624"], ["#94503d", "#272120"], ["#6a3a2e", "#1f1a19"]], storey_m: 13.0, bay_m: 4.2, windows: [[0.2, 0.75], [0.4, 0.62]]}   # neo-gothic churches: tall dark windows
     brick_tower: {tones: [["#b4624a", "#2d2624"], ["#94503d", "#272120"], ["#6a3a2e", "#1f1a19"]], storey_m: 31.0, bay_m: 8.5, windows: [[0.72, 0.9], [0.35, 0.65]]}   # belfry openings near the top
     slate_roof: {tones: [["#6f747b", "#62666d"], ["#565a61", "#4b4f55"], ["#3d4046", "#35383d"]], storey_m: 1.2, band: 0.1}
@@ -3490,6 +3494,35 @@ tower_sprites:
       eave_m: 13
       ridge_m: 22
       mast: {top_m: 52.5, r_m: [0.2, 0.05], mat: spire}
+    eschenheimer_turm:          # #30 Eschenheimer Turm (1428 gate tower, 47 m): the AI drew a plain orange box with a faint spike.
+                                # de.wikipedia + Commons: square grey-sand stone shaft with the gate passage, pointed-arch frieze,
+                                # overhanging parapet, 4 small round corner turrets with pointed slate caps, round upper tower with a
+                                # tall slate helm + vane. OSM way (10.4 m square + a small annex east: the square only)
+      osm: "Eschenheimer Turm"
+      label: "Eschenheimer Turm"
+      kind: gate_tower
+      district: centre          # window + city pictures (AIC3roads5); the other centre sprites stay as they are (no google_occlude:
+                                # the Google blob of the real tower is wider than the sprite and cut holes in it)
+      always: true
+      fill: mirror
+      seg_m: 0.5
+      centre: [477099.8, 5551682.6]
+      side_m: 10.4
+      shaft:
+        - {z: [0, 7.0], mat: gatestone_gate}
+        - {z: [7.0, 23.0], mat: gatestone_win}
+        - {z: [23.0, 24.6], mat: gatestone_frieze, out_m: 0.25}
+        - {z: [24.6, 26.4], mat: gatestone, out_m: 0.5, top: slate}
+      corner:
+        inset_m: 0.6
+        sections:
+          - {r: [1.35, 1.35], z: [23.0, 30.0], mat: gatestone}
+          - {r: [1.55, 0.0], z: [30.0, 35.5], mat: slate_dome, n: 8}
+      sections:
+        - {r: [3.7, 3.7], z: [26.4, 34.5], mat: gatestone_win}
+        - {r: [4.0, 4.0], z: [34.5, 35.2], mat: gatestone}
+        - {r: [4.0, 0.0], z: [35.2, 46.0], mat: slate_dome, n: 16}
+      vane: {top_m: 47.5, r_m: [0.2, 0.05], mat: spire}
     goetheturm:                 # #30 Goetheturm (Sachsenhaeuser Berg), 43.3 m timber lookout, rebuilt 2020: lost in the AI's trees.
                                 # de.wikipedia: 8.4 m square base, 6 x 6 m covered platform at 39.5 m, 12 landings; Commons: light pine
       osm_id: 43837374

@@ -516,6 +516,38 @@ def build_church(F: np.ndarray, tc: dict[str, Any], step: float, back: np.ndarra
     return mesh
 
 
+def build_gate_tower(F: np.ndarray, tc: dict[str, Any], step: float, back: np.ndarray) -> Mesh:
+    """#30 Eschenheimer Turm (1428 gate tower): square stone shaft (tc.shaft: z sections, each its material; tc.side_m
+    square around tc.centre, axes of the footprint frame), overhanging parapet, a small round turret on each corner with
+    a pointed slate cap, a round upper tower in the middle with a tall pointed slate helm + vane (no mast light)."""
+    mesh = Mesh()
+    _, a, b, _, _ = square_frame(F)
+    c = np.asarray(tc.get("centre", Polygon(F).centroid.coords[0]), float)
+    sq = lambda w: np.asarray(orient(Polygon([c + (a * x + b * y) * w / 2 for x, y in ((1, -1), (1, 1), (-1, 1), (-1, -1))]), 1).exterior.coords)[:-1]
+    s = tc["side_m"]
+    for sec in tc["shaft"]:
+        (z0, z1), w = sec["z"], s + 2 * sec.get("out_m", 0.0)
+        P, N, U, V = loft(sq(w), sq(w), z0, z1, step, back)
+        mesh.add(P, N, U, V, np.where(N[:, 2] > ROOF_N, sec.get("top", "gatestone"), sec["mat"]))
+    ct = tc["corner"]
+    for x, y in ((1, -1), (1, 1), (-1, 1), (-1, -1)):
+        cc = c + (a * x + b * y) * (s / 2 - ct["inset_m"])
+        for sec in ct["sections"]:
+            (r0, r1), (z0, z1) = sec["r"], sec["z"]
+            n = sec.get("n") or max(12, int(2 * math.pi * max(r0, r1) / tc["seg_m"]))
+            P, N, U, V = loft(circle(cc, r0, n), circle(cc, max(r1, 0.05), n), z0, z1, step, back, smooth=True, cap=r1 > 0.3)
+            mesh.add(P, N, U, V, np.where(N[:, 2] > ROOF_N, sec.get("top", "gatestone"), sec["mat"]))
+    for sec in tc["sections"]:   # round upper tower + helm
+        (r0, r1), (z0, z1) = sec["r"], sec["z"]
+        n = sec.get("n") or max(16, int(2 * math.pi * max(r0, r1) / tc["seg_m"]))
+        P, N, U, V = loft(circle(c, r0, n), circle(c, max(r1, 0.05), n), z0, z1, step, back, smooth=True, cap=r1 > 0.3)
+        mesh.add(P, N, U, V, np.where(N[:, 2] > ROOF_N, sec.get("top", "gatestone"), sec["mat"]))
+    vc = tc["vane"]
+    P, N, U, V = loft(circle(c, vc["r_m"][0], 8), circle(c, vc["r_m"][1], 8), tc["sections"][-1]["z"][1], vc["top_m"], step / 2, back, smooth=True)
+    mesh.add(P, N, U, V, vc.get("mat", "spire"))
+    return mesh
+
+
 def google_heights(cfg: dict[str, Any], origin: list[int], box: list[int]) -> np.ndarray:
     """Height (m) of the Google mesh surface seen at each px of a window (mosaic px of `origin`), -inf where none;
     window centre of a square wins (as 09_life.height_map, but reading the data checkout's out/google)."""
@@ -565,7 +597,8 @@ def stitch_window(cfg: dict[str, Any], origin: list[int], box: list[int], cache:
 
 
 BUILDERS = {"commerzbank": build_commerzbank, "messeturm": build_messeturm, "main_tower": build_main_tower, "ecb": build_ecb,
-            "igmetall": build_igmetall, "tv_tower": build_tv_tower, "lattice": build_lattice, "church": build_church}
+            "igmetall": build_igmetall, "tv_tower": build_tv_tower, "lattice": build_lattice, "church": build_church,
+            "gate_tower": build_gate_tower}
 
 
 # --- footprints from the cached OSM files ---------------------------------------------------------------------------
