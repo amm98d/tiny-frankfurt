@@ -488,11 +488,15 @@ def main() -> int:
                     "the current input (tile + conditioning deleted, normal tries)")
     ap.add_argument("--redo", default="", help="#24: comma list of window ids (e.g. c1_r7) drawn again with the forest "
                     "prompt + its seeds (a bad window the checks let through: flat paper patch, town over forest)")
+    ap.add_argument("--redo-prompt", default="", help="#24 QC: prompt key for the --redo tries instead of ai_map.forest_prompt "
+                    "(e.g. prompt_field for fake houses on farmland)")
     args = ap.parse_args()
     if not args.district:
         print("05b_ai_redraw needs --district (works on a stitched mosaic)")
         return 1
     cfg = load_config()
+    if args.redo_prompt:
+        cfg["ai_map"]["forest_prompt"] = args.redo_prompt
     if args.lora:
         cfg["_lora"] = True
         cfg["ai_map"]["out_style"] = lora_styles(cfg)["AI"]
@@ -635,6 +639,7 @@ def run(cfg: dict[str, Any], args: Any) -> int:
                 if f.stem in (t, f"{t}_dry", f"{t}_forest"):
                     f.unlink()
         print(f"redraw: {len(ids)} windows {ids}", flush=True)
+    fsuf = "_forest" if m.get("forest_prompt") == "prompt_forest" else f"_{m.get('forest_prompt')}"   # own conditioning per prompt
     if args.redo:  # #24: named windows -> deleted tile, forest-prompt tries (other seeds than the kept try)
         ids = [t for t in args.redo.split(",") if t]
         bad = [t for t in ids if t not in {wi["id"] for wi in draw}]
@@ -666,7 +671,7 @@ def run(cfg: dict[str, Any], args: Any) -> int:
     todo = [wi for wi in draw if not (work / "tiles" / f"{wi['id']}.png").exists()]  # #20: finished windows need no encode
     if not cfg.get("_modal"):
         todo = [wi for wi in todo if not (work / "cond" / f"{wi['id']}_dry.pt").exists()
-                or (wi["forest"] and not (work / "cond" / f"{wi['id']}_forest.pt").exists())]
+                or (wi["forest"] and not (work / "cond" / f"{wi['id']}{fsuf}.pt").exists())]
     if todo:
         s = sA = Session(cfg, work / "logs" / "comfy_A.log")
         t0 = time.time()
@@ -678,7 +683,7 @@ def run(cfg: dict[str, Any], args: Any) -> int:
                 rp = save_png(ref, work / "in" / f"{wi['id']}_ref.png")
                 keys = [(wi["prompt"], cdir / f"{wi['id']}.pt"), ("prompt_dry", cdir / f"{wi['id']}_dry.pt")]
                 if wi["forest"]:
-                    keys.append((m["forest_prompt"], cdir / f"{wi['id']}_forest.pt"))
+                    keys.append((m["forest_prompt"], cdir / f"{wi['id']}{fsuf}.pt"))
                 for key, pt in keys:
                     if not cfg.get("_modal") and Path(pt).exists():
                         continue
@@ -721,7 +726,7 @@ def run(cfg: dict[str, Any], args: Any) -> int:
                 if tid in getattr(args, "redo_set", ()):  # the normal tries (same seeds) already failed the green check
                     plan, wi["forest"] = [], True
                 if wi["forest"]:  # #24: after the normal tries, forest-prompt tries (only while the green check fails)
-                    plan += [(so, cdir / f"{tid}_forest.pt") for so in m.get("forest_attempts", [])]
+                    plan += [(so, cdir / f"{tid}{fsuf}.pt") for so in m.get("forest_attempts", [])]
                 nn = len(plan) - len(m.get("forest_attempts", [])) if wi["forest"] else len(plan)  # normal tries
                 for ai, (so, cnd) in enumerate(plan):
                     if ai >= nn and best is not None and best[1]["green_ok"]:
