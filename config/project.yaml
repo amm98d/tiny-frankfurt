@@ -1730,6 +1730,7 @@ ai_map:
   min_overlap_px: 224           # windows spread evenly over the mosaic, overlap >= this
   rounds: [[0, 0], [1, 0], [0, 1], [1, 1]]   # Berlin-style checkerboard: (col % 2, row % 2) per round
   blend_px: 24                  # regenerate this far into already drawn context, feather the paste over it
+  base_cover_only: true         # #24 round 4: ai_base px only inside the base's cover (outside = blank paper)
   late_blend_px: 160            # #24 round 4 05b --late: redrawn windows go last, regenerate + feather this far into their neighbours
   pre_shift_px: [-4, 1]         # Qwen moves content ~(+4, -1) px: feed the reference moved back (T5C)
   align_max_px: 12              # round-1 tiles: undo any left-over shift up to this

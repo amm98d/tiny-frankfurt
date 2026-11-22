@@ -453,6 +453,14 @@ def base_canvas(cfg: dict[str, Any], base: str) -> tuple[np.ndarray, np.ndarray,
         regen = ~(box(k, blend) >= 0.999) if k.any() else np.ones((n, n), bool)
         out = np.asarray(Image.open(work / "tiles" / f"{wi['id']}.png").convert("RGB"))
         paste(canvas, known, wi, out, regen, blend)
+    cov = json.loads((mos / f"{base}_{m['source_style']}.json").read_text("utf-8")).get("cover_px")
+    if cov and m.get("base_cover_only", False):   # #24 round 4: only the base's own area is fixed context; its windows
+        cm = np.zeros((h, w), bool)                # paint blank paper over the black outside it (Main riverbank box)
+        cx, cy = json.loads((mos / f"{base}_{m['source_style']}.json").read_text("utf-8"))["origin_px"]
+        dx, dy = cx - origin[0], cy - origin[1]
+        for a, b, c, e in cov:
+            cm[max(0, b + dy):max(0, e + dy), max(0, a + dx):max(0, c + dx)] = True
+        known &= cm
     return canvas, known, origin
 
 
