@@ -320,7 +320,15 @@ def ghost_blocks(cfg: dict[str, Any], d: str, D: dict[str, Any], q: int, B: int)
         if not both.any():
             continue
         wb = ramp(cov)
-        share = wb / np.maximum(wa + wb, 1e-6)
+        order = cfg["city"]["districts"]
+        if cfg["city"].get("priority"):   # #24 round 4: 20_city lets the earlier district win (later ones fill its ramp)
+            if order.index(o) < order.index(d):
+                vb, va = wb, (1 - wb) * wa
+            else:
+                va, vb = wa, (1 - wa) * wb
+            share = vb / np.maximum(va + vb, 1e-6)
+        else:
+            share = wb / np.maximum(wa + wb, 1e-6)
         mix = both & (share > g["mix_lo"]) & (share < g["mix_hi"])
         if mix.sum() < B * B:
             continue
