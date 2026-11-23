@@ -106,7 +106,21 @@ def main() -> int:
     tree, open_ = zones(cfg, d, q, H, W)
     if d in (s.get("no_open") or []):   # runways + aprons are B base colour too: only the tree zone there
         open_[:] = False
-    zl = oklab(npy(Z.shrink(q, q).cast("uchar"))[:H, :W, :3])
+    rgb = lambda h_: np.array([int(h_[i:i + 2], 16) for i in (1, 3, 5)], np.uint8)   # noqa: E731
+    soil = {tuple(rgb(k)): rgb(v) for k, v in cfg["style"]["variants"]["Z4b"]["z4"]["soil"]["map"].items()}
+    soil |= {tuple(rgb(k)): rgb(v) for k, v in (s.get("extra_map") or {}).items()}   # wrong palette colours (deslate.extra_map)
+    near_map = [(oklab(rgb(k)[None, None])[0, 0], oklab(rgb(v)[None, None])[0, 0]) for k, v in (s.get("extra_map") or {}).items()]
+
+    def shift(lab: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """extra_map colours + their shades (Oklab distance < extra_tol) moved by the same Oklab step; weight back."""
+        wsum = np.zeros(lab.shape[:2], np.float32)
+        for kl, tl in near_map:
+            wm = np.clip((s["extra_tol"] - np.linalg.norm(lab - kl, axis=-1)) / (0.5 * s["extra_tol"]), 0, 1)
+            lab = lab + wm[..., None] * (tl - kl)
+            wsum = np.maximum(wsum, wm)
+        return lab, wsum
+
+    zl = shift(oklab(npy(Z.shrink(q, q).cast("uchar"))[:H, :W, :3]))[0]   # colour targets from the fixed colours too
     L, C = zl[..., 0], np.hypot(zl[..., 1], zl[..., 2])
     drawn = zl[..., 0] > 0.05
     good = (C > s["good_c"]) & drawn
@@ -132,8 +146,6 @@ def main() -> int:
         r = np.ndarray(buffer=im.crop(0, y0, w, y1 - y0).write_to_memory(), dtype=np.float32, shape=(y1 - y0, w, nb))
         return r if a.ndim == 3 else r[..., 0]
 
-    rgb = lambda h_: np.array([int(h_[i:i + 2], 16) for i in (1, 3, 5)], np.uint8)   # noqa: E731
-    soil = {tuple(rgb(k)): rgb(v) for k, v in cfg["style"]["variants"]["Z4b"]["z4"]["soil"]["map"].items()}
     res = np.lib.format.open_memmap(mos.parent / "city" / f"_05a_{d}.npy", "w+", np.uint8, (h, w, 3))
     sh, k = s["stripe_px"], s["tex_px"]
     n_px = 0
@@ -144,6 +156,7 @@ def main() -> int:
         for f_, t_ in soil.items():   # old salmon soil (batches drawn before the soil map) -> the brown soil colours
             px[(px == f_).all(-1)] = t_
         lab = oklab(px)
+        lab, _ = shift(lab)
         Lf, Cf = lab[..., 0], np.hypot(lab[..., 1], lab[..., 2])
         wt = np.clip((s["c_hi"] - Cf) / (s["c_hi"] - s["c_lo"]), 0, 1)
         wt *= np.clip((Lf - s["l_min"]) / 0.05, 0, 1) * np.clip((s["l_max"] - Lf) / 0.05, 0, 1)
