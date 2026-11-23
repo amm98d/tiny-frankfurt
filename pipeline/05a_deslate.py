@@ -47,8 +47,8 @@ def grow(m: np.ndarray, r: int) -> np.ndarray:
     return box_sum(m.astype(np.float32), r, "constant") > 0.5
 
 
-def zones(cfg: dict[str, Any], d: str, q: int, H: int, W: int) -> tuple[np.ndarray, np.ndarray]:
-    """Tree zone + open zone on the q px grid (bool H x W)."""
+def zones(cfg: dict[str, Any], d: str, q: int, H: int, W: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Tree zone, open zone, open land without a real building near (open_map), on the q px grid (bool H x W)."""
     s = cfg["deslate"]
     mos = path(cfg, "mosaic")
     B = pyvips.Image.new_from_file(str(mos / f"{d}_{cfg['ai_map']['class_style']}.tif"))[:3]
@@ -63,7 +63,7 @@ def zones(cfg: dict[str, Any], d: str, q: int, H: int, W: int) -> tuple[np.ndarr
     tree = green & ~grow(rq, max(1, s["bld_px"] // q))
     hard = ~green & ~base
     open_ = base & ~grow(hard | rq, max(1, s["open_far_px"] // q))
-    return tree, open_
+    return tree, open_, base & ~grow(rq, max(1, s["bld_px"] // q))
 
 
 def targets(lab: np.ndarray, good: np.ndarray, radii: list[int]) -> np.ndarray:
@@ -103,7 +103,7 @@ def main() -> int:
     Z = pyvips.Image.new_from_file(str(src))[:3]
     w, h = Z.width, Z.height
     H, W = h // q, w // q
-    tree, open_ = zones(cfg, d, q, H, W)
+    tree, open_, land = zones(cfg, d, q, H, W)
     if d in (s.get("no_open") or []):   # runways + aprons are B base colour too: only the tree zone there
         open_[:] = False
     rgb = lambda h_: np.array([int(h_[i:i + 2], 16) for i in (1, 3, 5)], np.uint8)   # noqa: E731
@@ -133,6 +133,8 @@ def main() -> int:
         sm = targets(L[..., None], slate & zn, [r // q for r in s["slate_radii"]])[..., 0]
         sl_mean = np.where(zn, sm, sl_mean)
     zone = (tree | open_) & (tgt[..., 0] > 0)
+    open_map = {tuple(rgb(k)): rgb(v) for k, v in (s.get("open_map") or {}).items()}
+    open_f = land.astype(np.float32)
     zf = np.clip(box_sum(zone.astype(np.float32), s["feather_cells"], "edge") / (2 * s["feather_cells"] + 1) ** 2, 0, 1) * zone
     print(f"{d}: {w}x{h}, zone {zone.mean():.3f} (tree {tree.mean():.3f}, open {open_.mean():.3f}), "
           f"slate in zone {(slate & zone).sum() / max(zone.sum(), 1):.3f}", flush=True)
@@ -157,6 +159,12 @@ def main() -> int:
             px[(px == f_).all(-1)] = t_
         lab = oklab(px)
         lab, _ = shift(lab)
+        if open_map:   # roof red etc. on open fields (no house there): -> soil colour, only in the open zone
+            oz = up(open_f, a, b) > 0.5
+            for k_, v_ in open_map.items():
+                hit = oz & (px == k_).all(-1)
+                px[hit] = v_
+            lab = oklab(px)
         Lf, Cf = lab[..., 0], np.hypot(lab[..., 1], lab[..., 2])
         wt = np.clip((s["c_hi"] - Cf) / (s["c_hi"] - s["c_lo"]), 0, 1)
         wt *= np.clip((Lf - s["l_min"]) / 0.05, 0, 1) * np.clip((s["l_max"] - Lf) / 0.05, 0, 1)

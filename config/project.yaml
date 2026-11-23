@@ -1688,6 +1688,7 @@ deslate:
   out_style: Z4bd
   skip: [centre]                # owner-approved look, never redrawn / recoloured
   extra_map: {"#7b3938": "#7f8c56", "#672a29": "#5f7044"}   # Z4b maroon on airport grass (29 % of the airport, owner: dark red fields) -> dry meadow
+  open_map: {"#f15555": "#a07a58"}   # roof red on open fields (NE / north2 / farwest: red rows, fake roofs) -> ploughed soil
   extra_tol: 0.1               # Oklab distance: shades of an extra_map colour shift with it
   no_open: [airport]            # open-land rule off (runways / aprons have no OSM class in B, = base colour like fields)
   q: 8                          # grid (px) for zones + colour targets
