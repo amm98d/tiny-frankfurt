@@ -522,6 +522,9 @@ def build_church(F: np.ndarray, tc: dict[str, Any], step: float, back: np.ndarra
     if tc.get("tower_at"):   # farnorth_e St. Jakobus: own LoD2 tower beside the footprint end; nave up to it
         tc_ = np.asarray(tc["tower_at"], float)
         end = min(float((tc_ - c) @ a) - t / 2, L / 2)
+    elif tc.get("turret_m") is not None:   # roof turret (Dachreiter, Ev. Kirche Bonames): nave over the whole footprint,
+        end = L / 2                           # the tower box sits on the roof at the tower_az gable from z turret_m
+        tc_ = c + a * (L / 2 - t / 2 - tc.get("turret_in_m", 0.5))
     else:                    # tower = the footprint's end facing tower_az
         end = L / 2 - t + 0.5
         tc_ = c + a * (L / 2 - t / 2)
@@ -532,7 +535,7 @@ def build_church(F: np.ndarray, tc: dict[str, Any], step: float, back: np.ndarra
     P, N, U, V = loft(nave, ridge, tc["eave_m"], tc["ridge_m"], step, back, cap=False)
     mesh.add(P, N, U, V, np.where(np.abs(N[:, 2]) > 0.2, tc.get("roof", "slate_roof"), tc.get("wall", "brick")))   # gables = wall
     tow = box(tc_, -t / 2, t / 2, tw)
-    P, N, U, V = loft(tow, tow, 0.0, tc["tower_body_m"], step, back)
+    P, N, U, V = loft(tow, tow, tc.get("turret_m") or 0.0, tc["tower_body_m"], step, back)
     mesh.add(P, N, U, V, np.where(N[:, 2] > ROOF_N, tc.get("roof", "slate_roof"), tc.get("tower_wall", "brick_tower")))
     stack(mesh, tc_, a, tc.get("tower_sections", []), 1.0, step, back)   # farnorth_e: slate belfry + octagonal lantern
     z0 = tc.get("spire_base_m", tc["tower_body_m"])
