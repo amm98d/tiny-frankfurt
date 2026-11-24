@@ -423,6 +423,39 @@ def naive_blend(wins: list[Win], tiles: dict[str, np.ndarray], h: int, w: int, f
 
 
 def base_canvas(cfg: dict[str, Any], base: str) -> tuple[np.ndarray, np.ndarray, list[int]]:
+    """Cached replay (#24 round 4): the replay of a big base (+ its own bases) read ~20 GB and took 30+ min per run.
+    Cache in <workdir>/_basecache/<base>.* keyed by the mtimes of its meta, tiles dir and source mosaics."""
+    m = cfg["ai_map"]
+    mos = path(cfg, "mosaic")
+    cd = Path(m["workdir"]) / "_basecache"
+    work = Path(m["workdir"]) / base
+
+    def sig(b: str, seen: set[str]) -> list[Any]:
+        if b in seen:
+            return []
+        seen.add(b)
+        wb = Path(m["workdir"]) / b
+        out = [b, (wb / "meta.json").stat().st_mtime_ns, (wb / "tiles").stat().st_mtime_ns,
+               max(f.stat().st_mtime_ns for f in (wb / "tiles").glob("*.png")),
+               (mos / f"{b}_{m['source_style']}.tif").stat().st_mtime_ns, bool(m.get("base_cover_only"))]
+        for bb in base_list(cfg, b):
+            out += sig(bb, seen)
+        return out
+    key = json.dumps(sig(base, set()))
+    cd.mkdir(parents=True, exist_ok=True)
+    kf, cf, nf, of = cd / f"{base}.key", cd / f"{base}_canvas.npy", cd / f"{base}_known.npy", cd / f"{base}_origin.json"
+    if kf.exists() and kf.read_text("utf-8") == key and cf.exists() and nf.exists() and of.exists():
+        print(f"ai_base {base}: cached replay", flush=True)
+        return np.load(cf), np.load(nf), json.loads(of.read_text("utf-8"))
+    canvas, known, origin = base_canvas_build(cfg, base)
+    np.save(cf, canvas)
+    np.save(nf, known)
+    of.write_text(json.dumps(origin), "utf-8")
+    kf.write_text(key, "utf-8")
+    return canvas, known, origin
+
+
+def base_canvas_build(cfg: dict[str, Any], base: str) -> tuple[np.ndarray, np.ndarray, list[int]]:
     """Replay the base district's AI windows (same pastes as its run) -> canvas before the water pass, known mask,
     and its mosaic origin_px (global image). #20: a base that has its own ai_base gets that replayed first (its
     meta lists those windows with base=True and they have no tiles of their own)."""

@@ -1640,6 +1640,13 @@ ai_redraw:
     Do not add any houses, greenhouses, sheds, roofs, walls or city blocks on the fields. Only the few buildings and
     roads that are visible stay, with fine ink outlines. Calm muted natural colours with a warm tone. No water, no text,
     no labels.
+  prompt_airfield: >-
+    Redraw this image as a detailed hand-drawn isometric illustration with pen-and-ink linework of an airport.
+    Keep the exact same layout, camera angle and position of every runway, taxiway, apron, building and tree.
+    The areas between the runways and taxiways are flat mown grass: smooth plain light green and pale olive lawn with
+    faint mowing stripes, no trees, no bushes, no tree clusters, no houses on them. Runways and taxiways stay dark grey
+    with white markings. Only the visible buildings, hangars and planes stay, with fine ink outlines. Calm muted natural
+    colours with a warm tone. No water, no text, no labels.
   prompt_forest: >-
     Redraw this image as a detailed hand-drawn isometric illustration with pen-and-ink linework of a dense forest.
     Keep the exact same layout, camera angle and position of every tree, clearing, path and building.
@@ -1687,7 +1694,7 @@ deslate:
   enabled: true
   out_style: Z4bd
   skip: [centre]                # owner-approved look, never redrawn / recoloured
-  extra_map: {"#7b3938": "#7f8c56", "#672a29": "#5f7044"}   # Z4b maroon on airport grass (29 % of the airport, owner: dark red fields) -> dry meadow
+  extra_map: {airport: {"#7b3938": "#7f8c56", "#672a29": "#5f7044"}}   # per district (red brick roofs elsewhere!): Z4b maroon on airport grass (29 % of the airport, owner: dark red fields) -> dry meadow
   open_map: {"#f15555": "#a07a58"}   # roof red on open fields (NE / north2 / farwest: red rows, fake roofs) -> ploughed soil
   extra_tol: 0.1               # Oklab distance: shades of an extra_map colour shift with it
   no_open: [airport]            # open-land rule off (runways / aprons have no OSM class in B, = base colour like fields)
@@ -1818,11 +1825,13 @@ ai_recolour:
                                                          # boundary (guard keeps everything outside Frankfurt), owner 2026-11-19
                 [12252, -23080, 12328, -22845, mean],    # its pylon ghost (pylon drawn)
                 [10650, -23060, 11320, -22400, z4b]]     # Sossenheim high-rise drawn half see-through
+    west: [[24889, -21471, 25629, -21151, z4b],    # round 4: Messe hall roof next to Messe Torhaus drawn as a smeared glass roof (owner)
+           [25329, -21651, 25669, -21431, z4b]]    # round 4: red brick block above it recoloured green
     # south: [[44850, -18060, 47520, -17540, fill]]   # round 3: windows c34-c37_r3 redrawn as forest (05b --redo), patch not needed; was: grey block at the south edge: fake town in the Stadtwald (Z4b + render = forest), owner 2026-11-19
   clone_fill: {tile_px: 256, step_px: 32, max_px: 448, feat_r: 24, feat_max: 0.06, loose: 3, loose2: 10, bld_px: 12, grow_px: 32, mean_radii: [32, 96, 256, 512]}   # #24 T46 guard / patch px: copied from a nearby clean AI px with alike Z4b surroundings (no dark Z4b smudges)
   soil_guard: {r: 12, share: 0.35, min_share: 0.2, far_px: 0, feather_px: 3, tol: 0.035, near_px: 48, seed_r: 24, seed_share: 0.35, extra_hex: ["#f4c092", "#dfb68b", "#e6957e", "#866b68", "#ab867e"]}   # r 12 / low shares: tree-nursery rows on soil count too   # #24 T46 bare soil fields (Z4b soil colours) on open land -> Z4b (no faint AI house outlines)
   field_house: {r: 10, field_share: 0.4, green_l_min: 0.5, de_min: 0.11, l_std_min: 0.19, share: 0.45, grow_px: 6, far_px: 12, feather_px: 3, photo_smooth: {r: 12, hf_max: 0.03, feather_px: 8}}   # round 4: only where the photo is smooth (allotments are busy: sheds real)   # #24 T46 AI houses on fields (any colour) -> clone fill
-  clean: {stripe_px: 1024, black_r: 8, black_share: 0.9, skip: [centre], patch_feather_px: 64, close: {r: 16, share: 0.45, bld_px: 6}}   # skip: owner-approved look, never cleaned (05f restores its preclean)
+  clean: {stripe_px: 1024, black_r: 8, black_share: 0.9, skip: [centre], photo_ground: [airport], patch_feather_px: 64, close: {r: 16, share: 0.45, bld_px: 6}}   # skip: owner-approved look, never cleaned (05f restores its preclean)
   lut: {bins: [24, 16, 16], coarse_bins: [8, 6, 6], lo: [0.0, -0.25, -0.25], hi: [1.0, 0.25, 0.25], min_n: 30, max_shift: 0.25,
         fit_stride: 2, fit_step: 3, fake_grow_px: 16, tree_source: B, tree_min_chroma: 0.1,
         tree_detail: {r: 3, gain: 1.7}}   # #24 T46 round 3: 05f fill = Z4b + learned Z4b -> AI colour shift per Z4b colour bin (tree / other; tree px read from tree_source = the 3D render's crowns), fitted on clean px (every fit_stride-th stripe, every fit_step-th px)

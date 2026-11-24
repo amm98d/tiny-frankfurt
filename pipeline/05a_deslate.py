@@ -108,8 +108,8 @@ def main() -> int:
         open_[:] = False
     rgb = lambda h_: np.array([int(h_[i:i + 2], 16) for i in (1, 3, 5)], np.uint8)   # noqa: E731
     soil = {tuple(rgb(k)): rgb(v) for k, v in cfg["style"]["variants"]["Z4b"]["z4"]["soil"]["map"].items()}
-    soil |= {tuple(rgb(k)): rgb(v) for k, v in (s.get("extra_map") or {}).items()}   # wrong palette colours (deslate.extra_map)
-    near_map = [(oklab(rgb(k)[None, None])[0, 0], oklab(rgb(v)[None, None])[0, 0]) for k, v in (s.get("extra_map") or {}).items()]
+    soil |= {tuple(rgb(k)): rgb(v) for k, v in ((s.get("extra_map") or {}).get(d) or {}).items()}   # wrong palette colours (deslate.extra_map)
+    near_map = [(oklab(rgb(k)[None, None])[0, 0], oklab(rgb(v)[None, None])[0, 0]) for k, v in ((s.get("extra_map") or {}).get(d) or {}).items()]
 
     def shift(lab: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """extra_map colours + their shades (Oklab distance < extra_tol) moved by the same Oklab step; weight back."""

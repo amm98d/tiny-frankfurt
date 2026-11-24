@@ -132,6 +132,7 @@ def main() -> int:
             del zl0, zhf, sm
         near = box_sum((ga > 0.5) | (fh > 0.5), r["field"]["near_px"], "constant") > 0.5   # open land only where a fake is
         gt = np.maximum(np.maximum(ga, fh), of * near)
+        pg = d in (r["clean"].get("photo_ground") or [])   # #24 round 4 airport: AI drew the runway grass as tree rows
         fh0 = fh
         del of, near
         black = (out.max(-1) < 8) & (ai.max(-1) > 0) & cva
@@ -144,6 +145,10 @@ def main() -> int:
         del seed   # soil fields only near a fake:
         gz = np.maximum(rail_alpha(cls, bma, r["rail_guard"]),                                  # clean ones keep the AI furrows
                         soil_alpha(src, fma, soil_hex, r["soil_guard"], r["guard"], wat) * snear)
+        if pg:   # open land (no rendered tree, no structure) shows the cleaned photo (05a: plain meadow) instead
+            ofp = open_field_alpha(rcls[a:b], tree[a:b], bma, (src.max(-1) > 0) & cva, r["field"], wat)
+            gz = np.maximum(gz, ofp)
+            del ofp
         del snear, fh0, fh
         meanm = np.zeros((b - a, w), bool)
         for x0p, y0p, x1p, y1p, md in (r.get("patches") or {}).get(d) or []:
