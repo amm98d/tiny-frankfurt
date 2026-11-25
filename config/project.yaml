@@ -689,6 +689,7 @@ districts:
     ai_base_seam_px: 96
     union_crop: true
     ai_attempts: [0]            # one try (local GPU time; 100 windows)
+    modal_serve_timeout_s: 1800   # round 4c: on Modal (free credit, cap $5 total)
     city_fill: true
     measure_seams: false
   edge_s:     # Schwanheim forest / airport north edge
@@ -697,6 +698,7 @@ districts:
     ai_base_seam_px: 96
     union_crop: true
     ai_attempts: [0]            # one try (local GPU time; 100 windows)
+    modal_serve_timeout_s: 1800   # round 4c: on Modal (free credit, cap $5 total)
     city_fill: true
     measure_seams: false
   gapw:       # holes along west / centre / north (Gallus, Westend, Bockenheim edges); 21 squares
@@ -831,7 +833,7 @@ districts:
     ai_base: [southwest, stadtwald]   # finished neighbours = fixed AI context
     ai_base_seam_px: 96
     measure_seams: false
-    modal_serve_timeout_s: 5700   # 05b --modal hard stop (~80 s/square x 1.5; L40S ~$2.46/h -> <= $3.89)
+    modal_serve_timeout_s: 7600   # round 4c: Modal (was a 1500 s test) (5 windows); then 7600 s = <= $4.5 at L40S $1.95/h + cpu/mem (owner cap $5, free credit only)
 
 
 # #24 city mode (DECISIONS T34): many districts = ONE map. Global image px (common.render_frame) -> one tile pyramid
@@ -1761,6 +1763,7 @@ deslate:
   open_map: {"#f15555": "#a07a58"}   # roof red on open fields (NE / north2 / farwest: red rows, fake roofs) -> ploughed soil
   extra_keep_bld: false        # extra_map also on real-structure px (airport aprons are "street" in the render)
   extra_tol: 0.1               # Oklab distance: shades of an extra_map colour shift with it
+  no_slate: [airport]           # grey -> green off (runways / taxiways are inside OSM grass); only extra_map there
   no_open: [airport]            # open-land rule off (runways / aprons have no OSM class in B, = base colour like fields)
   q: 8                          # grid (px) for zones + colour targets
   b_green_a: -0.03              # B mosaic px with Oklab a below this = tree / lawn (tree zone)
