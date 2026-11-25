@@ -47,7 +47,7 @@ def grow(m: np.ndarray, r: int) -> np.ndarray:
     return box_sum(m.astype(np.float32), r, "constant") > 0.5
 
 
-def zones(cfg: dict[str, Any], d: str, q: int, H: int, W: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def zones(cfg: dict[str, Any], d: str, q: int, H: int, W: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Tree zone, open zone, open land without a real building near (open_map), on the q px grid (bool H x W)."""
     s = cfg["deslate"]
     mos = path(cfg, "mosaic")
@@ -63,7 +63,7 @@ def zones(cfg: dict[str, Any], d: str, q: int, H: int, W: int) -> tuple[np.ndarr
     tree = green & ~grow(rq, max(1, s["bld_px"] // q))
     hard = ~green & ~base
     open_ = base & ~grow(hard | rq, max(1, s["open_far_px"] // q))
-    return tree, open_, base & ~grow(rq, max(1, s["bld_px"] // q))
+    return tree, open_, base & ~grow(rq, max(1, s["bld_px"] // q)), grow(rq, max(1, s["bld_px"] // q))
 
 
 def targets(lab: np.ndarray, good: np.ndarray, radii: list[int]) -> np.ndarray:
@@ -103,24 +103,26 @@ def main() -> int:
     Z = pyvips.Image.new_from_file(str(src))[:3]
     w, h = Z.width, Z.height
     H, W = h // q, w // q
-    tree, open_, land = zones(cfg, d, q, H, W)
+    tree, open_, land, bldq = zones(cfg, d, q, H, W)
+    if not s.get("extra_keep_bld", True):   # real_mask counts aprons / roads as structures: maroon grass there stayed
+        bldq[:] = False
     if d in (s.get("no_open") or []):   # runways + aprons are B base colour too: only the tree zone there
         open_[:] = False
     rgb = lambda h_: np.array([int(h_[i:i + 2], 16) for i in (1, 3, 5)], np.uint8)   # noqa: E731
     soil = {tuple(rgb(k)): rgb(v) for k, v in cfg["style"]["variants"]["Z4b"]["z4"]["soil"]["map"].items()}
-    soil |= {tuple(rgb(k)): rgb(v) for k, v in ((s.get("extra_map") or {}).get(d) or {}).items()}   # wrong palette colours (deslate.extra_map)
     near_map = [(oklab(rgb(k)[None, None])[0, 0], oklab(rgb(v)[None, None])[0, 0]) for k, v in ((s.get("extra_map") or {}).get(d) or {}).items()]
 
-    def shift(lab: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        """extra_map colours + their shades (Oklab distance < extra_tol) moved by the same Oklab step; weight back."""
+    def shift(lab: np.ndarray, nb: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """extra_map colours + their shades (Oklab distance < extra_tol) moved by the same Oklab step, only off real
+        buildings (nb = 1 - building weight: red brick roofs keep their colour); weight back."""
         wsum = np.zeros(lab.shape[:2], np.float32)
         for kl, tl in near_map:
-            wm = np.clip((s["extra_tol"] - np.linalg.norm(lab - kl, axis=-1)) / (0.5 * s["extra_tol"]), 0, 1)
+            wm = np.clip((s["extra_tol"] - np.linalg.norm(lab - kl, axis=-1)) / (0.5 * s["extra_tol"]), 0, 1) * nb
             lab = lab + wm[..., None] * (tl - kl)
             wsum = np.maximum(wsum, wm)
         return lab, wsum
 
-    zl = shift(oklab(npy(Z.shrink(q, q).cast("uchar"))[:H, :W, :3]))[0]   # colour targets from the fixed colours too
+    zl = shift(oklab(npy(Z.shrink(q, q).cast("uchar"))[:H, :W, :3]), 1.0 - bldq.astype(np.float32))[0]   # colour targets from the fixed colours too
     L, C = zl[..., 0], np.hypot(zl[..., 1], zl[..., 2])
     drawn = zl[..., 0] > 0.05
     good = (C > s["good_c"]) & drawn
@@ -157,14 +159,14 @@ def main() -> int:
         px = np.ndarray(buffer=Z.crop(0, a, w, b - a).write_to_memory(), dtype=np.uint8, shape=(b - a, w, 3)).copy()
         for f_, t_ in soil.items():   # old salmon soil (batches drawn before the soil map) -> the brown soil colours
             px[(px == f_).all(-1)] = t_
-        lab = oklab(px)
-        lab, _ = shift(lab)
         if open_map:   # roof red etc. on open fields (no house there): -> soil colour, only in the open zone
             oz = up(open_f, a, b) > 0.5
             for k_, v_ in open_map.items():
                 hit = oz & (px == k_).all(-1)
                 px[hit] = v_
-            lab = oklab(px)
+        lab = oklab(px)
+        if near_map:   # after the exact-colour maps (lab is not recomputed from px after this)
+            lab, _ = shift(lab, 1.0 - np.clip(up(bldq.astype(np.float32), a, b), 0, 1))
         Lf, Cf = lab[..., 0], np.hypot(lab[..., 1], lab[..., 2])
         wt = np.clip((s["c_hi"] - Cf) / (s["c_hi"] - s["c_lo"]), 0, 1)
         wt *= np.clip((Lf - s["l_min"]) / 0.05, 0, 1) * np.clip((s["l_max"] - Lf) / 0.05, 0, 1)
