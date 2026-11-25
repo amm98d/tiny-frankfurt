@@ -262,13 +262,26 @@ def wait_resources(cfg: dict[str, Any]) -> None:
     g = cfg["ai_map"].get("local_guard")
     if not g or cfg.get("_modal"):
         return
+    freed = False
     while True:
         ram = free_ram_gb()
-        need = g["min_free_ram_gb_comfy"] if comfy_alive(cfg) else g["min_free_ram_gb"]
+        alive = comfy_alive(cfg)
+        need = g["min_free_ram_gb_comfy"] if alive else g["min_free_ram_gb"]
         low = [f"{d} {shutil.disk_usage(d).free / 1e9:.1f} GB" for d in g["disks"]
                if shutil.disk_usage(d).free / 1e9 < g["min_free_disk_gb"]]
         if ram >= need and not low:
             return
+        if alive and ram < need and not freed:
+            # #24 round 4c: ComfyUI's own cache can hold ~10 GB, so free RAM never reaches the bar (self-deadlock):
+            # ask it to drop cached memory (models stay), then measure again
+            try:
+                requests.post(f"{comfy_url(cfg)}/free", json={"free_memory": True, "unload_models": False}, timeout=30)
+                print("  RAM short: asked ComfyUI to free its cache", flush=True)
+            except requests.RequestException as e:
+                print(f"  ComfyUI /free failed: {e}", flush=True)
+            freed = True
+            time.sleep(10)
+            continue
         print(f"  waiting {g['wait_s']} s: free RAM {ram:.1f} GB, low disk {low}", flush=True)
         time.sleep(g["wait_s"])
 
@@ -543,6 +556,9 @@ def main() -> int:
                     "continue the neighbours. Kept in meta (tiles.<id>.late), so later runs paste them last too")
     ap.add_argument("--attempts", default="", help="#24 round 4: comma list of seed offsets for this run (e.g. 0 = one try; "
                     "forest tries still follow when the green check fails)")
+    ap.add_argument("--out-style", default="", help="#24 round 4c: write to work dir <d>_<this> + <d>_<this>.tif (variant tests; "
+                    "copy the district's work dir there first)")
+    ap.add_argument("--denoise", type=float, default=1.0, help="#24 round 4c: denoise of the sampled tries")
     ap.add_argument("--redo-prompt", default="", help="#24 QC: prompt key for the --redo tries instead of ai_map.forest_prompt "
                     "(e.g. prompt_field for fake houses on farmland)")
     args = ap.parse_args()
@@ -552,6 +568,8 @@ def main() -> int:
     cfg = load_config()
     if args.redo_prompt:
         cfg["ai_map"]["forest_prompt"] = args.redo_prompt
+    if args.out_style:
+        cfg["ai_map"]["out_style"] = args.out_style
     if args.attempts:
         cfg["districts"][args.district]["ai_attempts"] = [int(v) for v in args.attempts.split(",")]
     if args.lora:
@@ -788,13 +806,13 @@ def run(cfg: dict[str, Any], args: Any) -> int:
                 cond = cdir / f"{tid}.pt"
                 tries = []
                 best = None
-                dn = 1.0
+                dn = getattr(args, "denoise", 1.0)
                 plan = [(so, cond) for so in dcfg.get("ai_attempts", m["attempts"])]  # #24: district may take fewer tries (local GPU time)
                 if tid in getattr(args, "redo_set", ()):  # the normal tries (same seeds) already failed the green check
                     plan, wi["forest"] = [], True
                 if wi["forest"]:  # #24: after the normal tries, forest-prompt tries (only while the green check fails)
-                    plan += [(so, cdir / f"{tid}{fsuf}.pt") for so in m.get("forest_attempts", [])]
-                nn = len(plan) - len(m.get("forest_attempts", [])) if wi["forest"] else len(plan)  # normal tries
+                    plan += [(so, cdir / f"{tid}{fsuf}.pt") for so in dcfg.get("forest_attempts", m.get("forest_attempts", []))]
+                nn = len(plan) - len(dcfg.get("forest_attempts", m.get("forest_attempts", []))) if wi["forest"] else len(plan)  # normal tries
                 for ai, (so, cnd) in enumerate(plan):
                     if ai >= nn and best is not None and best[1]["green_ok"]:
                         break  # forest tries only fix the green loss

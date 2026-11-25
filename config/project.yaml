@@ -638,6 +638,67 @@ districts:
   # were never drawn (holes west/centre + east/centre in the city). A fill district = the squares whose own area has
   # undrawn px; every finished district is ai_base (replayed), so only windows reaching into the holes are drawn.
   # city_fill: 20_city keeps only its px no earlier district covers (+ feather_px), so finished districts stay as they are.
+  # #24 round 4c: the farwest / stadtwald / airport / west2 / farnorth batches were stitched with the old rectangle crop
+  # (their worktree config had no union_crop) -> 58 planned + rendered squares never got into a mosaic. Fill districts:
+  fill_s:     # strip between the main map and the airport (Schwanheim / Kelsterbach forest) + airport edge squares
+    squares: [x10_y6, x11_y6, x12_y6, x13_y6, x14_y6, x15_y6, x10_y7, x11_y7, x12_y7, x13_y7, x10_y8, x11_y8,
+              x14_y5, x4_y2, x5_y2, x4_y3, x4_y4, x5_y5, x5_y8, x8_y8, x9_y8]
+    ai_base: [airport, stadtwald, southwest, south]
+    ai_base_seam_px: 96
+    union_crop: true
+    ai_attempts: [0]            # one try (local GPU time; 100 windows)
+    city_fill: true
+    measure_seams: false
+  fill_se:    # Stadtwald east end (Oberrad / Offenbach border)
+    squares: [x23_y8, x24_y8, x25_y8, x26_y8, x24_y9, x25_y9, x26_y9, x22_y10, x23_y10, x24_y10, x25_y10, x26_y10, x27_y10]
+    ai_base: [stadtwald, south, east]
+    ai_base_seam_px: 96
+    union_crop: true
+    ai_attempts: [0]            # one try (local GPU time; 100 windows)
+    city_fill: true
+    measure_seams: false
+  fill_w:     # Höchst / Nied / Sindlingen gap between farwest and the main map
+    squares: [x0_y14, x0_y15, x0_y16, x1_y15, x1_y16, x5_y18, x6_y14, x6_y15, x6_y16, x6_y17]
+    ai_base: [farwest, west2, southwest, northwest]
+    ai_base_seam_px: 96
+    union_crop: true
+    ai_attempts: [0]            # one try (local GPU time; 100 windows)
+    city_fill: true
+    measure_seams: false
+  fill_n:     # farnorth edge squares
+    squares: [x12_y25, x13_y25, x14_y25, x15_y25, x16_y25, x17_y25, x13_y26, x14_y26, x15_y26, x14_y27, x15_y27, x15_y28,
+              x20_y33, x27_y32]
+    ai_base: [farnorth_w, farnorth_e, north2, northwest, northeast]
+    ai_base_seam_px: 96
+    union_crop: true
+    ai_attempts: [0]            # one try (local GPU time; 100 windows)
+    city_fill: true
+    measure_seams: false
+  # #24 round 4c (owner 2026-11-25: clean solid outline, no inward bites): squares outside the 584 plan that bite into it
+  edge_e:     # Main bend Fechenheim / Offenbach
+    squares: [x28_y15, x29_y15, x28_y16]
+    ai_base: [east, northeast, south]
+    ai_base_seam_px: 96
+    union_crop: true
+    ai_attempts: [0]            # one try (local GPU time; 100 windows)
+    city_fill: true
+    measure_seams: false
+  edge_w:     # Höchst / Sindlingen
+    squares: [x2_y16, x6_y18, x7_y18]
+    ai_base: [farwest, west2, northwest]
+    ai_base_seam_px: 96
+    union_crop: true
+    ai_attempts: [0]            # one try (local GPU time; 100 windows)
+    city_fill: true
+    measure_seams: false
+  edge_s:     # Schwanheim forest / airport north edge
+    squares: [x6_y8, x7_y8, x6_y9, x7_y9, x6_y10, x9_y2]
+    ai_base: [airport, stadtwald, southwest]
+    ai_base_seam_px: 96
+    union_crop: true
+    ai_attempts: [0]            # one try (local GPU time; 100 windows)
+    city_fill: true
+    measure_seams: false
   gapw:       # holes along west / centre / north (Gallus, Westend, Bockenheim edges); 21 squares
     squares: [x14_y14, x15_y14, x17_y14, x17_y15, x14_y16, x17_y16, x14_y17, x14_y18, x18_y18, x14_y19, x17_y19,
               x18_y15, x18_y16, x18_y17, x19_y18, x19_y19, x18_y19, x18_y20, x19_y20, x18_y21, x18_y22]
@@ -756,6 +817,8 @@ districts:
     measure_seams: false
     modal_serve_timeout_s: 7800   # 05b --modal hard stop (~80 s/square x 1.5; L40S ~$2.46/h -> <= $5.33)
   airport:    # Flughafen; rect cols 0-15 x rows 0-8; 47 squares, 4 nearly empty
+    forest_attempts: [10, 11, 12]   # round 4c (3 tries, best kept): whole airport redrawn with 05b --redo all --redo-prompt prompt_airfield (one try each;
+                                # variant test v1 beat denoise 0.75 and the city prompt; the forest prompt drew trees everywhere)
     squares: [x10_y1, x11_y1, x12_y1,
               x4_y2, x5_y2, x6_y2, x7_y2, x8_y2, x10_y2, x11_y2, x12_y2,
               x4_y3, x5_y3, x6_y3, x7_y3, x8_y3, x9_y3, x10_y3, x11_y3, x12_y3,
@@ -777,7 +840,7 @@ districts:
 city:
   anchor: centre                # its mosaic origin = map px (0, 0); its _ui (background, progress) is the city's
   districts: [centre, north, west, east, south, northwest, north2, northeast, west2, southwest, farnorth_w, farnorth_e,
-              farwest, stadtwald, airport, gapw, gape, gaps2]   # merge order; only those with a finished <d>_<style> mosaic are used
+              farwest, stadtwald, airport, gapw, gape, gaps2, fill_s, fill_se, fill_w, fill_n, edge_e, edge_w, edge_s]   # merge order; only those with a finished <d>_<style> mosaic are used
   style: AIC3roads5             # style that is merged (= deploy.styles[0])
   name: city                    # tiles at out/tiles/<name>_<style>/, cache at out/city/<style>/
   frame_districts: all          # pyramid frame = bbox of every square of these districts (fixed, so adding one never moves tiles)
@@ -1831,7 +1894,8 @@ ai_recolour:
   clone_fill: {tile_px: 256, step_px: 32, max_px: 448, feat_r: 24, feat_max: 0.06, loose: 3, loose2: 10, bld_px: 12, grow_px: 32, mean_radii: [32, 96, 256, 512]}   # #24 T46 guard / patch px: copied from a nearby clean AI px with alike Z4b surroundings (no dark Z4b smudges)
   soil_guard: {r: 12, share: 0.35, min_share: 0.2, far_px: 0, feather_px: 3, tol: 0.035, near_px: 48, seed_r: 24, seed_share: 0.35, extra_hex: ["#f4c092", "#dfb68b", "#e6957e", "#866b68", "#ab867e"]}   # r 12 / low shares: tree-nursery rows on soil count too   # #24 T46 bare soil fields (Z4b soil colours) on open land -> Z4b (no faint AI house outlines)
   field_house: {r: 10, field_share: 0.4, green_l_min: 0.5, de_min: 0.11, l_std_min: 0.19, share: 0.45, grow_px: 6, far_px: 12, feather_px: 3, photo_smooth: {r: 12, hf_max: 0.03, feather_px: 8}}   # round 4: only where the photo is smooth (allotments are busy: sheds real)   # #24 T46 AI houses on fields (any colour) -> clone fill
-  clean: {stripe_px: 1024, black_r: 8, black_share: 0.9, skip: [centre], photo_ground: [airport], patch_feather_px: 64, close: {r: 16, share: 0.45, bld_px: 6}}   # skip: owner-approved look, never cleaned (05f restores its preclean)
+  clean: {stripe_px: 1024, black_r: 8, black_share: 0.9, skip: [centre], photo_ground: [],   # round 4c: airport redrawn as lawn (airfield prompt), photo meadow no longer needed
+           patch_feather_px: 64, close: {r: 16, share: 0.45, bld_px: 6}}   # skip: owner-approved look, never cleaned (05f restores its preclean)
   lut: {bins: [24, 16, 16], coarse_bins: [8, 6, 6], lo: [0.0, -0.25, -0.25], hi: [1.0, 0.25, 0.25], min_n: 30, max_shift: 0.25,
         fit_stride: 2, fit_step: 3, fake_grow_px: 16, tree_source: B, tree_min_chroma: 0.1,
         tree_detail: {r: 3, gain: 1.7}}   # #24 T46 round 3: 05f fill = Z4b + learned Z4b -> AI colour shift per Z4b colour bin (tree / other; tree px read from tree_source = the 3D render's crowns), fitted on clean px (every fit_stride-th stripe, every fit_step-th px)
