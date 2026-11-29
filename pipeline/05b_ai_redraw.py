@@ -202,6 +202,17 @@ def osm_water(canvas: np.ndarray, cls: np.ndarray, src: np.ndarray, cfg: dict[st
     colour near it (our bridges/banks differ a bit from the Google geometry the AI follows)."""
     m = cfg["ai_map"]
     w = m["water_final"]
+    h = canvas.shape[0]
+    st = m.get("water_stripe_px", 0)
+    if st and h > st:   # #24 round 4c: big mosaics (seam_s 45k x 16k) ran out of RAM -> row stripes with context
+        ov = max(w["near_px"], 7) + w["erode_px"] + w["feather_px"] + 16 + 4
+        out = np.empty_like(canvas)
+        for y0 in range(0, h, st):
+            y1 = min(h, y0 + st)
+            a, b = max(0, y0 - ov), min(h, y1 + ov)
+            out[y0:y1] = osm_water(np.asarray(canvas[a:b]), np.asarray(cls[a:b]), np.asarray(src[a:b]),
+                                   {**cfg, "ai_map": {**m, "water_stripe_px": 0}})[y0 - a:y1 - a]
+        return out
     osm = water_mask(cls, m["checks"]["water_in"])
     zw = (src == np.array(w["src_rgb"], np.uint8)).all(-1)
     zw &= (box(zw, 7) >= 0.6) & (box(osm, w["near_px"]) > 0)
