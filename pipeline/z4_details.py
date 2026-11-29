@@ -27,7 +27,7 @@ import shapely
 from PIL import Image
 from shapely.geometry import Point, Polygon
 
-from common import ROOT, base_args, load_config, path, resolve_squares, view_axes
+from common import ROOT, data_root, base_args, load_config, path, resolve_squares, view_axes
 from osm_ground import Canvas, find_osm, load_osm
 from osm_layers import layers
 from shader_style import (GROUND, ROOF, STREET, WALL, building_id_image, hex_rgb, linear, light_levels, nearest_colour, neighbour,
@@ -273,7 +273,7 @@ def towers(c: Ctx, B: np.ndarray) -> None:
 
 def sprites(c: Ctx, Bv: dict[str, Any]) -> None:
     """B's 2D street sprites (lamps, benches, bins, bollards, bike racks), split into lamps / other."""
-    f = ROOT / c.cfg["paths"]["scene"] / c.frame["square"] / "street.json"
+    f = data_root() / c.cfg["paths"]["scene"] / c.frame["square"] / "street.json"
     if not f.exists():
         return
     magic = np.full((*c.shape, 3), 1, np.uint8)  # (1, 1, 1) is never a sprite colour

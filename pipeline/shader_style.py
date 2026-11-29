@@ -126,7 +126,7 @@ def google_grade(lab: np.ndarray, sh: dict[str, Any], part: str) -> np.ndarray:
 
 def google_table(gc: dict[str, Any], square: str, wb: float) -> dict[str, dict[str, np.ndarray]] | None:
     """gid -> {part: Oklab}. Merged over all squares (T57, google_colour.merge file) if it exists, else this square's own <square>_colours.json (T56). wb = share of the per-square cast removed (merged only)."""
-    d = ROOT / gc["dir"]
+    d = data_root() / gc["dir"]
     mf = d / gc["merge"]["file"] if gc.get("merge", {}).get("enabled") else None
     if mf and mf.exists():
         out = {}  # also used by squares without own Google image: buildings reaching in from a neighbour

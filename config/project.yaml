@@ -141,6 +141,7 @@ style:
         outline_from: "B"
         outline_skip: [tree, street, roofobj]
         green: {a_max: -0.03, c_min: 0.04}   # Z palette colours this green (Oklab a, chroma) = Google trees: no outlines on them, tidy keeps them
+        ghost: {behind_m: 15, share: 0.5, min_px: 2000, squares: [x9_y5, x9_y6, x9_y7, x10_y5, x10_y6, x10_y7, x11_y7]}   # #24 round 4: LoD2 buildings Google sees through (airport T1 + Pier A: ~100 m fake glass walls) -> ground (google_z4.drop_ghosts)
         tidy:
           bins: {wall: 16, roof: 8, flat_deg: 10}   # regions: building x wall/roof x face direction (as Z2/Z3), OSM ground class
           skip: [tree]          # our trees: left exactly as Z

@@ -32,7 +32,7 @@ from common import box_sum, path
 from google_clean import NONE, interior, region_codes
 from google_pixel import z_index
 from google_sharp import shift
-from shader_style import GROUND, TREE, load_passes, oklab, osm_ground_ids, outline_mask, palette_index, to_hex
+from shader_style import GROUND, ROOF, ROOFOBJ, TREE, WALL, load_passes, oklab, osm_ground_ids, outline_mask, palette_index, to_hex
 
 
 def our_edges(p: dict[str, np.ndarray], o: dict[str, Any], cfg: dict[str, Any], skip: list[str]) -> np.ndarray:
@@ -45,6 +45,30 @@ def our_edges(p: dict[str, np.ndarray], o: dict[str, Any], cfg: dict[str, Any], 
     if "roofobj" in skip and "ro" in p:
         e &= p["ro"] <= cfg["roofs"]["ro_min"]
     return e
+
+
+def drop_ghosts(p: dict[str, np.ndarray], zb: np.ndarray, g: dict[str, Any]) -> int:
+    """#24 round 4 (see-through airport): LoD2 buildings Google's mesh sees straight through (Google depth more than
+    g.behind_m behind ours on >= g.share of the building's px, >= g.min_px px; Terminal 1 + Pier A are ~100 m glass walls
+    in LoD2) become ground in the passes: no outlines, no wall / roof tidy regions, no roof objects -> Z4b = the photo
+    there (the real, solid, low buildings). Only in g.squares when given (the stadium's open roof centre passes the test
+    too). Returns the number of px."""
+    bld = np.isin(p["mat"], [ROOF, WALL, ROOFOBJ]) & ("bid" in p)
+    if not bld.any():
+        return 0
+    bid = p["bid"].astype(np.int64)
+    ids, inv = np.unique(bid[bld], return_inverse=True)
+    tot = np.bincount(inv)
+    behind = np.bincount(inv, weights=(zb - p["depth"])[bld] > g["behind_m"])
+    bad = ids[(behind >= g["share"] * tot) & (tot >= g["min_px"])]
+    m = bld & np.isin(bid, bad)
+    if m.any():
+        up = np.median(p["normal"][p["mat"] == GROUND], 0) if (p["mat"] == GROUND).any() else np.array([0, 0, 1])
+        p["mat"][m], p["depth"][m], p["normal"][m] = GROUND, zb[m], up
+        for k in ("ro", "so", "bid", "fh", "ft", "fk", "fs"):
+            if k in p:
+                p[k][m] = 0
+    return int(m.sum())
 
 
 def bleed_fix(idx: np.ndarray, code: np.ndarray, t: dict[str, Any], k: int, keep: np.ndarray) -> tuple[np.ndarray, int]:
@@ -144,11 +168,13 @@ def style_z4(frame: dict[str, Any], v: dict[str, Any], cfg: dict[str, Any]) -> I
     if zv["pixel"] != 1:
         raise ValueError("z4 needs Z at pixel: 1")
     square = frame["square"]
-    idx, show, _ = z_index(frame, zv, cfg)
+    idx, show, zb = z_index(frame, zv, cfg)
     idx = idx.astype(np.int64)
     p = load_passes(path(cfg, "render") / f"{square}.exr")
     if p["depth"].shape != idx.shape:
         raise RuntimeError(f"{square}: render {p['depth'].shape} != Google {idx.shape}")
+    if z.get("ghost") and square in z["ghost"].get("squares", [square]):
+        print(f"z4 {square}: {drop_ghosts(p, zb, z['ghost'])} px of see-through LoD2 buildings -> ground", flush=True)
     g = z.get("green")  # Z palette colours of Google trees: kept by the tidy, no outlines on them
     lab = oklab(show)
     green = (lab[:, 1] < g["a_max"]) & (np.linalg.norm(lab[:, 1:], axis=1) > g["c_min"]) if g else np.zeros(len(show), bool)

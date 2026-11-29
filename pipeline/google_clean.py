@@ -24,7 +24,7 @@ from typing import Any
 
 import numpy as np
 
-from common import ROOT, base_args, load_config, path, resolve_squares
+from common import ROOT, data_root, base_args, load_config, path, resolve_squares
 from google_pixel import kuwahara, load_google
 from shader_style import (GROUND, ROOF, WALL, building_id_image, display_colours, google_grade,
                           google_override, kmeans_colours, lab_hex, light_levels, linear, load_passes,
@@ -51,7 +51,7 @@ def google_lab(cfg: dict[str, Any], square: str, z: dict[str, Any]) -> tuple[np.
 
 
 def has_google(cfg: dict[str, Any], square: str) -> bool:
-    d = ROOT / cfg["google_colour"]["dir"]
+    d = data_root() / cfg["google_colour"]["dir"]
     return (d / f"{square}.png").exists() and (d / f"{square}_depth.exr").exists()
 
 
@@ -154,17 +154,17 @@ def build_stats(cfg: dict[str, Any], z: dict[str, Any], squares: list[str]) -> d
 
 
 def load_stats(cfg: dict[str, Any], z: dict[str, Any], squares: list[str] | None = None, force: bool = False) -> dict[str, Any]:
-    f = ROOT / cfg["google_colour"]["dir"] / z["stats"]["file"]
+    f = data_root() / cfg["google_colour"]["dir"] / z["stats"]["file"]
     if f.exists() and not force:
         doc = json.loads(f.read_text("utf-8"))
         if doc.get("params") == stats_params(z):
             return doc
     if squares is None:
-        squares = sorted(p.stem for p in (ROOT / cfg["google_colour"]["dir"]).glob("x*_y*_depth.exr"))
+        squares = sorted(p.stem for p in (data_root() / cfg["google_colour"]["dir"]).glob("x*_y*_depth.exr"))
         squares = [s.removesuffix("_depth") for s in squares]
     doc = build_stats(cfg, z, squares)
     f.write_text(json.dumps(doc), "utf-8")
-    print(f"z2 stats -> {f.relative_to(ROOT).as_posix()} ({len(doc['regions'])} regions)")
+    print(f"z2 stats -> {f.relative_to(data_root()).as_posix()} ({len(doc['regions'])} regions)")
     return doc
 
 
