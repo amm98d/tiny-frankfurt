@@ -13,6 +13,7 @@ so unchanged tiles keep their URL (cached forever) and changed ones get a new on
 
   20_city.py --district centre            add / update one district (it must have a finished <d>_<style> mosaic)
   20_city.py --district all               every district of config city.districts that has one
+  20_city.py --district airport,seam_s    several in one build (their tiles made once)
   20_city.py --district centre --remove   take a district out again
   --name citytest --extra fake            test builds: own output name, extra districts not in config (qa_city_fake.py)
   20_city.py --look sunset --district all  #19: a map look (out/<paths.sunset>/<d>_sunset.tif, 20_sunset.py --mosaic) merged
@@ -33,7 +34,7 @@ from typing import Any
 import numpy as np
 import pyvips
 
-from common import Rect, base_args, city_frame, load_config, merge_rects, path
+from common import Rect, base_args, box_sum, city_frame, load_config, merge_rects, path
 
 BIG = 1 << 30
 
@@ -213,13 +214,26 @@ class City:
 
     def make_top(self, x: int, y: int) -> int:
         """Max-level tile from the district mosaics (feathered where districts overlap)."""
-        L = self.L
-        bx0, by0, bx1, by1 = self.tbox(L, x, y)
+        bx0, by0, bx1, by1 = self.tbox(self.L, x, y)
         box = (bx0 + self.fx, by0 + self.fy, bx1 + self.fx, by1 + self.fy)
-        w, h = bx1 - bx0, by1 - by0
+        cut = self.c.get("ghost_cut") or {}
+        m = cut.get("blur_px", 0) if self.c.get("priority") else 0   # margin: the ghost cut's blur sees across tile edges
+        acc, wsum = self.compose((box[0] - m, box[1] - m, box[2] + m, box[3] + m))
+        if m:
+            acc, wsum = acc[m:-m, m:-m], wsum[m:-m, m:-m]
+        on = wsum > 0
+        out = np.zeros((*wsum.shape, 4), np.uint8)
+        out[..., :3] = np.clip(acc / np.where(on, wsum, 1)[..., None] + 0.5, 0, 255).astype(np.uint8)
+        out[..., 3] = on * 255
+        return self.save(self.L, x, y, out if on.any() else None)
+
+    def compose(self, box: Rect) -> tuple[np.ndarray, np.ndarray]:
+        """Weighted sum of every district's px over a global px box + the weight sum."""
+        w, h = box[2] - box[0], box[3] - box[1]
         acc = np.zeros((h, w, 3), np.float32)
         wsum = np.zeros((h, w), np.float32)
         prio = self.c.get("priority", False)   # #24 round 4: earlier districts win (no 50/50 double pictures in deep overlaps)
+        cut = self.c.get("ghost_cut") if prio else None
         for d in self.order():
             st = self.state["districts"][d]
             cover = [tuple(r) for r in st["cover"]]
@@ -237,7 +251,10 @@ class City:
             px = np.ndarray((b1 - b0, a1 - a0, 3), np.uint8, reg.write_to_memory()).astype(np.float32)
             sl = (slice(b0 + oy - box[1], b1 + oy - box[1]), slice(a0 + ox - box[0], a1 + ox - box[0]))
             if prio:   # this district only fills what the earlier ones leave (their feather ramps): w * (1 - sum so far)
-                ws = (np.full((b1 - b0, a1 - a0), wt, np.float32) if isinstance(wt, float) else wt[sl]) * np.clip(1 - wsum[sl], 0, 1)
+                wd = np.full((b1 - b0, a1 - a0), wt, np.float32) if isinstance(wt, float) else wt[sl]
+                if cut:
+                    self.ghost_cut(cut, acc[sl], wsum[sl], px, wd)
+                ws = wd * np.clip(1 - wsum[sl], 0, 1)
                 acc[sl] += px * ws[..., None]
                 wsum[sl] += ws
             elif isinstance(wt, float):
@@ -247,11 +264,26 @@ class City:
                 ws = wt[sl]
                 acc[sl] += px * ws[..., None]
                 wsum[sl] += ws
-        on = wsum > 0
-        out = np.zeros((h, w, 4), np.uint8)
-        out[..., :3] = np.clip(acc / np.where(on, wsum, 1)[..., None] + 0.5, 0, 255).astype(np.uint8)
-        out[..., 3] = on * 255
-        return self.save(L, x, y, out if on.any() else None)
+        return acc, wsum
+
+    def ghost_cut(self, cut: dict[str, Any], acc: np.ndarray, wsum: np.ndarray, px: np.ndarray, wd: np.ndarray) -> None:
+        """#24 round 4 (owner: see-through airport buildings): in the feather ramp of the earlier districts (0 < wsum < 1)
+        a later district that drew something else (blurred mean |RGB diff| from diff_lo to diff_hi) no longer cross-fades
+        over feather_px: the earlier ones' weight goes to a steep step at wsum = at (width_px wide). Two pictures that
+        agree keep the long feather. In place on acc / wsum (views of the tile arrays)."""
+        part = (wsum > 0) & (wsum < 1) & (wd > 0)
+        if not part.any():
+            return
+        prev = acc / np.maximum(wsum, 1e-6)[..., None]
+        r = cut["blur_px"]
+        dif = np.abs(px - prev).mean(-1) * part
+        n = box_sum(part, r)
+        dif = box_sum(dif, r) / np.maximum(n, 1)
+        k = np.clip((dif - cut["diff_lo"]) / (cut["diff_hi"] - cut["diff_lo"]), 0, 1) * part
+        steep = np.clip((wsum - cut["at"]) * (self.F / cut["width_px"]) + 0.5, 0, 1)
+        a2 = wsum + (steep - wsum) * k
+        acc *= np.where(wsum > 0, a2 / np.maximum(wsum, 1e-6), 0)[..., None]
+        wsum[...] = a2
 
     def make_parent(self, l: int, x: int, y: int) -> int:
         """2x2 mean of the four children (alpha-weighted; opaque = (a + b + c + d + 2) // 4 like vips dzsave; alpha = max)."""
@@ -526,7 +558,7 @@ def main() -> int:
         print(f"anchor {c['anchor']} has no {style} mosaic")
         return 1
     city.frame(found[1])
-    want = names if args.district == "all" else [args.district]
+    want = names if args.district == "all" else args.district.split(",")   # a,b,c: one build for several
     ds = city.state["districts"]
     dirty: list[Rect] = []
     for d in want:
@@ -546,6 +578,7 @@ def main() -> int:
             continue
         tif, meta = fm
         sig = [tif.stat().st_size, tif.stat().st_mtime_ns, json.dumps(meta.get("cover_px")), c["feather_px"], *([1] if c.get("priority") else []),
+               *([json.dumps(c["ghost_cut"], sort_keys=True)] if c.get("priority") and c.get("ghost_cut") else []),
                cfg["tiles"]["quality"]]
         old = ds.get(d)
         if old and old["sig"] == sig and not args.force:

@@ -97,6 +97,7 @@ def main() -> int:
     out_all = np.lib.format.open_memmap(mos.parent / "city" / f"_05f_{d}.npy", "w+", np.uint8, (h, w, 3)) \
         if h * w > r["stripe_above_px"] and not args.crop else np.empty((h, w, 3), np.uint8)
     stats = {"fill": 0, "z4b": 0, "black": 0}
+    keep = r["clean"].get("keep_ai") or {}
     dbg = np.zeros((h, w, 3), np.uint8) if args.crop else None   # QA: R fill, G Z4b, B copied / mean
 
     def rows(im: pyvips.Image, a: int, b: int) -> np.ndarray:
@@ -173,6 +174,11 @@ def main() -> int:
         gt *= zok
         gt[meanm] = 0
         gz[meanm] = 0
+        if keep:   # #24 round 4 airport aprons: the AI's planes / piers are real (no 3D model): no Z4b fills (see-through)
+            kz = keep_alpha(keep, ox, oy + a, w, b - a)
+            gt *= 1 - kz
+            gz *= 1 - kz
+            del kz
         if fit:  # clean px: no fake, no fill / Z4b px (05c already pasted Z4b at fakes), not next to a real building
             lc = r["lut"]
             wref = ~(box_sum((ga > 0.02) | (gt > 0.02) | (gz > 0.02), lc["fake_grow_px"], "constant") > 0.5)                   & ~black & (out.max(-1) >= 8) & zok & ~(box_sum(bma, 2, "constant") > 0.5) & ~wat
@@ -240,6 +246,20 @@ def main() -> int:
     js.write_text(json.dumps({**meta, "clean": stats, "clean_sig": clean_sig(cfg)}, indent=1), "utf-8")
     print(f"{tif.name}: {w}x{h}, {stats}")
     return 0
+
+
+def keep_alpha(keep: dict, x0: int, y0: int, w: int, h: int) -> np.ndarray:
+    """0..1 alpha of the clean.keep_ai polygons (global px) over a w x h px window at global (x0, y0), feathered."""
+    from PIL import Image, ImageDraw
+    f = keep["feather_px"]
+    im = Image.new("L", (w + 2 * f, h + 2 * f), 0)
+    dr = ImageDraw.Draw(im)
+    for poly in keep["polys"]:
+        dr.polygon([(x - x0 + f, y - y0 + f) for x, y in poly], fill=1)
+    m = np.asarray(im, np.float32)
+    if not m.any():
+        return np.zeros((h, w), np.float32)
+    return np.clip(box_sum(m, f, "edge") / (2 * f + 1) ** 2, 0, 1)[f:f + h, f:f + w]
 
 
 def clean_sig(cfg: dict) -> str:

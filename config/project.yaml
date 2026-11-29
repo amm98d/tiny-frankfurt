@@ -878,6 +878,7 @@ city:
   tile_size: 512                # T34: 512 px (Pages 20k files; ~7.4k tile files for 584 squares vs ~28.7k at 256)
   feather_px: 512               # overlap of two districts: each fades in over this many px from its own cover edge
   priority: true                # #24 round 4: in an overlap the earlier district (merge order) wins; later ones only fill its feather ramp (no 50/50 ghosts)
+  ghost_cut: {blur_px: 24, diff_lo: 5, diff_hi: 12, at: 0.2, width_px: 16}   # #24 round 4 (see-through airport): where two districts drew different things (blurred mean |RGB diff|), the feather ramp becomes a steep cut at wsum = at (near the earlier district's edge: it keeps its picture)
   workers: 6                    # threads for tile building (pyvips + numpy release the GIL)
   dedupe_px: 200                # merged labels / stations: same name within this many map px = one (districts overlap)
   cache_png_level: 1            # lossless tile cache (out/city/<style>/cache/): PNG compression (fast)
@@ -1928,7 +1929,11 @@ ai_recolour:
   soil_guard: {r: 12, share: 0.35, min_share: 0.2, far_px: 0, feather_px: 3, tol: 0.035, near_px: 48, seed_r: 24, seed_share: 0.35, extra_hex: ["#f4c092", "#dfb68b", "#e6957e", "#866b68", "#ab867e"]}   # r 12 / low shares: tree-nursery rows on soil count too   # #24 T46 bare soil fields (Z4b soil colours) on open land -> Z4b (no faint AI house outlines)
   field_house: {r: 10, field_share: 0.4, green_l_min: 0.5, de_min: 0.11, l_std_min: 0.19, share: 0.45, grow_px: 6, far_px: 12, feather_px: 3, photo_smooth: {r: 12, hf_max: 0.03, feather_px: 8}}   # round 4: only where the photo is smooth (allotments are busy: sheds real)   # #24 T46 AI houses on fields (any colour) -> clone fill
   clean: {stripe_px: 1024, black_r: 8, black_share: 0.9, skip: [centre], photo_ground: [],   # round 4c: airport redrawn as lawn (airfield prompt), photo meadow no longer needed
-           patch_feather_px: 64, close: {r: 16, share: 0.45, bld_px: 6}}   # skip: owner-approved look, never cleaned (05f restores its preclean)
+           patch_feather_px: 64, close: {r: 16, share: 0.45, bld_px: 6},   # skip: owner-approved look, never cleaned (05f restores its preclean)
+           # #24 round 4 (owner: see-through airport buildings): no Z4b fills inside these global px polygons (the airport
+           # fence: the AI's planes / piers / hangars have no 3D model, so the fake guard faded them into the photo; runway fills turned green)
+           keep_ai: {feather_px: 48, polys: [[[10349, -8791], [15349, -9991], [23349, -10591], [23349, -4691], [15349, -4491],
+                                               [8849, -4591], [8849, -8091]]]}}
   lut: {bins: [24, 16, 16], coarse_bins: [8, 6, 6], lo: [0.0, -0.25, -0.25], hi: [1.0, 0.25, 0.25], min_n: 30, max_shift: 0.25,
         fit_stride: 2, fit_step: 3, fake_grow_px: 16, tree_source: B, tree_min_chroma: 0.1,
         tree_detail: {r: 3, gain: 1.7}}   # #24 T46 round 3: 05f fill = Z4b + learned Z4b -> AI colour shift per Z4b colour bin (tree / other; tree px read from tree_source = the 3D render's crowns), fitted on clean px (every fit_stride-th stripe, every fit_step-th px)
