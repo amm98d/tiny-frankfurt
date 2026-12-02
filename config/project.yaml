@@ -880,6 +880,13 @@ city:
   feather_px: 512               # overlap of two districts: each fades in over this many px from its own cover edge
   priority: true                # #24 round 4: in an overlap the earlier district (merge order) wins; later ones only fill its feather ramp (no 50/50 ghosts)
   ghost_cut: {blur_px: 24, diff_lo: 5, diff_hi: 12, at: 0.2, width_px: 16}   # #24 round 4 (see-through airport): where two districts drew different things (blurred mean |RGB diff|), the feather ramp becomes a steep cut at wsum = at (near the earlier district's edge: it keeps its picture)
+  trim_px:                      # #24 round 4 (owner: two thin strips stick out of the map edge, with white holes; no data on disk
+                                # fills them): map px rects cut out of these districts' covers; both cuts lie outside Frankfurt
+    northeast: [[24980, -3700, 28500, 0], [23960, -3190, 28500, 0]]   # east: Offenbach strip south of the Main bend + the notch under it
+    airport: &trim_sw [[-17600, 15900, -16200, 17480], [-16200, 15900, -15800, 17270]]   # south-west: Kelsterbach Mönchhof block left of the airport
+    fill_s: *trim_sw
+    edge_s: *trim_sw
+    seam_s: *trim_sw
   workers: 6                    # threads for tile building (pyvips + numpy release the GIL)
   dedupe_px: 200                # merged labels / stations: same name within this many map px = one (districts overlap)
   cache_png_level: 1            # lossless tile cache (out/city/<style>/cache/): PNG compression (fast)

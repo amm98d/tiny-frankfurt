@@ -19,6 +19,10 @@ so unchanged tiles keep their URL (cached forever) and changed ones get a new on
   20_city.py --look sunset --district all  #19: a map look (out/<paths.sunset>/<d>_sunset.tif, 20_sunset.py --mosaic) merged
                                           with the covers, ranks + frame of the live colour city (out/tiles/<name>_sunset, same
                                           tile grid; no UI data); districts the colour city has not merged are skipped
+  config city.trim_px                     #24 round 4 (owner: two thin strips stick out at the map edge): map px rects cut
+                                          out of a district's cover. A change of only these re-makes only the tiles near
+                                          the cuts; --trim-only does that even when the mosaic changed since its merge
+                                          (keeps the merged picture + its signature elsewhere: another job's mosaic in work)
 """
 from __future__ import annotations
 
@@ -88,6 +92,22 @@ def fill_cover(own: list[Rect], others: list[Rect], grow: int, k: int = 8) -> li
     return merge_rects(out) if out else []
 
 
+def trim_cover(cover: list[Rect], cuts: list[Rect]) -> list[Rect]:
+    """Cover minus the cut rects (#24 city.trim_px), as row-band rects."""
+    out = list(cover)
+    for t in cuts:
+        nxt: list[Rect] = []
+        for r in out:
+            if not (r[0] < t[2] and t[0] < r[2] and r[1] < t[3] and t[1] < r[3]):
+                nxt.append(r)
+                continue
+            y0, y1 = max(r[1], t[1]), min(r[3], t[3])
+            nxt += [q for q in ((r[0], r[1], r[2], t[1]), (r[0], t[3], r[2], r[3]), (r[0], y0, t[0], y1), (t[2], y0, r[2], y1))
+                    if q[0] < q[2] and q[1] < q[3]]
+        out = nxt
+    return merge_rects(out) if out else []
+
+
 def meets(r: Rect, rects: list[Rect]) -> bool:
     return any(r[0] < q[2] and q[0] < r[2] and r[1] < q[3] and q[1] < r[3] for q in rects)
 
@@ -141,6 +161,7 @@ class City:
         sp = self.root / "state.json"
         self.state: dict[str, Any] = json.loads(sp.read_text("utf-8")) if sp.exists() else {"districts": {}, "gen": 0}
         self.imgs: dict[str, pyvips.Image] = {}
+        self.src: dict[str, str] = {}   # --trim-src: read these files instead (the merged picture of a mosaic in work)
 
     def frame(self, anchor_meta: dict[str, Any]) -> None:
         fr = list(city_frame(self.cfg, tuple(anchor_meta["origin_px"])))
@@ -171,7 +192,7 @@ class City:
 
     def img(self, d: str) -> pyvips.Image:
         if d not in self.imgs:
-            im = pyvips.Image.new_from_file(self.state["districts"][d]["tif"], access="random")
+            im = pyvips.Image.new_from_file(self.src.get(d) or self.state["districts"][d]["tif"], access="random")
             self.imgs[d] = (im.flatten() if im.hasalpha() else im)[0:3]
         return self.imgs[d]
 
@@ -540,6 +561,10 @@ def main() -> int:
     ap.add_argument("--remove", action="store_true", help="take --district out of the city")
     ap.add_argument("--qc-ok", action="store_true", help="#24 QC gate override: merge although 23_qc lists open spots "
                     "(say so in the commit / TASKS note); a missing or stale QC report still blocks")
+    ap.add_argument("--trim-only", action="store_true", help="#24: apply a city.trim_px change only (tiles near the cuts), "
+                    "even if the mosaic changed since its merge (that change waits for a normal merge)")
+    ap.add_argument("--trim-src", default="", help="with --trim-only: d=file,... the picture that is merged now (e.g. "
+                    "out/mosaic/airport_AIC3roads5_prerunway.tif), so the re-made tiles near the cuts match the rest")
     ap.add_argument("--look", help="#19: merge out/<paths.LOOK>/<d>_LOOK.tif with the colour city's covers (e.g. sunset)")
     args = ap.parse_args()
     if not args.district:
@@ -558,9 +583,21 @@ def main() -> int:
         print(f"anchor {c['anchor']} has no {style} mosaic")
         return 1
     city.frame(found[1])
+    if args.trim_src and not args.trim_only:
+        print("--trim-src needs --trim-only")
+        return 1
+    for kv in filter(None, args.trim_src.split(",")):
+        k, v = kv.split("=", 1)
+        if not Path(v).exists():
+            print(f"--trim-src {k}: {v} not found")
+            return 1
+        city.src[k] = v
     want = names if args.district == "all" else args.district.split(",")   # a,b,c: one build for several
     ds = city.state["districts"]
     dirty: list[Rect] = []
+    ax, ay = found[1]["origin_px"]
+    grow = c["feather_px"] + ((c.get("ghost_cut") or {}).get("blur_px", 0) if c.get("priority") else 0)
+    plain = lambda s: [v for v in s if not (isinstance(v, list) and v[:1] == ["trim"]) and not str(v).startswith("fill:")]  # noqa: E731
     for d in want:
         if d not in names:
             print(f"{d}: not in city.districts (or --extra)")
@@ -580,11 +617,16 @@ def main() -> int:
         sig = [tif.stat().st_size, tif.stat().st_mtime_ns, json.dumps(meta.get("cover_px")), c["feather_px"], *([1] if c.get("priority") else []),
                *([json.dumps(c["ghost_cut"], sort_keys=True)] if c.get("priority") and c.get("ghost_cut") else []),
                cfg["tiles"]["quality"]]
+        cuts = [(a + ax, b + ay, cc + ax, e + ay) for a, b, cc, e in (c.get("trim_px") or {}).get(d) or []]
+        if cuts:
+            sig.append(["trim", [list(t) for t in cuts]])
         old = ds.get(d)
         if old and old["sig"] == sig and not args.force:
             print(f"{d}: up to date")
             continue
-        if not qc_ok(cfg, d, tif, args.qc_ok):
+        old_cuts = [tuple(t) for v in (old or {}).get("sig", []) if isinstance(v, list) and v[:1] == ["trim"] for t in v[1]]
+        trim_only = bool(old) and not args.force and set(cuts) != set(old_cuts)             and (args.trim_only or plain(old["sig"]) == plain(sig))
+        if not trim_only and not qc_ok(cfg, d, tif, args.qc_ok):
             return 1
         cover = cover_of(meta)
         if cfg["districts"].get(d, {}).get("city_fill"):   # T42: only where no other district has px (+ feather)
@@ -592,9 +634,19 @@ def main() -> int:
             cover = fill_cover(cover, others, c["feather_px"])
             print(f"{d}: city_fill cover {sum((r[2] - r[0]) * (r[3] - r[1]) for r in cover) / 1e6:.1f} Mpx")
             sig.append("fill:" + ",".join(sorted(o for o in ds if o != d)))
-        if old:
-            dirty += [tuple(r) for r in old["cover"]]
-        dirty += cover
+        if cuts:
+            cover = trim_cover(cover, cuts)
+            print(f"{d}: trimmed by {len(cuts)} city.trim_px rects")
+        if trim_only:   # only the cut areas (+ the feather / ghost-cut reach of the new cover edges) change
+            if args.trim_only:   # keep the old signature apart from the cuts: a changed mosaic still waits for its merge
+                sig = [*[v for v in old["sig"] if not (isinstance(v, list) and v[:1] == ["trim"]) and not str(v).startswith("fill:")],
+                       *([["trim", [list(t) for t in cuts]]] if cuts else []), *[v for v in old["sig"] if str(v).startswith("fill:")]]
+            dirty += [(a - grow, b - grow, cc + grow, e + grow) for a, b, cc, e in {*cuts, *old_cuts}]
+            print(f"{d}: trim only ({len({*cuts, *old_cuts})} rects)")
+        else:
+            if old:
+                dirty += [tuple(r) for r in old["cover"]]
+            dirty += cover
         city.state["gen"] += 1
         ds[d] = {"tif": str(tif), "sig": sig, "origin": meta["origin_px"], "size": meta["size_px"],
                  "cover": [list(r) for r in cover], "squares": meta.get("squares", []), "gen": city.state["gen"],
