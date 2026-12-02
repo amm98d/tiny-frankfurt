@@ -2184,6 +2184,15 @@ poi:
     - {match: "^Börse$", label: "Börse", wiki: "Frankfurt Stock Exchange", desc: "Stock exchange building of 1879, with the bull and bear outside."}
     - {match: "^Silberturm$", wiki: "Silberturm", desc: "166 m silver tower from 1978, once the tallest in Germany."}
     - {match: "^Messeturm$", wiki: "Messeturm", desc: "257 m 'pencil' tower at the trade fair (1991)."}
+    # #30 tower sprites outside the centre: at = top of the sprite (16_towers model top + 1 m), OSM match optional
+    - {match: "^Höchster Schloss$", label: "Höchster Schloss", at: [467615.1, 5549653.8, 49], desc: "Keep of the old Höchst castle by the Main, with a baroque cap of 1681."}
+    - {match: "^Zollturm$", label: "Zollturm", at: [467673.7, 5549669.0, 23], desc: "Gate tower from the 14th century on the castle square, rebuilt in 1664."}
+    - {match: "^Ev. Kirche Bonames$", label: "Ev. Kirche Bonames", at: [476002.2, 5558864.5, 30], desc: "Baroque village church of 1642-61 with a slate roof turret."}
+    - {match: "^Weißer Turm$", label: "Weißer Turm", at: [482348.0, 5556081.5, 22], desc: "Late gothic defence tower of 1472 in Bergen, with a white stone cone."}
+    - {match: "^Berger Warte$", label: "Berger Warte", at: [481316.6, 5556419.3, 13], wiki: "Berger Warte", desc: "Watchtower of 1557 on Frankfurt's highest point."}
+    - {match: "^Ev. Kirche Nieder-Erlenbach$", label: "Ev. Kirche Nieder-Erlenbach", at: [479400.8, 5561119.8, 34], desc: "Late gothic village church; its tower dates from 1715."}
+    - {match: "^St. Jakobus Harheim$", label: "St. Jakobus Harheim", at: [477983.0, 5558944.0, 24], desc: "Brick Catholic church of 1932-33."}
+    - {match: "^Friedenskirche Harheim$", label: "Friedenskirche Harheim", at: [478098.1, 5559374.5, 30], desc: "Protestant church of 1964-65 with an open concrete bell tower."}
   district_names: {"Sachsenhausen Nord": "Sachsenhausen", "Sachsenhausen Süd": "Sachsenhausen", "Westend Süd": "Westend", "Westend Nord": "Westend", "Nordend West": "Nordend", "Nordend Ost": "Nordend"}   # OSM quarter -> shown name ("" = hide)
 
 # #3 progress: how much of Frankfurt is done (pipeline/11_progress.py -> out/tiles/<district>_ui/progress.json).
@@ -2659,6 +2668,14 @@ i18n:
     "Stock exchange building of 1879, with the bull and bear outside.": "Börsengebäude von 1879, mit Bulle und Bär davor."
     "166 m silver tower from 1978, once the tallest in Germany.": "166 m hoher silberner Turm von 1978, einst der höchste Deutschlands."
     "257 m 'pencil' tower at the trade fair (1991).": "257 m hoher „Bleistift“ an der Messe (1991)."
+    "Keep of the old Höchst castle by the Main, with a baroque cap of 1681.": "Bergfried des alten Höchster Schlosses am Main, mit barocker Haube von 1681."
+    "Gate tower from the 14th century on the castle square, rebuilt in 1664.": "Torturm aus dem 14. Jahrhundert am Schlossplatz, 1664 neu aufgebaut."
+    "Baroque village church of 1642-61 with a slate roof turret.": "Barocke Dorfkirche von 1642-61 mit Dachreiter aus Schiefer."
+    "Late gothic defence tower of 1472 in Bergen, with a white stone cone.": "Spätgotischer Wehrturm von 1472 in Bergen, mit weißem Steinhelm."
+    "Watchtower of 1557 on Frankfurt's highest point.": "Wachturm von 1557 auf Frankfurts höchstem Punkt."
+    "Late gothic village church; its tower dates from 1715.": "Spätgotische Dorfkirche; ihr Turm stammt von 1715."
+    "Brick Catholic church of 1932-33.": "Katholische Backsteinkirche von 1932-33."
+    "Protestant church of 1964-65 with an open concrete bell tower.": "Evangelische Kirche von 1964-65 mit offenem Glockenturm aus Beton."
     # landmark card texts of the OSM extras (Wikidata descriptions, 10_poi.py)
     "Skyscraper in Frankfurt, Germany.": "Hochhaus in Frankfurt."
     "Skyscraper in Frankfurt.": "Hochhaus in Frankfurt."
@@ -3751,6 +3768,10 @@ tower_sprites:
       district: northeast
       always: true
       fill: mirror
+      ghost:                    # the AI's pale stroke in the trees, ~8 px left + 33 px up of the real spot: refilled
+        sections: [{r: [1.8, 1.8], z: [0, 13], mat: warte_plaster}]
+        mast: {top_m: 16.5, r_m: [1.0, 0.2]}
+        shift_px: [-8, -33]
       seg_m: 0.5
       sections:
         - {r: [2.2, 2.15], z: [0, 8.6], mat: warte_plaster, top: warte_cap}

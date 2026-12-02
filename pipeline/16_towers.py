@@ -961,12 +961,16 @@ def main() -> int:
         """place() on the district mosaic, or on a window around the sprite (+ ghost) when it leaves the mosaic or has
         a ghost (render passes stitched for the window; picture = tc.picture districts' live-style mosaics, else this
         mosaic, black outside). tc.ghost: sections of what the AI drew (no LoD2 part = no 'own' px): those px outside
-        the new sprite are refilled from around too (#30 Europaturm: the AI's wider shaft / rings)."""
+        the new sprite are refilled from around too (#30 Europaturm: the AI's wider shaft / rings); ghost.shift_px moves it
+        (mosaic px) when the AI drew the tower off its real spot."""
         tc = ts["towers"][name]
         tsx = {**tsx, "patch": tc.get("patch", True), "fill": tc.get("fill")}
         x0, y0, x1, y1 = sp["box"]
         gh = raster(BUILDERS["tv_tower"](F, {"seg_m": tc.get("seg_m", 1.5), **tc["ghost"]}, ts["step_m"], back), cam, cfg, ts,
                     cfg["seed"]) if tc.get("ghost") else None
+        if gh is not None and tc["ghost"].get("shift_px"):   # the AI drew it off the real spot (#30 Berger Warte)
+            dx, dy = tc["ghost"]["shift_px"]
+            gh = {**gh, "box": [gh["box"][0] + dx, gh["box"][1] + dy, gh["box"][2] + dx, gh["box"][3] + dy]}
         if gh is None and not tc.get("district") and x0 >= 0 and y0 >= 0 and x1 <= size[0] and y1 <= size[1]:
             return place(sp, F, dA(), cam, dmos(), tsx)
         g = tsx["patch_grow_px"] + 2
