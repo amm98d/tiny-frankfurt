@@ -1,5 +1,7 @@
 // Edge prototype (owner 2026-11-21): three ways to end the map at its edge, tried on ONE stretch of the west edge
 // (Sossenheim, ?at=-16270,2585,0.5). ?edge=clouds | paper | diorama (index.html; no flag = this file is never loaded).
+// Mixes of clouds + diorama (owner 2026-12-02): ?edge=island (block floats on a cloud sea, cloud tops stay below its upper
+// soil) | distant (diorama on its floor, a thin cloud band far out) | wisps (diorama, a few small clouds now and then cross its lip).
 // A map layer in the one WebGL canvas (map px: pans + zooms with the map). Everything is baked ONCE on the scratch
 // canvas (TF.bake): a smooth low-res "far" picture (ground / cloud sea) + full-res blocks along the edge only + (clouds)
 // a few puff sprites. Only the clouds move: a slow drift, 25 redraws/s (timer) and only while the stretch is in view; none with
@@ -19,6 +21,12 @@ window.TinyEdge = (() => {
               drift: [[16, 34], [22, 44]] },   // drift: amplitude (map px), period (s)
     paper: { inset: 50, band: 140, ground: "#c9c0ae", paper: "#f7f2e5", torn: [[7, 90], [3, 26], [1.5, 8]], rim: [6, 9, 4] },
     diorama: { inset: 40, band: 300, depth: 110, ground: "#e3ded2" },
+    // mixes: block = the diorama block above; puff rows as in clouds ([spacing, distance, width, alpha, flat])
+    island: { fog: "#e4e9f3", far_k: 1 / 16, cut: 66, margin: 22, shadow: [92, 104, 148],
+              rows: [[100, [70, 150], [210, 320], 1, 1], [140, [150, 360], [340, 500], 1, 0], [230, [420, 800], [520, 740], 1, 0], [340, [850, 1350], [720, 1000], 1, 0]] },
+    distant: { fog: "#e4e9f3", from: 330, soft: [7, 28], clear: 200,
+               rows: [[120, [330, 420], [260, 380], 0.95, 1], [200, [430, 640], [420, 580], 1, 0], [320, [700, 1100], [620, 900], 1, 0]] },
+    wisps: { n: 9, w: [210, 300], alpha: 0.92, slide: 160, per: [40, 64], on: 0.68, ramp: 0.14, seed: 23 },
   };
 
   // ---- geometry (map px) ------------------------------------------------------------------------------------------
@@ -115,6 +123,7 @@ window.TinyEdge = (() => {
       return sstep(0, P.fade_in, s) * sstep(LEN, LEN - P.fade_out, s) * (d <= P.far[0] ? 1 : sstep(P.far[1], P.far[0], d)); };
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
     let far = null, band = null, puffs = [], sprites = [], t0 = performance.now(), last = 0;
+    const cloudy = /^(clouds|island|distant|wisps)$/.test(mode);
 
     // fade mask (alpha), low res, applied to every baked picture
     const mw = Math.ceil(BW * P.mask_k), mh = Math.ceil(BH * P.mask_k), md = new ImageData(mw, mh);
@@ -139,14 +148,21 @@ window.TinyEdge = (() => {
         g.globalCompositeOperation = "destination-out"; inside(g, Lin); g.fill(); g.globalCompositeOperation = "source-over";
         g.strokeStyle = "rgba(80,70,50,0.2)"; g.lineWidth = 1.5; strokeLine(g, Lin);
       };
-    } else if (mode === "diorama") {
+    } else if (mode !== "clouds") {   // diorama and the three mixes: the same earth block
       const C = P.diorama, D = C.depth, L0 = offset(T, -C.inset), Lfar = offset(T, 10), r = rng(11);
       const stones = dense(L0, 9).filter(() => r() < 0.55).map(([x, y]) => [x + (r() - 0.5) * 8, y + 24 + r() * (D - 32), 1.2 + r() * 2.2, r()]);
+      const I = P.island, Dn = P.distant, sea = mode === "island", sh = sea ? I.shadow : [60, 50, 40];
       bandPx = C.band;
       paint = (g, hi) => {
-        if (!hi) { g.fillStyle = C.ground; outside(g, Lfar); g.fill(); return; }
-        g.fillStyle = C.ground; g.fillRect(B[0], B[1], BW, BH);
-        for (const [i, a] of [[0, 0.14], [1, 0.1], [2, 0.07], [3, 0.05], [4, 0.03]]) { g.fillStyle = `rgba(60,50,40,${a})`; inside(g, L0, -14 - i * 7, D + 6 + i * 7); g.fill(); }
+        if (!hi) {
+          if (sea) { g.fillStyle = I.fog; outside(g, Lfar); g.fill(); return; }   // the cloud sea under the block
+          g.fillStyle = C.ground; outside(g, Lfar); g.fill();
+          if (mode === "distant") for (let i = 0; i < Dn.soft[0]; i++) {          // floor fades into a cloud bank far out
+            g.fillStyle = Dn.fog; g.globalAlpha = 1 / (Dn.soft[0] - i); outside(g, offset(T, Dn.from + i * Dn.soft[1])); g.fill(); }
+          g.globalAlpha = 1; return;
+        }
+        if (!sea) { g.fillStyle = C.ground; g.fillRect(B[0], B[1], BW, BH); }
+        for (const [i, a] of [[0, 0.14], [1, 0.1], [2, 0.07], [3, 0.05], [4, 0.03]]) { g.fillStyle = `rgba(${sh},${sea ? a * 1.3 : a})`; inside(g, L0, -14 - i * 7, D + 6 + i * 7); g.fill(); }
         g.save(); outside(g, L0); g.clip();
         g.fillStyle = "#7c5636"; inside(g, L0, 0, D); g.fill();                       // the slab's side face
         g.lineJoin = "round";
@@ -169,7 +185,7 @@ window.TinyEdge = (() => {
     function build() {
       const GL = gl();
       // far picture (smooth low res): clouds bake it coarser = a soft edge
-      const k = mode === "clouds" ? P.clouds.fog_k : P.far_k, fw = Math.ceil(BW * k), fh = Math.ceil(BH * k);
+      const k = mode === "clouds" ? P.clouds.fog_k : mode === "island" ? P.island.far_k : P.far_k, fw = Math.ceil(BW * k), fh = Math.ceil(BH * k);
       const fbm_ = TF.bake(fw, fh, g => { g.setTransform(k, 0, 0, k, -B[0] * k, -B[1] * k); paint(g, false); applyMask(g); });
       R.picture(fbm_, GL.LINEAR).then(p => { far = p; map.redraw(); });
       // full-res blocks along the edge only
@@ -183,19 +199,50 @@ window.TinyEdge = (() => {
         }
         band = { w: BW, h: BH, pieces, free() { pieces.forEach(p => GL.deleteTexture(p.t)); pieces.length = 0; } };
       }
-      if (mode === "clouds") {
+      if (cloudy) {
         const C = P.clouds, r = rng(C.seed);
         sprites = [];
         for (let i = 0; i < C.sprites; i++) { const fl = i % 3 === 2, bm = puffSprite(r, 512, fl ? 220 : 320, fl); sprites.push({ t: R.picture(bm, GL.LINEAR), a: (fl ? 220 : 320) / 512, flat: fl }); }
         Promise.all(sprites.map(s => s.t)).then(ps => { ps.forEach((p, i) => { sprites[i].pic = p; }); map.redraw(); });
-        if (!puffs.length) {
-          for (const [step, dr, wr, al, wisp] of C.rows) for (const [x, y, , nx, ny] of dense(T, step)) {
-            const w = wr[0] + (wr[1] - wr[0]) * r(), d0 = dr[0] + (dr[1] - dr[0]) * r(), d = wisp ? d0 : Math.max(d0, w * 0.45 - C.reach);
-            const j = (r() - 0.5) * step * 0.6, cx = x + ny * -j + nx * d, cy = y + nx * j + ny * d;   // big puffs reach at most C.reach inside
+        if (!puffs.length && mode === "wisps") {   // a few small clouds that slide along the lip and fade in / out
+          const W = P.wisps, rw = rng(W.seed), L0 = offset(T, -P.diorama.inset);
+          const pts = dense(L0, 8), n = pts.length;
+          for (let i = 0; i < W.n; i++) {
+            const [x, y, , nx, ny] = pts[Math.floor(n * (i + 0.2 + rw() * 0.6) / W.n)], w = W.w[0] + (W.w[1] - W.w[0]) * rw();
+            const a = fade(x, y) * W.alpha; if (a < 0.04) continue;
+            const per = (W.per[0] + (W.per[1] - W.per[0]) * rw()) * 1000;
+            puffs.push({ x: x + nx * 10, y: y + ny * 10 + w * 0.12, w, sp: Math.floor(rw() * sprites.length), a, tx: ny, ty: -nx,
+                         amp: W.slide, per, ph: rw() * 6.283, per2: per * 0.53, ph2: rw() * 6.283 });
+          }
+        } else if (!puffs.length) {
+          const M = mode === "clouds" ? C : P[mode], L0 = offset(T, -P.diorama.inset);
+          // island / distant: a puff (its drawn top, wherever it drifts) must stay off the map, the lip and the block's upper soil
+          let bad = null;
+          if (mode !== "clouds") {
+            const cv = document.createElement("canvas").getContext("2d"), cut = mode === "island" ? M.cut : P.diorama.depth + 60;
+            const mg = mode === "island" ? M.margin : M.clear;
+            inside(cv, L0, 0, cut);
+            const hit = (x, y) => cv.isPointInPath(x, y) || nearest(L0, x, y)[1] < mg;
+            bad = (cx, cy, w, h, flat, amp) => { for (let u = -1; u <= 1; u += 0.25) for (const dx of [-amp, 0, amp]) {
+              const x = cx + dx + u * 0.46 * w, y = cy - 0.7 * h + h * ((flat ? 0.22 : 0.06) + 0.55 * u * u) - amp * 0.22;
+              if (hit(x, y)) return true; } return false; };
+          }
+          for (const [step, dr, wr, al, wisp] of M.rows) for (const [x, y, , nx, ny] of dense(T, step)) {
+            const w = wr[0] + (wr[1] - wr[0]) * r(), d0 = dr[0] + (dr[1] - dr[0]) * r();
+            let d = wisp || bad ? d0 : Math.max(d0, w * 0.45 - C.reach);
+            const j = (r() - 0.5) * step * 0.6;
+            let cx = x + ny * -j + nx * d, cy = y + nx * j + ny * d;   // big puffs reach at most C.reach inside
             const a = fade(cx, cy) * al; if (a < 0.04) continue;
             const flats = [...sprites.keys()].filter(i => sprites[i].flat), sp = wisp ? flats[Math.floor(r() * flats.length)] : Math.floor(r() * C.sprites);
-            puffs.push({ x: cx, y: cy, w, sp, a, amp: C.drift[0][0] + (C.drift[0][1] - C.drift[0][0]) * r(),
-                         per: (C.drift[1][0] + (C.drift[1][1] - C.drift[1][0]) * r()) * 1000, ph: r() * 6.283 });
+            const amp = C.drift[0][0] + (C.drift[0][1] - C.drift[0][0]) * r();
+            let a2 = a;
+            if (bad) {   // push it out along the normal until clear (its alpha follows the new spot)
+              const h = w * sprites[sp].a; let k = 0;
+              while (bad(cx, cy, w, h, sprites[sp].flat, amp) && k++ < 80) { d += 15; cx = x + ny * -j + nx * d; cy = y + nx * j + ny * d; }
+              if (k > 80) continue;
+              a2 = fade(cx, cy) * al; if (a2 < 0.04) continue;
+            }
+            puffs.push({ x: cx, y: cy, w, sp, a: a2, amp, per: (C.drift[1][0] + (C.drift[1][1] - C.drift[1][0]) * r()) * 1000, ph: r() * 6.283 });
           }
           puffs.sort((p, q) => p.y - q.y);   // back to front
         }
@@ -206,7 +253,7 @@ window.TinyEdge = (() => {
 
     const inView = () => { const v = R.view, x0 = v.mx0, y0 = v.my0, x1 = x0 + v.vw / v.s, y1 = y0 + v.vh / v.s;
       return x1 > B[0] && x0 < B[2] && y1 > B[1] && y0 < B[3]; };
-    const anim = mode === "clouds" && !reduced;
+    const anim = cloudy && !reduced;
     const L = map.add({ z: 28, name: "edge-proto",
       draw(R_) {
         if (far) R_.image(far, B);
@@ -216,8 +263,13 @@ window.TinyEdge = (() => {
         for (const p of puffs) {
           const s = sprites[p.sp]; if (!s || !s.pic) continue;
           const w = p.w, h = w * s.a, ph = 6.283 * t / p.per + p.ph;
-          const x = p.x + p.amp * Math.sin(ph), y = p.y + p.amp * 0.22 * Math.sin(ph * 0.71 + 1.3);
-          R_.image(s.pic, [x - w / 2, y - h * 0.7, x + w / 2, y + h * 0.3], { alpha: p.a });
+          let x, y, a = p.a;
+          if (p.tx !== undefined) {   // wisp: slides along the lip, shows only while its pulse is up
+            const v = 0.5 + 0.5 * Math.sin(6.283 * t / p.per2 + p.ph2), W = P.wisps; a *= sstep(W.on, W.on + W.ramp, v);
+            if (a < 0.01) continue;
+            x = p.x + p.tx * p.amp * Math.sin(ph); y = p.y + p.ty * p.amp * Math.sin(ph);
+          } else { x = p.x + p.amp * Math.sin(ph); y = p.y + p.amp * 0.22 * Math.sin(ph * 0.71 + 1.3); }
+          R_.image(s.pic, [x - w / 2, y - h * 0.7, x + w / 2, y + h * 0.3], { alpha: a });
         }
       } });
     // drift: one redraw per tick (a timer, not an update() that asks for frames: no empty frames between drawn ones),

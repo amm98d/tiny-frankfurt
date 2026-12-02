@@ -477,8 +477,8 @@ addEventListener("DOMContentLoaded", async () => {
     TF.mark("nogl"); return;
   }
   window.TFHUD_drawer = "own webgl2";
-  // edge prototype (owner 2026-11-21): ?edge=clouds|paper|diorama = one way of ending the map, on one stretch of the west edge only (web/edge.js); off by default = nothing loads
-  { const ek = params.get("edge"); if (/^(clouds|paper|diorama)$/.test(ek || "")) TF.ready.then(() => { const sc = document.createElement("script"); sc.src = TF.js("edge"); sc.onload = () => { window.tinyEdge = TinyEdge.init(map, ek); }; document.head.append(sc); }); }
+  // edge prototype (owner 2026-11-21): ?edge=clouds|paper|diorama|island|distant|wisps = one way of ending the map, on one stretch of the west edge only (web/edge.js); off by default = nothing loads
+  { const ek = params.get("edge"); if (/^(clouds|paper|diorama|island|distant|wisps)$/.test(ek || "")) TF.ready.then(() => { const sc = document.createElement("script"); sc.src = TF.js("edge"); sc.onload = () => { window.tinyEdge = TinyEdge.init(map, ek); }; document.head.append(sc); }); }
   const W = map.W, H = map.H, BX0 = map.box[0], BY0 = map.box[1];   // #24: content box (city mode: may start at negative map px)
   const centre = () => [map.vw / 2, map.vh / 2];
   // +/- buttons and keys (not while typing; ctrl/cmd + key stays browser zoom)
