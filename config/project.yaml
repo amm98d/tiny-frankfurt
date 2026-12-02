@@ -938,6 +938,14 @@ osm:
     node["crossing"]({bbox});
     );
     out body geom;
+  # #24 round 4 (05h_runways.py): runways, taxiways + aprons (file prefix "aeroway", area = runways.area)
+  aeroway_query: >-
+    [out:json][timeout:120];
+    (
+    way["aeroway"~"^(runway|taxiway|apron)$"]({bbox});
+    relation["aeroway"="apron"]({bbox});
+    );
+    out body geom;
   # T38: second cached query (file prefix "buildings"): building outlines + tags (building, name, historic,
   # building:architecture, ...) -> facade styles per LoD2 building (02 writes data/scene/<id>/facade_styles.json).
   buildings_query: >-
@@ -4209,3 +4217,32 @@ qa_city_fixes:
     - {label: "4c grey block at the south edge: fake town in the Stadtwald", box: [44700, -18350, 3000, 850], level: 14}
     - {label: "5a fake houses on fields (north-west)", box: [11900, -28600, 1800, 1300], level: 14}
     - {label: "5b fake suburb in a forest (east)", box: [45000, -20200, 1600, 1100], level: 15}
+
+# #24 round 4 (owner: airport ok, but "the runways look like they've been flooded or bombed"): pipeline/05h_runways.py,
+# after 05g_repair, before 23_qc. Runway + taxiway px (OSM aeroway ways buffered to their width, minus aprons; visible
+# render ground px via the depth pass, like 17_roads v4) -> clean even asphalt (+ faint global-px noise, render shade)
+# and crisp redrawn markings. Planes the AI drew on them stay (bright blobs with a thick core). Same OSM + global-px
+# noise in every district -> overlaps match. Input kept once as <d>_<style>_prerunway.tif (re-runs read it).
+runways:
+  districts: [airport, fill_s, edge_s, seam_s]
+  area: [463500, 5538500, 474000, 5547500]   # EPSG:25832 bbox of the cached aeroway query
+  mask_file: runwaymask         # out/mosaic/<d>_<this>.npz (crop of the mosaic, cached; --force rebuilds)
+  width_m: {runway: 60, taxiway: 23}   # when OSM has no width tag
+  aa_px: 1.0                    # soft edge width of surfaces / markings (screen px)
+  asphalt_hex: {runway: "#8a8d93", taxiway: "#8a8d93"}   # = layers.road (the map's road asphalt)
+  shade: {t: 0.5, l_gain: 0.72} # render light below t (share of sun) = shade; shade L x l_gain (smooth in between)
+  noise: {cell_px: 40, l_amp: 0.012, grain: 0.006, seed: 24}   # Oklab L: smooth value noise + per-px grain (global px)
+  ink: {hex: "#3b3f47", alpha: 0.55, px: 1.6}
+  shoulder: {px: 30, c_max: 0.045, l_min: 0.2, l_max: 0.78, r: 6, share: 0.5, feather_px: 2}   # grey-looking px up to px outside OSM -> asphalt too   # outline where the surface meets other ground (illustrated style)
+  white_hex: "#efefea"
+  yellow_hex: "#d8b84c"
+  marks:
+    centre: {w_m: 1.2, dash_m: 30, gap_m: 20, end_m: 60}   # runway centreline dashes (end_m clear of thresholds)
+    edge: {w_m: 1.2, inset_m: 1.0}                        # runway side lines
+    threshold: {inset_m: 6, len_m: 30, w_m: 1.8, gap_m: 1.8, edge_m: 3, centre_gap_m: 3.6}   # piano keys
+    aiming: {at_m: 400, len_m: 45, w_m: 9, off_m: 9}       # aiming-point blocks (from each threshold)
+    taxi_centre: {w_m: 0.8, enabled: true}                # yellow taxiway centreline (not on runways / aprons)
+  planes: {l_min: 0.78, core_r: 3, min_px: 300, min_core: 25, keep_px: 3, shadow_px: 16, dark_l: 0.4, feather_px: 1}
+  stripe_px: 1024               # compose rows per stripe (+ overlap_px)
+  overlap_px: 192
+
