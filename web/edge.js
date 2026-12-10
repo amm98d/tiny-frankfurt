@@ -89,7 +89,7 @@ void main() {
   if (acc.a <= 0.0) discard;
   o = acc;
 }`;
-  const LOC = { a_p: 0, a_m: 1, a_t: 3, a_s: 0, a_e: 1 };   // attribute locations (a_s / a_e: field program only)
+  const LOC = { a_p: 0, a_m: 1, a_n: 2, a_t: 3, a_s: 0, a_e: 1 };   // attribute locations (a_s / a_e: field program only)
   // "#rrggbb" / "rgba(r, g, b, a)" -> [r, g, b, a] 0..1
   const col = c => { if (c[0] === "#") return [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) / 255).concat(1);
     const v = c.match(/[\d.]+/g).map(Number); return [v[0] / 255, v[1] / 255, v[2] / 255, v.length > 3 ? v[3] : 1]; };
@@ -166,7 +166,7 @@ void main() {
         for (const [a, n] of attrs) { gl.enableVertexAttribArray(LOC[a]); gl.vertexAttribPointer(LOC[a], n, gl.FLOAT, false, stride, off); off += n * 4; }
         gl.bindVertexArray(null); return v;
       };
-      vStrip = vao(G.strip, [["a_p", 2], ["a_m", 2], ["a_n", 2], ["a_t", 1]]);   // a_n: no shader reads it (layout kept)
+      vStrip = vao(G.strip, [["a_p", 2], ["a_m", 2], ["a_n", 2], ["a_t", 1]]);   // a_n: in the layout, no shader reads it
       vFan = vao(G.fan, [["a_p", 2]]);
       vCaps = vao(G.caps, [["a_s", 4], ["a_e", 2]]);
       vNone = gl.createVertexArray();
