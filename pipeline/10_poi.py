@@ -42,6 +42,11 @@ def mosaic_crop(cfg: dict[str, Any], district: str) -> tuple[list[int], list[int
         if pc:
             print(f"{district}: no mosaic yet, crop from the render windows {pc}")
         return pc
+    if len(crops) > 1:   # a stray test mosaic (e.g. <d>_strip_Z4b) with its own crop: the merged style's crop wins
+        own = path(cfg, "mosaic") / f"{district}_{cfg['city']['style']}.json"
+        if own.exists():
+            j = json.loads(own.read_text("utf-8"))
+            crops = {(tuple(j["origin_px"]), tuple(j["size_px"]))}
     if len(crops) != 1:
         return None
     (o, s), = crops
