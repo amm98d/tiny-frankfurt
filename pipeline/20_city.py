@@ -301,6 +301,9 @@ class City:
         n = box_sum(part, r)
         dif = box_sum(dif, r) / np.maximum(n, 1)
         k = np.clip((dif - cut["diff_lo"]) / (cut["diff_hi"] - cut["diff_lo"]), 0, 1) * part
+        # a later district that is itself fading out (its own cover edge lies inside this ramp: a narrow overlap) cannot take
+        # the earlier ones' weight: the step would become a hard straight line at its edge, so keep the cross-fade there
+        k *= np.clip(wd / self.c["ghost_fade_w"], 0, 1)
         steep = np.clip((wsum - cut["at"]) * (self.F / cut["width_px"]) + 0.5, 0, 1)
         a2 = wsum + (steep - wsum) * k
         acc *= np.where(wsum > 0, a2 / np.maximum(wsum, 1e-6), 0)[..., None]
@@ -405,8 +408,11 @@ class City:
             if not p.exists() or p.read_text("utf-8") != txt:
                 p.unlink(missing_ok=True)   # may be hard-linked into a built site: never write through the link
                 p.write_text(txt, "utf-8")
-        # labels: map px; one label per name within dedupe_px (districts overlap)
+        # labels: map px; one label per name within dedupe_px (districts overlap). City quarters (k "d"): each area labels
+        # only the part of a quarter it shows, so neighbours give the same quarter twice far apart -> one per name,
+        # at the mean of those points (= middle of the quarter's visible ground across the areas)
         poi: dict[str, Any] | None = None
+        quarters: dict[str, list[dict[str, Any]]] = {}
         for d in self.order():
             src = load(d, "poi.json")
             if not src:
@@ -416,9 +422,16 @@ class City:
                 poi = {**src, "labels": [], "district": self.name}
             for lb in src["labels"]:
                 x, y = lb["x"] + ox, lb["y"] + oy
+                if lb.get("k") == "d":
+                    quarters.setdefault(lb["n"], []).append({**lb, "x": x, "y": y})
+                    continue
                 if any(o["n"] == lb["n"] and abs(o["x"] - x) + abs(o["y"] - y) < c["dedupe_px"] for o in poi["labels"]):
                     continue
                 poi["labels"].append({**lb, "x": round(x, 1), "y": round(y, 1)})
+        for qs in quarters.values():
+            assert poi is not None
+            poi["labels"].append({**qs[0], "x": round(sum(q["x"] for q in qs) / len(qs), 1),
+                                  "y": round(sum(q["y"] for q in qs) / len(qs), 1)})
         if poi:
             poi["size"] = [man["box"][2], man["box"][3]]
             put("poi.json", poi)

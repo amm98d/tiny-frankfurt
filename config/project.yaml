@@ -880,6 +880,8 @@ city:
   feather_px: 512               # overlap of two districts: each fades in over this many px from its own cover edge
   priority: true                # #24 round 4: in an overlap the earlier district (merge order) wins; later ones only fill its feather ramp (no 50/50 ghosts)
   ghost_cut: {blur_px: 24, diff_lo: 5, diff_hi: 12, at: 0.2, width_px: 16}   # #24 round 4 (see-through airport): where two districts drew different things (blurred mean |RGB diff|), the feather ramp becomes a steep cut at wsum = at (near the earlier district's edge: it keeps its picture)
+  ghost_fade_w: 0.5             # ghost_cut only at full strength where the later district's own feather weight is >= this
+                                # (narrow overlaps, e.g. north ending 85 px into centre: a cut there = hard straight line)
   trim_px:                      # #24 round 4 (owner: two thin strips stick out of the map edge, with white holes; no data on disk
                                 # fills them): map px rects cut out of these districts' covers; both cuts lie outside Frankfurt
     northeast: [[24980, -3700, 28500, 0], [23960, -3190, 28500, 0]]   # east: Offenbach strip south of the Main bend + the notch under it
