@@ -2326,7 +2326,7 @@ poi:
     max: 30
     min_height_m: 100
     tags: {tourism: [attraction, museum, gallery], historic: [building, monument, church, castle, tower, city_gate, memorial], amenity: [place_of_worship, theatre]}
-    skip_tags: {memorial: [stolperstein]}   # not landmarks (a Stolperstein is a 10 cm brass plate; its OSM wikidata = the list article)
+    skip_tags: {memorial: [stolperstein, plaque]}   # not landmarks (a Stolperstein is a 10 cm brass plate; its OSM wikidata = the list article)
   # Hand-written cards for OSM extras (Wikidata QID -> desc, optional label / wiki / wiki_de): one specific line from Wikipedia
   # (de lead, CC BY-SA) instead of the generic Wikidata description. German: i18n.de_cards. wiki / wiki_de default to Wikidata's.
   texts:
@@ -2422,6 +2422,60 @@ poi:
     Q18580685: {desc: "Baroque Catholic church in Kalbach, a listed monument."}
     Q139105408: {desc: "Modern Catholic parish church in Bonames."}
     Q15638478: {desc: "Catholic church Zum guten Hirten, consecrated in 2000."}
+    Q21251780: {desc: "Museum over the remains of the Judengasse, Frankfurt's old Jewish quarter.", wiki_de: "Jüdisches Museum Frankfurt"}
+    Q1238556: {desc: "Cathedral treasury museum in the Dom's old cloister."}
+    Q2105106: {desc: "Hall for contemporary art, opened in 1987 behind the portico of the old city library."}
+    Q997990: {desc: "Late Gothic gate tower of 1456 from the old city wall by the Main."}
+    Q636924: {desc: "Frankfurt's archaeology museum, in the old Carmelite monastery."}
+    Q1667329: {desc: "Late Gothic stone town house of about 1460 between Dom and Römer."}
+    Q86918976: {desc: "Romanesque chapel of about 1200 in the Saalhof by the Main.", wiki_de: "Saalhof"}
+    Q106842789: {desc: "New Apostolic church in Bockenheim."}
+    Q106842090: {desc: "Greek Orthodox church, one of the largest Orthodox churches in Germany."}
+    Q1620847: {desc: "Club running historic steam trains, founded in 1978."}
+    Q133862571: {desc: "Small art museum."}
+    Q15808430: {desc: "Protestant church of 1914 in Oberrad, rebuilt in 1956 after the war."}
+    Q30634259: {desc: "Neo-Gothic Catholic church in Oberrad, a listed monument."}
+    Q16090128: {desc: "Baroque Protestant church in Fechenheim, named after Philipp Melanchthon."}
+    Q598309: {desc: "Home of the Ensemble Modern, a top ensemble for new music (since 1980)."}
+    Q1405385: {desc: "Late Gothic gateway of 1492: all that is left of the fortified Riederhof farm."}
+    Q106842692: {desc: "Modern Catholic church in Niederrad by Hans and Christoph Rummel."}
+    Q17488069: {desc: "Protestant church on the Sachsenhäuser Berg, named after it."}
+    Q116514710: {desc: "Catholic church in Griesheim."}
+    Q1410447: {desc: "Palace-like villa of 1904 for the 'champagne baron' Mumm, nicknamed the 'little opera'."}
+    Q15129892: {desc: "Catholic church of 1955-57 in Sachsenhausen by Johannes Krahn."}
+    Q124343347: {desc: "Protestant parish centre in Niederrad."}
+    Q21741497: {desc: "Protestant church in the Goldstein estate."}
+    Q16294905: {desc: "Funeral hall of 1896 at the Südfriedhof cemetery (opened 1868)."}
+    Q2035242: {desc: "Protestant church in Sachsenhausen."}
+    Q18511524: {desc: "Baroque Protestant church of Niederrad, also called the Paul-Gerhardt-Kirche."}
+    Q19610163: {desc: "Neo-Romanesque Protestant church in Griesheim, a listed monument."}
+    Q1804709: {desc: "Independent theatre in an old warehouse in the Gutleutviertel (since 2004)."}
+    Q266918: {desc: "Mosque of 1959, the fourth oldest in Germany."}
+    Q76633740: {desc: "Museum in a restored 1920s house of Ernst May's Römerstadt estate.", wiki_de: "Siedlung Römerstadt"}
+    Q27478652: {desc: "Neo-Gothic Catholic church of 1892-93 in Heddernheim."}
+    Q16028868: {desc: "Protestant church of 1898 in Heddernheim, a listed monument."}
+    Q15784382: {desc: "Baroque Protestant church of 1770-73 in Praunheim, rebuilt 1946-48."}
+    Q104064398: {desc: "Catholic church of 1963-65 in the Nordweststadt."}
+    Q15790918: {desc: "Protestant church of 1963-66 in the Nordweststadt."}
+    Q15805977: {desc: "Protestant church of 1967-69 in the Nordweststadt, named after Dietrich Bonhoeffer."}
+    Q16218447: {desc: "Catholic church in the Nordweststadt, a listed monument."}
+    Q15794144: {desc: "Catholic church of 1930 in the Praunheim estate of the New Frankfurt."}
+    Q627407: {desc: "Memorial at the site of a Nazi labour camp in a former clay pit."}
+    Q14756518: {desc: "Public fountain of 1910 on the Eschersheimer Landstraße."}
+    Q18108398: {desc: "Medieval church in Preungesheim, made baroque; wall paintings from the 13th century."}
+    Q18571824: {desc: "Baroque Protestant church in Berkersheim, with a tall front tower."}
+    Q1338511: {desc: "Protestant church of Eschersheim, a listed monument."}
+    Q106842666: {desc: "Modern Catholic church on the Homburger Landstraße."}
+    Q15107542: {desc: "Protestant church of 1949: Frankfurt's first new church after the war."}
+    Q2415845: {desc: "Small comedy theatre in Berkersheim, opened in 2011."}
+    Q2516360: {desc: "Museum of the city's trams and buses, in Schwanheim."}
+    Q19329880: {desc: "Classicist Catholic church in Sindlingen, a listed monument."}
+    Q18630467: {desc: "Classicist Catholic church in Zeilsheim, with a modern extension."}
+    Q106842713: {desc: "Protestant church of Sindlingen, a listed monument."}
+    Q1678687: {desc: "Concert and congress hall of 1963, built for the Hoechst company's 100th birthday."}
+    Q76633736: {desc: "Museum of the Eintracht Frankfurt football club, in the stadium (2007)."}
+    Q17124739: {desc: "Memorial stone of 1909 for the composer Felix Mendelssohn Bartholdy."}
+    Q116747877: {desc: "Monument to the Berlin Airlift of 1948-49 at the airport.", wiki_de: "Luftbrückendenkmal"}
   # Curated must-haves, in rank order (rank 1 first). match = regex on the OSM name; label = shown name (default = OSM name).
   # at = [E, N, z_m] (EPSG:25832) overrides the OSM position; desc = 1-2 short English lines; wiki / wiki_de = English / German
   # Wikipedia title (the card links the German one in German mode); q = its Wikidata id when OSM has none (an OSM extra with it is dropped).
@@ -2467,6 +2521,9 @@ poi:
     - {match: "^Ev. Kirche Nieder-Erlenbach$", label: "Ev. Kirche Nieder-Erlenbach", wiki_de: "Evangelische Kirche Nieder-Erlenbach", at: [479400.8, 5561119.8, 34], desc: "Late gothic village church; its tower dates from 1715."}
     - {match: "^St. Jakobus Harheim$", label: "St. Jakobus Harheim", wiki_de: "St. Jakobus (Frankfurt-Harheim)", at: [477983.0, 5558944.0, 24], desc: "Brick Catholic church of 1932-33."}
     - {match: "^Friedenskirche Harheim$", label: "Friedenskirche Harheim", q: Q15752678, wiki_de: "Friedenskirche (Frankfurt-Harheim)", at: [478098.1, 5559374.5, 30], desc: "Protestant church of 1964-65 with an open concrete bell tower."}
+    # #30 sweep: sprite towers the depth check drops (the AI drew a ghost / trees there): at = OSM footprint centre, sprite top + 1 m
+    - {match: "^Europaturm$", label: "Europaturm", at: [475318.2, 5553734.0, 338.5], wiki: "Europaturm", wiki_de: "Europaturm", desc: "337 m TV tower of 1979 in Ginnheim, the tallest structure in Frankfurt."}
+    - {match: "^Goetheturm$", label: "Goetheturm", at: [479352.7, 5548565.8, 44], wiki: "Goetheturm", wiki_de: "Goetheturm", desc: "43 m wooden lookout tower in the Stadtwald, rebuilt in 2020 after arson."}
   district_names: {"Sachsenhausen Nord": "Sachsenhausen", "Sachsenhausen Süd": "Sachsenhausen", "Westend Süd": "Westend", "Westend Nord": "Westend", "Nordend West": "Nordend", "Nordend Ost": "Nordend"}   # OSM quarter -> shown name ("" = hide)
 
 # #3 progress: how much of Frankfurt is done (pipeline/11_progress.py -> out/tiles/<district>_ui/progress.json).
@@ -3091,6 +3148,8 @@ i18n:
     "2014: the European Central Bank moves into its new tower": "2014: die Europäische Zentralbank zieht in ihren neuen Turm"
     "2018: the new old town between Dom and Römer opens (the Römerberg east row was rebuilt in 1984)": "2018: die neue Altstadt zwischen Dom und Römer öffnet (die Ostzeile am Römerberg wurde 1984 wiederaufgebaut)"
     "2019-2022: a new tower boom: Omniturm, Grand Tower, ONE": "2019-2022: ein neuer Hochhausboom: Omniturm, Grand Tower, ONE"
+    "337 m TV tower of 1979 in Ginnheim, the tallest structure in Frankfurt.": "337 m hoher Fernmeldeturm von 1979 in Ginnheim, das höchste Bauwerk Frankfurts."
+    "43 m wooden lookout tower in the Stadtwald, rebuilt in 2020 after arson.": "43 m hoher Aussichtsturm aus Holz im Stadtwald, nach Brandstiftung 2020 neu gebaut."
     # OSM extras (poi.texts desc)
     "208 m DZ Bank tower of 1993, known for its crown.": "208 m hoher Turm der DZ Bank von 1993, bekannt für seine Krone."
     "200 m office tower near the trade fair, built 2008-2011.": "200 m hoher Büroturm nahe der Messe, gebaut 2008-2011."
@@ -3184,6 +3243,60 @@ i18n:
     "Baroque Catholic church in Kalbach, a listed monument.": "Barocke katholische Kirche in Kalbach, ein Kulturdenkmal."
     "Modern Catholic parish church in Bonames.": "Moderne katholische Pfarrkirche in Bonames."
     "Catholic church Zum guten Hirten, consecrated in 2000.": "Katholische Kirche Zum guten Hirten, geweiht im Jahr 2000."
+    "Museum over the remains of the Judengasse, Frankfurt's old Jewish quarter.": "Museum über den Resten der Judengasse, des alten jüdischen Viertels von Frankfurt."
+    "Cathedral treasury museum in the Dom's old cloister.": "Domschatz-Museum im historischen Kreuzgang des Doms."
+    "Hall for contemporary art, opened in 1987 behind the portico of the old city library.": "Halle für zeitgenössische Kunst, 1987 hinter dem Säulenportal der alten Stadtbibliothek eröffnet."
+    "Late Gothic gate tower of 1456 from the old city wall by the Main.": "Spätgotischer Torturm von 1456 aus der alten Stadtmauer am Main."
+    "Frankfurt's archaeology museum, in the old Carmelite monastery.": "Frankfurts archäologisches Museum im alten Karmeliterkloster."
+    "Late Gothic stone town house of about 1460 between Dom and Römer.": "Spätgotisches steinernes Stadthaus von etwa 1460 zwischen Dom und Römer."
+    "Romanesque chapel of about 1200 in the Saalhof by the Main.": "Romanische Kapelle von etwa 1200 im Saalhof am Main."
+    "New Apostolic church in Bockenheim.": "Neuapostolische Kirche in Bockenheim."
+    "Greek Orthodox church, one of the largest Orthodox churches in Germany.": "Griechisch-orthodoxe Kirche, eine der größten orthodoxen Kirchen in Deutschland."
+    "Club running historic steam trains, founded in 1978.": "Verein, der historische Dampfzüge fahrbereit hält, gegründet 1978."
+    "Small art museum.": "Kleines Kunstmuseum."
+    "Protestant church of 1914 in Oberrad, rebuilt in 1956 after the war.": "Evangelische Kirche von 1914 in Oberrad, nach dem Krieg 1956 neu aufgebaut."
+    "Neo-Gothic Catholic church in Oberrad, a listed monument.": "Neugotische katholische Kirche in Oberrad, ein Kulturdenkmal."
+    "Baroque Protestant church in Fechenheim, named after Philipp Melanchthon.": "Barocke evangelische Kirche in Fechenheim, benannt nach Philipp Melanchthon."
+    "Home of the Ensemble Modern, a top ensemble for new music (since 1980).": "Sitz des Ensemble Modern, eines bekannten Ensembles für neue Musik (seit 1980)."
+    "Late Gothic gateway of 1492: all that is left of the fortified Riederhof farm.": "Spätgotischer Torbau von 1492: der Rest des wehrhaften Riederhofs."
+    "Modern Catholic church in Niederrad by Hans and Christoph Rummel.": "Moderne katholische Kirche in Niederrad von Hans und Christoph Rummel."
+    "Protestant church on the Sachsenhäuser Berg, named after it.": "Evangelische Kirche auf dem Sachsenhäuser Berg, nach dem sie benannt ist."
+    "Catholic church in Griesheim.": "Katholische Kirche in Griesheim."
+    "Palace-like villa of 1904 for the 'champagne baron' Mumm, nicknamed the 'little opera'.": "Palaisartige Villa von 1904 für den „Sektbaron“ Mumm, genannt „kleine Oper“."
+    "Catholic church of 1955-57 in Sachsenhausen by Johannes Krahn.": "Katholische Kirche von 1955-57 in Sachsenhausen von Johannes Krahn."
+    "Protestant parish centre in Niederrad.": "Evangelisches Gemeindezentrum in Niederrad."
+    "Protestant church in the Goldstein estate.": "Evangelische Kirche in der Siedlung Goldstein."
+    "Funeral hall of 1896 at the Südfriedhof cemetery (opened 1868).": "Trauerhalle von 1896 auf dem Südfriedhof (eröffnet 1868)."
+    "Protestant church in Sachsenhausen.": "Evangelische Kirche in Sachsenhausen."
+    "Baroque Protestant church of Niederrad, also called the Paul-Gerhardt-Kirche.": "Barocke evangelische Kirche in Niederrad, auch Paul-Gerhardt-Kirche genannt."
+    "Neo-Romanesque Protestant church in Griesheim, a listed monument.": "Neuromanische evangelische Kirche in Griesheim, ein Kulturdenkmal."
+    "Independent theatre in an old warehouse in the Gutleutviertel (since 2004).": "Freies Theater in einer alten Lagerhalle im Gutleutviertel (seit 2004)."
+    "Mosque of 1959, the fourth oldest in Germany.": "Moschee von 1959, die viertälteste Deutschlands."
+    "Museum in a restored 1920s house of Ernst May's Römerstadt estate.": "Museum in einem restaurierten Haus der Siedlung Römerstadt von Ernst May (1920er)."
+    "Neo-Gothic Catholic church of 1892-93 in Heddernheim.": "Neugotische katholische Kirche von 1892-93 in Heddernheim."
+    "Protestant church of 1898 in Heddernheim, a listed monument.": "Evangelische Kirche von 1898 in Heddernheim, ein Kulturdenkmal."
+    "Baroque Protestant church of 1770-73 in Praunheim, rebuilt 1946-48.": "Barocke evangelische Kirche von 1770-73 in Praunheim, 1946-48 wiederaufgebaut."
+    "Catholic church of 1963-65 in the Nordweststadt.": "Katholische Kirche von 1963-65 in der Nordweststadt."
+    "Protestant church of 1963-66 in the Nordweststadt.": "Evangelische Kirche von 1963-66 in der Nordweststadt."
+    "Protestant church of 1967-69 in the Nordweststadt, named after Dietrich Bonhoeffer.": "Evangelische Kirche von 1967-69 in der Nordweststadt, benannt nach Dietrich Bonhoeffer."
+    "Catholic church in the Nordweststadt, a listed monument.": "Katholische Kirche in der Nordweststadt, ein Kulturdenkmal."
+    "Catholic church of 1930 in the Praunheim estate of the New Frankfurt.": "Katholische Kirche von 1930 in der Siedlung Praunheim des Neuen Frankfurt."
+    "Memorial at the site of a Nazi labour camp in a former clay pit.": "Gedenkstätte am Ort eines NS-Arbeitserziehungslagers in einer alten Lehmgrube."
+    "Public fountain of 1910 on the Eschersheimer Landstraße.": "Öffentlicher Brunnen von 1910 an der Eschersheimer Landstraße."
+    "Medieval church in Preungesheim, made baroque; wall paintings from the 13th century.": "Mittelalterliche, barock umgebaute Kirche in Preungesheim; Wandmalereien aus dem 13. Jahrhundert."
+    "Baroque Protestant church in Berkersheim, with a tall front tower.": "Barocke evangelische Kirche in Berkersheim mit hohem Frontturm."
+    "Protestant church of Eschersheim, a listed monument.": "Evangelische Kirche in Eschersheim, ein Kulturdenkmal."
+    "Modern Catholic church on the Homburger Landstraße.": "Moderne katholische Kirche an der Homburger Landstraße."
+    "Protestant church of 1949: Frankfurt's first new church after the war.": "Evangelische Kirche von 1949: Frankfurts erster Kirchenneubau nach dem Krieg."
+    "Small comedy theatre in Berkersheim, opened in 2011.": "Kleines Boulevardtheater in Berkersheim, eröffnet 2011."
+    "Museum of the city's trams and buses, in Schwanheim.": "Museum der Frankfurter Straßenbahnen und Busse in Schwanheim."
+    "Classicist Catholic church in Sindlingen, a listed monument.": "Klassizistische katholische Kirche in Sindlingen, ein Kulturdenkmal."
+    "Classicist Catholic church in Zeilsheim, with a modern extension.": "Klassizistische katholische Kirche in Zeilsheim mit modernem Anbau."
+    "Protestant church of Sindlingen, a listed monument.": "Evangelische Kirche in Sindlingen, ein Kulturdenkmal."
+    "Concert and congress hall of 1963, built for the Hoechst company's 100th birthday.": "Konzert- und Kongresshalle von 1963, gebaut zum 100. Geburtstag der Hoechst AG."
+    "Museum of the Eintracht Frankfurt football club, in the stadium (2007).": "Museum des Fußballvereins Eintracht Frankfurt im Stadion (2007)."
+    "Memorial stone of 1909 for the composer Felix Mendelssohn Bartholdy.": "Gedenkstein von 1909 für den Komponisten Felix Mendelssohn Bartholdy."
+    "Monument to the Berlin Airlift of 1948-49 at the airport.": "Denkmal für die Berliner Luftbrücke 1948-49 am Flughafen."
   de_pages:
     # about page (ui.about), built by pipeline/pages.py in both languages
     "Frankfurt as a tiny pixel-art city, square by square.": "Frankfurt als winzige Pixel-Stadt, Quadrat für Quadrat."
