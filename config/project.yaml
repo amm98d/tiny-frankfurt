@@ -2699,6 +2699,7 @@ ui:
     fringe_px: 160              # the map tiles' ragged edge outside the line: painted over with the sketch this far out (map px)
     step_px: 48                 # outline points at least every this many map px
     miter_max: 3                # corner joins: offset at most this x the stroke offset (sharp corners)
+    wait_ms: 2500               # first picture waits at most this long for the outline (loaded from page start; a slow / failed outline never blocks the map)
     # strokes, drawn in order: colour by distance to the line, at = [from, to] CSS px (outward +, inside -;
     # same width at every zoom), c = colour or [colour at from, colour at to] (smooth ramp); open = no cut below from
     # (shadows, margins); clip: out / in = only outside / inside the line; shift [dx, dy] CSS px (drop shadow).

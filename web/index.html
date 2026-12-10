@@ -188,6 +188,11 @@ window.TF = (() => {
   const OFFS = ["life", "lines", "labels", "light", "bg", "edge", "sunset", "districts"], off = (q.get("off") || "").split(",");
   T.off = new Set(off.includes("all") ? OFFS : off.filter(k => OFFS.includes(k)));
   if (q.get("hud") === "1") { const s = document.createElement("script"); s.src = js("hud"); document.head.append(s); }
+  // map edge outline code (web/edge.js, ~6 KB): starts loading at once, before config.json (needed in the first picture;
+  // loaded but unused when the outline is off). The outline data starts once config.json is in (TF.edgeP below).
+  const edgeJs = T.off.has("edge") || q.get("edge") === "none" ? null : new Promise((res, rej) => {
+    const sc = document.createElement("script"); sc.src = js("edge"); sc.onload = res; sc.onerror = rej; document.head.append(sc); });
+  if (edgeJs) edgeJs.catch(() => 0);
   // #6 mobile perf: phone = touch-first small screen (config ui.perf)
   T.phone = matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) < 600;
   T.mark = k => { if (T.marks[k] == null) T.marks[k] = Math.round(performance.now()); };
@@ -290,6 +295,15 @@ window.TF = (() => {
     const EG = cfg.ui_edge, ek = q.get("edge");
     T.outline = cfg.city && EG && !T.off.has("edge") && ek !== "none" ? (EG.styles[ek] ? ek : EG.style) : null;
     if (T.off.has("edge") || T.outline) cfg.halo_px = 0;   // ?off=edge: no soft map edge; outline: it replaces the soft edge
+    // the outline (edge.json, ~3 KB) loads from here (web/edge.js: from page start), beside the first tiles: the map is never shown
+    // without it (the main script holds the first picture for it, at most ui_edge.wait_ms)
+    if (T.outline) {
+      const ed = `tiles/${CY ? CY.name : cfg.district}_ui`, ev = (cfg.v || {})[ed];
+      const json = (n = 2) => fetch(`${T.dir(ed)}/edge.json${ev ? `?v=${ev}` : ""}`, { priority: "high" }).then(r => r.ok ? r.json() : Promise.reject(r.status))
+        .catch(e => n > 1 ? json(n - 1) : Promise.reject(e));
+      T.edgeP = Promise.all([json(), edgeJs]);
+      T.edgeP.then(() => T.mark("edge_dl"), () => 0);
+    }
     if (!D) return cfg;
     const base = CY ? CY.base : url.replace(/\.dzi$/, "_files/");
     T.source = { base, fmt: D.fmt, overlap: D.overlap, tile: D.tile, w: D.w, h: D.h };
@@ -590,6 +604,13 @@ addEventListener("DOMContentLoaded", async () => {
   const LD = cfg.ui_loader || { fade_ms: 0, max_wait_ms: 0 }, IN = cfg.ui_intro || { enabled: false }, loaderEl = document.getElementById("loader");
   loaderEl.style.transitionDuration = LD.fade_ms + "ms";
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // map edge outline: the map is never shown without it. The first picture (loader see-through) and the handoff wait until
+  // the outline is in (web/edge.js, loaded from page start: TF.edgeP) + one frame to draw it; once the map is ready to
+  // show, at most ui_edge.wait_ms more (a slow / failed outline never blocks the map). TF.marks *_want = ready to show.
+  let edgeOk;
+  const edgeP = new Promise(r => { edgeOk = r; if (!TF.outline) r(); });
+  const edgeIn = k => { TF.mark(k + "_want");
+    return Promise.race([edgeP, new Promise(r => setTimeout(r, (cfg.ui_edge || {}).wait_ms ?? 2500))]).then(() => new Promise(r => requestAnimationFrame(() => r()))); };
   let glide = IN.enabled && !reduced && !hasAt && params.get("intro") !== "0", fly = null, hidden = false, after = null;
   // #phone-first (config ui.intro.portrait): portrait phones open on "default"; ?first=<key> = QA variants. The opening
   // glide and the recenter button end on another view: map height = fill_h x screen height, centred on at (share of
@@ -682,7 +703,8 @@ addEventListener("DOMContentLoaded", async () => {
       : an && an.currentTime != null ? (LD.pass_ms || 0) * (LD.min_passes ?? 1) - an.currentTime : 0;
     if (left > 0) setTimeout(doHide, left); else doHide();
   };
-  const doHide = () => {
+  const doHide = () => edgeIn("handoff").then(doHide0);
+  const doHide0 = () => {
     if (hidden) return;
     hidden = true; TF.done = true; TF.mark("handoff");
     // from now on the normal level rule (min_pixel_ratio), coarser levels underneath, new tiles fade in (blend_s)
@@ -698,7 +720,7 @@ addEventListener("DOMContentLoaded", async () => {
   };
   // first frame (loader card on a see-through backdrop): the preview level is drawn (+ the low-res background, or a cap)
   let pv = 0, first = false;
-  const firstFrame = () => { if (first) return; first = true; TF.mark("first_frame"); loaderEl.classList.add("pv"); };
+  const firstFrame = () => { if (first) return; first = true; edgeIn("first_frame").then(() => { TF.mark("first_frame"); loaderEl.classList.add("pv"); }); };
   if (!TF.pvTiles) firstFrame(); else setTimeout(firstFrame, (LD.bg_lo_wait_ms ?? 1500) + 500);
   // first view drawn enough: ready_share of its tiles uploaded, then 2 frames to paint them
   let drawn = 0;
@@ -734,10 +756,13 @@ addEventListener("DOMContentLoaded", async () => {
   // background (GL layer): low-res picture at once, the big one after the sharp view (TF.sharp); grid + city line +
   // "coming soon" once progress.json is in (not with the map edge outline: owner 2026-12-10)
   const bg = OFF.has("bg") || !BS ? null : window.tinyBackground = TinyBackground.init(map, B, TF.bgName, bgBase, bgQ, { after: TF.sharp, lo: TF.lo, bgInfo: cfg.bg_info, soon: !TF.outline });
-  // map edge outline (web/edge.js, after the first view): traced outline tiles/<city>_ui/edge.json (pipeline/24_edge.py)
-  if (TF.outline) TF.ready.then(() => Promise.all([getJSON(`${cityUi}/edge.json${cityQ}`),
-    new Promise((res, rej) => { const sc = document.createElement("script"); sc.src = TF.js("edge"); sc.onload = res; sc.onerror = rej; document.head.append(sc); })]))
-    .then(([d]) => { window.tinyEdge = TinyEdge.init(map, cfg.ui_edge, d, TF.outline, { bg, clear }); }).catch(e => console.warn("no map edge:", e));
+  // map edge outline (web/edge.js): traced outline tiles/<city>_ui/edge.json (pipeline/24_edge.py), both loaded by TF
+  // from page start (TF.edgeP); a failed early load tries once more after the handoff. edgeIn: the loader waits for it.
+  if (TF.outline) (TF.edgeP || Promise.reject("no early load")).catch(() => { edgeOk(); return TF.ready.then(() => Promise.all([getJSON(`${cityUi}/edge.json${cityQ}`),
+    window.TinyEdge ? 0 : new Promise((res, rej) => { const sc = document.createElement("script"); sc.src = TF.js("edge"); sc.onload = res; sc.onerror = rej; document.head.append(sc); })])); })
+    .then(([d]) => { window.tinyEdge = TinyEdge.init(map, cfg.ui_edge, d, TF.outline, { bg, clear }); TF.mark("edge"); edgeOk(); })
+    .catch(e => { console.warn("no map edge:", e); edgeOk(); });
+  else edgeOk();
   // loader v2: labels + progress data wait for the handoff (TF.ready), so the first view gets the whole connection
   TF.ready.then(() => getJSON(`${cityUi}/progress.json${cityQ}`)).then(d => {
     window.tinyProgress = TinyProgress.init(d); TF.progress = d;
