@@ -236,7 +236,9 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     const minS = () => (G.min_zoom_ratio ?? 0.55) * homeS();
     const maxS = () => o.maxS || 4;
     const clampS = v => Math.min(maxS(), Math.max(minS(), v));
-    // OSD's visibility_ratio rule: at least that share of the view stays over the map (or the map is centred)
+    // OSD's visibility_ratio rule: at least that share of the view stays over the map (or the map is centred); then the
+    // extra bound of setBound (island edge: the centre stays near the land), if any
+    let bound = null;
     function constrain(sv, x, y) {
       const r = G.visibility_ratio ?? 0.5, out = [x, y];
       for (const [i, B0, Wd, bw] of [[0, BX0, W, vw / sv], [1, BY0, H, vh / sv]]) {
@@ -245,7 +247,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         if (th > Wd) a += (leftDx + rightDx) / 2; else if (rightDx < 0) a += rightDx; else if (leftDx > 0) a += leftDx;
         out[i] = a + bw / 2;
       }
-      return out;
+      return bound ? bound(sv, out[0], out[1]) : out;
     }
     const toMap = (x, y) => [cx + (x - vw / 2) / s, cy + (y - vh / 2) / s];
     const toScreen = (mx, my) => [(mx - cx) * s + vw / 2, (my - cy) * s + vh / 2];
@@ -1117,6 +1119,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       unpin(blend) { pin = null; blendMs = blend || 0; mark(); },
       get fullyLoaded() { return complete && !decoded.length; },
       onRestore(f) { restores.push(f); },
+      setBound(f) { bound = f; if (f && !anim) settle(); },   // extra pan bound (sv, x, y) -> [x, y] (web/edge.js)
       // #19 tile look (L.aux = its tile set {base, fmt, q}): setLook(L) compiles it once (null = none); useLook(on) draws with it
       // + fetches the aux tiles of the view (off: aux textures freed, plain tiles again). auxReady = every drawn tile has its aux.
       setLook(L) {

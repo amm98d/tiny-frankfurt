@@ -19,7 +19,7 @@
 06_tile            vips dzsave → DZI pyramid, WebP                         → out/tiles/{district}_{style}/
 07_serve           local server: web/ (own WebGL2 viewer web/map.js, T29) + tiles, 1 port/style → http://127.0.0.1:8001 …
 08_deploy          --images: out/ → R2 + config/published.json (PC); --publish: web + manifest → Pages (CI)
-24_edge            island map edge: city outline traced from the city pyramid + cloud puffs → out/tiles/city_ui/edge.json (web/edge.js)
+24_edge            island map edge: city outline traced from the city pyramid + cloud puffs (edge rows, back-edge bank, open sea) → out/tiles/city_ui/edge.json (web/edge.js)
 20_sunset          #19 sunset look: --mosaic per district → out/sunset/{d}_sunset.tif; 20_city --look sunset → out/tiles/city_sunset/
 09_life            OSM roads/trams/paths/river → paths in mosaic px + occlusion mask → out/tiles/{district}_life/ (viewer animates it, #9)
 qa_style_variants  all style variants on one square, side by side           → out/qa/style_variants.html

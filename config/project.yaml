@@ -2684,13 +2684,14 @@ ui:
     simplify_px: 40             # 24_edge: line simplified to this tolerance (straightens the small stair steps of diagonal edges)
     min_area_px: 250000         # 24_edge: map parts smaller than this (map px^2) are dropped; holes too, below min_hole_px
     min_hole_px: 250000
-    sea: "#e4e9f3"              # the cloud sea colour
-    sea_reach: [1300, 2200]     # sea at full strength up to [0] map px out from the edge, gone at [1] (the background shows beyond)
-    sea_steps: 12               # ... in this many even steps
+    sea: "#e4e9f3"              # the cloud sea colour: the whole page behind the map (replaces ui.background while the island is on)
+    sea_reach: [1300, 2200]     # edge puff rows fade out between these distances (map px) from the edge
+    fringe_px: 160              # sea painted over the map tiles' own ragged edge outside the cut line, this far out (map px)
+    pan: {land_view: 0.55}      # pan stop: the screen centre stays within this x half the short screen side of the land (land always in view)
     block_px: 256               # web: the edge is baked once per block of this many texture px, at a zoom level k (px per map px)
     levels: [-6, 0]             # k = 2^n for n in this range (one texture px per device px, + lod_bias levels coarser)
     lod_bias: 0
-    band_px: 300                # blocks at least this far out (and within sea_reach[0]) are open sea: one flat quad, no texture
+    band_px: 520                # zoomed in (live puffs): blocks further than this from the edge hold nothing (no texture); >= fringe, bank tops, shadow
     cache_blocks: 64            # baked blocks kept on the GPU (256 KB each; at least 2x what one screen draws); least recently drawn go first (coarsest level: always kept)
     bake_ms: 6                  # at rest: bake missing blocks for up to this long per frame (moving: one, only where nothing coarser covers)
     grid_px: 2048               # lookup grid of edge pieces / puffs (map px)
@@ -2711,6 +2712,12 @@ ui:
       drift: [[16, 34], [22, 44]]   # amplitude (map px) [min, max], period (s) [min, max]
       fps: 25                   # drift redraws per second, only while live puffs are in view; none with prefers-reduced-motion
       bake_k: 0.125             # levels with k <= this bake the puffs into their blocks (no drift: under a px there); finer = live sprites
+      # back edges (no block side shows: normal up or sideways, ny <= ny_max): a bank of puffs whose foot sits sink px inside
+      # the land (the map hides it; tops rise behind the cut). Baked under the block side at every level (no drift).
+      bank: {ny_max: 0.35, replace_rows: 2, rows: [[150, [-150, -40], [380, 560], 1], [95, [25, 80], [230, 380], 1]]}   # rows: [spacing, sink [min, max] (< 0 = out on the sea), width [min, max], alpha]; replace_rows: the first edge rows are left out there
+      # the open sea beyond the rows, out to reach [x, y] map px past the outline box (the widest zoomed-out view, phones
+      # in portrait): jittered grid, density (1 + d / grow)^-2, width x (1 + d / grow); live sprites, no drift
+      far: {reach: [40000, 110000], step: 2000, grow: 12000, min_px: 2300, width: [1100, 2400], flat_share: 0.5, alpha: [0.8, 1]}
   intro:                        # opening glide: start zoomed out (some sketch around), glide into the default view
     enabled: true
     start_zoom: 0.72            # x the default (home) zoom (>= viewer.gestures.min_zoom_ratio)

@@ -3,7 +3,9 @@ tile pyramid (so it follows every cover change and city.trim_px cut), as polygon
 
 reads  out/tiles/<city>_<style>/ (pyramid level with config ui.edge.trace_px map px per px + its .json manifest)
 writes out/tiles/<city>_ui/edge.json  {"rings": [[x0, y0, x1, y1, ...], ...] (map px, outer rings + holes; fill even-odd),
-                                        "box": [x0, y0, x1, y1], "puffs": [[x, y, w, sprite, alpha, amp, period s, phase]], "sig": ...}
+                                        "box": [x0, y0, x1, y1], "puffs": [[x, y, w, sprite, alpha, amp, period s, phase]],
+                                        "bank": [[x, y, w, sprite, alpha]] (cloud bank behind the back edges, the land hides its foot),
+                                        "far": [[x, y, w, sprite, alpha]] (the open cloud sea further out), "sig": ...}
 Skips when edge.json was made from the same pyramid manifest + numbers (--force = again).
 Usage: 24_edge.py --district city
 """
@@ -82,7 +84,8 @@ def puffs(g: MultiPolygon, E: dict[str, Any]) -> list[list[float]]:
     reach = E["sea_reach"]
     rings = [np.asarray(r.coords) for p in g.geoms for r in [p.exterior, *p.interiors]]
     cand = []
-    for step, dr, wr, al, wisp in C["rows"]:
+    B = C["bank"]
+    for ri, (step, dr, wr, al, wisp) in enumerate(C["rows"]):
         for R in rings:
             seg = np.diff(R, axis=0)
             L = np.hypot(seg[:, 0], seg[:, 1])
@@ -95,7 +98,10 @@ def puffs(g: MultiPolygon, E: dict[str, Any]) -> list[list[float]]:
             # void side: flip where a step along the normal lands on the map
             inside = shapely.contains_xy(g, x + nx * 3, y + ny * 3)
             nx, ny = np.where(inside, -nx, nx), np.where(inside, -ny, ny)
-            n = len(at)
+            if ri < B["replace_rows"]:   # back edges: the bank (bank()) instead of the first rows
+                front = ny > B["ny_max"]
+                x, y, nx, ny = x[front], y[front], nx[front], ny[front]
+            n = len(x)
             w = wr[0] + (wr[1] - wr[0]) * rng.random(n)
             d = dr[0] + (dr[1] - dr[0]) * rng.random(n)
             j = (rng.random(n) - 0.5) * step * 0.6
@@ -136,6 +142,77 @@ def puffs(g: MultiPolygon, E: dict[str, Any]) -> list[list[float]]:
     return out
 
 
+def edge_points(g: MultiPolygon, step: float) -> np.ndarray:
+    """Points every step map px along every ring: [x, y, outward normal x, outward normal y, tangent x, tangent y]."""
+    out = []
+    for R in (np.asarray(r.coords) for p in g.geoms for r in [p.exterior, *p.interiors]):
+        seg = np.diff(R, axis=0)
+        L = np.hypot(seg[:, 0], seg[:, 1])
+        s = np.concatenate(([0], np.cumsum(L)))
+        at = np.arange(step * 0.5, s[-1], step)
+        i = np.clip(np.searchsorted(s, at, side="right") - 1, 0, len(seg) - 1)
+        t = (at - s[i]) / np.maximum(L[i], 1e-9)
+        tx, ty = seg[i, 0] / np.maximum(L[i], 1e-9), seg[i, 1] / np.maximum(L[i], 1e-9)
+        x, y, nx, ny = R[i, 0] + seg[i, 0] * t, R[i, 1] + seg[i, 1] * t, -ty, tx
+        inside = shapely.contains_xy(g, x + nx * 3, y + ny * 3)   # void side: flip where a step along the normal lands on the map
+        nx, ny = np.where(inside, -nx, nx), np.where(inside, -ny, ny)
+        out.append(np.stack([x, y, nx, ny, tx, ty], 1))
+    return np.concatenate(out)
+
+
+def bank(g: MultiPolygon, E: dict[str, Any]) -> list[list[float]]:
+    """Cloud bank behind the back edges (outward normal pointing up the screen or sideways: no block side shows there):
+    puffs whose flat base sits sink px inside the land, so the map (drawn over them) hides their foot and only their
+    tops rise behind the cut. web/edge.js bakes them under the block side. -> [x, y, w, sprite, alpha] back to front."""
+    C, B = E["clouds"], E["clouds"]["bank"]
+    rng = np.random.default_rng(C["seed"] + 1)
+    sw, sh, sf = C["sprite"]
+    flat = np.array([i % 3 == 2 for i in range(C["sprites"])])
+    aspect = np.where(flat, sf / sw, sh / sw)
+    out = []
+    for step, sink, wr, al in B["rows"]:
+        P = edge_points(g, step)
+        P = P[P[:, 3] <= B["ny_max"]]
+        n = len(P)
+        w = wr[0] + (wr[1] - wr[0]) * rng.random(n)
+        k = sink[0] + (sink[1] - sink[0]) * rng.random(n)
+        j = (rng.random(n) - 0.5) * step * 0.7
+        sp = rng.integers(0, C["sprites"], n)
+        h = w * aspect[sp]
+        bx = P[:, 0] + P[:, 4] * j - P[:, 2] * k
+        by = P[:, 1] + P[:, 5] * j - P[:, 3] * k
+        out += [[round(float(bx[i])), round(float(by[i] - 0.1 * h[i])), round(float(w[i])), int(sp[i]), al] for i in range(n)]
+    out.sort(key=lambda p: p[1])
+    return out
+
+
+def far(g: MultiPolygon, E: dict[str, Any]) -> list[list[float]]:
+    """The open cloud sea beyond the edge rows, out to far.reach (what the widest zoomed-out view can show): a jittered
+    grid of puffs, sparser and bigger the further out (density (1 + d / grow)^-2, width x (1 + d / grow)), none within
+    far.min_px of the edge. -> [x, y, w, sprite, alpha] back to front."""
+    C, F = E["clouds"], E["clouds"]["far"]
+    rng = np.random.default_rng(C["seed"] + 2)
+    x0, y0, x1, y1 = g.bounds
+    rx, ry = F["reach"]
+    S = F["step"]
+    gx, gy = np.meshgrid(np.arange(x0 - rx, x1 + rx, S), np.arange(y0 - ry, y1 + ry, S))
+    x = gx.ravel() + (rng.random(gx.size) - 0.5) * S
+    y = gy.ravel() + (rng.random(gx.size) - 0.5) * S
+    d = shapely.distance(g, shapely.points(x, y))
+    f = 1 + d / F["grow"]
+    keep = (rng.random(len(x)) < f ** -2) & (d >= F["min_px"])
+    x, y, d, f = x[keep], y[keep], d[keep], f[keep]
+    n = len(x)
+    w = (F["width"][0] + (F["width"][1] - F["width"][0]) * rng.random(n)) * f
+    flat = np.flatnonzero([i % 3 == 2 for i in range(C["sprites"])])
+    sp = np.where(rng.random(n) < F["flat_share"], flat[rng.integers(0, len(flat), n)], rng.integers(0, C["sprites"], n))
+    keep = d >= F["min_px"] + w * 0.5   # the whole puff stays clear of the edge rows
+    a = F["alpha"][0] + (F["alpha"][1] - F["alpha"][0]) * rng.random(n)
+    out = [[round(float(x[i])), round(float(y[i])), round(float(w[i])), int(sp[i]), round(float(a[i]), 2)] for i in np.flatnonzero(keep)]
+    out.sort(key=lambda p: p[1])
+    return out
+
+
 def main() -> int:
     ap = base_args(__doc__.splitlines()[0])
     args = ap.parse_args()
@@ -172,12 +249,12 @@ def main() -> int:
     g = g.buffer(-E["inset_px"] - r, join_style="mitre").buffer(r, quad_segs=3).simplify(E["simplify_px"])   # stays inside: tol <= inset
     g = keep_parts(g, E["min_area_px"], E["min_hole_px"])
     rings = rings_of(g)
-    pf = puffs(g, E)
+    pf, bk, fr = puffs(g, E), bank(g, E), far(g, E)
     x0, y0, x1, y1 = g.bounds
     out_f.parent.mkdir(parents=True, exist_ok=True)
     out_f.write_text(json.dumps({"rings": rings, "box": [math.floor(x0), math.floor(y0), math.ceil(x1), math.ceil(y1)],
-                                 "puffs": pf, "sig": sig}, separators=(",", ":")), encoding="utf-8")
-    print(f"{out_f}: {len(rings)} rings, {sum(len(r) // 2 for r in rings)} points, {len(pf)} puffs, level {level} ({w}x{h} px)")
+                                 "puffs": pf, "bank": bk, "far": fr, "sig": sig}, separators=(",", ":")), encoding="utf-8")
+    print(f"{out_f}: {len(rings)} rings, {sum(len(r) // 2 for r in rings)} points, {len(pf)} puffs, {len(bk)} bank, {len(fr)} far, level {level} ({w}x{h} px)")
     return 0
 
 
