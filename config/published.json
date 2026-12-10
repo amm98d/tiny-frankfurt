@@ -13,10 +13,10 @@
    "bytes": 596720984
   },
   "city_ui": {
-   "dir": "city_ui-6a8b02ed",
+   "dir": "city_ui-224d1ae9",
    "kind": "ui",
    "files": 898,
-   "bytes": 11991418
+   "bytes": 12008922
   },
   "centre_ui": {
    "dir": "centre_ui-3be4be2f",
@@ -38,10 +38,10 @@
    "bytes": 329310062
   },
   "city_districts": {
-   "dir": "city_districts-de9be7ca",
+   "dir": "city_districts-644218d1",
    "kind": "districts",
    "files": 1,
-   "bytes": 64430,
+   "bytes": 64426,
    "list": [
     "districts.json"
    ]
@@ -75,10 +75,10 @@
    ]
   },
   "centre_history": {
-   "dir": "centre_history-0b29d800",
+   "dir": "centre_history-e66ca0e2",
    "kind": "history",
    "files": 93,
-   "bytes": 2469867
+   "bytes": 2468781
   },
   "centre_trains": {
    "dir": "centre_trains-1f74f16e",
