@@ -9,7 +9,7 @@ The AI drew the runway / taxiway asphalt mottled (green + grey blotches, swirl l
           px (identical in every district -> no seams), a thin ink outline where it meets other ground, then crisp
           markings: white centreline dashes, side lines, threshold piano keys, aiming points; yellow taxiway centrelines.
   planes  bright blobs with a thick core (not thin old markings) on the surface stay, with their outline + shadow.
-  aprons  (runways.apron) OSM aprons get one even concrete tone the same way (the AI drew them mottled grey / green);
+  aprons  (runways.apron.flatten, default off) OSM aprons get one even concrete tone the same way (the AI drew them mottled grey / green);
           planes stay, rendered buildings are not ground px so they stay too.
   sand    (runways.sand) tan / cream px next to the paved surface (AI paved shoulders, blast pads, junction fillets drawn
           as sand) -> asphalt: solid tan areas connected to the surface, up to sand.px out; loose specks stay.
@@ -319,7 +319,8 @@ def calm_alpha(cfg: dict[str, Any], lab0: np.ndarray) -> tuple[np.ndarray, np.nd
     r = t["r"]
     k = (2 * r + 1) ** 2
     forest = (box_sum(canopy, r, "edge") / k >= t["share"]) & (box_sum(white, r, "edge") / k <= t["white_max"])
-    obj &= ~forest | white
+    if t["enabled"]:
+        obj &= ~forest | white
     r = c["dense_r"]
     dense = box_sum(obj, r, "edge") / (2 * r + 1) ** 2 >= c["dense_max"]
     near = box_sum(obj, c["keep_px"], "constant") > 0
@@ -330,16 +331,17 @@ def compose(cfg: dict[str, Any], px: np.ndarray, M: dict[str, np.ndarray], gx0: 
     rc = cfg["runways"]
     aa = rc["aa_px"]
     Dd, Da = M["D"], M["DA"]
+    flat = rc["apron"]["flatten"]                    # off: aprons keep the AI ground (owner: planes looked broken)
     A = np.clip(0.5 + Da / aa, 0, 1)                 # OSM apron (concrete)
     a_run = np.clip(0.5 + Dd / aa, 0, 1) * (1 - A)   # runway / taxiway (asphalt; inside an apron the apron rule)
-    Dc = np.maximum(Dd, Da)                          # signed px to the whole paved area
-    a_pave = np.maximum(a_run, A)
+    Dc = np.maximum(Dd, Da) if flat else Dd          # signed px to the painted paved area
+    a_pave = np.maximum(a_run, A) if flat else a_run
     if not (a_pave > 0).any():
         return px, 0
     keep = plane_keep(cfg, px, a_pave > 0.5)
     lab0 = oklab(px)
     detail = np.zeros(A.shape, np.float32)
-    if A.any():
+    if flat and A.any():
         ca, dw = calm_alpha(cfg, lab0)
         a_pave = np.maximum(a_run, A * ca)
         c = rc["apron"]["calm"]
@@ -354,6 +356,8 @@ def compose(cfg: dict[str, Any], px: np.ndarray, M: dict[str, np.ndarray], gx0: 
     a_sh = np.where(band, grey * np.clip((Dc + so["px"]) / 4, 0, 1), 0)
     if rc["sand"]["enabled"]:
         a_sh = np.maximum(a_sh, sand_alpha(cfg, lab0, Dc))
+    if not flat:
+        a_sh = a_sh * (1 - A)                        # aprons untouched
     alpha = np.maximum(a_pave, a_sh) * (1 - keep)
     lit = M["LIT"] / 255.0
     sh = rc["shade"]["l_gain"]
@@ -361,12 +365,13 @@ def compose(cfg: dict[str, Any], px: np.ndarray, M: dict[str, np.ndarray], gx0: 
     con = oklab(np.array([hex_rgb(rc["apron"]["hex"])], np.uint8))[0]
     lab = np.empty(px.shape, np.float32)
     for i in range(3):
-        lab[..., i] = base[i] * (1 - A) + con[i] * A
+        lab[..., i] = base[i] * (1 - A) + con[i] * A if flat else base[i]
     lab[..., 0] = lab[..., 0] * (sh + (1 - sh) * lit) + noise(cfg, gx0, gy0, px.shape[1], px.shape[0]) + detail
     ink = rc["ink"]
     r = int(ink["px"]) + 2
     shn = box_sum(a_sh, r, "edge") / (2 * r + 1) ** 2   # no outline inside a painted shoulder
-    iw = (np.clip(ink["px"] - Dc + 0.5, 0, 1) * (Dc > -0.5) * ink["alpha"] * np.clip(1 - 2 * shn, 0, 1))[..., None]
+    iw = (np.clip(ink["px"] - Dc + 0.5, 0, 1) * (Dc > -0.5) * ink["alpha"] * np.clip(1 - 2 * shn, 0, 1)
+          * (1 if flat else 1 - A))[..., None]
     lab = lab * (1 - iw) + oklab(np.array([hex_rgb(ink["hex"])], np.uint8))[0] * iw
     for k, hx in (("WH", rc["white_hex"]), ("YE", rc["yellow_hex"])):
         m = (M[k] / 255.0)[..., None]
