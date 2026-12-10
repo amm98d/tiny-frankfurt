@@ -271,7 +271,8 @@ class Calc:
     the roof samples that cast the long shadows are collected over the whole district first (prepare), so a window's
     shadows include the ones cast into it from outside. Window = core + margin_px (blurs, morphs, river measure)."""
 
-    def __init__(self, cfg: dict[str, Any], d: str, meta: dict[str, Any], tmp: Path) -> None:
+    def __init__(self, cfg: dict[str, Any], d: str, meta: dict[str, Any], tmp: Path, ref: dict[str, float] | None = None) -> None:
+        self.ref = ref   # #32 city band (city_ref), None = the district's own river (old per-district band)
         self.light = importlib.import_module("15_light")
         self.cfg, self.d, self.tmp = cfg, d, tmp
         lc = cfg["light"]
@@ -491,9 +492,14 @@ class Calc:
         yy += ey0 // sc
         xx += ex0 // sc
         u = (xx * sx + yy * sy) / nr
-        if self.urange:
-            u = (u - self.urange[0]) / max(self.urange[1] - self.urange[0], 1e-3)
-        band = np.exp(-(((1 - u) - wa["center"]) / wa["width"]) ** 2)
+        if self.ref:   # #32: one band for the whole city, measured on the centre's river (global px)
+            u = u + (self.ox * sx + self.oy * sy) / (sc * nr)
+            u = (u - self.ref["u0"]) / max(self.ref["u1"] - self.ref["u0"], 1e-3)
+            band = city_band(u, wa, self.ref["ramp"])
+        else:
+            if self.urange:
+                u = (u - self.urange[0]) / max(self.urange[1] - self.urange[0], 1e-3)
+            band = np.exp(-(((1 - u) - wa["center"]) / wa["width"]) ** 2)
         mid = np.clip((lt.box_blur(lt.box_blur(wsm, wa["bank_px"] // sc // 2), wa["bank_px"] // sc // 2) - wa["bank_lo"]) / (1 - wa["bank_lo"]), 0, 1)
         lit_w = 1 - np.clip(shs, 0, 1)
         sheen = band * (wa["edge_min"] + (1 - wa["edge_min"]) * mid ** wa["mid_pow"]) * lit_w
@@ -525,6 +531,63 @@ def calc_layer_px(L: tuple[np.ndarray, int, tuple[int, int]], x0: int, y0: int, 
     return out[..., :3], out[..., 3:4]
 
 
+def city_band(u: np.ndarray, wa: dict[str, Any], ramp: float) -> np.ndarray:
+    """#32 river sheen band over the whole city, u in the centre's units (0..1 = its river, 1 = its sun-side end): inside
+    that span exactly the centre's gaussian lobe; towards the sun beyond it (west) it rises from the centre's edge value to
+    full over `ramp` and stays full (the side facing the sun is never darker than the centre); away from the sun (east)
+    the lobe's own fall-off continues."""
+    t = 1 - u   # 0 = the centre's sun-side end, < 0 further towards the sun
+    g = np.exp(-((t - wa["center"]) / wa["width"]) ** 2)
+    g0 = math.exp(-(wa["center"] / wa["width"]) ** 2)
+    s = np.clip(-t / max(ramp, 1e-6), 0, 1)
+    s = s * s * (3 - 2 * s)
+    return np.where(t < 0, g0 + (1 - g0) * s, g).astype(np.float32)
+
+
+def city_ref(cfg: dict[str, Any], outd: Path) -> dict[str, float] | None:
+    """#32: the anchor's (centre's) river span along the sun's screen direction, in global water px (= 15_light.sun2_layers'
+    u range of the centre, which its baked layer uses): cached in out/sunset/city_ref.json (key = its inputs)."""
+    TS, lc = cfg["sunset_button"], cfg["light"]
+    sh = TS.get("city_sheen") or {}
+    a = sh.get("ref")
+    if not a:
+        return None
+    style = TS.get("style") or cfg["deploy"]["styles"][0]
+    fm = importlib.import_module("20_city").find_meta(cfg, a, style)
+    if not fm:
+        raise SystemExit(f"city_sheen.ref {a}: no {style} mosaic")
+    meta = fm[1]
+    lj = path(cfg, "tiles") / f"{a}_life" / "life.json"
+    su = lc["golden"][lc["sunset"]["base"]]["sun2"]
+    key = hashlib.sha1(json.dumps([meta["origin_px"], meta["size_px"], su["azimuth_deg"], su["elevation_deg"], lc["water_scale"],
+                                   cfg["life"]["mask"], lj.stat().st_mtime_ns if lj.exists() else 0], sort_keys=True, default=str).encode()).hexdigest()[:12]
+    cp = outd / "city_ref.json"
+    if cp.exists():
+        c = json.loads(cp.read_text("utf-8"))
+        if c.get("key") == key:
+            return {"u0": c["u0"], "u1": c["u1"], "ramp": float(sh.get("ramp", 0.15))}
+    tmp = outd / "tmp" / f"ref_{a}"
+    tmp.mkdir(parents=True, exist_ok=True)
+    calc = Calc(cfg, a, meta, tmp)
+    sx, sy = calc.sun_dir()
+    nr, ws = math.hypot(sx, sy), lc["water_scale"]
+    W, H = meta["size_px"]
+    wm = calc.water.mask(0, 0, W, H)   # 15_light: the whole mosaic at once, on = any river px in a water_scale block
+    h2, w2 = H - H % ws, W - W % ws
+    on = wm[:h2, :w2].reshape(h2 // ws, ws, w2 // ws, ws).any(axis=(1, 3))
+    yy, xx = np.nonzero(on)
+    if not len(xx):
+        raise SystemExit(f"city_sheen.ref {a}: no river")
+    u = (xx.astype(np.float64) * sx + yy.astype(np.float64) * sy) / nr
+    off = (meta["origin_px"][0] * sx + meta["origin_px"][1] * sy) / (ws * nr)
+    c = {"key": key, "ref": a, "u0": float(u.min() + off), "u1": float(u.max() + off)}
+    outd.mkdir(parents=True, exist_ok=True)
+    cp.write_text(json.dumps(c, indent=1), "utf-8")
+    shutil.rmtree(tmp, ignore_errors=True)
+    print(f"city sheen ref {a}: u {c['u0']:.1f} .. {c['u1']:.1f} (global water px)")
+    return {"u0": c["u0"], "u1": c["u1"], "ramp": float(sh.get("ramp", 0.15))}
+
+
 # --- city mode: one sunset mosaic per district ---------------------------------------------------------------------
 def sunset_mosaic(cfg: dict[str, Any], d: str, force: bool, calc: bool) -> int:
     TS, lc = cfg["sunset_button"], cfg["light"]
@@ -540,7 +603,12 @@ def sunset_mosaic(cfg: dict[str, Any], d: str, force: bool, calc: bool) -> int:
     data = json.loads(lj.read_text("utf-8")) if lj.exists() else None
     if data and data.get("size") != meta["size_px"]:
         data = None   # made for another crop
-    use = bool(data and data.get("sunset")) and not calc
+    sh = TS.get("city_sheen") or {}
+    # #32: only the anchor keeps its own 15_light layers (its own band = the reference); every other district is computed
+    # with the city band (its 15_light band was measured on its own river: glow, gap, glow along the Main)
+    own = sh.get("ref") in (None, d)
+    use = bool(data and data.get("sunset")) and not calc and own
+    ref = None if own else city_ref(cfg, path(cfg, "sunset"))
     S0 = lc["sunset"]
     b = S0["base"]
     S = data["sunset"] if use else {k: x for k, x in S0.items() if k not in ("states", "base", "shadow_store_scale")} | {
@@ -560,7 +628,7 @@ def sunset_mosaic(cfg: dict[str, Any], d: str, force: bool, calc: bool) -> int:
     out_tif, out_js = outd / f"{name}.tif", outd / f"{name}.json"
     tmp = outd / "tmp" / name
     keyd = [style, TS["at_min"], TS["towers"], S0, su, lc["water_scale"], lc["style"], order, use, cfg["tiles"], meta.get("cover_px"),
-            None if use else [cfg["life"]["mask"], cfg["life"]["deck"], cfg["life"]["river"], TS["window_px"], TS["margin_px"]]]
+            None if use else [cfg["life"]["mask"], cfg["life"]["deck"], cfg["life"]["river"], TS["window_px"], TS["margin_px"]], ref]
     key = hashlib.sha1(json.dumps(keyd, sort_keys=True, default=str).encode()).hexdigest()[:12]
     srcs = [tif, tif.with_suffix(".json")] + ([lj] + [lb / data["layers"][n]["file"] for n, _ in order] if use else [lj] if tw else [])
     if not use:
@@ -576,14 +644,15 @@ def sunset_mosaic(cfg: dict[str, Any], d: str, force: bool, calc: bool) -> int:
         return 0
     lock.write_text(str(time.time()))
     try:
-        return _sunset_mosaic(cfg, d, meta, tif, data, use, S, st, order, blends, tower, outd, name, out_tif, out_js, tmp, key, TS)
+        return _sunset_mosaic(cfg, d, meta, tif, data, use, S, st, order, blends, tower, outd, name, out_tif, out_js, tmp, key, TS, ref)
     finally:
         lock.unlink(missing_ok=True)
 
 
 def _sunset_mosaic(cfg: dict[str, Any], d: str, meta: dict[str, Any], tif: Path, data: dict[str, Any] | None, use: bool,
                    S: dict[str, Any], st: dict[str, float], order: list[tuple[str, float]], blends: dict[str, str], tower: str,
-                   outd: Path, name: str, out_tif: Path, out_js: Path, tmp: Path, key: str, TS: dict[str, Any]) -> int:
+                   outd: Path, name: str, out_tif: Path, out_js: Path, tmp: Path, key: str, TS: dict[str, Any],
+                   ref: dict[str, float] | None = None) -> int:
     W, H = meta["size_px"]
     lb = path(cfg, "tiles") / f"{d}_light"
     if not use:
@@ -620,7 +689,7 @@ def _sunset_mosaic(cfg: dict[str, Any], d: str, meta: dict[str, Any], tif: Path,
             res[y0:y1] = finish(dst, m, nb, dc, da)
             print(f"  rows {y0}-{y1} of {H}", end="\r", flush=True)
     else:
-        calc_obj = Calc(cfg, d, meta, tmp)   # (life.json / OSM of the water: inputs via calc_inputs)
+        calc_obj = Calc(cfg, d, meta, tmp, ref)   # (life.json / OSM of the water: inputs via calc_inputs)
         calc_obj.prepare()
         wins = calc_obj.windows()
         for i, (x0, y0, x1, y1) in enumerate(wins):
@@ -661,7 +730,8 @@ def _sunset_mosaic(cfg: dict[str, Any], d: str, meta: dict[str, Any], tif: Path,
     m2["style"] = "sunset"
     if meta.get("cover_px"):
         m2["cover_px"] = meta["cover_px"]
-    m2["sunset"] = {"key": key, "at_min": TS["at_min"], "state": st, "layers": order, "from": "15_light" if use else "computed"}
+    m2["sunset"] = {"key": key, "at_min": TS["at_min"], "state": st, "layers": order, "from": "15_light" if use else "computed",
+                    "band": "city" if ref else "own"}
     out_js.write_text(json.dumps(m2, indent=1), "utf-8")
     shutil.rmtree(tmp, ignore_errors=True)
     print(f"{out_tif}: {out_tif.stat().st_size / 1e6:.0f} MB ({time.time() - t0:.0f} s)")

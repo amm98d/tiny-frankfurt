@@ -275,11 +275,16 @@ def images(cfg: dict[str, Any], district: str, dry: bool, force: bool, city_name
     return 0
 
 
-def images_only(cfg: dict[str, Any], names: list[str], dry: bool, force: bool) -> int:
-    """--only: upload these folders, set their manifest entries, keep all others (#19 city_sunset, like centre_trains)."""
+def images_only(cfg: dict[str, Any], names: list[str], dry: bool, force: bool, mirror: Path | None = None,
+                base_url: str | None = None) -> int:
+    """--only: upload these folders, set their manifest entries, keep all others (#19 city_sunset, like centre_trains).
+    #32 --mirror (+ --base-url): the folders go into the local mirror instead, manifest -> <mirror>/published.json with
+    that base (a preview of one new folder; serve the other folders from the tile host, e.g. via a proxy)."""
     dep, tiles = cfg["deploy"], path(cfg, "tiles")
     f = ROOT / dep["manifest"]
     man = json.loads(f.read_text(encoding="utf-8"))
+    if mirror:
+        man["base"], f = base_url or man["base"], mirror / "published.json"
     base = man["base"].rstrip("/")
     todo = []
     for name in names:
@@ -292,6 +297,11 @@ def images_only(cfg: dict[str, Any], names: list[str], dry: bool, force: bool) -
         if len(fs) <= dep["manifest_list_max"]:
             meta["list"] = [p.relative_to(d).as_posix() for p in fs]
         man["folders"][name] = meta
+        if mirror:
+            print(f"{meta['dir']}: {meta['files']} files, {mib(meta['bytes'])} -> mirror {mirror}")
+            if not dry:
+                mirror_folder(cfg, mirror, d, fs, meta)
+            continue
         there = not force and head_ok(f"{base}/{meta['dir']}/{dep['marker']}")
         print(f"{meta['dir']}: {meta['files']} files, {mib(meta['bytes'])} -> {'on R2' if there else 'UPLOAD'}")
         if not there:
@@ -310,7 +320,7 @@ def images_only(cfg: dict[str, Any], names: list[str], dry: bool, force: bool) -
             print(f"not visible on {base}: {', '.join(bad)}")
             return 1
     f.write_text(json.dumps(man, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-    print(f"wrote {dep['manifest']} ({', '.join(names)}; other entries kept)")
+    print(f"wrote {f} ({', '.join(names)}; other entries kept)")
     return 0
 
 
@@ -437,7 +447,8 @@ def main() -> int:
     cfg = load_config()
     dep = cfg["deploy"]
     if args.images and args.only:
-        return images_only(cfg, [n for n in args.only.split(",") if n], args.dry_run, args.force)
+        return images_only(cfg, [n for n in args.only.split(",") if n], args.dry_run, args.force,
+                           Path(args.mirror) if args.mirror else None, args.base_url)
     if args.images:
         if not args.district:
             ap.error("--images needs --district")

@@ -4468,6 +4468,11 @@ sunset_button:
   towers: mix3                  # tower overlay baked in (= the default ?towers look); light.js fades it out while sunset is on
   style: AIC3roads5             # colour mosaic (live style)
   strip_px: 512                 # 20_sunset works in strips of this many rows
+  # #32 (owner 2026-11-18: glow, gap, glow on the river west of the centre): ONE sheen band for the whole city, measured on
+  # the ref district's river (its own baked 15_light layers stay = the centre exactly as before). Other districts: the
+  # ref's lobe inside its span, towards the sun (west) rising from the ref's edge value to full over `ramp` (share of the
+  # ref's span) and staying full; away from the sun the lobe's fall-off. Unset = every district its own band (old).
+  city_sheen: {ref: centre, ramp: 0.15}
   # city (#19, owner 2026-11-18: the button on the whole city map): districts without 15_light layers get them computed in
   # windows of window_px (+ margin_px for blurs / river measure; multiples of 16): ~0.6 GB RAM per window, never a whole district
   window_px: 2048
@@ -4481,7 +4486,9 @@ sunset_button:
   # page memory as compressed files (no decode, no GPU; at most keep_kb, oldest dropped), at low priority, centre first,
   # `parallel` at once; skipped with Save-Data / 2g / 3g and on phones with phone: false. max_kb per run: a DPR 2 laptop /
   # DPR 3 phone view = ~2.7 MB (was 1500: half the view). Memory, not the HTTP cache: WebKit did not reuse that.
-  prefetch: {idle_ms: 1500, max_kb: 4500, keep_kb: 8000, parallel: 4, phone: false}   # phones off: ~2.6 MB per view on mobile data for a button most never tap
+  # #32: a DPR 2 laptop close in (whole screen at the sharpest level, e.g. the centre at 0.25) = ~8.8 MB / 104 files:
+  # 4500 left half of it to load on the tap (6.8 s cold) -> max_kb 9500, keep_kb 14000 (one such view + a bit of the last)
+  prefetch: {idle_ms: 1500, max_kb: 9500, keep_kb: 14000, parallel: 4, phone: false}   # phones off: ~2.6 MB per view on mobile data for a button most never tap
 
 # #24 city fixes before/after sheet (pipeline/qa_city_fixes.py -> out/qa/city_fixes/sheet.png). box = global map px x, y, w, h.
 qa_city_fixes:
@@ -4538,3 +4545,20 @@ runways:
   stripe_px: 1024               # compose rows per stripe (+ overlap_px)
   overlap_px: 192
 
+
+# #32 sunset load time (pipeline/qa_sunset_load.py -> out/qa/sunset_load/<label>.json): tap -> look fully on, cold cache.
+# Network throttle on both cases so the live site (R2 CDN) and a preview (tunnel) compare fairly.
+qa_sunset_load:
+  chromium_channel: msedge
+  runs: 2
+  timeout_s: 40
+  settle_ms: 400                # after the map is sharp (tap before the quiet prefetch: idle_ms 1500)
+  spots:
+    whole: "?at=-4444,3128,0.018"
+    west: "?at=-8000,6000,0.1"
+    centre: "?at=6436,3372,0.25"
+    airport: "?at=-10483,18913,0.15"
+    edge: "?at=-18149,14863,0.15"
+  cases:
+    - {name: desk, w: 1440, h: 900, dpr: 2, net: {rtt_ms: 40, down_kbps: 40000, up_kbps: 10000}}
+    - {name: phone, w: 390, h: 844, dpr: 3, mobile: true, cpu: 4, net: {rtt_ms: 150, down_kbps: 9000, up_kbps: 2000}}
