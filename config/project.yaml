@@ -141,11 +141,19 @@ style:
         outline_from: "B"
         outline_skip: [tree, street, roofobj]
         green: {a_max: -0.03, c_min: 0.04}   # Z palette colours this green (Oklab a, chroma) = Google trees: no outlines on them, tidy keeps them
+        ghost: {behind_m: 15, share: 0.5, min_px: 2000, squares: [x9_y5, x9_y6, x9_y7, x10_y5, x10_y6, x10_y7, x11_y7]}   # #24 round 4: LoD2 buildings Google sees through (airport T1 + Pier A: ~100 m fake glass walls) -> ground (google_z4.drop_ghosts)
         tidy:
           bins: {wall: 16, roof: 8, flat_deg: 10}   # regions: building x wall/roof x face direction (as Z2/Z3), OSM ground class
           skip: [tree]          # our trees: left exactly as Z
           bleed: {band_px: 3, r: 5, min_own: 6, own_max: 0.1, other_min: 0.25}   # px within band_px of a border: Z colour <= own_max of own-region px (r disc, >= band_px inside) and >= other_min of neighbour-region px -> own region's most common nearby colour
           mode_passes: 2        # 3x3 majority, same-region pixels only
+        # #24 (google_z4 step 3b, DECISIONS T46): Z's salmon soil -> soil browns on open-ground fields (owner: pink fields + AI
+        # villages on them). map = drawn Z colour -> new colour (light soil, olive crop tint, ploughed, furrow).
+        soil:
+          map: {"#e6957e": "#cfae86", "#ab867e": "#a99a72", "#b85e5d": "#a07a58", "#866b68": "#7d6a50"}
+          classes: [paving, grass, garden, construction]   # OSM ground classes that can be soil (paving = base = farmland)
+          r: 6                  # field test: soil share in a (2r+1)^2 box (px); thin strip fields pass too
+          min_share: 0.5
         # #3 (pipeline/z4_details.py): details drawn crisp INTO Z4b before the AI (pre) + stamp layer put on AIC3
         # after the AI (stamp, 05c ai_recolour.variants.*.stamp). B's pixels snapped to Z's drawn palette + extra_hex.
         details:
@@ -477,6 +485,14 @@ viewer:
     file_keep_ms: 10000          # #24: a city file's decoded grid tiles nobody asked for yet are kept this long
     upload_ms: 2                 # ... and no more than this many ms of uploads per frame (at least one tile)
     fallback_levels: 4           # coarser levels drawn under missing / fading tiles (no holes)
+    # streaming (owner 2026-12-10, web/map.js header): loads ahead of the screen in the background, like an open-world game
+    whole_map_px: 1024           # a coarse copy of the WHOLE map is always loaded (finest level whose longer side <= this px; ~3 MB GPU), never evicted, drawn under holes (fast zoom-out = soft, never paper). 0 = off
+    prefetch_ring: 0.5           # then a ring of this many screens on each side of the view (coarse level l-2 first, then l). 0 = off
+    prefetch_idle_ms: 150        # ... only once no tile on screen has been waiting this long (never delays the screen)
+    prefetch_parallel: 2         # ... this many downloads at once (fetch priority low)
+    prefetch_uploads_per_frame: 2   # ... uploads per frame, only when no visible tile waits, within upload_ms
+    prefetch_mb: 64              # ring tiles held at most (GPU MB) and always inside the cache budget (never evicts tiles on screen)
+    prefetch_mb_phone: 16        # phones: smaller ring (mobile data); none with the browser's Save-Data
     retry_max: 4                 # a failed tile is fetched again (network blip) ...
     retry_ms: 1500               # ... after this
     max_texture_px: 4096         # big pictures (background, overlays) are cut into pieces of at most this
@@ -631,6 +647,97 @@ districts:
   # were never drawn (holes west/centre + east/centre in the city). A fill district = the squares whose own area has
   # undrawn px; every finished district is ai_base (replayed), so only windows reaching into the holes are drawn.
   # city_fill: 20_city keeps only its px no earlier district covers (+ feather_px), so finished districts stay as they are.
+  # #24 round 4c: the farwest / stadtwald / airport / west2 / farnorth batches were stitched with the old rectangle crop
+  # (their worktree config had no union_crop) -> 58 planned + rendered squares never got into a mosaic. Fill districts:
+  fill_s:     # strip between the main map and the airport (Schwanheim / Kelsterbach forest) + airport edge squares
+    squares: [x10_y6, x11_y6, x12_y6, x13_y6, x14_y6, x15_y6, x10_y7, x11_y7, x12_y7, x13_y7, x10_y8, x11_y8,
+              x14_y5, x4_y2, x5_y2, x4_y3, x4_y4, x5_y5, x5_y8, x8_y8, x9_y8]
+    ai_base: [airport, stadtwald, southwest, south]
+    ai_base_seam_px: 96
+    union_crop: true
+    ai_attempts: [0]            # one try (local GPU time; 100 windows)
+    modal_serve_timeout_s: 4000   # round 4c pass 2 on Modal: <= ~$2.4 (total Modal spend under the owner cap of $5)
+    city_fill: true
+    measure_seams: false
+  fill_se:    # Stadtwald east end (Oberrad / Offenbach border)
+    squares: [x23_y8, x24_y8, x25_y8, x26_y8, x24_y9, x25_y9, x26_y9, x22_y10, x23_y10, x24_y10, x25_y10, x26_y10, x27_y10]
+    ai_base: [stadtwald, south, east]
+    ai_base_seam_px: 96
+    union_crop: true
+    ai_attempts: [0]            # one try (local GPU time; 100 windows)
+    city_fill: true
+    measure_seams: false
+  fill_w:     # Höchst / Nied / Sindlingen gap between farwest and the main map
+    squares: [x0_y14, x0_y15, x0_y16, x1_y15, x1_y16, x5_y18, x6_y14, x6_y15, x6_y16, x6_y17]
+    ai_base: [farwest, west2, southwest, northwest]
+    ai_base_seam_px: 96
+    union_crop: true
+    ai_attempts: [0]            # one try (local GPU time; 100 windows)
+    city_fill: true
+    measure_seams: false
+  fill_n:     # farnorth edge squares
+    squares: [x12_y25, x13_y25, x14_y25, x15_y25, x16_y25, x17_y25, x13_y26, x14_y26, x15_y26, x14_y27, x15_y27, x15_y28,
+              x20_y33, x27_y32]
+    ai_base: [farnorth_w, farnorth_e, north2, northwest, northeast]
+    ai_base_seam_px: 96
+    union_crop: true
+    ai_attempts: [0]            # one try (local GPU time; 100 windows)
+    city_fill: true
+    measure_seams: false
+  # #24 round 4c (owner 2026-11-25: clean solid outline, no inward bites): squares outside the 584 plan that bite into it
+  edge_e:     # Main bend Fechenheim / Offenbach
+    squares: [x28_y15, x29_y15, x28_y16]
+    ai_base: [east, northeast, south]
+    ai_base_seam_px: 96
+    union_crop: true
+    ai_attempts: [0]            # one try (local GPU time; 100 windows)
+    city_fill: true
+    measure_seams: false
+  edge_w:     # Höchst / Sindlingen
+    squares: [x2_y16, x6_y18, x7_y18]
+    ai_base: [farwest, west2, northwest]
+    ai_base_seam_px: 96
+    union_crop: true
+    ai_attempts: [0]            # one try (local GPU time; 100 windows)
+    modal_serve_timeout_s: 1800   # round 4c: on Modal (free credit, cap $5 total)
+    city_fill: true
+    measure_seams: false
+  edge_s:     # Schwanheim forest / airport north edge
+    squares: [x6_y8, x7_y8, x6_y9, x7_y9, x6_y10, x9_y2]
+    ai_base: [airport, stadtwald, southwest]
+    ai_base_seam_px: 96
+    union_crop: true
+    ai_attempts: [0]            # one try (local GPU time; 100 windows)
+    modal_serve_timeout_s: 1800   # round 4c: on Modal (free credit, cap $5 total)
+    city_fill: true
+    measure_seams: false
+  # #24 round 4c: these batches were stitched with the old rectangle crop: the edges of their squares were cut off,
+  # leaving thin gaps to the neighbours. Seam districts = the same squares, union crop, city_fill (only where no other
+  # district has px); 05b draws only windows that reach outside the bases (the gaps).
+  seam_w:
+    squares: [x3_y11, x4_y11, x5_y11, x1_y12, x2_y12, x3_y12, x4_y12, x5_y12, x1_y13, x2_y13, x3_y13, x4_y13, x5_y13, x0_y14, x1_y14, x2_y14, x3_y14, x4_y14, x5_y14, x0_y15, x1_y15, x2_y15, x3_y15, x4_y15, x5_y15, x0_y16, x1_y16, x3_y16, x4_y16, x5_y16, x3_y17, x4_y17, x5_y17, x4_y18, x5_y18, x6_y13, x7_y13, x8_y13, x9_y13, x10_y13, x11_y13, x12_y13, x6_y14, x7_y14, x8_y14, x9_y14, x10_y14, x11_y14, x12_y14, x13_y14, x6_y15, x7_y15, x8_y15, x9_y15, x10_y15, x11_y15, x12_y15, x13_y15, x6_y16, x7_y16, x8_y16, x9_y16, x10_y16, x11_y16, x12_y16, x13_y16, x6_y17, x7_y17, x8_y17, x9_y17, x10_y17, x11_y17, x12_y17, x13_y17, x8_y18, x9_y18, x10_y18, x11_y18, x12_y18, x13_y18, x9_y19, x10_y19, x11_y19, x12_y19, x13_y19]
+    ai_base: [farwest, west2, fill_w, edge_w, southwest, northwest, west]
+    ai_base_seam_px: 96
+    union_crop: true
+    ai_attempts: [0, 1]
+    city_fill: true
+    measure_seams: false
+  seam_s:
+    squares: [x10_y6, x11_y6, x12_y6, x13_y6, x14_y6, x15_y6, x10_y7, x11_y7, x12_y7, x13_y7, x14_y7, x15_y7, x16_y7, x17_y7, x18_y7, x19_y7, x20_y7, x21_y7, x10_y8, x11_y8, x12_y8, x13_y8, x14_y8, x15_y8, x16_y8, x17_y8, x18_y8, x19_y8, x20_y8, x21_y8, x22_y8, x23_y8, x24_y8, x25_y8, x26_y8, x13_y9, x14_y9, x15_y9, x16_y9, x17_y9, x18_y9, x19_y9, x20_y9, x21_y9, x22_y9, x23_y9, x24_y9, x25_y9, x26_y9, x13_y10, x14_y10, x15_y10, x16_y10, x17_y10, x18_y10, x19_y10, x20_y10, x21_y10, x22_y10, x23_y10, x24_y10, x25_y10, x26_y10, x27_y10, x10_y1, x11_y1, x12_y1, x4_y2, x5_y2, x6_y2, x7_y2, x8_y2, x10_y2, x11_y2, x12_y2, x4_y3, x5_y3, x6_y3, x7_y3, x8_y3, x9_y3, x10_y3, x11_y3, x12_y3, x4_y4, x5_y4, x6_y4, x7_y4, x8_y4, x9_y4, x10_y4, x11_y4, x12_y4, x5_y5, x6_y5, x7_y5, x8_y5, x9_y5, x10_y5, x11_y5, x12_y5, x13_y5, x14_y5, x7_y6, x8_y6, x9_y6, x8_y7, x9_y7, x5_y8, x8_y8, x9_y8]
+    ai_base: [stadtwald, airport, fill_s, fill_se, edge_s, south, southwest]
+    ai_base_seam_px: 96
+    union_crop: true
+    ai_attempts: [0, 1]
+    city_fill: true
+    measure_seams: false
+  seam_n:
+    squares: [x12_y25, x13_y25, x14_y25, x15_y25, x16_y25, x17_y25, x13_y26, x14_y26, x15_y26, x16_y26, x17_y26, x14_y27, x15_y27, x16_y27, x17_y27, x18_y27, x19_y27, x20_y27, x15_y28, x16_y28, x17_y28, x18_y28, x19_y28, x20_y28, x16_y29, x17_y29, x18_y29, x19_y29, x20_y29, x17_y30, x18_y30, x19_y30, x20_y30, x18_y31, x19_y31, x20_y31, x19_y32, x20_y32, x20_y33, x21_y27, x22_y27, x23_y27, x24_y27, x21_y28, x22_y28, x23_y28, x24_y28, x21_y29, x22_y29, x23_y29, x24_y29, x25_y29, x21_y30, x22_y30, x23_y30, x24_y30, x25_y30, x26_y30, x21_y31, x22_y31, x23_y31, x24_y31, x25_y31, x26_y31, x21_y32, x22_y32, x23_y32, x24_y32, x25_y32, x26_y32, x27_y32, x21_y33, x22_y33, x23_y33, x24_y33, x25_y33, x26_y33, x24_y34, x25_y34]
+    ai_base: [farnorth_w, farnorth_e, fill_n, north2, northwest, northeast]
+    ai_base_seam_px: 96
+    union_crop: true
+    ai_attempts: [0, 1]
+    city_fill: true
+    measure_seams: false
   gapw:       # holes along west / centre / north (Gallus, Westend, Bockenheim edges); 21 squares
     squares: [x14_y14, x15_y14, x17_y14, x17_y15, x14_y16, x17_y16, x14_y17, x14_y18, x18_y18, x14_y19, x17_y19,
               x18_y15, x18_y16, x18_y17, x19_y18, x19_y19, x18_y19, x18_y20, x19_y20, x18_y21, x18_y22]
@@ -642,6 +749,14 @@ districts:
   gape:       # holes along centre / east / north (Ostend, Nordend-Ost, Bornheim edges); 11 squares
     squares: [x24_y15, x24_y16, x25_y19, x25_y20, x23_y21, x24_y21, x25_y21, x22_y22, x23_y22, x24_y22, x25_y22]
     ai_base: [centre, north, east, north2, south, west, northwest]
+    ai_base_seam_px: 96
+    union_crop: true
+    city_fill: true
+    measure_seams: false
+  gaps2:      # #24 slivers nobody drew (owner 2026-11-19: white strip south of Sachsenhausen = centre / south join; small strip
+              # west of the centre = west / northwest join). Fill district as gapw / gape.
+    squares: [x20_y13, x20_y12, x19_y13, x17_y19, x17_y20]
+    ai_base: [centre, north, west, east, south, northwest, north2, northeast, southwest, gapw, gape]
     ai_base_seam_px: 96
     union_crop: true
     city_fill: true
@@ -676,6 +791,7 @@ districts:
     measure_seams: false
     modal_serve_timeout_s: 6000   # 05b --modal hard stop (~80 s/square x 1.5; L40S ~$2.46/h -> <= $4.10)
   southwest:  # Schwanheim, Goldstein, Hoechst-Sued; rect cols 0-12 x rows 9-12; 30 squares, 12 nearly empty
+    ai_attempts: [0]   # #24 T46: one try per window (local GPU: 3 tries = ~12 h for 172 windows; the 05c guard cleans fakes)
     squares: [x4_y9, x5_y9, x8_y9, x9_y9, x10_y9, x11_y9, x12_y9,
               x3_y10, x4_y10, x5_y10, x7_y10, x8_y10, x9_y10, x10_y10, x11_y10, x12_y10,
               x6_y11, x7_y11, x8_y11, x9_y11, x10_y11, x11_y11, x12_y11,
@@ -740,6 +856,8 @@ districts:
     measure_seams: false
     modal_serve_timeout_s: 7800   # 05b --modal hard stop (~80 s/square x 1.5; L40S ~$2.46/h -> <= $5.33)
   airport:    # Flughafen; rect cols 0-15 x rows 0-8; 47 squares, 4 nearly empty
+    forest_attempts: [10, 11, 12]   # round 4c (3 tries, best kept): whole airport redrawn with 05b --redo all --redo-prompt prompt_airfield (one try each;
+                                # variant test v1 beat denoise 0.75 and the city prompt; the forest prompt drew trees everywhere)
     squares: [x10_y1, x11_y1, x12_y1,
               x4_y2, x5_y2, x6_y2, x7_y2, x8_y2, x10_y2, x11_y2, x12_y2,
               x4_y3, x5_y3, x6_y3, x7_y3, x8_y3, x9_y3, x10_y3, x11_y3, x12_y3,
@@ -752,7 +870,7 @@ districts:
     ai_base: [southwest, stadtwald]   # finished neighbours = fixed AI context
     ai_base_seam_px: 96
     measure_seams: false
-    modal_serve_timeout_s: 5700   # 05b --modal hard stop (~80 s/square x 1.5; L40S ~$2.46/h -> <= $3.89)
+    modal_serve_timeout_s: 7600   # round 4c: Modal (was a 1500 s test) (5 windows); then 7600 s = <= $4.5 at L40S $1.95/h + cpu/mem (owner cap $5, free credit only)
 
 
 # #24 city mode (DECISIONS T34): many districts = ONE map. Global image px (common.render_frame) -> one tile pyramid
@@ -761,13 +879,24 @@ districts:
 city:
   anchor: centre                # its mosaic origin = map px (0, 0); its _ui (background, progress) is the city's
   districts: [centre, north, west, east, south, northwest, north2, northeast, west2, southwest, farnorth_w, farnorth_e,
-              farwest, stadtwald, airport, gapw, gape]   # merge order; only those with a finished <d>_<style> mosaic are used
+              farwest, stadtwald, airport, gapw, gape, gaps2, fill_s, fill_se, fill_w, fill_n, edge_e, edge_w, edge_s, seam_w, seam_s, seam_n]   # merge order; only those with a finished <d>_<style> mosaic are used
   style: AIC3roads5             # style that is merged (= deploy.styles[0])
   name: city                    # tiles at out/tiles/<name>_<style>/, cache at out/city/<style>/
   frame_districts: all          # pyramid frame = bbox of every square of these districts (fixed, so adding one never moves tiles)
   align_px: 4096                # frame origin = anchor origin - k * align_px: each level's 2x2 groups match the anchor's own pyramid
   tile_size: 512                # T34: 512 px (Pages 20k files; ~7.4k tile files for 584 squares vs ~28.7k at 256)
   feather_px: 512               # overlap of two districts: each fades in over this many px from its own cover edge
+  priority: true                # #24 round 4: in an overlap the earlier district (merge order) wins; later ones only fill its feather ramp (no 50/50 ghosts)
+  ghost_cut: {blur_px: 24, diff_lo: 5, diff_hi: 12, at: 0.2, width_px: 16}   # #24 round 4 (see-through airport): where two districts drew different things (blurred mean |RGB diff|), the feather ramp becomes a steep cut at wsum = at (near the earlier district's edge: it keeps its picture)
+  ghost_fade_w: 0.5             # ghost_cut only at full strength where the later district's own feather weight is >= this
+                                # (narrow overlaps, e.g. north ending 85 px into centre: a cut there = hard straight line)
+  trim_px:                      # #24 round 4 (owner: two thin strips stick out of the map edge, with white holes; no data on disk
+                                # fills them): map px rects cut out of these districts' covers; both cuts lie outside Frankfurt
+    northeast: [[24980, -3700, 28500, 0], [23960, -3190, 28500, 0]]   # east: Offenbach strip south of the Main bend + the notch under it
+    airport: &trim_sw [[-17600, 15900, -16200, 17480], [-16200, 15900, -15800, 17270]]   # south-west: Kelsterbach Mönchhof block left of the airport
+    fill_s: *trim_sw
+    edge_s: *trim_sw
+    seam_s: *trim_sw
   workers: 6                    # threads for tile building (pyvips + numpy release the GIL)
   dedupe_px: 200                # merged labels / stations: same name within this many map px = one (districts overlap)
   cache_png_level: 1            # lossless tile cache (out/city/<style>/cache/): PNG compression (fast)
@@ -817,6 +946,14 @@ osm:
     nwr["man_made"~"^(bridge|pier)$"]({bbox});
     node["highway"="crossing"]({bbox});
     node["crossing"]({bbox});
+    );
+    out body geom;
+  # #24 round 4 (05h_runways.py): runways, taxiways + aprons (file prefix "aeroway", area = runways.area)
+  aeroway_query: >-
+    [out:json][timeout:120];
+    (
+    way["aeroway"~"^(runway|taxiway|apron)$"]({bbox});
+    relation["aeroway"="apron"]({bbox});
     );
     out body geom;
   # T38: second cached query (file prefix "buildings"): building outlines + tags (building, name, historic,
@@ -1475,6 +1612,7 @@ paths:
   web: "web"
   tiles: "out/tiles"
   qa: "out/qa"
+  sunset: "out/sunset"          # #19 city: one sunset mosaic per district (20_sunset.py --mosaic) -> 20_city.py --look sunset
 
 # T56: real per-building wall/roof colours from the aligned Google 3D Tiles render (T55, out/google/<id>.png +
 # <id>_depth.exr) -> pipeline/google_colours.py -> <dir>/<id>_colours.json -> style variant G (shader_style).
@@ -1527,6 +1665,8 @@ google:
   limits: {root_per_run: 3, tile_per_run: 20000, root_per_day: 30, tile_per_day: 500000, day_reserve: {root: 2, tile: 5000}}   # #1: owner raised renderer quota to 500k/day (2026-11-02)
   timeout_s: 60
   workers: 8
+  traverse_workers: 8            # parallel json sub-tileset fetches in the traversal (same tiles, order and requests)
+  convert_workers: 8             # threads for glb -> local mesh (cold .glb reads on the HDD cache dominate; ~1 glb in RAM each)
   max_geometric_error_m: 1.0     # select tiles whose geometricError <= this, else the finest leaf (Frankfurt leaves: 2.006 m)
   session_max_age_s: 3600        # reuse the tile session this long (data/google/session.json) before a new root request
   margin_m: 30                   # grow the camera view volume for culling
@@ -1554,8 +1694,8 @@ google:
 # terrain -> Google tile selection -> .glb download into google.cache_dir. No mesh, no Blender (03 / google_tiles
 # render later). Stops cleanly at the quota, low disk or too far ahead of rendering; re-runs resume.
 fetch_batch:
-  order: [north, west, east, south, northwest, north2, northeast, west2, southwest, farnorth_w, farnorth_e, farwest]
-  optional: [stadtwald, airport]   # mostly forest / runway: fetched only with --optional (owner decides)
+  order: [north, west, east, south, northwest, north2, northeast, west2, southwest, farnorth_w, farnorth_e, farwest, stadtwald, airport]
+  optional: []   # owner: Stadtwald + airport are NOT optional, they are part of the map (DECISIONS T48)
   tile_per_run: 450000          # own cap per run (google.limits.tile_per_day still applies, minus day_reserve)
   est_tiles_per_square: 1100    # #20 actual: 32,454 requests for ~30 new squares (dry-run estimate only)
   est_gb_per_square: 0.09       # #20 actual: 3.57 GB .glb cache for 41 squares (dry-run estimate only)
@@ -1613,6 +1753,20 @@ ai_redraw:
     cloud-like clusters with ink outlines, light grey streets and paved squares with thin white lane markings, calm muted
     natural colours with a warm tone. There is no water in this image: no river, no pond, no lake, no fountain pool.
     No text, no labels.
+  prompt_field: >-
+    Redraw this image as a detailed hand-drawn isometric illustration with pen-and-ink linework of open farmland.
+    Keep the exact same layout, camera angle and position of every field, field edge, path, tree row and building.
+    These are plain crop fields and meadows: flat areas of green, yellow-green and soil brown with faint furrow lines.
+    Do not add any houses, greenhouses, sheds, roofs, walls or city blocks on the fields. Only the few buildings and
+    roads that are visible stay, with fine ink outlines. Calm muted natural colours with a warm tone. No water, no text,
+    no labels.
+  prompt_airfield: >-
+    Redraw this image as a detailed hand-drawn isometric illustration with pen-and-ink linework of an airport.
+    Keep the exact same layout, camera angle and position of every runway, taxiway, apron, building and tree.
+    The areas between the runways and taxiways are flat mown grass: smooth plain light green and pale olive lawn with
+    faint mowing stripes, no trees, no bushes, no tree clusters, no houses on them. Runways and taxiways stay dark grey
+    with white markings. Only the visible buildings, hangars and planes stay, with fine ink outlines. Calm muted natural
+    colours with a warm tone. No water, no text, no labels.
   prompt_forest: >-
     Redraw this image as a detailed hand-drawn isometric illustration with pen-and-ink linework of a dense forest.
     Keep the exact same layout, camera angle and position of every tree, clearing, path and building.
@@ -1653,6 +1807,43 @@ ai_redraw:
 # T5D: AI map = Qwen redraw of a stitched district mosaic (pipeline/05b_ai_redraw.py -> out/mosaic/<d>_AI.tif).
 # Uses ai_redraw (models, prompt_ink, steps, shift). Two ComfyUI sessions: A = text encoder only (all tiles ->
 # conditioning .pt), B = diffusion model only (all tiles); both in one session crash on 16 GB RAM.
+# #24 round 4 root fix (pipeline/05a_deslate.py): Z4b paints forests / orchards / some fields flat dark slate; the AI and
+# the colour steps copied it (grey trees, dark field rectangles with invented houses). <d>_<out_style> = Z4b with grey
+# plant / open-land px in the clean colours around them; 05b draws from it, 05c / 05f take colours from it.
+deslate:
+  enabled: true
+  out_style: Z4bd
+  skip: [centre]                # owner-approved look, never redrawn / recoloured
+  extra_map: {airport: &maroon {"#7b3938": "#7f8c56", "#672a29": "#5f7044"}, fill_s: *maroon, edge_s: *maroon, seam_s: *maroon}   # per district (red brick roofs elsewhere!): Z4b maroon on airport grass (29 % of the airport, owner: dark red fields) -> dry meadow
+  open_map: {"#f15555": "#a07a58"}   # roof red on open fields (NE / north2 / farwest: red rows, fake roofs) -> ploughed soil
+  extra_keep_bld: false        # extra_map also on real-structure px (airport aprons are "street" in the render)
+  extra_tol: 0.1               # Oklab distance: shades of an extra_map colour shift with it
+  no_slate: [airport]           # grey -> green off (runways / taxiways are inside OSM grass); only extra_map there
+  no_open: [airport]            # open-land rule off (runways / aprons have no OSM class in B, = base colour like fields)
+  q: 8                          # grid (px) for zones + colour targets
+  b_green_a: -0.03              # B mosaic px with Oklab a below this = tree / lawn (tree zone)
+  base_classes: [paving, footpath, grass]   # B colours of open land (base = no OSM class = fields; field tracks; meadows) ...
+  b_base_tol: 0.03              # ... within this Oklab distance
+  bld_px: 8                     # tree zone: no real building (3D render) this close
+  open_far_px: 24               # open zone: no road / rail / house / other class this close
+  good_c: 0.06                  # clean colour px: Oklab chroma above this
+  c_lo: 0.03                    # slate weight 1 below this chroma ...
+  c_hi: 0.055                   # ... 0 above
+  l_min: 0.15                   # lightness window of slate px (soft 0.05 at both ends)
+  l_max: 0.6
+  radii: [160, 480, 1200]       # px: colour target = smooth (tent) mean of the clean px; next radius where too few
+  slate_radii: [120, 480]       # px: mean lightness of the slate area (lifted as a whole toward the target)
+  l_gain: 0.7
+  chroma: 1.0
+  ab_tex: 0.5                   # share of the px's own a/b texture kept
+  tex_px: 3
+  feather_cells: 2
+  stripe_px: 1024
+
+# #24 round 4 (built_mask.field_mask): "real building near" for the field rules (05c soil guard, 05f field / field-house /
+# open-field fills). built_mask counts all px outside Frankfurt as built, so fakes on farmland there were never cleaned.
+field_mask: {enabled: true, skip: [airport], grow_px: 32, dense_r: 2, dense: 0.3}   # outside Frankfurt: built only near photo house px (Z4b walls / red roofs, qc.field)
+
 ai_map:
   source_style: Z4b             # mosaic redrawn
   class_style: B                # same pixel space; its flat OSM colours give water masks
@@ -1671,6 +1862,9 @@ ai_map:
   min_overlap_px: 224           # windows spread evenly over the mosaic, overlap >= this
   rounds: [[0, 0], [1, 0], [0, 1], [1, 1]]   # Berlin-style checkerboard: (col % 2, row % 2) per round
   blend_px: 24                  # regenerate this far into already drawn context, feather the paste over it
+  base_cover_only: true         # #24 round 4: ai_base px only inside the base's cover (outside = blank paper)
+  water_stripe_px: 2048         # #24 round 4c: osm_water in row stripes (RAM)
+  late_blend_px: 160            # #24 round 4 05b --late: redrawn windows go last, regenerate + feather this far into their neighbours
   pre_shift_px: [-4, 1]         # Qwen moves content ~(+4, -1) px: feed the reference moved back (T5C)
   align_max_px: 12              # round-1 tiles: undo any left-over shift up to this
   attempts: [0, 1, 2]           # seed offsets (denoise 1.0) until a window passes the checks (0.9 tested: pale, washed out)
@@ -1686,10 +1880,13 @@ ai_map:
     edge_block_min: 0.08        # input edge density for a block to count
     edge_block_recall: 0.3      # block "lost" when output keeps fewer input edges
     lost_blocks_max: 0.12
+    invented_bldg_max: 1.0     # off (measured: retries rarely help; 05c guard cleans) -- was 0.01; #24 T46: AI buildings where LoD2 has none (built_mask.guard_alpha), share of regenerated px
     green_a_max: -0.02          # #24: tree / lawn green = Oklab a below this
     green_in_min: 0.2           # #24 forest: window input with at least this green share (of regenerated px) ...
     green_keep_min: 0.5         # ... must keep this share of it, else not ok (the AI invented a town over the Stadtwald)
+    blank: {r: 16, min_rgb: 246, share: 0.97, max: 0.005}   # #24 round 4: blank white paper over a drawn input (-> grey box in 05c): next seed
   forest_prompt: prompt_forest  # #24: windows that fail the green check get forest_attempts more tries with this prompt
+  redraw_auto: {soil_min: 1.1, guard_min: 1.1}   # #24 T46 05b --redraw auto: finished windows drawn again (Z4b soil share: off, 05c browns the fields anyway; invented-building share: the worst only, the guard cleans the rest)
   forest_attempts: [10, 11, 12]  # seed offsets for those tries; the best (score) of all tries is kept
   water_rgb: [92, 112, 126]     # AI water mean colour (T5C ink river); every tile's water is shifted to it
   water_final: {erode_px: 2, feather_px: 2, texture: 0.35, texture_max: 8, src_rgb: [50, 60, 73], near_px: 48}   # last pass, whole mosaic; src_rgb = Z4b water
@@ -1723,9 +1920,94 @@ ai_recolour:
               preview_base: [AIC2], preview_spots: {bridge: [2780, 930], park_river: [900, 1300], east: [3900, 850]}}
   stamp_green: {a_max: -0.03, c_min: 0.04}   # #3: ground stamps (alpha 128) skip px this green (Oklab a, chroma) = trees
   stamp_recolour: {alpha: 64, k_l: 1.0, detail: [-0.25, 0.06], k_ab: 0.3, ab_max: 0.02}   # stamp px with this alpha (landmarks post_ai) = recolour: stamp colour, Oklab L + k_l x (AIC3 L - median L of that stamp colour) clamped to detail, a/b + k_ab x detail (+-ab_max)
+  # #24 no invented buildings (owner, DECISIONS T46): AI roof px (slate / terracotta, not tree green) >= seed_far_px from any
+  # real LoD2 building px (built_mask.py, render pass bid), dense in a (2 seed_r + 1)^2 box, grown by grow_px (walls,
+  # windows below the roof) but never within margin_px of a real building -> those px show the Z4b ground instead.
+  guard:
+    margin_px: 6
+    seed_far_px: 12
+    boundary_margin_m: 30       # outside Frankfurt minus this (no LoD2 there): every px counts as real (guard off)
+    seed_r: 12
+    open: {r: 48, max_share: 0.12}   # seeds only where real buildings cover < max_share of a (2r+1)^2 box (open land)
+    slate: {b_max: -0.012, l: [0.62, 0.76], c_max: 0.09, share: 0.15}    # Oklab: grey-blue roofs (asphalt is neutral, b ~ 0; tree shadows + wagons are darker, L ~0.4)
+    water_px: 8                 # OSM water (B mosaic, ai_map.checks.water_in) + this many px never count (AI river = slate)
+    terra: {a_min: 0.045, b_min: 0.035, l: [0.45, 0.8], share: 0.5}    # orange / red roofs + walls
+    green: {a_max: -0.02, c_min: 0.03}                                  # tree px never count / never replaced
+    grow_px: 24
+    feather_px: 2
+  # #24 T46 (owner 2026-11-18: AI tenements on the Hbf tracks): OSM railway land in the B mosaic (osm_ground ballast + rail
+  # colours) where >= share of a (2r+1)^2 box is rail (min_share: never thin lines alone), minus real buildings + margin_px
+  # -> Z4b (its own tracks) instead of the AI, feathered.
+  patches:                      # #24 T46 owner reports (global px rects x0, y0, x1, y1): Z4b instead of the AI
+    northwest: [[13110, -27760, 13380, -27380, fill],    # pylon drawn as a stone / church tower in a field (pylon drawn: pylons)
+                [13180, -26780, 13440, -26400, fill],    # pylon drawn as a grey tower stump
+                [13262, -27690, 13336, -27400, mean],    # mean: Z4b's own pale pylon ghost under the three drawn pylons
+                [13313, -26600, 13387, -26330, mean],
+                [13238, -28180, 13312, -27990, mean],    # ghost pylon (owner 2026-11-19)
+                [12030, -23330, 12840, -22900, fill],    # Sossenheim black corner: fake town on a dark field at the city
+                                                         # boundary (guard keeps everything outside Frankfurt), owner 2026-11-19
+                [12252, -23080, 12328, -22845, mean],    # its pylon ghost (pylon drawn)
+                [10650, -23060, 11320, -22400, z4b]]     # Sossenheim high-rise drawn half see-through
+    west: [[24889, -21471, 25629, -21151, z4b],    # round 4: Messe hall roof next to Messe Torhaus drawn as a smeared glass roof (owner)
+           [25329, -21651, 25669, -21431, z4b]]    # round 4: red brick block above it recoloured green
+    # south: [[44850, -18060, 47520, -17540, fill]]   # round 3: windows c34-c37_r3 redrawn as forest (05b --redo), patch not needed; was: grey block at the south edge: fake town in the Stadtwald (Z4b + render = forest), owner 2026-11-19
+  clone_fill: {tile_px: 256, step_px: 32, max_px: 448, feat_r: 24, feat_max: 0.06, loose: 3, loose2: 10, bld_px: 12, grow_px: 32, mean_radii: [32, 96, 256, 512]}   # #24 T46 guard / patch px: copied from a nearby clean AI px with alike Z4b surroundings (no dark Z4b smudges)
+  soil_guard: {r: 12, share: 0.35, min_share: 0.2, far_px: 0, feather_px: 3, tol: 0.035, near_px: 48, seed_r: 24, seed_share: 0.35, extra_hex: ["#f4c092", "#dfb68b", "#e6957e", "#866b68", "#ab867e"]}   # r 12 / low shares: tree-nursery rows on soil count too   # #24 T46 bare soil fields (Z4b soil colours) on open land -> Z4b (no faint AI house outlines)
+  field_house: {r: 10, field_share: 0.4, green_l_min: 0.5, de_min: 0.11, l_std_min: 0.19, share: 0.45, grow_px: 6, far_px: 12, feather_px: 3, photo_smooth: {r: 12, hf_max: 0.03, feather_px: 8}}   # round 4: only where the photo is smooth (allotments are busy: sheds real)   # #24 T46 AI houses on fields (any colour) -> clone fill
+  clean: {stripe_px: 1024, black_r: 8, black_share: 0.9, skip: [centre], photo_ground: [],   # round 4c: airport redrawn as lawn (airfield prompt), photo meadow no longer needed
+           patch_feather_px: 64, close: {r: 16, share: 0.45, bld_px: 6},   # skip: owner-approved look, never cleaned (05f restores its preclean)
+           # #24 round 4 (owner: see-through airport buildings): no Z4b fills inside these global px polygons (the airport
+           # fence: the AI's planes / piers / hangars have no 3D model, so the fake guard faded them into the photo; runway fills turned green)
+           keep_ai: {feather_px: 48, polys: [[[10349, -8791], [15349, -9991], [23349, -10591], [23349, -4691], [15349, -4491],
+                                               [8849, -4591], [8849, -8091]]]}}
+  lut: {bins: [24, 16, 16], coarse_bins: [8, 6, 6], lo: [0.0, -0.25, -0.25], hi: [1.0, 0.25, 0.25], min_n: 30, max_shift: 0.25,
+        fit_stride: 2, fit_step: 3, fake_grow_px: 16, tree_source: B, tree_min_chroma: 0.1,
+        tree_detail: {r: 3, gain: 1.7}}   # #24 T46 round 3: 05f fill = Z4b + learned Z4b -> AI colour shift per Z4b colour bin (tree / other; tree px read from tree_source = the 3D render's crowns), fitted on clean px (every fit_stride-th stripe, every fit_step-th px)
+  field: {classes: [0, 8, 9, 17], tree_px: 3, r: 12, share: 0.85, far_px: 12, feather_px: 4, near_px: 32}   # #24 T46 05f open land (roadcls ids: paving base = fields, grass, garden, construction) -> Z4b in the AI's colours
+  pylon_style: {hex: "#2a2c30", line_px: 3, shadow_alpha: 60}
+  pylons:                       # #24 T46 owner: pylons the AI drew as towers -> drawn pylon (global px base centre x, y, height)
+    northwest: [[13299, -27510, 160], [13350, -26417, 170], [13275, -28020, 150], [12290, -22860, 210]]
+  rail_guard: {hex: ["#a39a8d", "#55575c"], r: 16, share: 0.6, min_share: 0.35, margin_px: 6, feather_px: 3}
   preview_px: 300
   preview_scale: 2              # nearest upscale
   preview_spots: {oldtown: [1650, 400], river: [2650, 950], south: [3200, 1700], park_river: [900, 1300]}
+
+
+# #24 quality control (owner 2026-11-20): pipeline/23_qc.py checks every drawn district before 20_city merges it;
+# each spot is fixed (05g_repair) or accepted here. Cells = q x q px, blocks = block x block cells (64 px).
+qc:
+  q: 4
+  block: 16
+  site: "https://dev.tinyfrankfurt.de/"
+  edge_margin_cells: 24         # skip this close to the cover edge (owner: the map edge look stays)
+  water_classes: [water]
+  veg_classes: [grass, garden, pitch]
+  min_blocks: {default: 4, edge: 2, hole: 1, ghost: 6}
+  crop_pad_px: 400
+  crop_max_px: 900
+  overview_px: 4000             # overview.jpg width (all spots boxed, colour = type)
+  grey: {c_max: 0.045, l_min: 0.22, l_max: 0.8, share: 0.3, veg_share: 0.5}   # Oklab chroma / L of a grey tree px
+  field: {classes: [paving, construction], bld_far_cells: 10, share: 0.6, dark_l: 0.42, dark_c: 0.05, dark_share: 0.6,
+          fake_hf: 5.0, fake_zhf: 4.0, fake_share: 0.06, wall_l: 0.84, wall_c: 0.05, roof_a: 0.06, roof_c: 0.09}
+  mush: {garden_classes: [garden, grass], share: 0.6, ratio: 0.4, z_ratio: 0.6}
+  streak: {e_min: 6.0, aniso: 0.33, z_aniso: 0.15}
+  edge: {k_cells: 6, ab_w: 2.0, t: 0.07, z_mult: 2.0, z_add: 0.015, run_cells: 48, line_share: 0.75, bld_cells: 6}   # not next to real buildings (towns: AI vs input differ anyway)   # signed step mean along a 48-cell line
+  hole: {share: 0.3}
+  ghost: {mix_lo: 0.25, mix_hi: 0.75, lp_cells: 4, t: 0.12, share: 0.35}
+  skip: []
+  not_in_city: []                # round 4: west2 / farnorth_w / farnorth_e go into the city too
+  repair:                       # 05g_repair.py (after 23_qc finds the spots)
+    skip: [centre]              # owner-approved look, never changed
+    slate_skip: [airport]       # round 4c: grey -> green off (runways / taxiways lie inside OSM grass)
+    slate: {classes: [grass, garden, pitch], open_classes: [paving, construction], open_far_px: 64, z_l_max: 0.5, z_hf_max: 0.03, not_classes: [water, road, road_minor, rail, ballast, parking, cobble, kerb, marking, platform],
+            zone_bld_px: 6, c_lo: 0.03, c_hi: 0.06, l_min: 0.2, l_max: 0.85, good_c: 0.08, bins: 12, l_gain: 0.7, chroma: 1.0, tree_b_lo: 0.01, tree_b_hi: 0.05, crown_bld_px: 12, tree_a_green: 0.04}
+    fill: {margin_px: 160, radii: [16, 40, 100], detail: 1.0, detail_max: 0.025, smooth_px: 12, feather_px: 12, z_c_min: 0.03, busy: 0.03, house_grow_px: 10, bld_px: 60, photo_house_px: 24}
+    reforest: {enabled: false, q: 8, tile_px: 512, diff: 40, diff_share: 0.3, clean_far: 8, search_px: 4096, min_share: 0.05, donor_share: 0.97, feather_px: 48}   # 05f tree fills -> nearby clean AI forest
+    pylon_strip: {width_px: 180, above_px: 80, below_px: 60, feather_px: 40}   # drawn pylons (ai_recolour.pylons): smeared column rebuilt from both sides
+    edge: {ramp_px: 192, k_px: 24, min_step: 6.0, smooth_px: 48, taper_px: 96}
+    sharpen: {r: 2, amount: 0.8, feather_px: 32}
+  accept_file: config/qc_accept.yaml   # {district: {key: reason}}: accepted spots with the reason (written after a look)
+  accept: {}                    # district: [fault key "type@x,y"] the owner / QC accepted as they are
 
 # #9: animated street life + water, drawn by the viewer as a canvas overlay (not baked). pipeline/09_life.py
 # --district <d> -> out/tiles/<d>_life/life.json (paths in mosaic px, same projection as the map) + occlusion
@@ -1831,6 +2113,48 @@ life:
 # "train", part of street life; ?trains=0 = off for QA; owner OK 2026-11-18): a timetable made in the browser at one constant, lively daytime-peak rate (owner:
 # no time of day, the station always looks busy, from the first look); trains arrive, stop at the platform, wait, reverse
 # out (terminus); routes that share a switch never use it at the same time.
+# #31 districts layer (pipeline/22_districts.py -> tiles/<city>_districts/districts.json, own R2 folder, drawn by web/districts.js): the 46
+# Stadtteile (OSM admin_level 10, + level 9 Ortsbezirke that are one Stadtteil) as pixel borders over the whole city map.
+stadtteile:
+  query: >-
+    [out:json][timeout:120][bbox:50.01,8.46,50.24,8.81];
+    (rel["boundary"="administrative"]["admin_level"~"^(9|10)$"];
+     rel["boundary"="administrative"]["admin_level"="6"]["name"="Frankfurt am Main"];);
+    out geom;
+  city_name: "Frankfurt am Main"
+  expect: 46                    # official number of Stadtteile (warning if OSM gives another count)
+  inside_m: 30                  # a relation counts when its inner point is this far inside the city (drops neighbours' areas)
+  touch_m: 5                    # neighbours for the wash colours: polygons closer than this
+  simplify_m: 1.5               # border simplification (metres; 1 map px ~ 0.34 m)
+  retries: 3                    # Overpass rounds over all mirrors ...
+  timeout_s: 150                # per request (busy mirrors hang)
+  retry_wait_s: 20              # ... with this pause between rounds
+  lo_px: 2048                   # viewer (config.json): whole-city low-res copy, long side px (~10 MB GPU); fills newly revealed map while zooming / panning
+  ui:                           # copied into districts.json (web/districts.js)
+    default_on: false           # OFF by default; ?districts=1|0 overrides
+    look: d                     # owner pick 2026-11-18: d (+ name 2). ?dlook / ?dname = QA only. a = dashed border, b = solid border + light colour wash, c = border + name chips, d = b + c; ?dlook=a|b|c|d
+    px: 1                       # art px (CSS px): borders drawn on this pixel grid (x DPR, whole device px)
+    width: 2                    # border core (art px)
+    width_outer: 3              # city edge core (art px)
+    dash: [4, 3]                # look a: on / off (art px), in step along the line
+    line: "#fffaf0"             # border core (paper light), ink outline 1 art px
+    ink: "#20232b"
+    outline_alpha: 0.85
+    # looks b / d: one pastel per Stadtteil, neighbours differ. Owner 2026-11-18: 0.2 was invisible on the busy map ->
+    # brighter pastels, stronger fill, plus a band of the same colour just inside each border (reads as a territory)
+    wash: ["#ffd84d", "#5fe0a8", "#6fb4ff", "#ff8fb1", "#c39bff", "#ffa25c"]
+    wash_alpha: 0.36            # desktop
+    wash_alpha_phone: 0.36      # phones (ui.layout.phone_px)
+    band_px: 5                  # inner band (art px) along each Stadtteil border ...
+    band_alpha: 0.7             # ... at this opacity
+    hl: "#d8452f"               # tapped Stadtteil: border in the label red + this fill
+    hl_alpha: 0.22
+    margin_px: 200              # drawn area = screen + this (a pan only moves the picture)
+    settle_ms: 120              # redraw this long after the view holds still
+    chip: {size_px: 13, size_px_phone: 11, pad: [4, 1]}   # looks c / d, name style 2: dark box, light text
+    name: 2                     # owner pick 2026-11-18. ?dname=1|2: 1 = big letter-spaced capitals without a box (like the old quarter names), 2 = dark box
+    caps: {size_px: 16, size_px_phone: 12, colour: "#fffaf0"}   # name style 1 (Silkscreen: 8 px grid -> 16 / 12 stay crisp at DPR 1 / 2)
+    card: {title: "district", ob: "borough", area: "area", pop: "people", wiki: "Wikipedia", close: "Close", src: "borders © OpenStreetMap · facts Wikidata"}
 trains:
   district: centre
   station_box: [475300, 5550150, 476150, 5550800]   # EPSG:25832: the platform edges of the upper hall
@@ -1938,6 +2262,7 @@ deploy:
   check_workers: 16             # parallel HEADs in pipeline/ci_check.py
   cleanup_keep_days: 7          # r2_cleanup.py never deletes folders uploaded in the last N days (helpers' branches)
   city: false                   # #24 city mode (DECISIONS T34, T42: folders on R2 like every other): true = the site is every district merged by 20_city.py (owner flips it; --city forces it)
+  city_wide_data: [districts, sunset]   # #31: city-wide data dirs out/tiles/<city>_<kind>/ a city site ships (own folder, not in <city>_ui); #19 sunset = the city sunset pyramid (20_city --look sunset)
   city_data: [life, light, towers, history, trains]   # per-district data dirs a city site ships (life/light/towers by view, web/city.js; history: anchor only for now)
   city_light: {towers: mix3, golden: null}   # #24: a city site ships only this look's light files (= index.html default ?towers / ?golden)
   pages_project: "tinyfrankfurt"   # <project>.pages.dev; custom domain tinyfrankfurt.de set in the dashboard
@@ -2032,10 +2357,19 @@ poi:
     - {match: "^(MMK|Museum für Moderne Kunst)", label: "MMK", wiki: "Museum für Moderne Kunst", desc: "Modern art museum, nicknamed the 'slice of cake' for its shape."}
     - {match: "^Untermainbrücke$", wiki: "Untermainbrücke", desc: "Road bridge of 1874 between the city and Sachsenhausen."}
     - {match: "^Dreikönigskirche$", wiki: "Dreikönigskirche", desc: "Gothic revival church on the Sachsenhausen bank of the Main."}
-    - {match: "^Eschenheimer Turm$", wiki: "Eschenheimer Turm", desc: "Gate tower of 1428 from the old city wall."}
+    - {match: "^Eschenheimer Turm$", at: [477099.8, 5551682.6, 49], wiki: "Eschenheimer Turm", desc: "Gate tower of 1428 from the old city wall."}
     - {match: "^Börse$", label: "Börse", wiki: "Frankfurt Stock Exchange", desc: "Stock exchange building of 1879, with the bull and bear outside."}
     - {match: "^Silberturm$", wiki: "Silberturm", desc: "166 m silver tower from 1978, once the tallest in Germany."}
     - {match: "^Messeturm$", wiki: "Messeturm", desc: "257 m 'pencil' tower at the trade fair (1991)."}
+    # #30 tower sprites outside the centre: at = top of the sprite (16_towers model top + 1 m), OSM match optional
+    - {match: "^Höchster Schloss$", label: "Höchster Schloss", at: [467615.1, 5549653.8, 49], desc: "Keep of the old Höchst castle by the Main, with a baroque cap of 1681."}
+    - {match: "^Zollturm$", label: "Zollturm", at: [467673.7, 5549669.0, 23], desc: "Gate tower from the 14th century on the castle square, rebuilt in 1664."}
+    - {match: "^Ev. Kirche Bonames$", label: "Ev. Kirche Bonames", at: [476002.2, 5558864.5, 30], desc: "Baroque village church of 1642-61 with a slate roof turret."}
+    - {match: "^Weißer Turm$", label: "Weißer Turm", at: [482348.0, 5556081.5, 22], desc: "Late gothic defence tower of 1472 in Bergen, with a white stone cone."}
+    - {match: "^Berger Warte$", label: "Berger Warte", at: [481316.6, 5556419.3, 13], wiki: "Berger Warte", desc: "Watchtower of 1557 on Frankfurt's highest point."}
+    - {match: "^Ev. Kirche Nieder-Erlenbach$", label: "Ev. Kirche Nieder-Erlenbach", at: [479400.8, 5561119.8, 34], desc: "Late gothic village church; its tower dates from 1715."}
+    - {match: "^St. Jakobus Harheim$", label: "St. Jakobus Harheim", at: [477983.0, 5558944.0, 24], desc: "Brick Catholic church of 1932-33."}
+    - {match: "^Friedenskirche Harheim$", label: "Friedenskirche Harheim", at: [478098.1, 5559374.5, 30], desc: "Protestant church of 1964-65 with an open concrete bell tower."}
   district_names: {"Sachsenhausen Nord": "Sachsenhausen", "Sachsenhausen Süd": "Sachsenhausen", "Westend Süd": "Westend", "Westend Nord": "Westend", "Nordend West": "Nordend", "Nordend Ost": "Nordend"}   # OSM quarter -> shown name ("" = hide)
 
 # #3 progress: how much of Frankfurt is done (pipeline/11_progress.py -> out/tiles/<district>_ui/progress.json).
@@ -2313,7 +2647,7 @@ ui:
     life_slice_ms: 6            # #18 g: life setup runs in idle slices of at most this long (map stays smooth while it loads)
     life_still_wait_ms: 3000    # #18 g: zoom-dependent setup (masks, sprites) waits until the view holds (intro glide), at most this long
   toggles:                      # #18 layer buttons (bottom right): dot (red = on, muted = off) + name, same on phone and desktop
-    names: {life: "life", labels: "labels", lines: "lines", sunset: "sunset"}
+    names: {life: "life", labels: "labels", lines: "lines", sunset: "sunset", districts: "districts"}
   recenter:                     # #6 owner: button in the zoom stack (also on phones) + "0" key: back to the exact start view
     title: "back to start"      # tooltip + aria-label
     duration_ms: 700            # one eased move (zoom + centre together)
@@ -2360,6 +2694,30 @@ ui:
     throttle_ms: 150            # list check at most this often while the view moves (+ one check when it holds)
     text: {title: "in view", more: "+{n} more · zoom in", none: "no landmark here · zoom out"}
     colours: {ink: "#20232b", paper: *paper, pin: *label_red, mute: "#6b6a66", todo: "#cdc3ab"}
+  edge:                         # map edge outline (owner 2026-12-10, DECISIONS T51): the sketch stays around the map, a drawn line
+                                # along the map's edge; web/edge.js. Outline: pipeline/24_edge.py traces it from the city pyramid -> <city>_ui/edge.json
+    trace_px: 8                 # 24_edge: traced on the pyramid level with this many map px per px
+    close_px: 24                # 24_edge: alpha gaps up to this wide are closed first
+    inset_px: 40                # 24_edge: the line runs this far inside the drawn edge (hides its ragged fringe; >= simplify_px)
+    round_px: 24                # 24_edge: corners rounded by this radius
+    simplify_px: 40             # 24_edge: line simplified to this tolerance (straightens the small stair steps of diagonal edges)
+    min_area_px: 250000         # 24_edge: map parts smaller than this (map px^2) are dropped; holes too, below min_hole_px
+    min_hole_px: 250000
+    style: cut                  # owner pick 2026-12-10 (sticker / pencil / wall variants: git bd7ba55); ?edge=none (or ?off=edge) = no outline (old soft edge + "coming soon" grid)
+    fringe_px: 160              # the map tiles' ragged edge outside the line: painted over with the sketch this far out (map px)
+    step_px: 48                 # outline points at least every this many map px
+    miter_max: 3                # corner joins: offset at most this x the stroke offset (sharp corners)
+    wait_ms: 2500               # first picture waits at most this long for the outline (loaded from page start; a slow / failed outline never blocks the map)
+    # strokes, drawn in order: colour by distance to the line, at = [from, to] CSS px (outward +, inside -;
+    # same width at every zoom), c = colour or [colour at from, colour at to] (smooth ramp); open = no cut below from
+    # (shadows, margins); clip: out / in = only outside / inside the line; shift [dx, dy] CSS px (drop shadow).
+    styles:
+      cut:                      # paper cut-out: crisp ink line, soft drop shadow on the sketch
+        strokes:
+          - {at: [0, 16], open: true, clip: out, shift: [2, 5], c: ["rgba(74,56,32,0.36)", "rgba(74,56,32,0)"]}
+          - {at: [0, 4], open: true, clip: out, shift: [0.5, 1.5], c: ["rgba(60,44,24,0.3)", "rgba(60,44,24,0)"]}
+          - {at: [-8, 0], clip: in, c: ["rgba(255,252,240,0)", "rgba(255,252,240,0.16)"]}
+          - {at: [-0.7, 0.7], c: "#3a3125"}
   intro:                        # opening glide: start zoomed out (some sketch around), glide into the default view
     enabled: true
     start_zoom: 0.72            # x the default (home) zoom (>= viewer.gestures.min_zoom_ratio)
@@ -2429,6 +2787,13 @@ i18n:
     "lines": "Linien"
     "sunset": "Abendrot"
     "history": "Geschichte"
+    "districts": "Stadtteile"
+    "districts: Stadtteil borders on/off": "Stadtteile: Grenzen an/aus"
+    "district": "Stadtteil"
+    "borough": "Ortsbezirk"
+    "area": "Fläche"
+    "people": "Einwohner"
+    "borders © OpenStreetMap · facts Wikidata": "Grenzen © OpenStreetMap · Fakten Wikidata"
     "loading": "lädt"
     "random spot (r)": "Zufallsort (r)"
     "random spot": "Zufallsort"
@@ -2504,6 +2869,14 @@ i18n:
     "Stock exchange building of 1879, with the bull and bear outside.": "Börsengebäude von 1879, mit Bulle und Bär davor."
     "166 m silver tower from 1978, once the tallest in Germany.": "166 m hoher silberner Turm von 1978, einst der höchste Deutschlands."
     "257 m 'pencil' tower at the trade fair (1991).": "257 m hoher „Bleistift“ an der Messe (1991)."
+    "Keep of the old Höchst castle by the Main, with a baroque cap of 1681.": "Bergfried des alten Höchster Schlosses am Main, mit barocker Haube von 1681."
+    "Gate tower from the 14th century on the castle square, rebuilt in 1664.": "Torturm aus dem 14. Jahrhundert am Schlossplatz, 1664 neu aufgebaut."
+    "Baroque village church of 1642-61 with a slate roof turret.": "Barocke Dorfkirche von 1642-61 mit Dachreiter aus Schiefer."
+    "Late gothic defence tower of 1472 in Bergen, with a white stone cone.": "Spätgotischer Wehrturm von 1472 in Bergen, mit weißem Steinhelm."
+    "Watchtower of 1557 on Frankfurt's highest point.": "Wachturm von 1557 auf Frankfurts höchstem Punkt."
+    "Late gothic village church; its tower dates from 1715.": "Spätgotische Dorfkirche; ihr Turm stammt von 1715."
+    "Brick Catholic church of 1932-33.": "Katholische Backsteinkirche von 1932-33."
+    "Protestant church of 1964-65 with an open concrete bell tower.": "Evangelische Kirche von 1964-65 mit offenem Glockenturm aus Beton."
     # landmark card texts of the OSM extras (Wikidata descriptions, 10_poi.py)
     "Skyscraper in Frankfurt, Germany.": "Hochhaus in Frankfurt."
     "Skyscraper in Frankfurt.": "Hochhaus in Frankfurt."
@@ -3128,6 +3501,8 @@ tower_sprites:
   own_share: 0.5                # ... for at least this share of their px ...
   own_min_px: 200               # ... and this many
   patch_grow_px: 3              # old tower mask grown by this (AI soft edges) before the bare part is refilled
+  box_districts: [centre, north, west, test, fake_n]   # towers without a district: drawn by these when their box touches the mosaic
+  google_tol_m: 4               # #30 google_occlude: Google surface this much above a sprite px = in front (trees)
   qa_margin_px: 60
   lights: {hex: "#ff3b2f", period_ms: 1500, on_ms: 450, css_px: 3, map_px: 4}   # blinking mast-top lights (screen space)
   materials:                    # tones per light level [lit, mid, shade]: [base, line(, blob)] hex
@@ -3145,12 +3520,67 @@ tower_sprites:
     stone:      {tones: [["#8e939b", "#5d626d"], ["#6b6e78", "#4f5158"], ["#4f5158", "#34363e"]], storey_m: 3.75, band: 0.4}
     glass_ecb:  {tones: [["#8fa3ad", "#5f7684"], ["#5d6f7c", "#465664"], ["#3a4652", "#2a333d"]], storey_m: 4.0, band: 0.14, bay_m: 6.0, mullion: 0.06}
     atrium:     {tones: [["#b9c8cf", "#6e7f8a"], ["#8597a2", "#56646f"], ["#56646f", "#3a4652"]], storey_m: 12.0, band: 0.06, bay_m: 6.0, mullion: 0.12}
+    concrete:   {tones: [["#c6c1b5", "#b6b1a6"], ["#9f9c95", "#928f89"], ["#706f6c", "#666562"]], storey_m: 5.0, band: 0.12}   # Europaturm: grey concrete, faint formwork rings
+    funnel:     {tones: [["#a9a59c", "#8f8b84"], ["#8a8780", "#77746e"], ["#605f5c", "#555451"]], storey_m: 2.2, band: 0.15}   # pod underside: ribs
+    pod_white:  {tones: [["#f1efe8", "#d9d6ce"], ["#d0cec7", "#bab7b0"], ["#9d9b96", "#8b8985"]]}
+    pod_roof:   {tones: [["#d9d9d3", "#c3c3bd"], ["#bdbdb7", "#a9a9a3"], ["#8f8f8a", "#7f7f7a"]]}
+    pod_red:    {tones: [["#c8452f", "#5e2a24"], ["#a83a28", "#4e231e"], ["#7c2a1e", "#3a1b17"]], bay_m: 2.2, mullion: 0.25}   # red panels + dark window joints
+    disc:       {tones: [["#8f8e89", "#8f8e89"], ["#76756f", "#76756f"], ["#565552", "#565552"]]}
+    disc_top:   {tones: [["#c8c7c1", "#c8c7c1"], ["#b0afa9", "#b0afa9"], ["#8a8984", "#8a8984"]]}
+    disc_under: {tones: [["#8e8d88", "#8e8d88"], ["#74736f", "#74736f"], ["#575653", "#575653"]]}
+    mast_eu:    {tones: [["#f4f1ea", "#d9402c"], ["#d6d3cc", "#b5352a"], ["#a19e98", "#86281e"]], stripe_m: 5.0}
+    ochre:      {tones: [["#e6c47c", "#d4b06a"], ["#c9a35d", "#b8914f"], ["#94733f", "#836436"]], storey_m: 6.0, band: 0.03}   # Roedelheim water tower
+    brick_band: {tones: [["#9a5538", "#7d4029"], ["#7f4430", "#683524"], ["#5c3022", "#4b261b"]], storey_m: 0.9, band: 0.3}
+    slate:      {tones: [["#6f747b", "#6f747b"], ["#565a61", "#565a61"], ["#3d4046", "#3d4046"]]}
+    tank:       {tones: [["#676c73", "#2e3136"], ["#50545b", "#272a2e"], ["#383b40", "#1f2125"]], storey_m: 3.9, bay_m: 2.6, windows: [[0.35, 0.6], [0.4, 0.62]]}
+    slate_dome: {tones: [["#5f646b", "#4a4e54"], ["#4b4f55", "#3b3e43"], ["#34373c", "#2a2c30"]], bay_m: 1.4, mullion: 0.15}
+    lantern:    {tones: [["#5f646b", "#202226"], ["#4b4f55", "#1b1d20"], ["#34373c", "#151618"]], bay_m: 1.1, mullion: 0.5}
+    spire:      {tones: [["#4a4e54", "#4a4e54"], ["#3b3e43", "#3b3e43"], ["#2a2c30", "#2a2c30"]]}
+    sandstone:  {tones: [["#d9b47c", "#c49d66"], ["#b8935e", "#a6834f"], ["#866741", "#765a37"]], storey_m: 0.8, band: 0.08}   # Bockenheimer Warte
+    sandstone_win: {tones: [["#d9b47c", "#3a2d24"], ["#b8935e", "#30251e"], ["#866741", "#251c17"]], storey_m: 4.0, bay_m: 4.5, windows: [[0.4, 0.62], [0.45, 0.6]]}
+    frieze:     {tones: [["#d9b47c", "#6b5038"], ["#b8935e", "#59422e"], ["#866741", "#443222"]], storey_m: 1.4, bay_m: 1.1, windows: [[0.15, 0.55], [0.25, 0.75]]}   # arched corbels
+    half_timber: {tones: [["#f4efe4", "#3a3430"], ["#d9d4c9", "#332e2a"], ["#a7a299", "#2a2623"]], storey_m: 1.9, band: 0.2, bay_m: 1.15, mullion: 0.22}
+    lightstone: {tones: [["#e2dccd", "#cfc8b8"], ["#c3bcad", "#b1aa9b"], ["#8f897e", "#827c71"]], storey_m: 0.9, band: 0.06}   # Galluswarte
+    lightstone_win: {tones: [["#e2dccd", "#3b3a3a"], ["#c3bcad", "#333232"], ["#8f897e", "#2a2929"]], storey_m: 1.8, bay_m: 4.0, windows: [[0.35, 0.75], [0.45, 0.6]]}
+    slate_watch: {tones: [["#5f646b", "#2a2c30"], ["#4b4f55", "#232528"], ["#34373c", "#1c1d20"]], storey_m: 2.4, bay_m: 1.7, windows: [[0.35, 0.7], [0.3, 0.7]]}
+    gatestone:  {tones: [["#d8d0bd", "#c4bba6"], ["#b0a793", "#9f9682"], ["#7f7769", "#71695c"]], storey_m: 1.1, band: 0.05}   # Eschenheimer Turm: grey-sand quarry stone
+    gatestone_win: {tones: [["#d8d0bd", "#2f2b28"], ["#b0a793", "#292523"], ["#7f7769", "#211e1c"]], storey_m: 4.2, bay_m: 3.47, windows: [[0.35, 0.62], [0.42, 0.58]]}   # small slit windows
+    gatestone_gate: {tones: [["#d8d0bd", "#2a2725"], ["#b0a793", "#242120"], ["#7f7769", "#1d1b1a"]], storey_m: 7.0, bay_m: 10.4, windows: [[0.0, 0.62], [0.36, 0.64]]}   # gate arch, one per face
+    gatestone_frieze: {tones: [["#d8d0bd", "#6c6457"], ["#b0a793", "#5a5348"], ["#7f7769", "#45403a"]], storey_m: 1.6, bay_m: 0.9, windows: [[0.0, 0.55], [0.2, 0.8]]}   # pointed-arch corbel frieze
+    brick:      {tones: [["#b4624a", "#2d2624"], ["#94503d", "#272120"], ["#6a3a2e", "#1f1a19"]], storey_m: 13.0, bay_m: 4.2, windows: [[0.2, 0.75], [0.4, 0.62]]}   # neo-gothic churches: tall dark windows
+    brick_tower: {tones: [["#b4624a", "#2d2624"], ["#94503d", "#272120"], ["#6a3a2e", "#1f1a19"]], storey_m: 31.0, bay_m: 8.5, windows: [[0.72, 0.9], [0.35, 0.65]]}   # belfry openings near the top
+    slate_roof: {tones: [["#6f747b", "#62666d"], ["#565a61", "#4b4f55"], ["#3d4046", "#35383d"]], storey_m: 1.2, band: 0.1}
+    lattice:    {tones: [["#ecd29c", "#ecd29c"], ["#c9a46c", "#c9a46c"], ["#94713f", "#94713f"]], h_m: 39.5, w_m: [8.4, 6.0], panel_m: 3.29,
+                 post_m: 0.9, ring_m: 0.7, brace_m: 0.65}   # Goetheturm sides (16_towers build_lattice): members kept, gaps see-through; 12 landings
+    timber:     {tones: [["#e8cb94", "#e8cb94"], ["#c7a26b", "#c7a26b"], ["#94713f", "#94713f"]]}   # Goetheturm: light pine (2020 rebuild)
+    stairs:     {tones: [["#b38c58", "#7d5f3a"], ["#987447", "#664b2d"], ["#6e5232", "#4d3922"]], storey_m: 3.3, band: 0.25}
+    slats:      {tones: [["#e2c48c", "#7a5b37"], ["#c19c64", "#654a2c"], ["#8f6d3e", "#4d3922"]], bay_m: 0.5, mullion: 0.3}
+    roof_wood:  {tones: [["#b79062", "#b79062"], ["#9b774c", "#9b774c"], ["#735737", "#735737"]]}
     terracotta: {tones: [["#b8735f", "#47363a"], ["#a96a57", "#413236"], ["#9a5e4e", "#3a2d31"]], storey_m: 4.0, bay_m: 1.6, windows: [[0.3, 0.72], [0.3, 0.8]]}   # IG Metall: owner photo lit / shade; windows = dark punched grid
     terracotta_base: {tones: [["#b8735f", "#47363a"], ["#a96a57", "#413236"], ["#9a5e4e", "#3a2d31"]], storey_m: 4.0, bay_m: 2.0, windows: [[0.3, 0.72], [0.25, 0.8]]}
     glass_ig:   {tones: [["#aabdcc", "#6b8091"], ["#8ea3b5", "#5a6e80"], ["#7c91a6", "#4e6174"]], storey_m: 2.0, band: 0.2, bay_m: 2.2, mullion: 0.25}   # blue-grey glass panels
     logo:       {tones: [["#d8312a"], ["#c42a24"], ["#ad241f"]]}   # IG Metall red
     logo_white: {tones: [["#f6f3ec"], ["#e6e2da"], ["#d2cdc4"]]}
     roof_ig:    {tones: [["#a3a4ab", "#7f8089"], ["#93949c", "#76777f"], ["#7e7f88", "#62636b"]]}   # IG Metall roofs: grey-blue as the AI drew them
+    rubble:     {tones: [["#c2b6a0", "#c2b6a0", "#b07a62"], ["#9f9584", "#9f9584", "#8f604c"], ["#726a5e", "#726a5e", "#664437"]],
+                 noise: {cell_m: 0.9, share: 0.22}}   # farnorth_e Nieder-Erlenbach: unplastered stone, red sandstone bits
+    rubble_win: {tones: [["#c2b6a0", "#3a3430"], ["#9f9584", "#302b28"], ["#726a5e", "#252220"]], storey_m: 7.5, bay_m: 4.6, windows: [[0.25, 0.75], [0.42, 0.58]]}
+    red_sandstone: {tones: [["#b5604c", "#b5604c"], ["#94503f", "#94503f"], ["#6b3a2e", "#6b3a2e"]]}   # cornices + rings
+    slate_belfry: {tones: [["#6b7078", "#2a2c30"], ["#55595f", "#232528"], ["#3b3e43", "#1c1d20"]], storey_m: 5.0, bay_m: 7.0, windows: [[0.25, 0.45], [0.38, 0.62]]}   # louvre under the clock
+    brick_frame: {tones: [["#b4553e", "#dedad0"], ["#954533", "#bdb9b0"], ["#6a3226", "#8a877f"]], storey_m: 3.6, band: 0.12, bay_m: 4.6, mullion: 0.1}   # Friedenskirche Harheim: brick panels in a pale concrete frame
+    louvre:     {tones: [["#6b5a48", "#dedad0"], ["#54473a", "#bdb9b0"], ["#3b322a", "#8a877f"]], storey_m: 0.5, band: 0.25, bay_m: 4.6, mullion: 0.1}   # dark timber slats, concrete posts
+    concrete_cap: {tones: [["#dedad0", "#dedad0"], ["#bdb9b0", "#bdb9b0"], ["#8a877f", "#8a877f"]]}
+    brick_jak:  {tones: [["#a8573f", "#2d2624"], ["#8a4834", "#272120"], ["#62352a", "#1f1a19"]], storey_m: 17.5, bay_m: 8.0, windows: [[0.66, 0.86], [0.4, 0.6]]}   # St. Jakobus Harheim: one tall arched window high up
+    plaster:    {tones: [["#f2efe7", "#e3dfd5"], ["#d3cfc5", "#c6c2b8"], ["#a29e95", "#97938a"]], storey_m: 6.0, band: 0.04}   # Hoechst Schlossturm: white plaster
+    plaster_win: {tones: [["#f2efe7", "#3b3a3a"], ["#d3cfc5", "#333232"], ["#a29e95", "#2a2929"]], storey_m: 7.5, bay_m: 3.6, windows: [[0.4, 0.62], [0.42, 0.58]]}   # small windows
+    plaster_drum: {tones: [["#f2efe7", "#3b3a3a"], ["#d3cfc5", "#333232"], ["#a29e95", "#2a2929"]], storey_m: 4.5, bay_m: 2.4, windows: [[0.25, 0.75], [0.35, 0.65]]}   # upper drum: tall windows
+    church_white: {tones: [["#f1eee6", "#3a3430"], ["#d2cec5", "#302b28"], ["#a19d95", "#252220"]], storey_m: 8.0, bay_m: 4.5, windows: [[0.25, 0.8], [0.4, 0.6]]}   # Ev. Kirche Bonames: white plaster, tall arched windows
+    slate_clock: {tones: [["#6b7078", "#e8e4da"], ["#55595f", "#c9c5bb"], ["#3b3e43", "#97938a"]], storey_m: 3.0, bay_m: 3.0, windows: [[0.3, 0.7], [0.3, 0.7]]}   # slate turret storey, light clock face
+    rubble_frieze: {tones: [["#c2b6a0", "#5e554a"], ["#9f9584", "#4d463d"], ["#726a5e", "#3a352f"]], storey_m: 1.5, bay_m: 0.9, windows: [[0.0, 0.5], [0.2, 0.8]]}   # Weisser Turm: corbelled parapet
+    plaster_cone: {tones: [["#ecebe6", "#ecebe6"], ["#cfcdc6", "#cfcdc6"], ["#9c9a94", "#9c9a94"]]}   # Weisser Turm: whitewashed stone cone
+    warte_plaster: {tones: [["#e2e0d8", "#3b3a3a"], ["#c4c2ba", "#333232"], ["#94928b", "#2a2929"]], storey_m: 4.2, bay_m: 4.0, windows: [[0.45, 0.7], [0.45, 0.58]]}   # Berger Warte: grey-white render, slit windows
+    warte_cap:  {tones: [["#cfccc3", "#cfccc3"], ["#b0ada5", "#b0ada5"], ["#85837d", "#85837d"]]}   # stone cone
+    slate_wall: {tones: [["#6b7078", "#2a2c30"], ["#55595f", "#232528"], ["#3b3e43", "#1c1d20"]], storey_m: 3.6, bay_m: 3.2, windows: [[0.3, 0.72], [0.36, 0.64]]}   # Zollturm: slate-clad upper storeys
   variants:                     # extra looks of a sprite (same model): layer <key>_<variant>.png in towers.json (?towers=mix2)
     mix2:                       # Commerzbank gloss touch: as glossy as the towers c around it, same white cores + gardens + mast
       towers: [commerzbank]
@@ -3214,6 +3644,340 @@ tower_sprites:
       logo: {face_az: 233, tol_deg: 30, at: 0.8, top_m: 78.4, cell_m: 0.9,   # on the long SW face, `at` along it (0 NW .. 1 SE), top edge at top_m
              pattern: ["0000000", "0101110", "0101000", "0101010", "0101110", "0000000"]}   # '0' red, '1' white ("IG")
       base: {osm_id: 173983431, top_m: 20}   # 5-storey base behind the slab (LoD2 ~20 m), minus the slab footprint
+    europaturm:                 # #30 TV tower (Ginnheim), 337.5 m: not in LoD2 (our render had nothing there), the AI drew a
+                                # see-through ghost from the Google photo mesh. Shapes + colours from Commons photos and de.wikipedia
+                                # (shaft 20 m at the foot, 11 m under the pod; pod 59 m wide at ~227 m; 7 antenna discs; striped mast).
+      osm_id: 673138931
+      label: "Europaturm"
+      kind: tv_tower
+      district: north           # drawn only by north (its box reaches past north's cropped south edge: window placement)
+      always: true              # shown in every sprite look (?towers=mix* lists come from light.json)
+      patch: false              # no LoD2 part: the render has no old tower (the foot hall stays as drawn)
+      picture: [north, gapw]    # live-style mosaics the ghost refill reads (north first; gapw below north's cropped edge)
+      fill: mirror              # refill = px shifted in from left / right of the ghost (crisp), not the smooth grow
+      ghost:                    # what the AI drew (measured on the map): refilled from around where the sprite is not
+        sections: [{r: [10.5, 10.5], z: [0, 212], mat: concrete}, {r: [31, 31], z: [205, 246], mat: concrete},
+                   {r: [14.5, 14.5], z: [240, 294], mat: concrete}]
+        mast: {top_m: 337.5, r_m: [3, 1.5]}
+      seg_m: 1.0                # circle segment length
+      sections:                 # r: [bottom, top] m, z: [bottom, top] m, mat (wall), top (cap material, default roof)
+        - {r: [11, 10], z: [0, 6], mat: concrete}
+        - {r: [10, 5.5], z: [6, 208], mat: concrete}
+        - {r: [5.5, 29.5], z: [208, 225.5], mat: funnel}
+        - {r: [29.5, 29.5], z: [225.5, 228], mat: pod_white, top: pod_roof}
+        - {r: [24.5, 24.5], z: [228, 234], mat: pod_red}
+        - {r: [26, 25], z: [234, 237], mat: pod_white, top: pod_roof}
+        - {r: [25, 5], z: [237, 239.5], mat: pod_roof, top: pod_roof}
+        - {r: [3.8, 3.4], z: [239.5, 290], mat: concrete}
+        - {r: [4, 11.5], z: [245.0, 246.4], mat: disc_under}
+        - {r: [11.5, 11.5], z: [246.4, 248.0], mat: disc, top: disc_top}
+        - {r: [4, 11.5], z: [251.7, 253.1], mat: disc_under}
+        - {r: [11.5, 11.5], z: [253.1, 254.7], mat: disc, top: disc_top}
+        - {r: [4, 11.5], z: [258.4, 259.8], mat: disc_under}
+        - {r: [11.5, 11.5], z: [259.8, 261.4], mat: disc, top: disc_top}
+        - {r: [4, 11.5], z: [265.1, 266.5], mat: disc_under}
+        - {r: [11.5, 11.5], z: [266.5, 268.1], mat: disc, top: disc_top}
+        - {r: [4, 11.5], z: [271.8, 273.2], mat: disc_under}
+        - {r: [11.5, 11.5], z: [273.2, 274.8], mat: disc, top: disc_top}
+        - {r: [4, 11.5], z: [278.5, 279.9], mat: disc_under}
+        - {r: [11.5, 11.5], z: [279.9, 281.5], mat: disc, top: disc_top}
+        - {r: [4, 11.5], z: [285.2, 286.6], mat: disc_under}
+        - {r: [11.5, 11.5], z: [286.6, 288.2], mat: disc, top: disc_top}
+        - {r: [3, 3], z: [290, 294], mat: pod_white}
+        - {r: [2.6, 2.0], z: [294, 315], mat: mast_eu}
+      mast: {top_m: 337.5, r_m: [0.9, 0.5], mat: mast_eu}
+    roedelheim_water:           # #30 Roedelheimer Wasserturm, 51 m: LoD2 has it, the AI lost it (only a faint stroke). Commons photos:
+                                # ochre shaft, brick band, wider dark slate tank with small windows, slate dome, lantern + spire
+      osm_id: 88821085
+      label: "Rödelheimer Wasserturm"
+      kind: tv_tower            # round stacked sections (same builder as the Europaturm)
+      district: west2
+      always: true
+      fill: mirror
+      seg_m: 0.6
+      sections:
+        - {r: [5.1, 5.0], z: [0, 19.5], mat: ochre}
+        - {r: [5.15, 5.15], z: [19.5, 22.2], mat: brick_band}
+        - {r: [5.0, 5.0], z: [22.2, 24.3], mat: ochre}
+        - {r: [5.4, 6.5], z: [24.3, 25.8], mat: slate}
+        - {r: [6.5, 6.5], z: [25.8, 33.6], mat: tank}
+        - {r: [6.5, 6.0], z: [33.6, 35.2], mat: slate}
+        - {r: [6.0, 4.2], z: [35.2, 38.4], mat: slate_dome}
+        - {r: [4.2, 1.6], z: [38.4, 40.6], mat: slate_dome}
+        - {r: [1.4, 1.4], z: [40.6, 43.2], mat: lantern}
+        - {r: [1.6, 0.6], z: [43.2, 45.0], mat: slate_dome}
+      mast: {top_m: 51, r_m: [0.45, 0.05], mat: spire}
+    bockenheimer_warte:         # #30 Bockenheimer Warte (1434-35, Landwehr watchtower): the AI shrank it to a blob at the crossing.
+                                # Commons photos: tan sandstone shaft on a wider round base, arched corbel frieze, white half-timbered
+                                # octagonal watch storey, steep slate spire + vane. No building way in OSM: node position.
+      at: [475042, 5552043]
+      at_r_m: 4.5
+      label: "Bockenheimer Warte"
+      kind: tv_tower
+      district: west            # not centre: its tower data stay as they were (owner-approved); west's box covers the crossing
+      always: true
+      google_occlude: true
+      fill: mirror
+      seg_m: 0.6
+      sections:
+        - {r: [5.4, 5.3], z: [0, 4.6], mat: sandstone}
+        - {r: [5.3, 4.3], z: [4.6, 5.4], mat: sandstone}
+        - {r: [4.2, 4.0], z: [5.4, 15.6], mat: sandstone_win}
+        - {r: [4.1, 4.3], z: [15.6, 17.0], mat: frieze}
+        - {r: [4.6, 4.6], z: [17.0, 20.8], mat: half_timber, n: 8}
+        - {r: [5.1, 4.7], z: [20.8, 21.3], mat: slate, n: 8}
+        - {r: [4.7, 0.25], z: [21.3, 29.5], mat: slate_dome, n: 8}
+      mast: {top_m: 31.5, r_m: [0.2, 0.05], mat: spire}
+    galluswarte:                # #30 Galluswarte (15th c. Landwehr tower), 25 m: only a pale stump between the trees on the map.
+                                # Commons photo + de.wikipedia: light stone round tower, two narrower upper floors, overhanging
+                                # octagonal slate-clad watch room, matching slate spire
+      osm_id: 86342171
+      label: "Galluswarte"
+      kind: tv_tower
+      district: west
+      always: true
+      google_occlude: true
+      fill: mirror
+      seg_m: 0.6
+      sections:
+        - {r: [4.5, 4.4], z: [0, 12.8], mat: lightstone}
+        - {r: [4.55, 4.55], z: [12.8, 13.4], mat: lightstone}
+        - {r: [3.9, 3.9], z: [13.4, 17.0], mat: lightstone_win}
+        - {r: [4.5, 4.5], z: [17.0, 19.4], mat: slate_watch, n: 8}
+        - {r: [4.7, 0.25], z: [19.4, 25.0], mat: slate_dome, n: 8}
+      mast: {top_m: 26.5, r_m: [0.2, 0.05], mat: spire}
+    peter_paul_heddernheim:     # #30 St. Peter und Paul, Heddernheim (neo-gothic brick): the AI made a see-through mess of it.
+                                # Commons photos: dark red brick, west tower with belfry openings + tall slate spire, slate nave roof
+      osm_id: 32884827
+      label: "St. Peter und Paul"
+      kind: church
+      district: north2
+      always: true
+      tower_az: 302             # tower end (measured: Google surface 41 m there, 16 m at the other end)
+      tower_m: 8.5
+      tower_body_m: 31
+      spire_m: 52
+      eave_m: 13
+      ridge_m: 22
+      mast: {top_m: 54.5, r_m: [0.2, 0.05], mat: spire}
+    antonius_roedelheim:        # #30 St. Antonius, Roedelheim (neo-gothic brick): spire lost in the AI picture. LoD2 render: tower at
+                                # the south end; same build as Peter und Paul
+      osm_id: 88509057
+      label: "St. Antonius"
+      kind: church
+      district: west
+      always: true
+      tower_az: 193
+      tower_m: 8.5
+      tower_body_m: 30
+      spire_m: 50
+      eave_m: 13
+      ridge_m: 22
+      mast: {top_m: 52.5, r_m: [0.2, 0.05], mat: spire}
+    eschenheimer_turm:          # #30 Eschenheimer Turm (1428 gate tower, 47 m): the AI drew a plain orange box with a faint spike.
+                                # de.wikipedia + Commons: square grey-sand stone shaft with the gate passage, pointed-arch frieze,
+                                # overhanging parapet, 4 small round corner turrets with pointed slate caps, round upper tower with a
+                                # tall slate helm + vane. OSM way (10.4 m square + a small annex east: the square only)
+      osm: "Eschenheimer Turm"
+      label: "Eschenheimer Turm"
+      kind: gate_tower
+      district: centre          # window + city pictures (AIC3roads5); the other centre sprites stay as they are (no google_occlude:
+                                # the Google blob of the real tower is wider than the sprite and cut holes in it)
+      always: true
+      fill: mirror
+      seg_m: 0.5
+      centre: [477099.8, 5551682.6]
+      side_m: 10.4
+      shaft:
+        - {z: [0, 7.0], mat: gatestone_gate}
+        - {z: [7.0, 23.0], mat: gatestone_win}
+        - {z: [23.0, 24.6], mat: gatestone_frieze, out_m: 0.25}
+        - {z: [24.6, 26.4], mat: gatestone, out_m: 0.5, top: slate}
+      corner:
+        inset_m: 0.6
+        sections:
+          - {r: [1.35, 1.35], z: [23.0, 30.0], mat: gatestone}
+          - {r: [1.55, 0.0], z: [30.0, 35.5], mat: slate_dome, n: 8}
+      sections:
+        - {r: [3.7, 3.7], z: [26.4, 34.5], mat: gatestone_win}
+        - {r: [4.0, 4.0], z: [34.5, 35.2], mat: gatestone}
+        - {r: [4.0, 0.0], z: [35.2, 46.0], mat: slate_dome, n: 16}
+      vane: {top_m: 47.5, r_m: [0.2, 0.05], mat: spire}
+    goetheturm:                 # #30 Goetheturm (Sachsenhaeuser Berg), 43.3 m timber lookout, rebuilt 2020: lost in the AI's trees.
+                                # de.wikipedia: 8.4 m square base, 6 x 6 m covered platform at 39.5 m, 12 landings; Commons: light pine
+      osm_id: 43837374
+      label: "Goetheturm"
+      kind: lattice
+      district: south
+      always: true
+      google_occlude: true      # lower part hidden where the trees in front stand higher (Google surface)
+      platform_m: 39.5
+      base_m: 8.4
+      top_m: 6.0
+      cabin: {w_m: 6.4, h_m: 2.4}
+      roof: {w_m: 7.8, slab_m: 0.5, peak_m: 0.9}
+      outline: {hex: "#5a3d22", px: 0, parts: false}   # thin timber: any silhouette outline (+ a line at every joint) eats the 2 px members
+                                # (lattice pattern: material 'lattice')
+    ev_kirche_niedererlenbach:  # #30 farnorth_e: Ev. Kirche Nieder-Erlenbach (late gothic, tower 1715): the AI drew the nave only, the
+                                # west tower + spire were lost. Commons photos: unplastered stone tower, red sandstone cornices,
+                                # slate-clad clock storey, octagonal slate lantern, slate spire, ball + cross; stone nave, slate roof
+      osm_id: 111239862
+      label: "Ev. Kirche Nieder-Erlenbach"
+      kind: church
+      district: farnorth_e
+      always: true
+      google_occlude: true
+      fill: mirror
+      tower_az: 274             # west end (OSM bell tower part 796506273 sits there)
+      tower_m: 7.0
+      tower_body_m: 15.5
+      wall: rubble_win
+      tower_wall: rubble
+      eave_m: 7.5
+      ridge_m: 15.0
+      tower_sections:
+        - {w: [7.4, 7.4], z: [15.5, 16.0], mat: red_sandstone}
+        - {w: [7.0, 7.0], z: [16.0, 21.0], mat: slate_belfry, top: slate_roof}
+        - {w: [7.6, 7.6], z: [21.0, 21.5], mat: red_sandstone, top: slate_roof}
+        - {w: [7.6, 3.4], z: [21.5, 22.4], mat: slate_roof, top: slate_roof}
+        - {r: [1.8, 1.8], z: [22.4, 25.0], mat: slate_watch, n: 8, top: slate_roof}
+        - {r: [2.2, 2.2], z: [25.0, 25.4], mat: red_sandstone, n: 8, top: slate_roof}
+      spire_base_m: 25.4
+      spire_r_m: 2.2
+      spire_m: 31.0
+      mast: {top_m: 33.0, r_m: [0.2, 0.05], mat: spire, light: false}
+    jakobus_harheim:            # #30 farnorth_e: St. Jakobus, Harheim (1932/33, brick): the AI lost the whole church (smear). Commons
+                                # photo: red-brown brick, heavy square tower with a low gable roof at the street end, slate nave roof
+      osm_id: 193981946
+      label: "St. Jakobus"
+      kind: church
+      district: farnorth_e
+      always: true
+      google_occlude: true
+      fill: mirror
+      tower_az: 47              # tower at the NE end ...
+      tower_at: [477983.0, 5558944.0]   # ... beside the church way (LoD2 render: own part, roof top 20.3 m)
+      tower_m: 6.5
+      tower_body_m: 17.0
+      tower_wall: brick_jak
+      eave_m: 9.0
+      ridge_m: 15.5
+      tower_roof: gable
+      spire_m: 20.5
+      mast: {top_m: 22.5, r_m: [0.2, 0.05], mat: spire, light: false}
+    friedenskirche_harheim:     # #30 farnorth_e: Friedenskirche, Harheim (1964/65, Wimmenauer): the AI drew only a thin red stroke for
+                                # the 26 m bell tower. Commons photo: square tower, red brick panels in a pale concrete frame,
+                                # dark timber louvres on top, cross. Tower: own LoD2 part SW of the church way (top 26.1 m)
+      at: [478098.2, 5559374.5]
+      at_r_m: 2.3
+      az: 123                   # faces along the church's axes
+      label: "Friedenskirche"
+      kind: tv_tower
+      district: farnorth_e
+      always: true
+      google_occlude: true
+      fill: mirror
+      sections:
+        - {w: [4.6, 4.6], z: [0, 18.5], mat: brick_frame}
+        - {w: [4.6, 4.6], z: [18.5, 25.6], mat: louvre}
+        - {w: [4.8, 4.8], z: [25.6, 26.1], mat: concrete_cap, top: concrete_cap}
+      mast: {top_m: 28.5, r_m: [0.15, 0.1], mat: spire, light: false}
+    schlossturm_hoechst:        # #30 Hoechst: Schlossturm (Bergfried of the Hoechster Schloss, 50 m, baroque cap 1681). The AI drew a white
+                                # cylinder with an orange cone. de.wikipedia + Commons photos: white round shaft, cornice + small
+                                # round drum with windows, dark slate bell cap with an open lantern + spike. LoD2 46.1 m, Google 48.4
+      osm_id: 95162828
+      label: "Höchster Schloss"
+      kind: tv_tower
+      district: west2
+      always: true
+      fill: mirror
+      seg_m: 0.6
+      sections:
+        - {r: [3.45, 3.4], z: [0, 33.5], mat: plaster_win, top: slate}
+        - {r: [3.75, 3.75], z: [33.5, 34.4], mat: plaster, top: slate}
+        - {r: [2.7, 2.7], z: [34.4, 38.8], mat: plaster_drum, top: slate}
+        - {r: [3.0, 3.0], z: [38.8, 39.3], mat: plaster, top: slate}
+        - {r: [3.0, 1.1], z: [39.3, 42.6], mat: slate_dome, n: 16}
+        - {r: [0.95, 0.95], z: [42.6, 44.2], mat: lantern, n: 8, top: slate}
+        - {r: [1.1, 0.1], z: [44.2, 46.4], mat: slate_dome, n: 8}
+      mast: {top_m: 48.4, r_m: [0.15, 0.05], mat: spire, light: false}
+    zollturm_hoechst:           # #30 Hoechst: Zollturm (14th c. gate tower on the Schlossplatz, rebuilt 1664): lost in the AI's trees.
+                                # Commons photos: square, stone ground floor with the gate arch, two slate-clad storeys, steep slate
+                                # pyramid roof with a finial. LoD2 21.0 m, Google 21.5
+      osm_id: 54533568
+      label: "Zollturm"
+      kind: tv_tower
+      district: west2
+      always: true
+      fill: mirror              # no google_occlude: the Google trees in front hid all but the roof (the tower stands on the open Schlossplatz)
+      az: 54                    # faces along the OSM square
+      sections:
+        - {w: [8.6, 8.6], z: [0, 6.0], mat: gatestone_gate}
+        - {w: [8.6, 8.6], z: [6.0, 13.0], mat: slate_wall, top: slate_roof}
+        - {w: [9.2, 0.3], z: [13.0, 20.6], mat: slate_roof, top: slate_roof}
+      mast: {top_m: 22.0, r_m: [0.12, 0.05], mat: spire, light: false}
+    ev_kirche_bonames:          # #30 north strip: Ev. Kirche Bonames (baroque 1642-61): the AI drew a tenement block over it. dewiki +
+                                # Commons photos: long white-plastered hall church, red sandstone corners, steep slate roof, stepped
+                                # slate roof turret (square clock storey, octagonal belfry, bell cap, lantern, spire) at the west gable
+      osm_id: 109767690
+      label: "Ev. Kirche Bonames"
+      kind: church
+      district: farnorth_w
+      always: true
+      google_occlude: true
+      fill: mirror
+      tower_az: 242             # west gable (footprint axis 62 / 242)
+      nave_w_m: 11.5
+      wall: church_white
+      eave_m: 8.5
+      ridge_m: 16.0
+      tower_m: 3.6
+      turret_m: 9.0             # turret box starts inside the roof
+      turret_in_m: 0.6
+      tower_body_m: 19.5
+      tower_wall: slate_clock
+      tower_sections:
+        - {r: [1.75, 1.75], z: [19.5, 22.0], mat: slate_watch, n: 8, top: slate_roof}
+        - {r: [2.0, 0.9], z: [22.0, 23.2], mat: slate_dome, n: 8, top: slate_roof}
+        - {r: [0.85, 0.85], z: [23.2, 24.6], mat: lantern, n: 8, top: slate_roof}
+      spire_base_m: 24.6
+      spire_r_m: 1.0
+      spire_m: 27.0
+      mast: {top_m: 28.6, r_m: [0.12, 0.05], mat: spire, light: false}
+    weisser_turm_bergen:        # #30 north-east: Weisser Turm, Bergen-Enkheim (late gothic defence tower, 1472): lost in the AI houses.
+                                # Commons photos: round rough-stone shaft with small windows, corbelled parapet ring, tall whitewashed
+                                # stone cone + finial. LoD2 12.3 m (shaft), footprint 4.8 m; cone from the photos (~ shaft x 0.6)
+      osm_id: 117958931
+      label: "Weißer Turm"
+      kind: tv_tower
+      district: northeast
+      always: true
+      google_occlude: true
+      fill: mirror
+      seg_m: 0.5
+      sections:
+        - {r: [2.75, 2.7], z: [0, 10.6], mat: rubble_win, top: rubble}
+        - {r: [3.05, 3.05], z: [10.6, 12.3], mat: rubble_frieze, top: rubble}
+        - {r: [2.3, 0.15], z: [12.3, 19.8], mat: plaster_cone, n: 16}
+      mast: {top_m: 21.0, r_m: [0.12, 0.05], mat: spire, light: false}
+    berger_warte:               # #30 north-east: Berger Warte (1557, Landwehr watchtower on Frankfurt's highest point, 12 m): only a pale
+                                # stroke in the AI's trees; not in LoD2. de.wikipedia + Commons: round tower, grey-white render, slit
+                                # windows, pointed stone cone; stone stair annex left out (low, hidden by the trees)
+      osm_id: 157002012
+      label: "Berger Warte"
+      kind: tv_tower
+      district: northeast
+      always: true
+      fill: mirror
+      ghost:                    # the AI's pale stroke in the trees, ~8 px left + 33 px up of the real spot: refilled
+        sections: [{r: [1.8, 1.8], z: [0, 13], mat: warte_plaster}]
+        mast: {top_m: 16.5, r_m: [1.0, 0.2]}
+        shift_px: [-8, -33]
+      seg_m: 0.5
+      sections:
+        - {r: [2.2, 2.15], z: [0, 8.6], mat: warte_plaster, top: warte_cap}
+        - {r: [2.25, 0.15], z: [8.6, 12.0], mat: warte_cap, n: 16}
+      mast: {top_m: 12.4, r_m: [0.1, 0.05], mat: spire, light: false}
 
 # roads: post-AI road + bike-lane stamps (pipeline/17_roads.py). The AI redraw smooths roads; this brings Z4b's crisp
 # road structure back onto AIC3 (lines + road tone), only on visible ground of our render (buildings, trees, bridges,
@@ -3365,6 +4129,27 @@ roads_stamp:
 # from requestAnimationFrame + our per-job times (TF.frame.stats). Fails (exit 1) when a number is over its budget.
 # Numbers 2026-11-12 after T28 round 2 (desktop RTX 5060, ANGLE D3D11): every phase p95 ~18.4 ms, 0-2 long frames, slowest
 # job <= 20 ms; before T28: hidpi zoompan p95 37 / 7 long, phone 4x p95 91 / 17 long, deep zoom p95 54 / 24-31 long.
+# tile streaming check (pipeline/qa_prefetch.py): empty-paper flashes + frame times + bytes while zooming out / panning fast
+qa_prefetch:
+  chromium_channel: msedge       # real GPU (as qa_perf); Firefox + WebKit: Playwright's builds (no CPU / network throttle there)
+  start: "?at=-4444,3128,0.5"    # close start view (zoom out from here to the whole map)
+  load_s: 10                     # "first 10 s" bytes
+  loaded_timeout_s: 20           # then wait for the view to be loaded (at most this) ...
+  idle_s: 4                      # ... + this idle time (a person looks before moving)
+  zoom_notches: 8                # wheel notches of 100 px out (x1.6 each: 0.5 -> whole map)
+  zoom_step_ms: 120
+  pan_drags: 8                   # fast drags (alternating left / up) of pan_share of the screen in pan_ms each
+  pan_share: 0.7
+  pan_ms: 160
+  pan_gap_ms: 60
+  hold_s: 2                      # measured on after the gesture
+  long_ms: 50
+  networks:
+    fast4g: {latency_ms: 60, down_kbps: 9000, up_kbps: 1500}   # DevTools "Fast 4G"
+  cases:
+    desk:  {w: 1600, h: 900, dpr: 1}
+    hidpi: {w: 1512, h: 945, dpr: 2}                           # Retina laptop
+    phone: {w: 412, h: 915, dpr: 2.625, touch: true, cpu: 4, net: fast4g}   # CPU + network throttle: Chromium only
 qa_perf:
   browser: "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"
   port: 8021                    # 07_serve --port for the check (started + stopped by the script if nothing listens)
@@ -3683,6 +4468,10 @@ sunset_button:
   towers: mix3                  # tower overlay baked in (= the default ?towers look); light.js fades it out while sunset is on
   style: AIC3roads5             # colour mosaic (live style)
   strip_px: 512                 # 20_sunset works in strips of this many rows
+  # city (#19, owner 2026-11-18: the button on the whole city map): districts without 15_light layers get them computed in
+  # windows of window_px (+ margin_px for blurs / river measure; multiples of 16): ~0.6 GB RAM per window, never a whole district
+  window_px: 2048
+  margin_px: 128
   # tap (owner 2026-11-16: no tint / glow, no slow fades): the button changes at once, the sunset tiles of the view load
   # (top priority, prefetched when the map rested), then one short eased fade in / out
   fade_s: 0.3
@@ -3693,3 +4482,59 @@ sunset_button:
   # `parallel` at once; skipped with Save-Data / 2g / 3g and on phones with phone: false. max_kb per run: a DPR 2 laptop /
   # DPR 3 phone view = ~2.7 MB (was 1500: half the view). Memory, not the HTTP cache: WebKit did not reuse that.
   prefetch: {idle_ms: 1500, max_kb: 4500, keep_kb: 8000, parallel: 4, phone: false}   # phones off: ~2.6 MB per view on mobile data for a button most never tap
+
+# #24 city fixes before/after sheet (pipeline/qa_city_fixes.py -> out/qa/city_fixes/sheet.png). box = global map px x, y, w, h.
+qa_city_fixes:
+  before: out/mirror/city_AIC3roads5-1dea4ccc     # dev's published city tiles (local mirror)
+  title: "#24 city fixes: left = dev now, right = branch t3/city-fixes"
+  row_w: 1800
+  gap: 8
+  label_h: 34
+  font_px: 22
+  bg_rgb: [200, 0, 200]                           # not drawn (transparent) shows magenta
+  spots:
+    - {label: "1 dark smudges (north park): grey Z4b blocks -> tree crowns", box: [33300, -26950, 1300, 850], level: 15}
+    - {label: "2 ghost pylon (north-west fields) + fake houses on the dark fields", box: [12900, -28350, 900, 1450], level: 15}
+    - {label: "3 Sossenheim black corner: dark fake town on a field + pylon ghost", box: [11900, -23450, 1100, 700], level: 15}
+    - {label: "4a dark streak near Nordend (black band)", box: [33600, -25900, 1400, 1000], level: 15}
+    - {label: "4b black wedge at the west edge (Main, south of Gallus)", box: [18400, -19600, 1600, 1700], level: 14}
+    - {label: "4c grey block at the south edge: fake town in the Stadtwald", box: [44700, -18350, 3000, 850], level: 14}
+    - {label: "5a fake houses on fields (north-west)", box: [11900, -28600, 1800, 1300], level: 14}
+    - {label: "5b fake suburb in a forest (east)", box: [45000, -20200, 1600, 1100], level: 15}
+
+# #24 round 4 (owner: airport ok, but "the runways look like they've been flooded or bombed"): pipeline/05h_runways.py,
+# after 05g_repair, before 23_qc. Runway + taxiway px (OSM aeroway ways buffered to their width, minus aprons; visible
+# render ground px via the depth pass, like 17_roads v4) -> clean even asphalt (+ faint global-px noise, render shade)
+# and crisp redrawn markings. Planes the AI drew on them stay (bright blobs with a thick core). Same OSM + global-px
+# noise in every district -> overlaps match. Input kept once as <d>_<style>_prerunway.tif (re-runs read it).
+runways:
+  districts: [airport, fill_s, edge_s, seam_s]
+  area: [463500, 5538500, 474000, 5547500]   # EPSG:25832 bbox of the cached aeroway query
+  mask_file: runwaymask         # out/mosaic/<d>_<this>.npz (crop of the mosaic, cached; --force rebuilds)
+  width_m: {runway: 60, taxiway: 23}   # when OSM has no width tag
+  aa_px: 1.0                    # soft edge width of surfaces / markings (screen px)
+  asphalt_hex: {runway: "#8a8d93", taxiway: "#8a8d93"}   # = layers.road (the map's road asphalt)
+  shade: {t: 0.5, l_gain: 0.72} # render light below t (share of sun) = shade; shade L x l_gain (smooth in between)
+  noise: {cell_px: 40, l_amp: 0.012, grain: 0.006, seed: 24}   # Oklab L: smooth value noise + per-px grain (global px)
+  ink: {hex: "#3b3f47", alpha: 0.55, px: 1.6}
+  shoulder: {px: 30, c_max: 0.045, l_min: 0.2, l_max: 0.78, r: 6, share: 0.5, feather_px: 2}   # grey-looking px up to px outside OSM -> asphalt too   # outline where the surface meets other ground (illustrated style)
+  white_hex: "#efefea"
+  yellow_hex: "#d8b84c"
+  marks:
+    centre: {w_m: 1.2, dash_m: 30, gap_m: 20, end_m: 60}   # runway centreline dashes (end_m clear of thresholds)
+    edge: {w_m: 1.2, inset_m: 1.0}                        # runway side lines
+    threshold: {inset_m: 6, len_m: 30, w_m: 1.8, gap_m: 1.8, edge_m: 3, centre_gap_m: 3.6}   # piano keys
+    aiming: {at_m: 400, len_m: 45, w_m: 9, off_m: 9}       # aiming-point blocks (from each threshold)
+    taxi_centre: {w_m: 0.8, enabled: true}                # yellow taxiway centreline (not on runways / aprons)
+  planes: {l_min: 0.86, c_max: 0.035, core_r: 3, min_px: 300, min_core: 25, keep_px: 3, shadow_px: 16, dark_l: 0.4, feather_px: 1}   # l_min / c_max: white planes only (pale concrete pads L~0.8 and cream AI blobs C~0.05 go)
+  apron:                        # OSM aprons: plain (mottled) ground -> one even concrete tone, slightly lighter than asphalt
+    enabled: true               # apron mask (runway paint + sand stop at aprons)
+    flatten: false              # repaint aprons as calm concrete; off: owner said planes at the terminals looked broken
+    hex: "#979a9f"
+    grow_m: 0
+    calm: {ink_l: 0.3, white_l: 0.8, white_c: 0.05, vivid_c: 0.14, vivid_a_min: -0.02, dense_r: 16, dense_max: 0.06, keep_px: 2, feather_px: 2, detail_r: 3, detail_gain: 0.8}   # objects (ink / white / vivid px + ring) stay; dense areas keep fine detail
+    tree: {enabled: false, r: 10, share: 0.35, white_max: 0.01, pink_a_min: 0.008, pink_b_max: 0.03, pink_l_min: 0.6, pink_c_max: 0.05, olive_a_max: -0.01, olive_b_min: 0.08}   # AI forest on an apron (canopy share, no plane near) -> cleared
+  sand: {enabled: true, px: 160, l: [0.58, 0.97], a_min: -0.005, b_min: 0.012, r: 4, share: 0.5, min_px: 400, feather_px: 2}   # tan / cream / pale-concrete areas touching the surface, up to px out -> asphalt
+  stripe_px: 1024               # compose rows per stripe (+ overlap_px)
+  overlap_px: 192
+

@@ -16,6 +16,8 @@ Method (config ai_recolour), all in Oklab:
 - variants with `src_water` (AIC3): water -> the source's (Z4b) water colour + AI ripples as lightness
   (config ai_recolour.src_water). Mask = 05b's OSM water mask (same alpha), applied as a colour shift so
   bank anti-aliasing stays clean; AI's white rims next to Z4b water (bridges) are painted as water too.
+- guard (#24, DECISIONS T46, ai_recolour.guard): AI buildings where the real data has none (no LoD2 building px near,
+  built_mask.py) are replaced by the Z4b ground before stamps and roads; px count -> mosaic JSON guard_px.
 - variants with `stamp` (#3): tiny crisp details from z4_details (lamps, benches, U-Bahn / stop signs, love locks,
   truss ...) put on top: out/mosaic/<district>_<stamp>.png RGBA; alpha 255 always, 128 (ground marks) not where the
   result shows tree green (ai_recolour.stamp_green). Alpha ai_recolour.stamp_recolour.alpha (landmarks with post_ai, e.g.
@@ -34,7 +36,8 @@ import numpy as np
 import pyvips
 from PIL import Image, ImageDraw
 
-from common import box_sum, base_args, load_config, lora_styles, path
+from built_mask import built_mask, field_mask, clone_map, draw_pylon, mean_fill, guard_alpha, rail_alpha, soil_alpha, water_px
+from common import box_sum, base_args, load_config, lora_styles, path, photo_tif
 
 Image.MAX_IMAGE_PIXELS = None
 
@@ -217,6 +220,8 @@ def main() -> int:
     mos = path(cfg, "mosaic")
     d = args.district
     src_tif, ai_tif = mos / f"{d}_{r['source_style']}.tif", mos / f"{d}_{ai_name}.tif"
+    if r["source_style"] == cfg["ai_map"]["source_style"]:
+        src_tif = photo_tif(cfg, d)   # #24 round 4: colours from the deslated photo (05a) when there is one
     cls_tif = mos / f"{d}_{cfg['ai_map']['class_style']}.tif"  # OSM water mask for src_water variants
     need_cls = any(v.get("src_water") for v in r["variants"].values())
     for p in (src_tif, ai_tif, *([cls_tif] if need_cls else [])):
@@ -250,7 +255,9 @@ def main() -> int:
     for k in r["variants"]:
         outs[k] = (np.lib.format.open_memmap(tmpdir / f"_05c_{k}.npy", "w+", np.uint8, (h, w, 3)) if sh < h
                    else np.empty((h, w, 3), np.uint8))
-    big_px = 0
+    big_px = guard_px = 0
+    bmask = built_mask(cfg, d) if r.get("guard") else None
+    fmask = field_mask(cfg, d) if r.get("soil_guard") and cfg.get("field_mask", {}).get("enabled") else bmask   # #24 round 4
 
     def rows(f: Path, a: int, b: int) -> np.ndarray:
         im = pyvips.Image.new_from_file(str(f))
@@ -269,11 +276,71 @@ def main() -> int:
         big_px += int(big[y0 - a:y1 - a].sum())
         wa = water_alpha(ai, cfg["ai_map"]["water_rgb"], r["water"])[..., None]
         cls = rows(cls_tif, a, b)[..., :3] if need_cls else None
+        wat = water_px(cls, cfg["ai_map"]["checks"]["water_in"]) if cls is not None else None
+        # #24 T46: two kinds of replaced px. gc = AI fakes (guard: invented houses; owner patches) -> filled from the AI's own
+        # surroundings (clone_map: field from field, forest from forest; Z4b there was often dark = smudges, owner 2026-11-19).
+        # gz = Z4b on purpose (rail: track fields; soil: bare fields with faint house outlines) -- never where Z4b is black.
+        gc = guard_alpha(ai, bmask[a:b], r["guard"], wat) if r.get("guard") else None
+        ox, oy = meta["origin_px"]
+        gz = None
+        pr = (r.get("patches") or {}).get(d)
+        if pr:  # owner patches (global px rects + mode): fill = AI surroundings (pylon towers), z4b = Z4b (solid real building)
+            for mode in ("fill", "z4b"):
+                pm = np.zeros((b - a, w), np.float32)
+                for px0, py0, px1, py1, md in pr:
+                    if md == mode:
+                        pm[max(0, py0 - oy - a):max(0, py1 - oy - a), max(0, px0 - ox):max(0, px1 - ox)] = 1
+                if not pm.any():
+                    continue
+                f = r["guard"]["feather_px"] * 4
+                pa = np.clip(box_sum(pm, f, "edge") / (2 * f + 1) ** 2, 0, 1)
+                if mode == "fill":
+                    gc = pa if gc is None else np.maximum(gc, pa)
+                else:
+                    gz = pa if gz is None else np.maximum(gz, pa)
+        if r.get("rail_guard") and cls is not None:
+            ra = rail_alpha(cls, bmask[a:b], r["rail_guard"])
+            gz = ra if gz is None else np.maximum(gz, ra)
+        if r.get("soil_guard"):
+            sa = soil_alpha(src, fmask[a:b], list(cfg["style"]["variants"]["Z4b"]["z4"]["soil"]["map"].values()),
+                            r["soil_guard"], r["guard"], wat)
+            gz = sa if gz is None else np.maximum(gz, sa)
+        if gz is not None:
+            gz = gz * (src.max(-1) > 0)  # Z4b black (outside its drawn area) never shows (the north / south streaks)
+        cmap = None
+        if gc is not None and (gc > 0.02).any():
+            cf = r["clone_fill"]
+            fill = gc > 0.02
+            bad = (box_sum(fill, cf["grow_px"], "constant") > 0.5) | (box_sum(bmask[a:b], cf["bld_px"], "constant") > 0.5) | (ai.max(-1) == 0)
+            if gz is not None:
+                bad |= gz > 0.02
+            feat = box_sum(oklab(src), cf["feat_r"], "edge") / (2 * cf["feat_r"] + 1) ** 2
+            iy, ix, left = clone_map(fill, bad, feat, cf)
+            cmap = (iy, ix, left)
+            del feat, bad
+        if gc is not None:
+            guard_px += int((gc[y0 - a:y1 - a] > 0.5).sum())
+        if gz is not None:
+            guard_px += int((gz[y0 - a:y1 - a] > 0.5).sum())
         for k, v in r["variants"].items():
             out = to_rgb(variant(base, la, big, v)).astype(np.float32)
             out = out * (1 - wa) + ai * wa
             if v.get("src_water"):
                 out = src_water(out, ai, wa, src, cls, cfg)
+            if cmap is not None:
+                iy, ix, left = cmap
+                fy, fx = np.nonzero(gc > 0.02)
+                fo = out[iy[fy, fx], ix[fy, fx]]
+                lf = left[fy, fx]
+                if lf.any():  # nothing alike within reach: mean of the clean (not black) px around, growing boxes
+                    mean = mean_fill(out, (gc <= 0.02) & (out.max(-1) > 0), r["clone_fill"]["mean_radii"])
+                    fo[lf] = mean[fy[lf], fx[lf]]
+                    del mean
+                g1 = gc[fy, fx][:, None]
+                out[fy, fx] = out[fy, fx] * (1 - g1) + fo * g1
+                del fo
+            if gz is not None:
+                out = out * (1 - gz[..., None]) + src.astype(np.float32) * gz[..., None]
             out = np.clip(out + 0.5, 0, 255).astype(np.uint8)
             if k in stamps:
                 out = stamp(out, rows(stamps[k], a, b), r["stamp_green"], r["stamp_recolour"])
@@ -291,9 +358,10 @@ def main() -> int:
         (mos / f"{d}_{k}.json").write_text(json.dumps(
             {"style": k, "source": [ai_name, r["source_style"]], "squares": meta["squares"],
              "origin_px": meta["origin_px"], "size_px": [w, h], "big_region_share": round(big_px / (w * h), 3),
+             "guard_px": guard_px,
              **({"cover_px": meta["cover_px"]} if "cover_px" in meta else {})},
             indent=1), "utf-8")
-        print(f"{tif.name}: {w}x{h}")
+        print(f"{tif.name}: {w}x{h}, guard {guard_px} px", flush=True)
 
     class Lazy:  # preview spots read from the tifs (no whole mosaic in RAM)
         def __init__(self, f: Path) -> None:

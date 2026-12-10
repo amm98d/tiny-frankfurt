@@ -39,7 +39,8 @@ window.TinyBackground = (() => {
   }
 
   // o.after = promise: the big picture loads only once it resolves (after the sharp view; it fades in). o.lo = TF.lo
-  // (low-res picture started in <head>), o.bgInfo = config bg_info (placement of the pictures)
+  // (low-res picture started in <head>), o.bgInfo = config bg_info (placement of the pictures), o.soon = false: no
+  // "coming soon" grid, city line or words (the map edge outline, web/edge.js, owner 2026-12-10)
   function init(map, B, name, base, q = "", o = {}) {   // q = "?v=<hash>" (#7b)
     const S = B.styles[name] || B.styles[B.style], R = map.R;
     document.body.style.background = S.dots ? `${S.bg} radial-gradient(${S.dots} 1px, transparent 1.2px) 0 0 / 8px 8px` : S.bg;
@@ -198,6 +199,7 @@ window.TinyBackground = (() => {
     root.style.cssText = "position:fixed;inset:0;z-index:1;pointer-events:none;overflow:hidden";
     document.body.appendChild(root);
     function progress(d) {
+      if (o.soon === false) return;
       prog = d; U = d.ui; C = U.colours;
       soonXY = Float64Array.from(d.soon.flatMap(q => [q[0], q[1], q[2], q[4], q[5]]));   // words(): corners 0, 1 (x), 2 (y)
       dash = R.dashes(d.soon.map(q => [q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7], q[0], q[1]]));
@@ -267,7 +269,7 @@ window.TinyBackground = (() => {
     map.on("change", words);
 
     // GL layers: pictures (z 1), lines (z 2) under the map; clouds (z 30) over its edge
-    map.add({ z: 1, name: "bg-picture",
+    const pictureLayer = map.add({ z: 1, name: "bg-picture",
       update(now) { if (big && big.t0 === 0) big.t0 = now; const f = !!(big && ((fadeMs && now - big.t0 < fadeMs) || (lo && !big.keepLo))); if (f) map.redraw(); return f; },
       draw(R, now) {
         const a = big ? (fadeMs ? Math.min(1, (now - (big.t0 || now)) / fadeMs) : 1) : 0, keep = !!(big && big.keepLo);
@@ -288,7 +290,8 @@ window.TinyBackground = (() => {
         R.image(c.pic, [x, y, x + c.sp.width * q, y + c.sp.height * q], { dev: true });
       }
     } });
-    return { name, progress, words, get state() { return { lo: !!lo, big: !!big, t0: big && big.t0, meta: !!meta } } };
+    // drawPicture(R, now): the picture again (web/edge.js: over the map tiles' ragged fringe outside the outline)
+    return { name, progress, words, drawPicture: (R_, now) => pictureLayer.draw(R_, now), get state() { return { lo: !!lo, big: !!big, t0: big && big.t0, meta: !!meta } } };
   }
   return { init };
 })();

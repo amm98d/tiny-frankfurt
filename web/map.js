@@ -5,6 +5,10 @@
 //   Tiles: DZI pyramid, level = finest with >= min_pixel_ratio device px per level px (OSD's rule), visible tiles only,
 //   centre-first loads (fetch + createImageBitmap: decode off the main thread), a few uploads per frame, LRU texture
 //   cache with a hard GPU-memory budget, coarser levels drawn under missing / fading tiles (no holes), context-loss restore.
+//   Streaming (owner 2026-12-10, like an open-world game): once no tile on screen is waiting, a coarse copy of the WHOLE map
+//   (render.whole_map_px; never evicted, drawn under holes) and then a ring around the view (prefetch_ring screens, coarse
+//   level first, then the current one) load in the background: low fetch priority, own small download / upload limits, only
+//   into free cache room (prefetch_mb, lower on phones), never evicting what is on screen. Fast zoom-out / pan = no paper.
 //   View: s = CSS px per map px, (cx, cy) = map px at the screen centre. Same feel as before (config viewer.gestures):
 //   OSD-style springs (animation_s, spring), wheel / trackpad pinch (ctrl+wheel) / Safari gesture* / touch pinch,
 //   double-click / double-tap (+ drag) zoom, two-finger tap = out, drag + flick inertia, visibility_ratio bounds,
@@ -218,7 +222,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     let look = null;
     function makeLook() {
       if (look.prog && look.prog.gl === gl && look.prog.gen === progGen) { P.t = look.prog; return; }
-      P.t = compile(VQ, look.fs, ["u_xf", "u_t", "u_aux", "u_fade", "u_a", "u_lv", ...look.names]);
+      P.t = compile(VQ, look.fs, ["u_xf", "u_t", "u_aux", "u_auv", "u_fade", "u_fo", "u_a", "u_lv", ...look.names]);
       P.t.gl = gl; P.t.gen = progGen; look.prog = P.t;
       P.t.vao = gl.createVertexArray(); gl.bindVertexArray(P.t.vao); gl.bindBuffer(gl.ARRAY_BUFFER, VB);
       gl.enableVertexAttribArray(P.t.a_p); gl.vertexAttribPointer(P.t.a_p, 2, gl.FLOAT, false, 16, 0);
@@ -345,16 +349,21 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
 
     // ---- tiles ---------------------------------------------------------------------------------------------------
     const cache = new Map(), loading = new Set(), failed = new Map(), decoded = [], queued = new Set();   // queued: decoded, not yet a texture
+    const preLoading = new Set(), decodedPre = [];   // streaming (background) loads + their decoded tiles (uploaded after the visible ones)
     let bytes = 0, pin = null, pinBase = null, blendMs = 0, holes = false, complete = false, lastLevel = -1;
     const isPhone = !!o.phone;
     const hidpi = (window.devicePixelRatio || 1) >= (RC.tile_cache_hidpi_dpr || 2);   // GPU headroom: overlays are bigger there too
     let budget = ((isPhone ? RC.tile_cache_mb_phone : hidpi ? RC.tile_cache_mb_hidpi : RC.tile_cache_mb) || 192) * 1048576, drawNo = 0;   // drawNo: drawTiles calls
     const unchecked = [];   // tiles made since the last GPU out-of-memory check (oomAt)
     let oomAt = 0, ooms = 0;
+    // whole-map coarse level: the finest whose longer side fits render.whole_map_px (0 = off)
+    const WL = (RC.whole_map_px ?? 1024) > 0 ? Math.max(0, MAXL - Math.max(0, Math.ceil(Math.log2(Math.max(PW, PH) / (RC.whole_map_px ?? 1024))))) : null;
+    const saveData = !!(navigator.connection && navigator.connection.saveData);   // the browser asks for less data: no ring
+    let lastWant = 0, preMore = false, preT = 0;
     const levelFor = sDev => pin ?? Math.max(0, Math.min(MAXL, Math.floor(MAXL + Math.log2(sDev / MPR) + 1e-9)));
-    function range(l, margin = 0) {   // visible tile range of level l (current view)
-      const f = 2 ** (MAXL - l), lw = Math.ceil(PW / f), lh = Math.ceil(PH / f), m = margin / s;
-      const x0 = cx - POX - vw / 2 / s - m, x1 = cx - POX + vw / 2 / s + m, y0 = cy - POY - vh / 2 / s - m, y1 = cy - POY + vh / 2 / s + m;
+    function range(l, margin = 0, marginY = margin) {   // visible tile range of level l (current view) + margin CSS px (x, y)
+      const f = 2 ** (MAXL - l), lw = Math.ceil(PW / f), lh = Math.ceil(PH / f), m = margin / s, my = marginY / s;
+      const x0 = cx - POX - vw / 2 / s - m, x1 = cx - POX + vw / 2 / s + m, y0 = cy - POY - vh / 2 / s - my, y1 = cy - POY + vh / 2 / s + my;
       return { l, f, a: Math.max(0, Math.floor(x0 / f / TS)), b: Math.min(Math.ceil(lw / TS) - 1, Math.floor(x1 / f / TS)),
                c: Math.max(0, Math.floor(y0 / f / TS)), d: Math.min(Math.ceil(lh / TS) - 1, Math.floor(y1 / f / TS)) };
     }
@@ -363,15 +372,16 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     // #19 aux light-data pyramid (same grid, pipeline/19_aux.py): fetched ONLY while a time look is on (map.useLook),
     // only for the tiles drawn (by view, T37), counted in the same tile budget, all freed when the look goes off
     let AUX = null, auxGen = 0, progGen = 0;
+    const UV1 = [0, 0, 1, 1];
     const auxLoading = new Set(), auxFailed = new Map(), auxDecoded = [], auxQueued = new Set();
     let auxOn = false, auxMissing = 0;
     const auxUrl = (l, x, y) => `${AUX.base}${l}/${x}_${y}.${AUX.fmt || FMT}${AUX.q || ""}`;   // q = content version (cached forever)
     const decodeRaw = async blob => createImageBitmap(blob, { premultiplyAlpha: "none", colorSpaceConversion: "none" });
     const fetchOpts = o.crossOrigin ? { mode: "cors", credentials: "omit" } : {};
-    async function blobOf(u) {
+    async function blobOf(u, low) {
       const pre = window.TF && TF.pre && TF.pre.get(u);   // started by TF in <head> (first view, preview)
       if (pre) { TF.pre.delete(u); try { return await pre; } catch (e) { /* fetch again */ } }
-      const r = await fetch(u, fetchOpts);
+      const r = await fetch(u, low ? { ...fetchOpts, priority: "low" } : fetchOpts);   // low: streaming (never ahead of the screen)
       if (!r.ok) throw new Error(r.status);
       return r.blob();
     }
@@ -438,13 +448,13 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     // 512 px grid - twice the frames with holes, so coarser fallback layers under most frames). One fetch + decode per
     // file, shared by its grid tiles (kept file_keep_ms for the ones not asked for yet).
     const FSPLIT = o.fileSplit || 1, files = new Map();
-    async function bitmapOf(l, x, y, again) {
+    async function bitmapOf(l, x, y, again, low) {
       const u = url(l, x, y);
-      if (FSPLIT === 1) return (await partsOf(await blobOf(u), 0))[0];
+      if (FSPLIT === 1) return (await partsOf(await blobOf(u, low), 0))[0];
       let f = files.get(u);
       const fresh = !f;
       if (!f) {
-        f = { p: blobOf(u).then(b => partsOf(b, TS)), left: FSPLIT * FSPLIT };
+        f = { p: blobOf(u, low).then(b => partsOf(b, TS)), left: FSPLIT * FSPLIT };
         files.set(u, f);
         f.timer = setTimeout(() => { if (files.get(u) === f) files.delete(u); f.p.then(ps => ps.forEach(q => q && q.bm.close && q.bm.close()), () => 0); }, RC.file_keep_ms || 10000);
       }
@@ -452,16 +462,16 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       let ps;
       try { ps = await f.p; } catch (e) { drop(); throw e; }
       const i = ps.findIndex(q => q && q.ox === (x % FSPLIT) * TS && q.oy === (y % FSPLIT) * TS);
-      if (i < 0) { drop(); if (!fresh && !again) return bitmapOf(l, x, y, true); throw new Error("no part"); }   // taken before: fetch again
+      if (i < 0) { drop(); if (!fresh && !again) return bitmapOf(l, x, y, true, low); throw new Error("no part"); }   // taken before: fetch again
       const q = ps[i]; ps[i] = null;
       if (--f.left <= 0) { drop(); ps.forEach(v => v && v.bm.close && v.bm.close()); }
       return q;
     }
-    async function load(key, l, x, y) {
-      loading.add(key);
+    async function load(key, l, x, y, pre) {   // pre: streaming load (preLoading; taken over by the screen = deleted from it)
+      loading.add(key); if (pre) preLoading.add(key);
       try {
-        const q = await bitmapOf(l, x, y);
-        decoded.push({ key, l, x, y, w: q.w, h: q.h, parts: [{ bm: q.bm, ox: 0, oy: 0, w: q.w, h: q.h }], ps: [] });
+        const q = await bitmapOf(l, x, y, false, pre);
+        (preLoading.has(key) ? decodedPre : decoded).push({ key, l, x, y, w: q.w, h: q.h, parts: [{ bm: q.bm, ox: 0, oy: 0, w: q.w, h: q.h }], ps: [] });
         queued.add(key); failed.delete(key);
       }
       catch (e) {
@@ -469,7 +479,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         failed.set(key, { n, at: performance.now() + (RC.retry_ms || 1500) });
         if (n <= (RC.retry_max ?? 4)) setTimeout(request, (RC.retry_ms || 1500) + 10); else console.warn("tile", key, e);
       }
-      loading.delete(key); request();
+      loading.delete(key); preLoading.delete(key); request();
     }
     // #24 perf: a decoded <img> (city 512 px file) becomes ONE texture shared by its grid tiles (uv rect each); it was 4
     // uploads of the whole image with UNPACK_SKIP_* (texImage2D from an <img> converts the whole picture every call:
@@ -479,14 +489,34 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       if (!p.img) { gl.deleteTexture(p.t); continue; }
       if (p.img.__g === texGen && --p.img.__r <= 0) { gl.deleteTexture(p.t); p.img.__t = null; }
     } };
-    async function loadAux(key, l, x, y) {
+    // prefetched (o.lookPre: url -> Blob, kept in memory: Safari / WebKit did not reuse the HTTP-cache prefetch)
+    async function auxBlob(u) {
+      const pb = o.lookPre && o.lookPre.get(u);
+      if (pb) return pb;
+      const r = await fetch(u, { ...fetchOpts, priority: "high" });   // the look was just asked for
+      if (!r.ok) throw new Error(r.status);
+      return r.blob();
+    }
+    // #19 city: a look file holds FSPLIT x FSPLIT grid tiles like the map files: fetched once (kept file_keep_ms), each
+    // grid tile decodes its own part straight from the file (Firefox uploads a cropped ImageBitmap with the wrong px)
+    const auxFiles = new Map();
+    async function auxBitmap(l, x, y, w, h) {
+      if (FSPLIT === 1) return decodeRaw(await auxBlob(auxUrl(l, x, y)));
+      const u = auxUrl(l, Math.floor(x / FSPLIT), Math.floor(y / FSPLIT));
+      let f = auxFiles.get(u);
+      if (!f) {
+        f = { p: auxBlob(u) };
+        auxFiles.set(u, f);
+        f.timer = setTimeout(() => { if (auxFiles.get(u) === f) auxFiles.delete(u); }, RC.file_keep_ms || 10000);
+      }
+      try {
+        return await createImageBitmap(await f.p, (x % FSPLIT) * TS, (y % FSPLIT) * TS, w, h, { premultiplyAlpha: "none", colorSpaceConversion: "none" });
+      } catch (e) { if (auxFiles.get(u) === f) { auxFiles.delete(u); clearTimeout(f.timer); } throw e; }   // a retry fetches again
+    }
+    async function loadAux(key, l, x, y, w, h) {
       auxLoading.add(key); const g = auxGen;
       try {
-        // prefetched (o.lookPre: url -> Blob, kept in memory: Safari / WebKit did not reuse the HTTP-cache prefetch)
-        const u = auxUrl(l, x, y), pb = o.lookPre && o.lookPre.get(u);
-        let blob = pb;
-        if (!blob) { const r = await fetch(u, { ...fetchOpts, priority: "high" }); if (!r.ok) throw new Error(r.status); blob = await r.blob(); }   // the look was just asked for
-        const abm = await decodeRaw(blob);
+        const abm = await auxBitmap(l, x, y, w, h);
         if (g !== auxGen) { if (abm.close) abm.close(); } else { auxDecoded.push({ key, abm }); auxQueued.add(key); auxFailed.delete(key); }
       } catch (e) { auxFailed.set(key, (auxFailed.get(key) || 0) + 1); }
       auxLoading.delete(key); request();
@@ -494,15 +524,21 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     function auxFree() {
       for (const e of cache.values()) if (e.a) { gl.deleteTexture(e.a); e.a = null; bytes -= e.w * e.h * 4; e.n = 1; }
       for (const d of auxDecoded) if (d.abm.close) d.abm.close();
+      for (const f of auxFiles.values()) clearTimeout(f.timer);
+      auxFiles.clear();
       auxDecoded.length = 0; auxQueued.clear(); auxMissing = 0; auxFailed.clear(); auxGen++;
     }
     function upload(now) {   // a few decoded tiles per frame -> textures
-      let n = RC.uploads_per_frame || 4;
       const t0 = performance.now(), ms = RC.upload_ms || 2;   // and at most upload_ms (slow phones), but >= 1 per frame
       const made = [];
-      while (decoded.length && n-- > 0 && (n === (RC.uploads_per_frame || 4) - 1 || performance.now() - t0 < ms)) {
-        const d = decoded[0];
-        if (lost) { decoded.shift(); queued.delete(d.key); for (const q of d.parts) if (q.bm.close) q.bm.close(); continue; }
+      // visible tiles first; streamed ones only when none waits (own limit, always within upload_ms; not drawn: no redraw)
+      for (const Q of [decoded, decodedPre]) {
+      const pre = Q === decodedPre, n0 = pre ? (RC.prefetch_uploads_per_frame ?? 2) : (RC.uploads_per_frame || 4);
+      if (pre && decoded.length) break;
+      let n = n0;
+      while (Q.length && n-- > 0 && ((!pre && n === n0 - 1) || performance.now() - t0 < ms)) {
+        const d = Q[0];
+        if (lost) { Q.shift(); queued.delete(d.key); for (const q of d.parts) if (q.bm.close) q.bm.close(); continue; }
         const q = d.parts[d.ps.length];   // one texture per upload slot
         let t;
         let sh = null;
@@ -515,11 +551,12 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         d.ps.push({ t, ox: q.ox, oy: q.oy, w: q.w, h: q.h, ...sh });
         if (q.bm.close) q.bm.close();
         if (d.ps.length < d.parts.length) continue;
-        decoded.shift(); queued.delete(d.key);
-        const e = { ps: d.ps, w: d.w, h: d.h, l: d.l, x: d.x, y: d.y, born: blendMs ? 0 : -1, used: drawNo, n: 1, a: null };
+        Q.shift(); queued.delete(d.key);
+        const e = { ps: d.ps, w: d.w, h: d.h, l: d.l, x: d.x, y: d.y, born: blendMs ? 0 : -1, used: pre ? drawNo - 2 : drawNo, n: 1, a: null };   // streamed: not on screen (evictable)
         const old = cache.get(d.key); if (old) drop(old);
-        cache.set(d.key, e); bytes += e.w * e.h * 4 * e.n; dirty = true; made.push(d.key);
-        emit("tile", d.l);
+        cache.set(d.key, e); bytes += e.w * e.h * 4 * e.n; made.push(d.key);
+        if (!pre) { dirty = true; emit("tile", d.l); }
+      }
       }
       let na = RC.look_uploads_per_frame || 8;
       while (auxDecoded.length && na-- > 0) {   // look tiles: own per-frame upload limit (a tap waits on them)
@@ -541,13 +578,13 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         schedule();
       }
       if (check) unchecked.length = 0;
-      if (decoded.length) request();
-      // evict least recently used (never what the last two tile draws used, never the pinned base level)
+      if (decoded.length || decodedPre.length) request();
+      // evict least recently used (never what the last two tile draws used, never the pinned base level / whole-map copy)
       // #19 while a look is on its tiles count too (2 textures per tile): the cache shrinks to look_tile_cache_mb
       const bud = auxOn && RC.look_tile_cache_mb ? Math.min(budget, RC.look_tile_cache_mb * 1048576) : budget;
       if (bytes > bud) for (const [k, e] of cache) {
         if (bytes <= bud) break;
-        if (e.used >= drawNo - 1 || e.l === pinBase) continue;
+        if (e.used >= drawNo - 1 || e.l === pinBase || e.l === WL) continue;
         drop(e); cache.delete(k);
       }
     }
@@ -557,7 +594,10 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       const add = (r, first) => {
         const list = [];
         for (let y = r.c; y <= r.d; y++) for (let x = r.a; x <= r.b; x++) {
-          const k = `${r.l}/${x}_${y}`; if (cache.has(k) || loading.has(k) || queued.has(k) || !has(r.l, x, y)) continue;   // #24: queued = decoded, not uploaded (was fetched again and again with cached tiles)
+          const k = `${r.l}/${x}_${y}`;
+          if (preLoading.has(k)) preLoading.delete(k);   // a streaming load the screen now needs: it becomes a visible one
+          else if (queued.has(k)) { const i = decodedPre.findIndex(d => d.key === k); if (i >= 0) decoded.push(...decodedPre.splice(i, 1)); }
+          if (cache.has(k) || loading.has(k) || queued.has(k) || !has(r.l, x, y)) continue;   // #24: queued = decoded, not uploaded (was fetched again and again with cached tiles)
           const fl = failed.get(k); if (fl && (fl.n > (RC.retry_max ?? 4) || fl.at > performance.now())) continue;
           const mx = ((x + 0.5) * TS) * r.f + POX - cx, my = ((y + 0.5) * TS) * r.f + POY - cy;
           list.push([mx * mx + my * my, k, r.l, x, y]);
@@ -568,8 +608,53 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       if (pinBase != null) add(range(pinBase), true);
       add(range(Math.max(pinBase ?? 0, l - 2)), false);
       add(range(l), false);
-      const par = RC.parallel_loads || 6;
+      const par = RC.parallel_loads || 6, now = performance.now();
       for (const w of want) { if (loading.size >= par) break; if (!loading.has(w[1])) load(w[1], w[2], w[3], w[4]); }   // a key can be in two lists (base level = l - 2)
+      if (want.length || loading.size > preLoading.size || decoded.length) lastWant = now;
+      preMore = false;
+      if (!want.length && !lost) stream(l, now, par);
+    }
+    // streaming (header): whole-map coarse copy, then the ring around the view (coarse level, then l), nearest first
+    function stream(l, now, par) {
+      const idle = RC.prefetch_idle_ms ?? 150;
+      if (now - lastWant < idle) { preMore = true; clearTimeout(preT); preT = setTimeout(request, idle - (now - lastWant) + 5); return; }
+      const ppar = RC.prefetch_parallel ?? 2, TB = TS * TS * 4;
+      if (preLoading.size >= ppar || loading.size >= par) { preMore = true; return; }
+      const list = [];
+      let ringB = 0;
+      const cand = (r, ring) => {
+        const c = [];
+        for (let y = r.c; y <= r.d; y++) for (let x = r.a; x <= r.b; x++) {
+          const k = `${r.l}/${x}_${y}`, e = cache.get(k);
+          if (e) { if (ring && e.used < drawNo - 1) { ringB += e.w * e.h * 4 * (e.n || 1); cache.delete(k); cache.set(k, e); } continue; }   // ring tiles stay newest in the LRU order (evicted last)
+          if (loading.has(k) || queued.has(k)) { if (ring) ringB += TB; continue; }
+          if (!has(r.l, x, y)) continue;
+          const fl = failed.get(k); if (fl && (fl.n > (RC.retry_max ?? 4) || fl.at > now)) continue;
+          const mx = ((x + 0.5) * TS) * r.f + POX - cx, my = ((y + 0.5) * TS) * r.f + POY - cy;
+          c.push([mx * mx + my * my, k, r.l, x, y, ring]);
+        }
+        c.sort((p, q) => p[0] - q[0]);
+        list.push(...c);
+      };
+      if (WL != null) cand(range(WL, 1e9), false);
+      // ring: not while the first view is pinned (loader), a look is on (2 textures per tile) or the browser saves data
+      const ringOn = pin == null && !auxOn && !saveData && (RC.prefetch_ring ?? 0.5) > 0;
+      if (ringOn) {
+        const rg = RC.prefetch_ring ?? 0.5;
+        for (const rl of l - 2 > (WL ?? -1) ? [l - 2, l] : [l]) cand(range(rl, vw * rg, vh * rg), true);
+      }
+      if (!list.length) return;
+      // ring room: what the screen + whole-map copy hold + the ring must fit the cache budget (nothing on screen is evicted;
+      // ring tiles are never evicted for other ring tiles: no download loop) and the ring at most prefetch_mb
+      let keep = 0;
+      for (const e of cache.values()) if (e.used >= drawNo - 1 || e.l === WL || e.l === pinBase) keep += e.w * e.h * 4 * (e.n || 1);
+      const bud = auxOn && RC.look_tile_cache_mb ? Math.min(budget, RC.look_tile_cache_mb * 1048576) : budget;
+      const cap = ((isPhone ? RC.prefetch_mb_phone : RC.prefetch_mb) ?? 64) * 1048576;
+      for (const w of list) {
+        if (preLoading.size >= ppar || loading.size >= par) { preMore = true; break; }
+        if (w[5]) { if (ringB + TB > cap || keep + ringB + TB > bud) break; ringB += TB; }
+        load(w[1], w[2], w[3], w[4], true);
+      }
     }
     // tile quads (map px) -> one buffer per frame, one draw per texture
     let qf = new Float32Array(24 * 512), qn = 0;
@@ -579,6 +664,13 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       return qn++;
     };
     const qUpload = () => { gl.bindBuffer(gl.ARRAY_BUFFER, VB); gl.bufferData(gl.ARRAY_BUFFER, qf.subarray(0, qn * 24), gl.STREAM_DRAW); };
+    function underLevels(l) {   // levels drawn under missing / fading tiles of level l, coarse first
+      const lo = Math.min(l - 1, Math.max(0, l - (RC.fallback_levels || 4))), levels = [];
+      for (const b of new Set([pinBase, WL])) if (b != null && b < lo) levels.push(b);   // + whole-map copy (fast zoom-out: soft, never paper)
+      levels.sort((a, b) => a - b);
+      for (let fl = Math.max(0, lo); fl < l; fl++) levels.push(fl);
+      return levels;
+    }
     function drawTiles(R, now) {
       const l = levelFor(s * bs);
       drawNo++;
@@ -595,11 +687,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       }
       const under = [];
       if (hole) {   // coarser loaded levels underneath (coarse first): no holes while the sharp level loads
-        const lo = Math.min(l - 1, Math.max(0, l - (RC.fallback_levels || 4)));
-        const levels = [];
-        if (pinBase != null && pinBase < lo) levels.push(pinBase);
-        for (let fl = Math.max(0, lo); fl < l; fl++) levels.push(fl);
-        for (const fl of levels) { const rr = range(fl);
+        for (const fl of underLevels(l)) { const rr = range(fl);
           for (let y = rr.c; y <= rr.d; y++) for (let x = rr.a; x <= rr.b; x++) { const e = cache.get(`${fl}/${x}_${y}`); if (e) under.push([e, 1]); } }
       }
       holes = hole; complete = !hole;
@@ -618,9 +706,10 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         // only the tiles of the level wanted now get a look tile (coarser stand-ins under them draw with the flat
         // fallback tint): GPU memory = the view at one level, as the map tiles (DECISIONS T38)
         for (const [e] of all) if (!e.a && e.l === lastLevel) {
+          const k = `${e.l}/${e.x}_${e.y}`, nf = auxFailed.get(k) || 0;
+          if (nf >= 2) continue;   // no look tile there (a district without one yet): drawn plain, never holds the look back
           auxMissing++;
-          const k = `${e.l}/${e.x}_${e.y}`;
-          if (!auxLoading.has(k) && !auxQueued.has(k) && (auxFailed.get(k) || 0) < 2 && auxLoading.size < par) loadAux(k, e.l, e.x, e.y);
+          if (!auxLoading.has(k) && !auxQueued.has(k) && auxLoading.size < par) loadAux(k, e.l, e.x, e.y, e.w, e.h);
         }
         const U = P.t;
         let cur = 0, la = -1, ll = -1;   // 1 = look program bound, 2 = plain
@@ -628,8 +717,9 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
           if (e.a) {
             if (cur !== 1) { cur = 1; la = -1; ll = -1;
               gl.useProgram(U.p); gl.bindVertexArray(U.vao); gl.uniform1i(U.u_t, 0); gl.uniform1i(U.u_aux, 1);
-              gl.uniform4fv(U.u_xf, R.xf); gl.uniform4f(U.u_fade, W, H, o.halo ? s / o.halo : 0, 0); R.blend(); look.bind(gl, U, R); }
+              gl.uniform4fv(U.u_xf, R.xf); gl.uniform4f(U.u_fade, W, H, o.halo ? s / o.halo : 0, 0); gl.uniform2f(U.u_fo, BX0, BY0); R.blend(); look.bind(gl, U, R); }
             if (a !== la) { gl.uniform1f(U.u_a, a); la = a; }
+            gl.uniform4fv(U.u_auv, e.ps[0].uv || UV1);   // the look tile = this grid tile only; the map part may be a uv rect of its file
             if (e.l !== ll) { ll = e.l; gl.uniform4f(U.u_lv, 2 ** (MAXL - e.l), e.l === MAXL ? 1 : 0, R.view.sDev, MAXL - e.l); }
             gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, e.a);
             gl.activeTexture(gl.TEXTURE0);
@@ -894,7 +984,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         FR.time("map:" + L.name, performance.now() - t);
       }
       upload(now);
-      if (moved || decoded.length || holes) schedule();
+      if (moved || decoded.length || holes || preMore || decodedPre.length) schedule();
       if (dirty) {
         dirty = false;
         const v = R.view, sDev = s * bs;
@@ -915,7 +1005,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         stats.draws++;
       }
       stats.level = lastLevel; stats.tiles = cache.size; stats.mb = Math.round(bytes / 1048576); stats.quality = qLevel; stats.bs = +bs.toFixed(2);
-      if (anim || decoded.length || wake <= now + 4) request();
+      if (anim || decoded.length || decodedPre.length || wake <= now + 4) request();
       else if (wake < Infinity) { clearTimeout(wakeT); wakeT = setTimeout(request, wake - now - 4); }
     }
     let wakeT = 0;
@@ -924,12 +1014,32 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     const pts = new Map();
     let lastType = "mouse", lastTypeAt = 0, drag = null, pinch = null, gestureAt = 0, gs = 1, tap = null, lastTap = null, dblDrag = null, two = null, pinchEnd = 0;
     const local = e => { const r = el.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-    el.addEventListener("wheel", e => {
+    const onWheel = e => {
       e.preventDefault();
       const [x, y] = local(e), dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1);
       if (e.ctrlKey) { if (performance.now() - gestureAt > 500) zoomAt(Math.exp(-dy * (G.pinch_per_px ?? 0.012)), x, y, true); return; }
       const smooth = e.deltaMode === 0 && Math.abs(dy) < 50;   // trackpad two-finger scroll: many small steps, direct
       zoomAt(Math.exp(-dy / 100 * Math.log(G.wheel_per_100px ?? 1.6)), x, y, smooth);
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    // owner 2026-11-18: wheel / trackpad zoom must work almost everywhere, also over things on top of the map (labels,
+    // district names, line badges, pins, buttons, boxes). Only exception: a panel that can still scroll in that
+    // direction (a long card, the in-view list) scrolls itself; once it is at its end the map zooms again.
+    // Pinch (ctrlKey wheel) always zooms the map, never the page.
+    const canScroll = (t, dy) => {
+      for (let n = t; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+        if (n.scrollHeight <= n.clientHeight + 1) continue;
+        const oy = getComputedStyle(n).overflowY;
+        if (oy !== "auto" && oy !== "scroll") continue;
+        if (dy < 0 ? n.scrollTop > 0 : n.scrollTop + n.clientHeight < n.scrollHeight - 1) return true;
+      }
+      return false;
+    };
+    addEventListener("wheel", e => {
+      const t = e.target;
+      if (!t || el.contains(t) || e.defaultPrevented) return;
+      if (!e.ctrlKey && (canScroll(t, e.deltaY) || (t.closest && t.closest("input, textarea, select")))) return;
+      onWheel(e);
     }, { passive: false });
     el.addEventListener("gesturestart", e => { e.preventDefault(); gs = 1; gestureAt = performance.now(); });
     el.addEventListener("gesturechange", e => {
@@ -939,12 +1049,16 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     });
     el.addEventListener("gestureend", e => e.preventDefault());
     const twoOf = () => { const [a, b] = [...pts.values()]; return { d: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
-    cv.addEventListener("pointerdown", e => {
+    // owner 2026-11-19: a drag / pinch that starts on a map overlay (landmark label, district name, line badge) must pan /
+    // zoom the map like anywhere else; a tap on it still opens its card (its own click). over = started on an overlay.
+    const OVER = "#labels .lb, #distw .dc, .bd";
+    let noClickTill = 0;
+    const down = (e, over) => {
       if (e.button > 0) return;
-      try { cv.setPointerCapture(e.pointerId); } catch (x) { /* synthetic */ }
+      if (!over) try { cv.setPointerCapture(e.pointerId); } catch (x) { /* synthetic */ }
       lastType = e.pointerType; lastTypeAt = performance.now();
       const [x, y] = local(e), now = performance.now();
-      pts.set(e.pointerId, { x, y, x0: x, y0: y, t0: now, type: e.pointerType });
+      pts.set(e.pointerId, { x, y, x0: x, y0: y, t0: now, type: e.pointerType, over });
       anim = null;   // a touch stops the spring (Google Maps)
       if (pts.size === 1) {
         drag = { last: [x, y], hist: [[now, x, y]], moved: false };
@@ -958,8 +1072,12 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         const g = twoOf(); pinch = { d0: g.d, s0: s, m: toMap(g.x, g.y) };
         two = { t: now, moved: false };
       }
-    });
-    cv.addEventListener("pointermove", e => {
+    };
+    cv.addEventListener("pointerdown", e => down(e, false));
+    addEventListener("pointerdown", e => { const t = e.target; if (t && t !== cv && t.closest && t.closest(OVER)) down(e, true); }, true);
+    // after a drag that began on an overlay, its click must not open the card
+    addEventListener("click", e => { if (performance.now() < noClickTill && e.target.closest && e.target.closest(OVER)) { e.stopPropagation(); e.preventDefault(); } }, true);
+    addEventListener("pointermove", e => {
       const p = pts.get(e.pointerId); if (!p) return;
       const [x, y] = local(e);
       if (Math.hypot(x - p.x0, y - p.y0) > (G.tap_move_px ?? 12) && two) two.moved = true;
@@ -1004,7 +1122,8 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         drag = null; tap = null; return;
       }
       const t = tap; tap = null;
-      if (t && e.type === "pointerup" && (!drag || !drag.moved) && now - t.t < (G.click_ms ?? 300)) {
+      if (p.over && drag && drag.moved) noClickTill = now + 400;
+      if (t && !p.over && e.type === "pointerup" && (!drag || !drag.moved) && now - t.t < (G.click_ms ?? 300)) {
         emit("click", { x, y, quick: true, pointerType: t.type, shift: e.shiftKey });
         lastTap = t.type !== "mouse" ? { x, y, t: now } : null;
       }
@@ -1015,7 +1134,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       }
       drag = null;
     }
-    cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
+    addEventListener("pointerup", up); addEventListener("pointercancel", up);   // window: also pointers that began on an overlay
     cv.addEventListener("dblclick", e => {   // mouse double-click = zoom in at the pointer, shift = out (touch: pointer handler)
       if (lastType !== "mouse" && performance.now() - lastTypeAt < 1500) return;
       const [x, y] = local(e); zoomAt(e.shiftKey ? 1 / (G.zoom_per_click ?? 2) : G.zoom_per_click ?? 2, x, y, false);
@@ -1039,8 +1158,8 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     cv.addEventListener("webglcontextlost", e => { e.preventDefault(); lost = true; armGiveUp(); });
     cv.addEventListener("webglcontextrestored", () => {
       clearTimeout(lostT); gen++;
-      for (const d of decoded) for (const q of d.parts) if (q.bm.close) q.bm.close();
-      lost = false; texGen++; P = {}; progGen++; cache.clear(); bytes = 0; decoded.length = 0; queued.clear(); auxDecoded.length = 0; auxQueued.clear(); auxGen++; setup();
+      for (const d of decoded.concat(decodedPre)) for (const q of d.parts) if (q.bm.close) q.bm.close();
+      lost = false; texGen++; P = {}; progGen++; cache.clear(); bytes = 0; decoded.length = 0; decodedPre.length = 0; queued.clear(); auxDecoded.length = 0; auxQueued.clear(); auxGen++; setup();
       for (const f of restores) { try { f(); } catch (e) { console.error(e); } }
       mark();
     });
@@ -1048,6 +1167,9 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     resize();
     const api = {
       W, H, canvas: cv, el, R, stats, on, off, request, mark, redraw, add, remove,
+      // #33 things street life hides behind that are not in its mask (tower sprites, web/towers.js): {t: 1-byte alpha
+      // texture, box: [x0, y0, w, h] map px}; shared by every sub (life of any district reads them)
+      occluders: new Set(),
       get gl() { return gl; },
       get s() { return s; }, get cx() { return cx; }, get cy() { return cy; }, get vw() { return vw; }, get vh() { return vh; },
       get bs() { return bs; }, get dpr() { return dpr; }, get quality() { return qLevel; }, get qstep() { return QS[qLevel]; },
@@ -1059,6 +1181,14 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       pin(l, base) { pin = l; pinBase = base ?? pinBase; mark(); },
       unpin(blend) { pin = null; blendMs = blend || 0; mark(); },
       get fullyLoaded() { return complete && !decoded.length; },
+      // QA (pipeline/qa_prefetch.py): grid tiles of the view that draw no tile at any level now (empty paper)
+      blank() {
+        const l = levelFor(s * bs), r = range(l), lv = underLevels(l);
+        let n = 0;
+        for (let y = r.c; y <= r.d; y++) for (let x = r.a; x <= r.b; x++)
+          if (has(l, x, y) && !cache.has(`${l}/${x}_${y}`) && !lv.some(fl => cache.has(`${fl}/${x >> (l - fl)}_${y >> (l - fl)}`))) n++;
+        return n;
+      },
       onRestore(f) { restores.push(f); },
       // #19 tile look (L.aux = its tile set {base, fmt, q}): setLook(L) compiles it once (null = none); useLook(on) draws with it
       // + fetches the aux tiles of the view (off: aux textures freed, plain tiles again). auxReady = every drawn tile has its aux.
@@ -1076,9 +1206,9 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         const out = [];
         for (const e of cache.values()) if (e.l === lastLevel && e.used >= drawNo - 1) {
           const f = 2 ** (MAXL - e.l), dx = (e.x + 0.5) * TS * f - cx, dy = (e.y + 0.5) * TS * f - cy;
-          out.push([dx * dx + dy * dy, `${lk.base}${e.l}/${e.x}_${e.y}.${lk.fmt || FMT}${lk.q || ""}`]);
+          out.push([dx * dx + dy * dy, `${lk.base}${e.l}/${Math.floor(e.x / FSPLIT)}_${Math.floor(e.y / FSPLIT)}.${lk.fmt || FMT}${lk.q || ""}`]);   // city: one file per FSPLIT^2 grid tiles
         }
-        return out.sort((a, b) => a[0] - b[0]).map(o => o[1]);
+        return [...new Set(out.sort((a, b) => a[0] - b[0]).map(o => o[1]))];
       },
       get auxReady() { return auxOn && complete && !decoded.length && auxMissing === 0 && !auxDecoded.length; },
       auxDbg: () => ({   // QA: look tile loading state

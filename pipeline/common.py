@@ -32,6 +32,16 @@ def data_root() -> Path:
     return Path(r) if r else ROOT
 
 
+def photo_tif(cfg: dict[str, Any], d: str) -> Path:
+    """#24 round 4: the photo layer colour steps read = <d>_<deslate.out_style>.tif (05a_deslate: no flat dark slate)
+    when it exists, else <d>_<ai_map.source_style>.tif."""
+    s, mos = cfg.get("deslate") or {}, path(cfg, "mosaic")
+    f = mos / f"{d}_{s.get('out_style', '')}.tif"
+    if s.get("enabled") and d not in (s.get("skip") or []) and f.exists():
+        return f
+    return mos / f"{d}_{cfg['ai_map']['source_style']}.tif"
+
+
 def path(cfg: dict[str, Any], key: str) -> Path:
     """Absolute path for a key in cfg['paths'] (web/ always from this checkout, data from data_root())."""
     return (ROOT if key == "web" else data_root()) / cfg["paths"][key]
@@ -208,6 +218,9 @@ def render_frame(cfg: dict[str, Any], square_id: str) -> dict[str, Any]:
     }
 
 
+EDGE_PIPE = {"trace_px", "close_px", "inset_px", "round_px", "simplify_px", "min_area_px", "min_hole_px"}   # ui.edge keys only 24_edge.py reads
+
+
 def viewer_page_config(cfg: dict[str, Any], district: str, style: str,
                        allowed: list[str] | None = None, **extra: Any) -> dict[str, Any]:
     """config.json the viewer (web/index.html) reads: made live by 07_serve, written as a file by 08_deploy.
@@ -221,10 +234,11 @@ def viewer_page_config(cfg: dict[str, Any], district: str, style: str,
             "ui_loader": u["loader"], "ui_intro": u["intro"], "ui_recenter": u["recenter"], "ui_layout": u["layout"], "ui_perf": u.get("perf", {}),
             "ui_toggles": u.get("toggles", {}), "ui_inview": u.get("inview", {}),
             "sunset_button": cfg.get("sunset_button"),   # #19 sunset button (web/sunset.js)
-            "lines_default_on": cfg["lines"]["ui"]["default_on"],   # #18 fix: lines button state before lines.json is in
+            "lines_default_on": cfg["lines"]["ui"]["default_on"], "districts_default_on": cfg["stadtteile"]["ui"]["default_on"], "districts_lo_px": cfg["stadtteile"]["lo_px"],   # #18 fix: lines button state before lines.json is in
             # #11 dice: + map px per metre of height (tall buildings: zoom so chip to ground fits)
             "ui_dice": {**u.get("dice", {}), "px_per_m": math.cos(math.radians(cfg["camera"]["pitch_deg"])) / m_per_px(cfg)},
             "ui_locate": u.get("locate", {}), "geo": geo_info(cfg),   # #29 locate me (web/locate.js)
+            "ui_edge": {k: v for k, v in u["edge"].items() if k not in EDGE_PIPE},   # map edge outline (web/edge.js)
             "dzi_info": {s: dzi_info(path(cfg, "tiles") / f"{district}_{s}" / f"{district}_{s}.dzi") for s in styles},
             "halo_px": u["progress"]["halo_px"], "bg_info": bg_info(path(cfg, "tiles") / f"{district}_ui" / "bg.json"),
             "v": data_dir_versions(cfg, district),

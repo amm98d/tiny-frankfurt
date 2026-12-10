@@ -22,8 +22,8 @@ styled, mosaic) ~0.44 GB per square; the 1.1 GB/square `mesh/` dir is deleted af
 | farnorth_e (Bonames, Harheim, Nieder-Erlenbach) | 40 | 44.0k | 3.5 | 18 | $2.27 |
 | farwest (Unterliederbach, Zeilsheim, Sindlingen) | 35 | 38.5k | 3.0 | 15 | $2.00 |
 | **core (12 batches)** | **432** | **475k** | **38** | **190** | **$24.7** |
-| stadtwald (optional, 49 of 64 nearly empty) | 64 | 70.4k | 5.6 | 28 | $3.58 |
-| airport (optional) | 47 | 51.7k | 4.1 | 21 | $2.65 |
+| stadtwald (49 of 64 nearly empty) | 64 | 70.4k | 5.6 | 28 | $3.58 |
+| airport | 47 | 51.7k | 4.1 | 21 | $2.65 |
 | **all** | **543** | **597k** | **47** | **239** | **$30.9** |
 
 Google quota is not the limit: 495k tile requests/day usable -> core in 1 day, all in 2. Roots: 1 per hour-long
@@ -40,7 +40,7 @@ Report the last line `RESULT {...}` (stop, squares_done_now, requests_today, fre
   fetched, not rendered) -> normal, try tomorrow.
 - 11 disk below `min_free_gb` (20) / 14 key or billing (HTTP 401/403) -> stop the job, tell owner.
 - 13 download errors, 1 other -> retry tomorrow once; twice in a row -> tell owner.
-Never `--force`, never `--optional` unless the owner says so, never run 03 / google_tiles / 05b / Modal, never edit config.
+Never `--force`, never run 03 / google_tiles / 05b / Modal, never edit config.
 
 ## Blockers
 1. **Disk**: ~190 GB (core) vs free E: 44 GB, C: 21 GB. Lasts ~3 batches. Owner: more disk. Help: delete a finished
@@ -50,7 +50,10 @@ Never `--force`, never `--optional` unless the owner says so, never run 03 / goo
 3. **One district per site does not scale.** Solved by city mode (DECISIONS T34, branch t3/city-mode): batches stay
    districts, 05_stitch keeps the bbox of the squares' own areas (`union_crop`, black outside = cover_px), `20_city.py --district <batch>` merges each
    finished batch into one sparse city pyramid (only its own tiles + parents), overlays load per district by view.
-   Per batch after its AIC3roads5 mosaic: `20_city.py --district <batch>`, then 08_deploy as usual.
+   Per batch after its AIC3roads5 mosaic (#24 QC, DECISIONS T49; one command: `pipeline/city_add.sh <batch>`): `05f_clean` -> `05g_repair` -> `23_qc`
+   (report `out/qa/qc/<batch>/report.html`: count per fault type + ?at= link per spot; fix or accept every spot in
+   `qc.accept`) -> `20_city.py --district <batch>` (refuses without a fresh report with no open spots; `--qc-ok` only
+   with a note) -> `24_edge.py --district city` (map edge outline) -> 08_deploy. Sunset (20_sunset --mosaic, 20_city --look sunset) once at the very end, after every area (owner 2026-11-21).
 4. **Hosting**: R2 hashed folders (DECISIONS T40 + T42); 512 px city tiles, ~7.4k tile files + ~2.3k data files for all 584 squares.
 5. **Per batch data**: 01 (done by 19_fetch_batch), then 09, 10, 14, 16, 15, 13, 12 as for centre. Before the drawing:
    09 / 10 / 14 / 19_history need only the render JSONs (crop = `common.planned_crop`, same rule as 05_stitch) + the
