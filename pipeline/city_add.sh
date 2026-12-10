@@ -23,4 +23,5 @@ step $P pipeline/05g_repair.py --district "$D"
 step $P pipeline/23_qc.py --district "$D"
 $P pipeline/23_qc.py --district "$D" --gate --no-crops || { echo "QC: open spots in out/qa/qc/$D/report.html (fix or accept, then rerun)"; exit 2; }
 step $P pipeline/20_city.py --district "$D"
+step $P pipeline/24_edge.py --district city   # map edge outline (web/edge.js) follows the new city outline
 echo "== $D in the city (sunset later, once)"

@@ -53,7 +53,7 @@ Never `--force`, never run 03 / google_tiles / 05b / Modal, never edit config.
    Per batch after its AIC3roads5 mosaic (#24 QC, DECISIONS T49; one command: `pipeline/city_add.sh <batch>`): `05f_clean` -> `05g_repair` -> `23_qc`
    (report `out/qa/qc/<batch>/report.html`: count per fault type + ?at= link per spot; fix or accept every spot in
    `qc.accept`) -> `20_city.py --district <batch>` (refuses without a fresh report with no open spots; `--qc-ok` only
-   with a note) -> 08_deploy. Sunset (20_sunset --mosaic, 20_city --look sunset) once at the very end, after every area (owner 2026-11-21).
+   with a note) -> `24_edge.py --district city` (map edge outline) -> 08_deploy. Sunset (20_sunset --mosaic, 20_city --look sunset) once at the very end, after every area (owner 2026-11-21).
 4. **Hosting**: R2 hashed folders (DECISIONS T40 + T42); 512 px city tiles, ~7.4k tile files + ~2.3k data files for all 584 squares.
 5. **Per batch data**: 01 (done by 19_fetch_batch), then 09, 10, 14, 16, 15, 13, 12 as for centre. Before the drawing:
    09 / 10 / 14 / 19_history need only the render JSONs (crop = `common.planned_crop`, same rule as 05_stitch) + the

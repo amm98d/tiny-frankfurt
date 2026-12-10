@@ -170,7 +170,7 @@
   #nogl .nm { display: block; margin-bottom: 6px; font-weight: 700; font-size: 15px; }
   @media (prefers-reduced-motion: reduce) { #loader .scene .tram { animation: none; transform: translateX(44px); } #loader .dots { animation: none; } }
 </style>
-<template id="tfjs"><script data-n="hud" src="hud.js"></script><script data-n="history" src="history.js"></script><script data-n="districts" src="districts.js"></script><script data-n="light" src="light.js"></script><script data-n="sunset" src="sunset.js"></script><script data-n="towers" src="towers.js"></script></template>
+<template id="tfjs"><script data-n="hud" src="hud.js"></script><script data-n="history" src="history.js"></script><script data-n="districts" src="districts.js"></script><script data-n="light" src="light.js"></script><script data-n="sunset" src="sunset.js"></script><script data-n="towers" src="towers.js"></script><script data-n="edge" src="edge.js"></script></template>
 <script>
 // #6 fast first view (round 3 + loader v2), #27 one-canvas viewer (DECISIONS T29). Runs in <head>, before the (deferred)
 // scripts: fetches config.json at once and starts the downloads of (1) a tiny preview of the whole map (a coarse DZI
@@ -285,7 +285,11 @@ window.TF = (() => {
                        `#loader{--tf-bg:${hex ? S.bg : "transparent"}}`;
       document.head.append(st);
     }
-    if (T.off.has("edge")) cfg.halo_px = 0;   // ?off=edge: no soft map edge
+    // map edge outline (city mode, web/edge.js; owner 2026-12-10): config ui_edge.style, ?edge=<style> picks another,
+    // ?edge=none / ?off=edge = no outline (the old soft box edge + "coming soon" grid). With it: no soft box edge, no grid.
+    const EG = cfg.ui_edge, ek = q.get("edge");
+    T.outline = cfg.city && EG && !T.off.has("edge") && ek !== "none" ? (EG.styles[ek] ? ek : EG.style) : null;
+    if (T.off.has("edge") || T.outline) cfg.halo_px = 0;   // ?off=edge: no soft map edge; outline: it replaces the soft edge
     if (!D) return cfg;
     const base = CY ? CY.base : url.replace(/\.dzi$/, "_files/");
     T.source = { base, fmt: D.fmt, overlap: D.overlap, tile: D.tile, w: D.w, h: D.h };
@@ -728,8 +732,12 @@ addEventListener("DOMContentLoaded", async () => {
   const cityDir = TF.city ? `tiles/${TF.city.name}_ui` : uiDir, cityUi = TF.dir(cityDir), cityQ = ver(cityDir);
   const bgDir = cfg.bg_ui ? `tiles/${cfg.bg_ui}` : uiDir, bgBase = TF.dir(bgDir), bgQ = ver(bgDir);
   // background (GL layer): low-res picture at once, the big one after the sharp view (TF.sharp); grid + city line +
-  // "coming soon" once progress.json is in
-  const bg = OFF.has("bg") || !BS ? null : window.tinyBackground = TinyBackground.init(map, B, TF.bgName, bgBase, bgQ, { after: TF.sharp, lo: TF.lo, bgInfo: cfg.bg_info });
+  // "coming soon" once progress.json is in (not with the map edge outline: owner 2026-12-10)
+  const bg = OFF.has("bg") || !BS ? null : window.tinyBackground = TinyBackground.init(map, B, TF.bgName, bgBase, bgQ, { after: TF.sharp, lo: TF.lo, bgInfo: cfg.bg_info, soon: !TF.outline });
+  // map edge outline (web/edge.js, after the first view): traced outline tiles/<city>_ui/edge.json (pipeline/24_edge.py)
+  if (TF.outline) TF.ready.then(() => Promise.all([getJSON(`${cityUi}/edge.json${cityQ}`),
+    new Promise((res, rej) => { const sc = document.createElement("script"); sc.src = TF.js("edge"); sc.onload = res; sc.onerror = rej; document.head.append(sc); })]))
+    .then(([d]) => { window.tinyEdge = TinyEdge.init(map, cfg.ui_edge, d, TF.outline, { bg, clear }); }).catch(e => console.warn("no map edge:", e));
   // loader v2: labels + progress data wait for the handoff (TF.ready), so the first view gets the whole connection
   TF.ready.then(() => getJSON(`${cityUi}/progress.json${cityQ}`)).then(d => {
     window.tinyProgress = TinyProgress.init(d); TF.progress = d;
