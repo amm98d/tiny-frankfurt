@@ -2458,7 +2458,7 @@ ui:
     chip_about_label: "about tiny frankfurt / how it was made"
     page_title: "about · tiny frankfurt"
     back: "← back to the map"
-    hero_alt: "Frankfurt's banking towers, the Main and the Altstadt as pixel art"
+    hero_alt: "Frankfurt's skyline and the Main as pixel art, with a small map of the whole city"   # og.jpg + about hero: describe share.og.pick
     progress: "So far: **{done} of {total} squares** ({pct}\u00a0%): Altstadt, Innenstadt, Sachsenhausen and the banking towers. Growing district by district."
     sections:
       - h: "What is this?"
@@ -2567,11 +2567,39 @@ ui:
     theme_colour: "#ece6d4"
     og:
       file: "og.jpg"            # JPEG: small enough for every preview bot (WhatsApp, Signal, ...)
-      quality: 88
-      style: AIC3
+      quality: 78               # 2026-12-10: 78 keeps the busy skyline picture under ~300 KB
       size: [1200, 630]
-      crop_px: [200, 284, 4400, 2310]   # mosaic px [x, y, w, h]: skyline top left, the Main across (scaled to size, same aspect)
-      chip: {corner: tr, title_px: 48, tagline_px: 22, url_px: 16, pad_px: 16, border_px: 4, shadow_px: 5, margin_px: 26}
+      chip: {corner: tr, title_px: 48, tagline_px: 22, url_px: 16, pad_px: 16, border_px: 4, shadow_px: 5, margin_px: 26,
+             tagline: "All of Frankfurt as a tiny pixel-art city."}   # own line: the picture is English-only (T43); "" = ui.about.tagline
+      # 2026-12-10 whole city: screenshots of the live map (UI hidden) instead of one district's mosaic.
+      # 13_share.py --district centre --og-variants <dir> = every variant + thumbnails + og_compare.png (owner picks)
+      source: shots             # shots | mosaic (old: crop_px of the <style> mosaic, centre only)
+      style: AIC3               # mosaic source only
+      crop_px: [200, 284, 4400, 2310]   # mosaic source only: mosaic px [x, y, w, h]
+      pick: b                   # variant written to og.jpg
+      thumbs: [[400, 210], [120, 63]]   # comparison sheet: how the preview looks small (feed card, chat list)
+      shots:
+        url: ""                 # "" = deploy.site_url (live); a dev / local site works the same
+        channel: msedge         # Playwright browser channel (WebGL on the GPU; bundled chromium = software GL)
+        dpr: 2                  # shot at 2x, scaled down to og.size
+        query: "intro=0&hud=0&labels=0"
+        hide_ids: [title, prog, ctrl, credits, langSw, lstack, hslider, linecard, dcard, card, loader, hud]
+        settle_s: 10            # after network idle: tiles + overlays drawn
+        sunset_extra_s: 6       # sunset tiles fade in after TF.ready
+        timeout_s: 90
+        dir: og_shots           # cache under paths.qa (one PNG per view + its query)
+      views:                    # ?at=x,y,s: map px centre + screen px per map px (CSS px of a size[0] x size[1] screen)
+        city: {at: [-4445, 3119, 0.0153]}             # all 584 squares, outline + paper around
+        sky: {at: [4300, 3450, 0.2]}                  # banking towers, tops to the Main
+        sky_sunset: {at: [4300, 3450, 0.2], sunset: true}
+        diag: {at: [-2750, 10900, 0.034]}             # towers top right -> airport bottom left
+      variants:
+        a: {view: city, note: "whole city on paper", chip: {corner: br, title_px: 56}}
+        b: {view: sky, note: "skyline + whole-city inset",
+            inset: {view: city, box: [-37200, -17000, 28300, 23200], w_px: 300, corner: tl, margin_px: 26, border_px: 4, shadow_px: 5, mark_px: 3}}
+        c: {view: diag, note: "skyline to airport", chip: {corner: br}}
+        d: {view: sky_sunset, note: "skyline at sunset + inset",
+            inset: {view: city, box: [-37200, -17000, 28300, 23200], w_px: 300, corner: tl, margin_px: 26, border_px: 4, shadow_px: 5, mark_px: 3}}
     icon:                         # 16x16 pixel Römer (3 stepped gables); . = transparent
       grid:
         - "................"
@@ -2999,7 +3027,7 @@ i18n:
     "Frankfurt as a tiny pixel-art city, square by square.": "Frankfurt als winzige Pixel-Stadt, Quadrat für Quadrat."
     "made with ❤️ by {author}": "gemacht mit ❤️ von {author}"
     "← back to the map": "← zurück zur Karte"
-    "Frankfurt's banking towers, the Main and the Altstadt as pixel art": "Frankfurts Banktürme, der Main und die Altstadt als Pixel-Art"
+    "Frankfurt's skyline and the Main as pixel art, with a small map of the whole city": "Frankfurts Skyline und der Main als Pixel-Art, mit einer kleinen Karte der ganzen Stadt"
     "So far: **{done} of {total} squares** ({pct} %): Altstadt, Innenstadt, Sachsenhausen and the banking towers. Growing district by district.": "Bisher: **{done} von {total} Quadraten** ({pct} %): Altstadt, Innenstadt, Sachsenhausen und die Banktürme. Es wächst Viertel für Viertel."
     "What is this?": "Was ist das?"
     "An isometric pixel-art map of Frankfurt am Main. Zoom in, pan around, and watch the trams, boats, bikes and people.": "Eine isometrische Pixel-Art-Karte von Frankfurt am Main. Reinzoomen, herumschieben und den Trams, Booten, Rädern und Menschen zuschauen."
