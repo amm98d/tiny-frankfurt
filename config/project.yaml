@@ -141,6 +141,7 @@ style:
         outline_from: "B"
         outline_skip: [tree, street, roofobj]
         green: {a_max: -0.03, c_min: 0.04}   # Z palette colours this green (Oklab a, chroma) = Google trees: no outlines on them, tidy keeps them
+        ghost: {behind_m: 15, share: 0.5, min_px: 2000, squares: [x9_y5, x9_y6, x9_y7, x10_y5, x10_y6, x10_y7, x11_y7]}   # #24 round 4: LoD2 buildings Google sees through (airport T1 + Pier A: ~100 m fake glass walls) -> ground (google_z4.drop_ghosts)
         tidy:
           bins: {wall: 16, roof: 8, flat_deg: 10}   # regions: building x wall/roof x face direction (as Z2/Z3), OSM ground class
           skip: [tree]          # our trees: left exactly as Z
@@ -638,6 +639,97 @@ districts:
   # were never drawn (holes west/centre + east/centre in the city). A fill district = the squares whose own area has
   # undrawn px; every finished district is ai_base (replayed), so only windows reaching into the holes are drawn.
   # city_fill: 20_city keeps only its px no earlier district covers (+ feather_px), so finished districts stay as they are.
+  # #24 round 4c: the farwest / stadtwald / airport / west2 / farnorth batches were stitched with the old rectangle crop
+  # (their worktree config had no union_crop) -> 58 planned + rendered squares never got into a mosaic. Fill districts:
+  fill_s:     # strip between the main map and the airport (Schwanheim / Kelsterbach forest) + airport edge squares
+    squares: [x10_y6, x11_y6, x12_y6, x13_y6, x14_y6, x15_y6, x10_y7, x11_y7, x12_y7, x13_y7, x10_y8, x11_y8,
+              x14_y5, x4_y2, x5_y2, x4_y3, x4_y4, x5_y5, x5_y8, x8_y8, x9_y8]
+    ai_base: [airport, stadtwald, southwest, south]
+    ai_base_seam_px: 96
+    union_crop: true
+    ai_attempts: [0]            # one try (local GPU time; 100 windows)
+    modal_serve_timeout_s: 4000   # round 4c pass 2 on Modal: <= ~$2.4 (total Modal spend under the owner cap of $5)
+    city_fill: true
+    measure_seams: false
+  fill_se:    # Stadtwald east end (Oberrad / Offenbach border)
+    squares: [x23_y8, x24_y8, x25_y8, x26_y8, x24_y9, x25_y9, x26_y9, x22_y10, x23_y10, x24_y10, x25_y10, x26_y10, x27_y10]
+    ai_base: [stadtwald, south, east]
+    ai_base_seam_px: 96
+    union_crop: true
+    ai_attempts: [0]            # one try (local GPU time; 100 windows)
+    city_fill: true
+    measure_seams: false
+  fill_w:     # Höchst / Nied / Sindlingen gap between farwest and the main map
+    squares: [x0_y14, x0_y15, x0_y16, x1_y15, x1_y16, x5_y18, x6_y14, x6_y15, x6_y16, x6_y17]
+    ai_base: [farwest, west2, southwest, northwest]
+    ai_base_seam_px: 96
+    union_crop: true
+    ai_attempts: [0]            # one try (local GPU time; 100 windows)
+    city_fill: true
+    measure_seams: false
+  fill_n:     # farnorth edge squares
+    squares: [x12_y25, x13_y25, x14_y25, x15_y25, x16_y25, x17_y25, x13_y26, x14_y26, x15_y26, x14_y27, x15_y27, x15_y28,
+              x20_y33, x27_y32]
+    ai_base: [farnorth_w, farnorth_e, north2, northwest, northeast]
+    ai_base_seam_px: 96
+    union_crop: true
+    ai_attempts: [0]            # one try (local GPU time; 100 windows)
+    city_fill: true
+    measure_seams: false
+  # #24 round 4c (owner 2026-11-25: clean solid outline, no inward bites): squares outside the 584 plan that bite into it
+  edge_e:     # Main bend Fechenheim / Offenbach
+    squares: [x28_y15, x29_y15, x28_y16]
+    ai_base: [east, northeast, south]
+    ai_base_seam_px: 96
+    union_crop: true
+    ai_attempts: [0]            # one try (local GPU time; 100 windows)
+    city_fill: true
+    measure_seams: false
+  edge_w:     # Höchst / Sindlingen
+    squares: [x2_y16, x6_y18, x7_y18]
+    ai_base: [farwest, west2, northwest]
+    ai_base_seam_px: 96
+    union_crop: true
+    ai_attempts: [0]            # one try (local GPU time; 100 windows)
+    modal_serve_timeout_s: 1800   # round 4c: on Modal (free credit, cap $5 total)
+    city_fill: true
+    measure_seams: false
+  edge_s:     # Schwanheim forest / airport north edge
+    squares: [x6_y8, x7_y8, x6_y9, x7_y9, x6_y10, x9_y2]
+    ai_base: [airport, stadtwald, southwest]
+    ai_base_seam_px: 96
+    union_crop: true
+    ai_attempts: [0]            # one try (local GPU time; 100 windows)
+    modal_serve_timeout_s: 1800   # round 4c: on Modal (free credit, cap $5 total)
+    city_fill: true
+    measure_seams: false
+  # #24 round 4c: these batches were stitched with the old rectangle crop: the edges of their squares were cut off,
+  # leaving thin gaps to the neighbours. Seam districts = the same squares, union crop, city_fill (only where no other
+  # district has px); 05b draws only windows that reach outside the bases (the gaps).
+  seam_w:
+    squares: [x3_y11, x4_y11, x5_y11, x1_y12, x2_y12, x3_y12, x4_y12, x5_y12, x1_y13, x2_y13, x3_y13, x4_y13, x5_y13, x0_y14, x1_y14, x2_y14, x3_y14, x4_y14, x5_y14, x0_y15, x1_y15, x2_y15, x3_y15, x4_y15, x5_y15, x0_y16, x1_y16, x3_y16, x4_y16, x5_y16, x3_y17, x4_y17, x5_y17, x4_y18, x5_y18, x6_y13, x7_y13, x8_y13, x9_y13, x10_y13, x11_y13, x12_y13, x6_y14, x7_y14, x8_y14, x9_y14, x10_y14, x11_y14, x12_y14, x13_y14, x6_y15, x7_y15, x8_y15, x9_y15, x10_y15, x11_y15, x12_y15, x13_y15, x6_y16, x7_y16, x8_y16, x9_y16, x10_y16, x11_y16, x12_y16, x13_y16, x6_y17, x7_y17, x8_y17, x9_y17, x10_y17, x11_y17, x12_y17, x13_y17, x8_y18, x9_y18, x10_y18, x11_y18, x12_y18, x13_y18, x9_y19, x10_y19, x11_y19, x12_y19, x13_y19]
+    ai_base: [farwest, west2, fill_w, edge_w, southwest, northwest, west]
+    ai_base_seam_px: 96
+    union_crop: true
+    ai_attempts: [0, 1]
+    city_fill: true
+    measure_seams: false
+  seam_s:
+    squares: [x10_y6, x11_y6, x12_y6, x13_y6, x14_y6, x15_y6, x10_y7, x11_y7, x12_y7, x13_y7, x14_y7, x15_y7, x16_y7, x17_y7, x18_y7, x19_y7, x20_y7, x21_y7, x10_y8, x11_y8, x12_y8, x13_y8, x14_y8, x15_y8, x16_y8, x17_y8, x18_y8, x19_y8, x20_y8, x21_y8, x22_y8, x23_y8, x24_y8, x25_y8, x26_y8, x13_y9, x14_y9, x15_y9, x16_y9, x17_y9, x18_y9, x19_y9, x20_y9, x21_y9, x22_y9, x23_y9, x24_y9, x25_y9, x26_y9, x13_y10, x14_y10, x15_y10, x16_y10, x17_y10, x18_y10, x19_y10, x20_y10, x21_y10, x22_y10, x23_y10, x24_y10, x25_y10, x26_y10, x27_y10, x10_y1, x11_y1, x12_y1, x4_y2, x5_y2, x6_y2, x7_y2, x8_y2, x10_y2, x11_y2, x12_y2, x4_y3, x5_y3, x6_y3, x7_y3, x8_y3, x9_y3, x10_y3, x11_y3, x12_y3, x4_y4, x5_y4, x6_y4, x7_y4, x8_y4, x9_y4, x10_y4, x11_y4, x12_y4, x5_y5, x6_y5, x7_y5, x8_y5, x9_y5, x10_y5, x11_y5, x12_y5, x13_y5, x14_y5, x7_y6, x8_y6, x9_y6, x8_y7, x9_y7, x5_y8, x8_y8, x9_y8]
+    ai_base: [stadtwald, airport, fill_s, fill_se, edge_s, south, southwest]
+    ai_base_seam_px: 96
+    union_crop: true
+    ai_attempts: [0, 1]
+    city_fill: true
+    measure_seams: false
+  seam_n:
+    squares: [x12_y25, x13_y25, x14_y25, x15_y25, x16_y25, x17_y25, x13_y26, x14_y26, x15_y26, x16_y26, x17_y26, x14_y27, x15_y27, x16_y27, x17_y27, x18_y27, x19_y27, x20_y27, x15_y28, x16_y28, x17_y28, x18_y28, x19_y28, x20_y28, x16_y29, x17_y29, x18_y29, x19_y29, x20_y29, x17_y30, x18_y30, x19_y30, x20_y30, x18_y31, x19_y31, x20_y31, x19_y32, x20_y32, x20_y33, x21_y27, x22_y27, x23_y27, x24_y27, x21_y28, x22_y28, x23_y28, x24_y28, x21_y29, x22_y29, x23_y29, x24_y29, x25_y29, x21_y30, x22_y30, x23_y30, x24_y30, x25_y30, x26_y30, x21_y31, x22_y31, x23_y31, x24_y31, x25_y31, x26_y31, x21_y32, x22_y32, x23_y32, x24_y32, x25_y32, x26_y32, x27_y32, x21_y33, x22_y33, x23_y33, x24_y33, x25_y33, x26_y33, x24_y34, x25_y34]
+    ai_base: [farnorth_w, farnorth_e, fill_n, north2, northwest, northeast]
+    ai_base_seam_px: 96
+    union_crop: true
+    ai_attempts: [0, 1]
+    city_fill: true
+    measure_seams: false
   gapw:       # holes along west / centre / north (Gallus, Westend, Bockenheim edges); 21 squares
     squares: [x14_y14, x15_y14, x17_y14, x17_y15, x14_y16, x17_y16, x14_y17, x14_y18, x18_y18, x14_y19, x17_y19,
               x18_y15, x18_y16, x18_y17, x19_y18, x19_y19, x18_y19, x18_y20, x19_y20, x18_y21, x18_y22]
@@ -756,6 +848,8 @@ districts:
     measure_seams: false
     modal_serve_timeout_s: 7800   # 05b --modal hard stop (~80 s/square x 1.5; L40S ~$2.46/h -> <= $5.33)
   airport:    # Flughafen; rect cols 0-15 x rows 0-8; 47 squares, 4 nearly empty
+    forest_attempts: [10, 11, 12]   # round 4c (3 tries, best kept): whole airport redrawn with 05b --redo all --redo-prompt prompt_airfield (one try each;
+                                # variant test v1 beat denoise 0.75 and the city prompt; the forest prompt drew trees everywhere)
     squares: [x10_y1, x11_y1, x12_y1,
               x4_y2, x5_y2, x6_y2, x7_y2, x8_y2, x10_y2, x11_y2, x12_y2,
               x4_y3, x5_y3, x6_y3, x7_y3, x8_y3, x9_y3, x10_y3, x11_y3, x12_y3,
@@ -768,7 +862,7 @@ districts:
     ai_base: [southwest, stadtwald]   # finished neighbours = fixed AI context
     ai_base_seam_px: 96
     measure_seams: false
-    modal_serve_timeout_s: 5700   # 05b --modal hard stop (~80 s/square x 1.5; L40S ~$2.46/h -> <= $3.89)
+    modal_serve_timeout_s: 7600   # round 4c: Modal (was a 1500 s test) (5 windows); then 7600 s = <= $4.5 at L40S $1.95/h + cpu/mem (owner cap $5, free credit only)
 
 
 # #24 city mode (DECISIONS T34): many districts = ONE map. Global image px (common.render_frame) -> one tile pyramid
@@ -777,13 +871,22 @@ districts:
 city:
   anchor: centre                # its mosaic origin = map px (0, 0); its _ui (background, progress) is the city's
   districts: [centre, north, west, east, south, northwest, north2, northeast, west2, southwest, farnorth_w, farnorth_e,
-              farwest, stadtwald, airport, gapw, gape, gaps2]   # merge order; only those with a finished <d>_<style> mosaic are used
+              farwest, stadtwald, airport, gapw, gape, gaps2, fill_s, fill_se, fill_w, fill_n, edge_e, edge_w, edge_s, seam_w, seam_s, seam_n]   # merge order; only those with a finished <d>_<style> mosaic are used
   style: AIC3roads5             # style that is merged (= deploy.styles[0])
   name: city                    # tiles at out/tiles/<name>_<style>/, cache at out/city/<style>/
   frame_districts: all          # pyramid frame = bbox of every square of these districts (fixed, so adding one never moves tiles)
   align_px: 4096                # frame origin = anchor origin - k * align_px: each level's 2x2 groups match the anchor's own pyramid
   tile_size: 512                # T34: 512 px (Pages 20k files; ~7.4k tile files for 584 squares vs ~28.7k at 256)
   feather_px: 512               # overlap of two districts: each fades in over this many px from its own cover edge
+  priority: true                # #24 round 4: in an overlap the earlier district (merge order) wins; later ones only fill its feather ramp (no 50/50 ghosts)
+  ghost_cut: {blur_px: 24, diff_lo: 5, diff_hi: 12, at: 0.2, width_px: 16}   # #24 round 4 (see-through airport): where two districts drew different things (blurred mean |RGB diff|), the feather ramp becomes a steep cut at wsum = at (near the earlier district's edge: it keeps its picture)
+  trim_px:                      # #24 round 4 (owner: two thin strips stick out of the map edge, with white holes; no data on disk
+                                # fills them): map px rects cut out of these districts' covers; both cuts lie outside Frankfurt
+    northeast: [[24980, -3700, 28500, 0], [23960, -3190, 28500, 0]]   # east: Offenbach strip south of the Main bend + the notch under it
+    airport: &trim_sw [[-17600, 15900, -16200, 17480], [-16200, 15900, -15800, 17270]]   # south-west: Kelsterbach Mönchhof block left of the airport
+    fill_s: *trim_sw
+    edge_s: *trim_sw
+    seam_s: *trim_sw
   workers: 6                    # threads for tile building (pyvips + numpy release the GIL)
   dedupe_px: 200                # merged labels / stations: same name within this many map px = one (districts overlap)
   cache_png_level: 1            # lossless tile cache (out/city/<style>/cache/): PNG compression (fast)
@@ -833,6 +936,14 @@ osm:
     nwr["man_made"~"^(bridge|pier)$"]({bbox});
     node["highway"="crossing"]({bbox});
     node["crossing"]({bbox});
+    );
+    out body geom;
+  # #24 round 4 (05h_runways.py): runways, taxiways + aprons (file prefix "aeroway", area = runways.area)
+  aeroway_query: >-
+    [out:json][timeout:120];
+    (
+    way["aeroway"~"^(runway|taxiway|apron)$"]({bbox});
+    relation["aeroway"="apron"]({bbox});
     );
     out body geom;
   # T38: second cached query (file prefix "buildings"): building outlines + tags (building, name, historic,
@@ -1639,6 +1750,13 @@ ai_redraw:
     Do not add any houses, greenhouses, sheds, roofs, walls or city blocks on the fields. Only the few buildings and
     roads that are visible stay, with fine ink outlines. Calm muted natural colours with a warm tone. No water, no text,
     no labels.
+  prompt_airfield: >-
+    Redraw this image as a detailed hand-drawn isometric illustration with pen-and-ink linework of an airport.
+    Keep the exact same layout, camera angle and position of every runway, taxiway, apron, building and tree.
+    The areas between the runways and taxiways are flat mown grass: smooth plain light green and pale olive lawn with
+    faint mowing stripes, no trees, no bushes, no tree clusters, no houses on them. Runways and taxiways stay dark grey
+    with white markings. Only the visible buildings, hangars and planes stay, with fine ink outlines. Calm muted natural
+    colours with a warm tone. No water, no text, no labels.
   prompt_forest: >-
     Redraw this image as a detailed hand-drawn isometric illustration with pen-and-ink linework of a dense forest.
     Keep the exact same layout, camera angle and position of every tree, clearing, path and building.
@@ -1679,6 +1797,43 @@ ai_redraw:
 # T5D: AI map = Qwen redraw of a stitched district mosaic (pipeline/05b_ai_redraw.py -> out/mosaic/<d>_AI.tif).
 # Uses ai_redraw (models, prompt_ink, steps, shift). Two ComfyUI sessions: A = text encoder only (all tiles ->
 # conditioning .pt), B = diffusion model only (all tiles); both in one session crash on 16 GB RAM.
+# #24 round 4 root fix (pipeline/05a_deslate.py): Z4b paints forests / orchards / some fields flat dark slate; the AI and
+# the colour steps copied it (grey trees, dark field rectangles with invented houses). <d>_<out_style> = Z4b with grey
+# plant / open-land px in the clean colours around them; 05b draws from it, 05c / 05f take colours from it.
+deslate:
+  enabled: true
+  out_style: Z4bd
+  skip: [centre]                # owner-approved look, never redrawn / recoloured
+  extra_map: {airport: &maroon {"#7b3938": "#7f8c56", "#672a29": "#5f7044"}, fill_s: *maroon, edge_s: *maroon, seam_s: *maroon}   # per district (red brick roofs elsewhere!): Z4b maroon on airport grass (29 % of the airport, owner: dark red fields) -> dry meadow
+  open_map: {"#f15555": "#a07a58"}   # roof red on open fields (NE / north2 / farwest: red rows, fake roofs) -> ploughed soil
+  extra_keep_bld: false        # extra_map also on real-structure px (airport aprons are "street" in the render)
+  extra_tol: 0.1               # Oklab distance: shades of an extra_map colour shift with it
+  no_slate: [airport]           # grey -> green off (runways / taxiways are inside OSM grass); only extra_map there
+  no_open: [airport]            # open-land rule off (runways / aprons have no OSM class in B, = base colour like fields)
+  q: 8                          # grid (px) for zones + colour targets
+  b_green_a: -0.03              # B mosaic px with Oklab a below this = tree / lawn (tree zone)
+  base_classes: [paving, footpath, grass]   # B colours of open land (base = no OSM class = fields; field tracks; meadows) ...
+  b_base_tol: 0.03              # ... within this Oklab distance
+  bld_px: 8                     # tree zone: no real building (3D render) this close
+  open_far_px: 24               # open zone: no road / rail / house / other class this close
+  good_c: 0.06                  # clean colour px: Oklab chroma above this
+  c_lo: 0.03                    # slate weight 1 below this chroma ...
+  c_hi: 0.055                   # ... 0 above
+  l_min: 0.15                   # lightness window of slate px (soft 0.05 at both ends)
+  l_max: 0.6
+  radii: [160, 480, 1200]       # px: colour target = smooth (tent) mean of the clean px; next radius where too few
+  slate_radii: [120, 480]       # px: mean lightness of the slate area (lifted as a whole toward the target)
+  l_gain: 0.7
+  chroma: 1.0
+  ab_tex: 0.5                   # share of the px's own a/b texture kept
+  tex_px: 3
+  feather_cells: 2
+  stripe_px: 1024
+
+# #24 round 4 (built_mask.field_mask): "real building near" for the field rules (05c soil guard, 05f field / field-house /
+# open-field fills). built_mask counts all px outside Frankfurt as built, so fakes on farmland there were never cleaned.
+field_mask: {enabled: true, skip: [airport], grow_px: 32, dense_r: 2, dense: 0.3}   # outside Frankfurt: built only near photo house px (Z4b walls / red roofs, qc.field)
+
 ai_map:
   source_style: Z4b             # mosaic redrawn
   class_style: B                # same pixel space; its flat OSM colours give water masks
@@ -1697,6 +1852,9 @@ ai_map:
   min_overlap_px: 224           # windows spread evenly over the mosaic, overlap >= this
   rounds: [[0, 0], [1, 0], [0, 1], [1, 1]]   # Berlin-style checkerboard: (col % 2, row % 2) per round
   blend_px: 24                  # regenerate this far into already drawn context, feather the paste over it
+  base_cover_only: true         # #24 round 4: ai_base px only inside the base's cover (outside = blank paper)
+  water_stripe_px: 2048         # #24 round 4c: osm_water in row stripes (RAM)
+  late_blend_px: 160            # #24 round 4 05b --late: redrawn windows go last, regenerate + feather this far into their neighbours
   pre_shift_px: [-4, 1]         # Qwen moves content ~(+4, -1) px: feed the reference moved back (T5C)
   align_max_px: 12              # round-1 tiles: undo any left-over shift up to this
   attempts: [0, 1, 2]           # seed offsets (denoise 1.0) until a window passes the checks (0.9 tested: pale, washed out)
@@ -1716,6 +1874,7 @@ ai_map:
     green_a_max: -0.02          # #24: tree / lawn green = Oklab a below this
     green_in_min: 0.2           # #24 forest: window input with at least this green share (of regenerated px) ...
     green_keep_min: 0.5         # ... must keep this share of it, else not ok (the AI invented a town over the Stadtwald)
+    blank: {r: 16, min_rgb: 246, share: 0.97, max: 0.005}   # #24 round 4: blank white paper over a drawn input (-> grey box in 05c): next seed
   forest_prompt: prompt_forest  # #24: windows that fail the green check get forest_attempts more tries with this prompt
   redraw_auto: {soil_min: 1.1, guard_min: 1.1}   # #24 T46 05b --redraw auto: finished windows drawn again (Z4b soil share: off, 05c browns the fields anyway; invented-building share: the worst only, the guard cleans the rest)
   forest_attempts: [10, 11, 12]  # seed offsets for those tries; the best (score) of all tries is kept
@@ -1779,11 +1938,18 @@ ai_recolour:
                                                          # boundary (guard keeps everything outside Frankfurt), owner 2026-11-19
                 [12252, -23080, 12328, -22845, mean],    # its pylon ghost (pylon drawn)
                 [10650, -23060, 11320, -22400, z4b]]     # Sossenheim high-rise drawn half see-through
+    west: [[24889, -21471, 25629, -21151, z4b],    # round 4: Messe hall roof next to Messe Torhaus drawn as a smeared glass roof (owner)
+           [25329, -21651, 25669, -21431, z4b]]    # round 4: red brick block above it recoloured green
     # south: [[44850, -18060, 47520, -17540, fill]]   # round 3: windows c34-c37_r3 redrawn as forest (05b --redo), patch not needed; was: grey block at the south edge: fake town in the Stadtwald (Z4b + render = forest), owner 2026-11-19
   clone_fill: {tile_px: 256, step_px: 32, max_px: 448, feat_r: 24, feat_max: 0.06, loose: 3, loose2: 10, bld_px: 12, grow_px: 32, mean_radii: [32, 96, 256, 512]}   # #24 T46 guard / patch px: copied from a nearby clean AI px with alike Z4b surroundings (no dark Z4b smudges)
   soil_guard: {r: 12, share: 0.35, min_share: 0.2, far_px: 0, feather_px: 3, tol: 0.035, near_px: 48, seed_r: 24, seed_share: 0.35, extra_hex: ["#f4c092", "#dfb68b", "#e6957e", "#866b68", "#ab867e"]}   # r 12 / low shares: tree-nursery rows on soil count too   # #24 T46 bare soil fields (Z4b soil colours) on open land -> Z4b (no faint AI house outlines)
-  field_house: {r: 10, field_share: 0.4, green_l_min: 0.5, de_min: 0.11, l_std_min: 0.19, share: 0.45, grow_px: 6, far_px: 12, feather_px: 3}   # #24 T46 AI houses on fields (any colour) -> clone fill
-  clean: {stripe_px: 1024, black_r: 8, black_share: 0.9, skip: [centre], patch_feather_px: 64, close: {r: 16, share: 0.45, bld_px: 6}}   # skip: owner-approved look, never cleaned (05f restores its preclean)
+  field_house: {r: 10, field_share: 0.4, green_l_min: 0.5, de_min: 0.11, l_std_min: 0.19, share: 0.45, grow_px: 6, far_px: 12, feather_px: 3, photo_smooth: {r: 12, hf_max: 0.03, feather_px: 8}}   # round 4: only where the photo is smooth (allotments are busy: sheds real)   # #24 T46 AI houses on fields (any colour) -> clone fill
+  clean: {stripe_px: 1024, black_r: 8, black_share: 0.9, skip: [centre], photo_ground: [],   # round 4c: airport redrawn as lawn (airfield prompt), photo meadow no longer needed
+           patch_feather_px: 64, close: {r: 16, share: 0.45, bld_px: 6},   # skip: owner-approved look, never cleaned (05f restores its preclean)
+           # #24 round 4 (owner: see-through airport buildings): no Z4b fills inside these global px polygons (the airport
+           # fence: the AI's planes / piers / hangars have no 3D model, so the fake guard faded them into the photo; runway fills turned green)
+           keep_ai: {feather_px: 48, polys: [[[10349, -8791], [15349, -9991], [23349, -10591], [23349, -4691], [15349, -4491],
+                                               [8849, -4591], [8849, -8091]]]}}
   lut: {bins: [24, 16, 16], coarse_bins: [8, 6, 6], lo: [0.0, -0.25, -0.25], hi: [1.0, 0.25, 0.25], min_n: 30, max_shift: 0.25,
         fit_stride: 2, fit_step: 3, fake_grow_px: 16, tree_source: B, tree_min_chroma: 0.1,
         tree_detail: {r: 3, gain: 1.7}}   # #24 T46 round 3: 05f fill = Z4b + learned Z4b -> AI colour shift per Z4b colour bin (tree / other; tree px read from tree_source = the 3D render's crowns), fitted on clean px (every fit_stride-th stripe, every fit_step-th px)
@@ -1819,9 +1985,10 @@ qc:
   hole: {share: 0.3}
   ghost: {mix_lo: 0.25, mix_hi: 0.75, lp_cells: 4, t: 0.12, share: 0.35}
   skip: []
-  not_in_city: [west2, farnorth_w, farnorth_e]
+  not_in_city: []                # round 4: west2 / farnorth_w / farnorth_e go into the city too
   repair:                       # 05g_repair.py (after 23_qc finds the spots)
     skip: [centre]              # owner-approved look, never changed
+    slate_skip: [airport]       # round 4c: grey -> green off (runways / taxiways lie inside OSM grass)
     slate: {classes: [grass, garden, pitch], open_classes: [paving, construction], open_far_px: 64, z_l_max: 0.5, z_hf_max: 0.03, not_classes: [water, road, road_minor, rail, ballast, parking, cobble, kerb, marking, platform],
             zone_bld_px: 6, c_lo: 0.03, c_hi: 0.06, l_min: 0.2, l_max: 0.85, good_c: 0.08, bins: 12, l_gain: 0.7, chroma: 1.0, tree_b_lo: 0.01, tree_b_hi: 0.05, crown_bld_px: 12, tree_a_green: 0.04}
     fill: {margin_px: 160, radii: [16, 40, 100], detail: 1.0, detail_max: 0.025, smooth_px: 12, feather_px: 12, z_c_min: 0.03, busy: 0.03, house_grow_px: 10, bld_px: 60, photo_house_px: 24}
@@ -4083,3 +4250,40 @@ qa_city_fixes:
     - {label: "4c grey block at the south edge: fake town in the Stadtwald", box: [44700, -18350, 3000, 850], level: 14}
     - {label: "5a fake houses on fields (north-west)", box: [11900, -28600, 1800, 1300], level: 14}
     - {label: "5b fake suburb in a forest (east)", box: [45000, -20200, 1600, 1100], level: 15}
+
+# #24 round 4 (owner: airport ok, but "the runways look like they've been flooded or bombed"): pipeline/05h_runways.py,
+# after 05g_repair, before 23_qc. Runway + taxiway px (OSM aeroway ways buffered to their width, minus aprons; visible
+# render ground px via the depth pass, like 17_roads v4) -> clean even asphalt (+ faint global-px noise, render shade)
+# and crisp redrawn markings. Planes the AI drew on them stay (bright blobs with a thick core). Same OSM + global-px
+# noise in every district -> overlaps match. Input kept once as <d>_<style>_prerunway.tif (re-runs read it).
+runways:
+  districts: [airport, fill_s, edge_s, seam_s]
+  area: [463500, 5538500, 474000, 5547500]   # EPSG:25832 bbox of the cached aeroway query
+  mask_file: runwaymask         # out/mosaic/<d>_<this>.npz (crop of the mosaic, cached; --force rebuilds)
+  width_m: {runway: 60, taxiway: 23}   # when OSM has no width tag
+  aa_px: 1.0                    # soft edge width of surfaces / markings (screen px)
+  asphalt_hex: {runway: "#8a8d93", taxiway: "#8a8d93"}   # = layers.road (the map's road asphalt)
+  shade: {t: 0.5, l_gain: 0.72} # render light below t (share of sun) = shade; shade L x l_gain (smooth in between)
+  noise: {cell_px: 40, l_amp: 0.012, grain: 0.006, seed: 24}   # Oklab L: smooth value noise + per-px grain (global px)
+  ink: {hex: "#3b3f47", alpha: 0.55, px: 1.6}
+  shoulder: {px: 30, c_max: 0.045, l_min: 0.2, l_max: 0.78, r: 6, share: 0.5, feather_px: 2}   # grey-looking px up to px outside OSM -> asphalt too   # outline where the surface meets other ground (illustrated style)
+  white_hex: "#efefea"
+  yellow_hex: "#d8b84c"
+  marks:
+    centre: {w_m: 1.2, dash_m: 30, gap_m: 20, end_m: 60}   # runway centreline dashes (end_m clear of thresholds)
+    edge: {w_m: 1.2, inset_m: 1.0}                        # runway side lines
+    threshold: {inset_m: 6, len_m: 30, w_m: 1.8, gap_m: 1.8, edge_m: 3, centre_gap_m: 3.6}   # piano keys
+    aiming: {at_m: 400, len_m: 45, w_m: 9, off_m: 9}       # aiming-point blocks (from each threshold)
+    taxi_centre: {w_m: 0.8, enabled: true}                # yellow taxiway centreline (not on runways / aprons)
+  planes: {l_min: 0.86, c_max: 0.035, core_r: 3, min_px: 300, min_core: 25, keep_px: 3, shadow_px: 16, dark_l: 0.4, feather_px: 1}   # l_min / c_max: white planes only (pale concrete pads L~0.8 and cream AI blobs C~0.05 go)
+  apron:                        # OSM aprons: plain (mottled) ground -> one even concrete tone, slightly lighter than asphalt
+    enabled: true               # apron mask (runway paint + sand stop at aprons)
+    flatten: false              # repaint aprons as calm concrete; off: owner said planes at the terminals looked broken
+    hex: "#979a9f"
+    grow_m: 0
+    calm: {ink_l: 0.3, white_l: 0.8, white_c: 0.05, vivid_c: 0.14, vivid_a_min: -0.02, dense_r: 16, dense_max: 0.06, keep_px: 2, feather_px: 2, detail_r: 3, detail_gain: 0.8}   # objects (ink / white / vivid px + ring) stay; dense areas keep fine detail
+    tree: {enabled: false, r: 10, share: 0.35, white_max: 0.01, pink_a_min: 0.008, pink_b_max: 0.03, pink_l_min: 0.6, pink_c_max: 0.05, olive_a_max: -0.01, olive_b_min: 0.08}   # AI forest on an apron (canopy share, no plane near) -> cleared
+  sand: {enabled: true, px: 160, l: [0.58, 0.97], a_min: -0.005, b_min: 0.012, r: 4, share: 0.5, min_px: 400, feather_px: 2}   # tan / cream / pale-concrete areas touching the surface, up to px out -> asphalt
+  stripe_px: 1024               # compose rows per stripe (+ overlap_px)
+  overlap_px: 192
+

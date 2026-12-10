@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from common import ROOT, base_args, load_config, path, render_frame, resolve_squares
+from common import data_root, ROOT, base_args, load_config, path, render_frame, resolve_squares
 from google_pixel import style_google
 from shader_style import style_exr
 from tools import find_blender
@@ -100,7 +100,7 @@ def main() -> int:
         img = style_google(frame, v, cfg) if v.get("google_pixel") else style_exr(exr, frame, v, cfg)
         for p in pngs:
             img.save(p)
-        print(f"style {s} ({name}) -> {', '.join(p.relative_to(ROOT).as_posix() for p in pngs)}")
+        print(f"style {s} ({name}) -> {', '.join(p.relative_to(data_root()).as_posix() for p in pngs)}")
     return 0
 
 

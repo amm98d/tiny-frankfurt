@@ -17,7 +17,7 @@ import numpy as np
 import OpenEXR
 from PIL import Image, ImageFilter
 
-from common import ROOT, view_axes
+from common import ROOT, data_root, view_axes
 
 GROUND, ROOF, WALL, TREE, ROOFOBJ, STREET = 1, 2, 3, 4, 5, 6  # MAT_INDEX in blender/render_square.py (ROOFOBJ: AOV ro, STREET: AOV so)
 LUMA = np.array([0.2126, 0.7152, 0.0722], np.float32)
@@ -126,7 +126,7 @@ def google_grade(lab: np.ndarray, sh: dict[str, Any], part: str) -> np.ndarray:
 
 def google_table(gc: dict[str, Any], square: str, wb: float) -> dict[str, dict[str, np.ndarray]] | None:
     """gid -> {part: Oklab}. Merged over all squares (T57, google_colour.merge file) if it exists, else this square's own <square>_colours.json (T56). wb = share of the per-square cast removed (merged only)."""
-    d = ROOT / gc["dir"]
+    d = data_root() / gc["dir"]
     mf = d / gc["merge"]["file"] if gc.get("merge", {}).get("enabled") else None
     if mf and mf.exists():
         out = {}  # also used by squares without own Google image: buildings reaching in from a neighbour
@@ -415,7 +415,7 @@ def roof_colours(albedo_lin: np.ndarray, rv: dict[str, Any]) -> np.ndarray:
 
 def osm_ground_ids(frame: dict[str, Any], cfg: dict[str, Any], shape: tuple[int, int]) -> np.ndarray | None:
     """Class ids (into config osm_ground.classes) per render pixel, from 02's ground_osm.png; None if missing."""
-    d = ROOT / cfg["paths"]["scene"] / frame["square"]
+    d = data_root() / cfg["paths"]["scene"] / frame["square"]   # #24: data checkout (TF_DATA_ROOT), not this worktree
     if not cfg.get("osm_ground", {}).get("enabled") or not (d / "ground_osm.json").exists():
         return None
     info = __import__("json").loads((d / "ground_osm.json").read_text("utf-8"))
@@ -1265,7 +1265,7 @@ def street_sprites(rgb: np.ndarray, p: Passes, frame: dict[str, Any], cfg: dict[
     buildings, trees and cars in front hide it, like 3D. Colour band from the light at the sprite's ground pixel.
     Positions are global pixels from world coords -> identical in every square.
     """
-    f = ROOT / cfg["paths"]["scene"] / frame["square"] / "street.json"
+    f = data_root() / cfg["paths"]["scene"] / frame["square"] / "street.json"
     if not f.exists():
         return rgb
     sc = cfg["street"]

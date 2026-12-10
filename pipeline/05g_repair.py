@@ -143,7 +143,7 @@ def main() -> int:
         del zhf
         del zl_
         zone = feather(zone, 2) * np.where(crown | np.isin(c, cls_ids(sl["classes"])), 1.0, far)   # fades near roads / structures
-        o = slate_fix(cfg, px, zone, g, crown)
+        o = px if d in (rp.get("slate_skip") or []) else slate_fix(cfg, px, zone, g, crown)   # airport: runways are OSM grass
         out[y0:y1] = o[y0 - a:y1 - a]
         print(f"  slate rows {y0}-{y1}", flush=True)
     ox, oy = meta["origin_px"]
