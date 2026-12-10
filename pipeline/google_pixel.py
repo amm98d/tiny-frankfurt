@@ -23,14 +23,14 @@ import numpy as np
 import OpenEXR
 from PIL import Image, ImageFilter
 
-from common import ROOT, base_args, load_config, path, resolve_squares, view_axes
+from common import ROOT, data_root, base_args, load_config, path, resolve_squares, view_axes
 from shader_style import (block_pad, display_colours, google_grade, kmeans_colours, linear, oklab, oklab_to_rgb8,
                           palette_index, srgb, to_hex)
 
 
 def load_google(cfg: dict[str, Any], square: str) -> tuple[np.ndarray, np.ndarray]:
     """(sRGB 0..1 (H, W, 3) over a neutral grey where alpha < 1, depth (H, W) m; no geometry = far)."""
-    d = ROOT / cfg["google_colour"]["dir"]
+    d = data_root() / cfg["google_colour"]["dir"]
     rgba = np.asarray(Image.open(d / f"{square}.png").convert("RGBA")).astype(np.float32) / 255
     a = rgba[..., 3:]
     rgb = rgba[..., :3] * a + 0.5 * (1 - a)

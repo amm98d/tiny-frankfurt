@@ -36,8 +36,8 @@ import numpy as np
 import pyvips
 from PIL import Image, ImageDraw
 
-from built_mask import built_mask, clone_map, draw_pylon, mean_fill, guard_alpha, rail_alpha, soil_alpha, water_px
-from common import box_sum, base_args, load_config, lora_styles, path
+from built_mask import built_mask, field_mask, clone_map, draw_pylon, mean_fill, guard_alpha, rail_alpha, soil_alpha, water_px
+from common import box_sum, base_args, load_config, lora_styles, path, photo_tif
 
 Image.MAX_IMAGE_PIXELS = None
 
@@ -220,6 +220,8 @@ def main() -> int:
     mos = path(cfg, "mosaic")
     d = args.district
     src_tif, ai_tif = mos / f"{d}_{r['source_style']}.tif", mos / f"{d}_{ai_name}.tif"
+    if r["source_style"] == cfg["ai_map"]["source_style"]:
+        src_tif = photo_tif(cfg, d)   # #24 round 4: colours from the deslated photo (05a) when there is one
     cls_tif = mos / f"{d}_{cfg['ai_map']['class_style']}.tif"  # OSM water mask for src_water variants
     need_cls = any(v.get("src_water") for v in r["variants"].values())
     for p in (src_tif, ai_tif, *([cls_tif] if need_cls else [])):
@@ -255,6 +257,7 @@ def main() -> int:
                    else np.empty((h, w, 3), np.uint8))
     big_px = guard_px = 0
     bmask = built_mask(cfg, d) if r.get("guard") else None
+    fmask = field_mask(cfg, d) if r.get("soil_guard") and cfg.get("field_mask", {}).get("enabled") else bmask   # #24 round 4
 
     def rows(f: Path, a: int, b: int) -> np.ndarray:
         im = pyvips.Image.new_from_file(str(f))
@@ -299,7 +302,7 @@ def main() -> int:
             ra = rail_alpha(cls, bmask[a:b], r["rail_guard"])
             gz = ra if gz is None else np.maximum(gz, ra)
         if r.get("soil_guard"):
-            sa = soil_alpha(src, bmask[a:b], list(cfg["style"]["variants"]["Z4b"]["z4"]["soil"]["map"].values()),
+            sa = soil_alpha(src, fmask[a:b], list(cfg["style"]["variants"]["Z4b"]["z4"]["soil"]["map"].values()),
                             r["soil_guard"], r["guard"], wat)
             gz = sa if gz is None else np.maximum(gz, sa)
         if gz is not None:

@@ -32,6 +32,16 @@ def data_root() -> Path:
     return Path(r) if r else ROOT
 
 
+def photo_tif(cfg: dict[str, Any], d: str) -> Path:
+    """#24 round 4: the photo layer colour steps read = <d>_<deslate.out_style>.tif (05a_deslate: no flat dark slate)
+    when it exists, else <d>_<ai_map.source_style>.tif."""
+    s, mos = cfg.get("deslate") or {}, path(cfg, "mosaic")
+    f = mos / f"{d}_{s.get('out_style', '')}.tif"
+    if s.get("enabled") and d not in (s.get("skip") or []) and f.exists():
+        return f
+    return mos / f"{d}_{cfg['ai_map']['source_style']}.tif"
+
+
 def path(cfg: dict[str, Any], key: str) -> Path:
     """Absolute path for a key in cfg['paths'] (web/ always from this checkout, data from data_root())."""
     return (ROOT if key == "web" else data_root()) / cfg["paths"][key]

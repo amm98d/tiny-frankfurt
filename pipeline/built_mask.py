@@ -42,6 +42,36 @@ def city_inner(cfg: dict[str, Any]) -> Any:
     return g
 
 
+def real_mask(cfg: dict[str, Any], d: str) -> np.ndarray:
+    """#24 QC: px of real structures in the 3D render (building id, roof / wall, street surfaces incl. decks / rails),
+    everywhere (built_mask adds all px outside Frankfurt). Cached as out/mosaic/<d>_realmask.png."""
+    mos = path(cfg, "mosaic")
+    f = mos / f"{d}_realmask.png"
+    meta = json.loads((mos / f"{d}_{cfg['ai_map']['source_style']}.json").read_text("utf-8"))
+    sq = meta["squares"]
+    (ox, oy), (w, h) = meta["origin_px"], meta["size_px"]
+    newest = max((path(cfg, "render") / f"{s}.exr").stat().st_mtime for s in sq)
+    if f.exists() and f.stat().st_mtime > newest:
+        m = np.asarray(Image.open(f)) > 0
+        if m.shape == (h, w):
+            return m
+    out = np.zeros((h, w), np.uint8)
+    for s in sq:
+        frame = json.loads((path(cfg, "render") / f"{s}.json").read_text("utf-8"))["frame"]
+        p = load_passes(path(cfg, "render") / f"{s}.exr")
+        rw = np.isin(p["mat"], [ROOF, WALL])
+        st = p["mat"] == STREET
+        b = (p["bid"] > 0.5) | (rw & (box_sum(rw, 3, "edge") >= 0.5 * 49)) | (st & (box_sum(st, 3, "edge") >= 0.5 * 49))
+        x0, y0, sw, sh = frame["px_window"]
+        X0, Y0 = x0 - ox, y0 - oy
+        xa, ya, xb, yb = max(0, X0), max(0, Y0), min(w, X0 + sw), min(h, Y0 + sh)
+        if xb > xa and yb > ya:
+            out[ya:yb, xa:xb] |= (b.astype(np.uint8) * 255)[ya - Y0:yb - Y0, xa - X0:xb - X0]
+    Image.fromarray(out).save(f)
+    print(f"real mask {d}: {f.name}, {int((out > 0).sum())} px", flush=True)
+    return out > 0
+
+
 def built_mask(cfg: dict[str, Any], d: str, force: bool = False) -> np.ndarray:
     mos = path(cfg, "mosaic")
     f = mos / f"{d}_builtmask3.png"
@@ -78,6 +108,41 @@ def built_mask(cfg: dict[str, Any], d: str, force: bool = False) -> np.ndarray:
     Image.fromarray(out).save(f)
     print(f"built mask {d}: {f.name}, {int((out > 0).sum())} px", flush=True)
     return out > 0
+
+
+def field_mask(cfg: dict[str, Any], d: str) -> np.ndarray:
+    """#24 round 4 (config field_mask): "real building near" mask for the FIELD rules (soil / field / open-field / field-house
+    alphas in 05c + 05f). built_mask() counts every px outside Frankfurt as built (no 3D data there), so fake houses and
+    fake orchards on farmland outside the city border were never cleaned (NE fields, NE village). Here: the 3D render's
+    structures (real_mask) everywhere + outside Frankfurt only px near a house in the photo (Z4b light walls / red roofs,
+    grown by grow_px). Cached as out/mosaic/<d>_fieldmask.png."""
+    import pyvips
+    fc, f = cfg["field_mask"], path(cfg, "mosaic") / f"{d}_fieldmask.png"
+    bm = built_mask(cfg, d)
+    if d in (fc.get("skip") or []):   # airport: runways / aprons are open base-class land too (field fills turned them green)
+        return bm
+    src = path(cfg, "mosaic") / f"{d}_{cfg['ai_map']['source_style']}.tif"
+    if f.exists() and f.stat().st_mtime > max(src.stat().st_mtime, (path(cfg, "mosaic") / f"{d}_builtmask3.png").stat().st_mtime):
+        m = np.asarray(Image.open(f)) > 0
+        if m.shape == bm.shape:
+            return m
+    rm = real_mask(cfg, d)
+    out = rm.copy()
+    Z = pyvips.Image.new_from_file(str(src))[:3]
+    h, w = bm.shape
+    q, g = cfg["qc"]["field"], fc["grow_px"]
+    for y0 in range(0, h, 2048):
+        a, b = max(0, y0 - g), min(h, y0 + 2048 + g)
+        zl = oklab(np.ndarray(buffer=Z.crop(0, a, w, b - a).write_to_memory(), dtype=np.uint8, shape=(b - a, w, 3)))
+        C = np.hypot(zl[..., 1], zl[..., 2])
+        hp = ((zl[..., 0] > q["wall_l"]) & (C < q["wall_c"])) | ((zl[..., 1] > q["roof_a"]) & (C > q["roof_c"]))
+        hp = box_sum(hp.astype(np.float32), fc["dense_r"], "edge") >= fc["dense"] * (2 * fc["dense_r"] + 1) ** 2
+        near = box_sum(hp.astype(np.float32), g, "constant") > 0.5
+        e = min(h, y0 + 2048)
+        out[y0:e] |= (near & bm[a:b])[y0 - a:e - a]
+    Image.fromarray(out.astype(np.uint8) * 255).save(f)
+    print(f"field mask {d}: {f.name}, {int(out.sum())} px (built mask {int(bm.sum())})", flush=True)
+    return out
 
 
 def water_px(cls: np.ndarray, c: dict[str, Any]) -> np.ndarray:

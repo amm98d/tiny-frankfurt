@@ -50,7 +50,7 @@ import requests
 from PIL import Image
 
 from built_mask import built_mask, guard_alpha
-from common import box_sum, ROOT, base_args, load_config, lora_styles, path, resolve_squares
+from common import box_sum, ROOT, base_args, load_config, lora_styles, path, photo_tif, resolve_squares
 from qa_t5c_redraw import dilate, edges, shift_px, upload
 from tools import comfy_alive, comfy_dir, comfy_url, start_comfy, stop_comfy
 
@@ -153,11 +153,20 @@ def check(inp: np.ndarray, out: np.ndarray, cls: np.ndarray, regen: np.ndarray, 
     green_loss = max(0.0, need - green_out) / need if need > 0 else 0.0
     ib = float(((guard_alpha(out, bm, cfg["ai_recolour"]["guard"], wi) > 0.5) & regen).sum() / nreg) if bm is not None else 0.0
     ib_max = c.get("invented_bldg_max", 1.0)
+    bk = c.get("blank")   # #24 round 4: blank paper (dense pure white) where the input has a drawing that is not white ->
+    blank = 0.0           # 05c turned it into a flat grey box (Main riverbank)
+    if bk:
+        r = bk["r"]
+        wo_ = box_sum((out.min(-1) >= bk["min_rgb"]).astype(np.float32), r, "edge") >= bk["share"] * (2 * r + 1) ** 2
+        blank = float((wo_ & regen & (inp.max(-1) > 8) & (inp.min(-1) < bk["min_rgb"] - 30)).sum() / nreg)
+    bmax = bk["max"] if bk else 1.0
     return {"invented_water": round(float(inv), 4), "lost_blocks": round(float(lb), 3),
             "green_in": round(green_in, 3), "green_out": round(green_out, 3), "green_ok": green_loss == 0,
-            "invented_bldg": round(ib, 4),
-            "ok": bool(inv <= c["invented_water_max"] and lb <= c["lost_blocks_max"] and green_loss == 0 and ib <= ib_max),
-            "score": float(inv / c["invented_water_max"] + lb / c["lost_blocks_max"] + 4 * green_loss + ib / ib_max),
+            "invented_bldg": round(ib, 4), "blank": round(blank, 4),
+            "ok": bool(inv <= c["invented_water_max"] and lb <= c["lost_blocks_max"] and green_loss == 0 and ib <= ib_max
+                       and blank <= bmax),
+            "score": float(inv / c["invented_water_max"] + lb / c["lost_blocks_max"] + 4 * green_loss + ib / ib_max
+                           + 4 * blank / bmax),
             "_invented": invented}
 
 
@@ -193,6 +202,17 @@ def osm_water(canvas: np.ndarray, cls: np.ndarray, src: np.ndarray, cfg: dict[st
     colour near it (our bridges/banks differ a bit from the Google geometry the AI follows)."""
     m = cfg["ai_map"]
     w = m["water_final"]
+    h = canvas.shape[0]
+    st = m.get("water_stripe_px", 0)
+    if st and h > st:   # #24 round 4c: big mosaics (seam_s 45k x 16k) ran out of RAM -> row stripes with context
+        ov = max(w["near_px"], 7) + w["erode_px"] + w["feather_px"] + 16 + 4
+        out = np.empty_like(canvas)
+        for y0 in range(0, h, st):
+            y1 = min(h, y0 + st)
+            a, b = max(0, y0 - ov), min(h, y1 + ov)
+            out[y0:y1] = osm_water(np.asarray(canvas[a:b]), np.asarray(cls[a:b]), np.asarray(src[a:b]),
+                                   {**cfg, "ai_map": {**m, "water_stripe_px": 0}})[y0 - a:y1 - a]
+        return out
     osm = water_mask(cls, m["checks"]["water_in"])
     zw = (src == np.array(w["src_rgb"], np.uint8)).all(-1)
     zw &= (box(zw, 7) >= 0.6) & (box(osm, w["near_px"]) > 0)
@@ -253,13 +273,26 @@ def wait_resources(cfg: dict[str, Any]) -> None:
     g = cfg["ai_map"].get("local_guard")
     if not g or cfg.get("_modal"):
         return
+    freed = False
     while True:
         ram = free_ram_gb()
-        need = g["min_free_ram_gb_comfy"] if comfy_alive(cfg) else g["min_free_ram_gb"]
+        alive = comfy_alive(cfg)
+        need = g["min_free_ram_gb_comfy"] if alive else g["min_free_ram_gb"]
         low = [f"{d} {shutil.disk_usage(d).free / 1e9:.1f} GB" for d in g["disks"]
                if shutil.disk_usage(d).free / 1e9 < g["min_free_disk_gb"]]
         if ram >= need and not low:
             return
+        if alive and ram < need and not freed:
+            # #24 round 4c: ComfyUI's own cache can hold ~10 GB, so free RAM never reaches the bar (self-deadlock):
+            # ask it to drop cached memory (models stay), then measure again
+            try:
+                requests.post(f"{comfy_url(cfg)}/free", json={"free_memory": True, "unload_models": False}, timeout=30)
+                print("  RAM short: asked ComfyUI to free its cache", flush=True)
+            except requests.RequestException as e:
+                print(f"  ComfyUI /free failed: {e}", flush=True)
+            freed = True
+            time.sleep(10)
+            continue
         print(f"  waiting {g['wait_s']} s: free RAM {ram:.1f} GB, low disk {low}", flush=True)
         time.sleep(g["wait_s"])
 
@@ -414,6 +447,39 @@ def naive_blend(wins: list[Win], tiles: dict[str, np.ndarray], h: int, w: int, f
 
 
 def base_canvas(cfg: dict[str, Any], base: str) -> tuple[np.ndarray, np.ndarray, list[int]]:
+    """Cached replay (#24 round 4): the replay of a big base (+ its own bases) read ~20 GB and took 30+ min per run.
+    Cache in <workdir>/_basecache/<base>.* keyed by the mtimes of its meta, tiles dir and source mosaics."""
+    m = cfg["ai_map"]
+    mos = path(cfg, "mosaic")
+    cd = Path(m["workdir"]) / "_basecache"
+    work = Path(m["workdir"]) / base
+
+    def sig(b: str, seen: set[str]) -> list[Any]:
+        if b in seen:
+            return []
+        seen.add(b)
+        wb = Path(m["workdir"]) / b
+        out = [b, (wb / "meta.json").stat().st_mtime_ns, (wb / "tiles").stat().st_mtime_ns,
+               max(f.stat().st_mtime_ns for f in (wb / "tiles").glob("*.png")),
+               (mos / f"{b}_{m['source_style']}.tif").stat().st_mtime_ns, bool(m.get("base_cover_only"))]
+        for bb in base_list(cfg, b):
+            out += sig(bb, seen)
+        return out
+    key = json.dumps(sig(base, set()))
+    cd.mkdir(parents=True, exist_ok=True)
+    kf, cf, nf, of = cd / f"{base}.key", cd / f"{base}_canvas.npy", cd / f"{base}_known.npy", cd / f"{base}_origin.json"
+    if kf.exists() and kf.read_text("utf-8") == key and cf.exists() and nf.exists() and of.exists():
+        print(f"ai_base {base}: cached replay", flush=True)
+        return np.load(cf), np.load(nf), json.loads(of.read_text("utf-8"))
+    canvas, known, origin = base_canvas_build(cfg, base)
+    np.save(cf, canvas)
+    np.save(nf, known)
+    of.write_text(json.dumps(origin), "utf-8")
+    kf.write_text(key, "utf-8")
+    return canvas, known, origin
+
+
+def base_canvas_build(cfg: dict[str, Any], base: str) -> tuple[np.ndarray, np.ndarray, list[int]]:
     """Replay the base district's AI windows (same pastes as its run) -> canvas before the water pass, known mask,
     and its mosaic origin_px (global image). #20: a base that has its own ai_base gets that replayed first (its
     meta lists those windows with base=True and they have no tiles of their own)."""
@@ -444,6 +510,14 @@ def base_canvas(cfg: dict[str, Any], base: str) -> tuple[np.ndarray, np.ndarray,
         regen = ~(box(k, blend) >= 0.999) if k.any() else np.ones((n, n), bool)
         out = np.asarray(Image.open(work / "tiles" / f"{wi['id']}.png").convert("RGB"))
         paste(canvas, known, wi, out, regen, blend)
+    cov = json.loads((mos / f"{base}_{m['source_style']}.json").read_text("utf-8")).get("cover_px")
+    if cov and m.get("base_cover_only", False):   # #24 round 4: only the base's own area is fixed context; its windows
+        cm = np.zeros((h, w), bool)                # paint blank paper over the black outside it (Main riverbank box)
+        cx, cy = json.loads((mos / f"{base}_{m['source_style']}.json").read_text("utf-8"))["origin_px"]
+        dx, dy = cx - origin[0], cy - origin[1]
+        for a, b, c, e in cov:
+            cm[max(0, b + dy):max(0, e + dy), max(0, a + dx):max(0, c + dx)] = True
+        known &= cm
     return canvas, known, origin
 
 
@@ -488,11 +562,27 @@ def main() -> int:
                     "the current input (tile + conditioning deleted, normal tries)")
     ap.add_argument("--redo", default="", help="#24: comma list of window ids (e.g. c1_r7) drawn again with the forest "
                     "prompt + its seeds (a bad window the checks let through: flat paper patch, town over forest)")
+    ap.add_argument("--late", action="store_true", help="#24 round 4: the --redraw / --redo windows are drawn after all others "
+                    "with every neighbour as fixed context and a wide feather (ai_map.late_blend_px): no box edge, colours "
+                    "continue the neighbours. Kept in meta (tiles.<id>.late), so later runs paste them last too")
+    ap.add_argument("--attempts", default="", help="#24 round 4: comma list of seed offsets for this run (e.g. 0 = one try; "
+                    "forest tries still follow when the green check fails)")
+    ap.add_argument("--out-style", default="", help="#24 round 4c: write to work dir <d>_<this> + <d>_<this>.tif (variant tests; "
+                    "copy the district's work dir there first)")
+    ap.add_argument("--denoise", type=float, default=1.0, help="#24 round 4c: denoise of the sampled tries")
+    ap.add_argument("--redo-prompt", default="", help="#24 QC: prompt key for the --redo tries instead of ai_map.forest_prompt "
+                    "(e.g. prompt_field for fake houses on farmland)")
     args = ap.parse_args()
     if not args.district:
         print("05b_ai_redraw needs --district (works on a stitched mosaic)")
         return 1
     cfg = load_config()
+    if args.redo_prompt:
+        cfg["ai_map"]["forest_prompt"] = args.redo_prompt
+    if args.out_style:
+        cfg["ai_map"]["out_style"] = args.out_style
+    if args.attempts:
+        cfg["districts"][args.district]["ai_attempts"] = [int(v) for v in args.attempts.split(",")]
     if args.lora:
         cfg["_lora"] = True
         cfg["ai_map"]["out_style"] = lora_styles(cfg)["AI"]
@@ -537,7 +627,9 @@ def run(cfg: dict[str, Any], args: Any) -> int:
         if not p.exists():
             print(f"missing {p}: run 05_stitch.py --district {args.district} --style ...")
             return 1
-    src = np.asarray(Image.open(src_tif).convert("RGB"))
+    pic = photo_tif(cfg, args.district)   # #24 round 4: deslated photo (05a) when there is one
+    print(f"input picture {pic.name}", flush=True)
+    src = np.asarray(Image.open(pic).convert("RGB"))
     cls = np.asarray(Image.open(cls_tif).convert("RGB"))
     h, w = src.shape[:2]
     wins = windows(cfg, w, h)
@@ -635,6 +727,7 @@ def run(cfg: dict[str, Any], args: Any) -> int:
                 if f.stem in (t, f"{t}_dry", f"{t}_forest"):
                     f.unlink()
         print(f"redraw: {len(ids)} windows {ids}", flush=True)
+    fsuf = "_forest" if m.get("forest_prompt") == "prompt_forest" else f"_{m.get('forest_prompt')}"   # own conditioning per prompt
     if args.redo:  # #24: named windows -> deleted tile, forest-prompt tries (other seeds than the kept try)
         ids = [t for t in args.redo.split(",") if t]
         bad = [t for t in ids if t not in {wi["id"] for wi in draw}]
@@ -645,6 +738,13 @@ def run(cfg: dict[str, Any], args: Any) -> int:
             (work / "tiles" / f"{t}.png").unlink(missing_ok=True)
         args.redo_set = set(getattr(args, "redo_set", set())) | set(ids)
         print(f"redo: {ids}", flush=True)
+    if getattr(args, "late", False):
+        for t in set(getattr(args, "redo_set", set())) | {t for t in args.redraw.split(",") if t and args.redraw != "auto"}:
+            meta["tiles"].setdefault(t, {})["late"] = True
+    late = {t for t, v in meta["tiles"].items() if v.get("late")}
+    if late:   # #24 round 4: drawn + pasted after every other window (all neighbours known), wide feather
+        draw = [wi for wi in draw if wi["id"] not in late] + [wi for wi in draw if wi["id"] in late]
+        print(f"late windows (full context, blend {m['late_blend_px']} px): {sorted(late)}", flush=True)
     t_all = time.time()
     if not cfg.get("_modal"):
         install_node(cfg)
@@ -666,7 +766,7 @@ def run(cfg: dict[str, Any], args: Any) -> int:
     todo = [wi for wi in draw if not (work / "tiles" / f"{wi['id']}.png").exists()]  # #20: finished windows need no encode
     if not cfg.get("_modal"):
         todo = [wi for wi in todo if not (work / "cond" / f"{wi['id']}_dry.pt").exists()
-                or (wi["forest"] and not (work / "cond" / f"{wi['id']}_forest.pt").exists())]
+                or (wi["forest"] and not (work / "cond" / f"{wi['id']}{fsuf}.pt").exists())]
     if todo:
         s = sA = Session(cfg, work / "logs" / "comfy_A.log")
         t0 = time.time()
@@ -678,7 +778,7 @@ def run(cfg: dict[str, Any], args: Any) -> int:
                 rp = save_png(ref, work / "in" / f"{wi['id']}_ref.png")
                 keys = [(wi["prompt"], cdir / f"{wi['id']}.pt"), ("prompt_dry", cdir / f"{wi['id']}_dry.pt")]
                 if wi["forest"]:
-                    keys.append((m["forest_prompt"], cdir / f"{wi['id']}_forest.pt"))
+                    keys.append((m["forest_prompt"], cdir / f"{wi['id']}{fsuf}.pt"))
                 for key, pt in keys:
                     if not cfg.get("_modal") and Path(pt).exists():
                         continue
@@ -707,7 +807,8 @@ def run(cfg: dict[str, Any], args: Any) -> int:
             x0, y0 = wi["x0"], wi["y0"]
             inp = src[y0:y0 + n, x0:x0 + n]
             k = known[y0:y0 + n, x0:x0 + n]
-            regen = ~(box(k, blend) >= 0.999) if k.any() else np.ones((n, n), bool)
+            bl = m["late_blend_px"] if tid in late else blend
+            regen = ~(box(k, bl) >= 0.999) if k.any() else np.ones((n, n), bool)
             bwin = bmask[y0:y0 + n, x0:x0 + n] if bmask is not None else None
             if not tp.exists():
                 ctx = np.where(k[..., None], canvas[y0:y0 + n, x0:x0 + n], inp)
@@ -716,13 +817,13 @@ def run(cfg: dict[str, Any], args: Any) -> int:
                 cond = cdir / f"{tid}.pt"
                 tries = []
                 best = None
-                dn = 1.0
+                dn = getattr(args, "denoise", 1.0)
                 plan = [(so, cond) for so in dcfg.get("ai_attempts", m["attempts"])]  # #24: district may take fewer tries (local GPU time)
                 if tid in getattr(args, "redo_set", ()):  # the normal tries (same seeds) already failed the green check
                     plan, wi["forest"] = [], True
                 if wi["forest"]:  # #24: after the normal tries, forest-prompt tries (only while the green check fails)
-                    plan += [(so, cdir / f"{tid}_forest.pt") for so in m.get("forest_attempts", [])]
-                nn = len(plan) - len(m.get("forest_attempts", [])) if wi["forest"] else len(plan)  # normal tries
+                    plan += [(so, cdir / f"{tid}{fsuf}.pt") for so in dcfg.get("forest_attempts", m.get("forest_attempts", []))]
+                nn = len(plan) - len(dcfg.get("forest_attempts", m.get("forest_attempts", []))) if wi["forest"] else len(plan)  # normal tries
                 for ai, (so, cnd) in enumerate(plan):
                     if ai >= nn and best is not None and best[1]["green_ok"]:
                         break  # forest tries only fix the green loss
@@ -766,9 +867,9 @@ def run(cfg: dict[str, Any], args: Any) -> int:
                                       replace_invented=not c["ok"])
                 Image.fromarray(out).save(tp)
                 meta["tiles"][tid] = {**{k2: wi[k2] for k2 in ("x0", "y0", "round", "index", "water", "prompt")}, "chosen": ai,
-                                      "tries": tries, "fix": info}
+                                      "tries": tries, "fix": info, **({"late": True} if tid in late else {})}
                 meta_p.write_text(json.dumps(meta, indent=1), "utf-8")
-            paste(canvas, known, wi, np.asarray(Image.open(tp).convert("RGB")), regen, blend)
+            paste(canvas, known, wi, np.asarray(Image.open(tp).convert("RGB")), regen, bl)
 
         # "before": rounds 2-4 windows drawn alone (no context), for the seam numbers + naive mosaic
         if dcfg.get("measure_seams", m["measure_seams"]):  # #20: district may switch it off (GPU cost)
