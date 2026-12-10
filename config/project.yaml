@@ -2675,49 +2675,52 @@ ui:
     throttle_ms: 150            # list check at most this often while the view moves (+ one check when it holds)
     text: {title: "in view", more: "+{n} more · zoom in", none: "no landmark here · zoom out"}
     colours: {ink: "#20232b", paper: *paper, pin: *label_red, mute: "#6b6a66", todo: "#cdc3ab"}
-  edge:                         # map edge = island (owner pick 2026-12-10, DECISIONS): the map is a block that floats on a cloud
-                                # sea; web/edge.js. Outline: pipeline/24_edge.py traces it from the city pyramid -> <city>_ui/edge.json
+  edge:                         # map edge outline (owner 2026-12-10, DECISIONS T51): the sketch stays around the map, a drawn line
+                                # along the map's edge; web/edge.js. Outline: pipeline/24_edge.py traces it from the city pyramid -> <city>_ui/edge.json
     trace_px: 8                 # 24_edge: traced on the pyramid level with this many map px per px
     close_px: 24                # 24_edge: alpha gaps up to this wide are closed first
-    inset_px: 40                # 24_edge: the cut line runs this far inside the drawn edge (hides its ragged fringe; >= simplify_px)
+    inset_px: 40                # 24_edge: the line runs this far inside the drawn edge (hides its ragged fringe; >= simplify_px)
     round_px: 24                # 24_edge: corners rounded by this radius
     simplify_px: 40             # 24_edge: line simplified to this tolerance (straightens the small stair steps of diagonal edges)
     min_area_px: 250000         # 24_edge: map parts smaller than this (map px^2) are dropped; holes too, below min_hole_px
     min_hole_px: 250000
-    sea: "#e4e9f3"              # the cloud sea colour: the whole page behind the map (replaces ui.background while the island is on)
-    sea_reach: [1300, 2200]     # edge puff rows fade out between these distances (map px) from the edge
-    fringe_px: 160              # sea painted over the map tiles' own ragged edge outside the cut line, this far out (map px)
-    pan: {land_view: 0.55}      # pan stop: the screen centre stays within this x half the short screen side of the land (land always in view)
-    block_px: 256               # web: the edge is baked once per block of this many texture px, at a zoom level k (px per map px)
-    levels: [-6, 0]             # k = 2^n for n in this range (one texture px per device px, + lod_bias levels coarser)
-    lod_bias: 0
-    band_px: 520                # zoomed in (live puffs): blocks further than this from the edge hold nothing (no texture); >= fringe, bank tops, shadow
-    cache_blocks: 64            # baked blocks kept on the GPU (256 KB each; at least 2x what one screen draws); least recently drawn go first (coarsest level: always kept)
-    bake_ms: 6                  # at rest: bake missing blocks for up to this long per frame (moving: one, only where nothing coarser covers)
-    grid_px: 2048               # lookup grid of edge pieces / puffs (map px)
-    depth: 110                  # block side: height (map px) under the cut edge
-    soil: {side: "#7c5636", bands: [[44, 16, "#8d6743"], [62, 9, "#a5814f"], [80, 14, "#6c4a2e"], [102, 14, "#5a3c25"]], lines: [24, 54, 70, 90],
-           line: "rgba(40,25,12,0.28)", top: [9, 18, "#4e3521"], grass: [2, 5, "#6f8c3c"], bottom: "#3a2717", lip: "rgba(255,250,235,0.6)",
-           stones: {every: 9, share: 0.55, dark: "#5b4129", light: "#b39f84"}}   # bands: [y below the edge, width, colour]
-    shadow: {rgb: [92, 104, 148], steps: [0.18, 0.13, 0.09, 0.065, 0.04], dx: [-14, -7], dy: [116, 7]}   # soft shadow on the sea: step i at (dx0 + i dx1, dy0 + i dy1)
-    clouds:                     # puffs on the sea along the edge; the drawn top of each stays off the map and the block's upper soil
-      sprites: 10               # baked puff pictures (every 3rd flat)
-      sprite: [512, 320, 220]   # puff picture size: width, height, height of a flat one (px)
-      push_px: 15               # 24_edge: a puff on the map / too close is pushed out by this, at most push_max times (then dropped)
-      push_max: 80
-      seed: 7
-      cut: 66                   # a puff top may not reach above this far down the block side (map px under the edge)
-      margin: 22                # ... nor within this of the edge line
-      rows: [[100, [70, 150], [210, 320], 1, 1], [140, [150, 360], [340, 500], 1, 0], [230, [420, 800], [520, 740], 1, 0], [340, [850, 1350], [720, 1000], 1, 0]]   # [spacing along the edge, distance out [min, max], width [min, max], alpha, flat]
-      drift: [[16, 34], [22, 44]]   # amplitude (map px) [min, max], period (s) [min, max]
-      fps: 25                   # drift redraws per second, only while live puffs are in view; none with prefers-reduced-motion
-      bake_k: 0.125             # levels with k <= this bake the puffs into their blocks (no drift: under a px there); finer = live sprites
-      # back edges (no block side shows: normal up or sideways, ny <= ny_max): a bank of puffs whose foot sits sink px inside
-      # the land (the map hides it; tops rise behind the cut). Baked under the block side at every level (no drift).
-      bank: {ny_max: 0.35, replace_rows: 2, rows: [[150, [-150, -40], [380, 560], 1], [95, [25, 80], [230, 380], 1]]}   # rows: [spacing, sink [min, max] (< 0 = out on the sea), width [min, max], alpha]; replace_rows: the first edge rows are left out there
-      # the open sea beyond the rows, out to reach [x, y] map px past the outline box (the widest zoomed-out view, phones
-      # in portrait): jittered grid, density (1 + d / grow)^-2, width x (1 + d / grow); live sprites, no drift
-      far: {reach: [40000, 110000], step: 2000, grow: 12000, min_px: 2300, width: [1100, 2400], flat_share: 0.5, alpha: [0.8, 1]}
+    style: sticker              # default style; ?edge=<name> = another one, ?edge=none (or ?off=edge) = no outline (old soft edge + "coming soon" grid)
+    fringe_px: 160              # the map tiles' ragged edge outside the line: painted over with the sketch this far out (map px)
+    step_px: 48                 # outline points at least every this many map px (pencil wobble)
+    miter_max: 3                # corner joins: offset at most this x the stroke offset (sharp corners)
+    # strokes, drawn in order. Line strokes: colour by distance to the line, at = [from, to] CSS px (outward +, inside -;
+    # same width at every zoom), c = colour or [colour at from, colour at to] (smooth ramp); open = no cut below from
+    # (shadows, margins); clip: out / in = only outside / inside the line; shift [dx, dy] CSS px (drop shadow);
+    # wob = wobble [CSS px, wavelength 1, 2 (map px), seed]; grain 0..1.
+    # Wall strokes (wall: true): a band hanging straight down the screen from the line, at = share of the wall depth
+    # (+ px CSS px); depth = [map px, min, max CSS px]; bands = [[share of the depth, colour], ...]; shade = colour x
+    # [left-facing, right-facing]; aa = antialiased thin band.
+    styles:
+      cut:                      # (a) paper cut-out: crisp ink line, soft drop shadow on the sketch
+        strokes:
+          - {at: [0, 16], open: true, clip: out, shift: [2, 5], c: ["rgba(74,56,32,0.36)", "rgba(74,56,32,0)"]}
+          - {at: [0, 4], open: true, clip: out, shift: [0.5, 1.5], c: ["rgba(60,44,24,0.3)", "rgba(60,44,24,0)"]}
+          - {at: [-8, 0], clip: in, c: ["rgba(255,252,240,0)", "rgba(255,252,240,0.16)"]}
+          - {at: [-0.7, 0.7], c: "#3a3125"}
+      sticker:                  # (b) die-cut sticker: cream margin around the land, thin ink line outside it, soft shadow
+        strokes:
+          - {at: [6, 16], open: true, clip: out, shift: [1, 3], c: ["rgba(74,56,32,0.3)", "rgba(74,56,32,0)"]}
+          - {at: [0, 7], open: true, clip: out, c: "#fbf8ef"}
+          - {at: [-0.5, 0.5], c: "rgba(70,58,40,0.3)"}
+          - {at: [6.4, 7.6], c: "#4a4033"}
+      pencil:                   # (c) hand-drawn: two wobbly strokes in the sketch's own ink (#918872, darker) + a light smudge
+        strokes:
+          - {at: [0, 9], open: true, clip: out, grain: 0.5, c: ["rgba(145,136,114,0.3)", "rgba(145,136,114,0)"]}
+          - {at: [-0.9, 0.9], grain: 0.2, wob: [2.6, 700, 110, 1.0], c: "rgba(92,84,68,0.95)"}
+          - {at: [0.7, 1.7], grain: 0.45, wob: [3.6, 500, 90, 4.0], c: "rgba(92,84,68,0.55)"}
+      wall:                     # (d) cake slice: an earth side wall under the front-facing edges, a fine line on all edges
+        depth: [110, 7, 30]
+        strokes:
+          - {wall: true, at: [1, 1], px: [0, 9], clip: out, c: ["rgba(70,52,30,0.3)", "rgba(70,52,30,0)"]}
+          - {wall: true, at: [0, 1], clip: out, shade: [1.08, 0.8],
+             bands: [[0, "#6f8c3c"], [0.08, "#4e3521"], [0.2, "#8d6743"], [0.45, "#a5814f"], [0.6, "#7c5636"], [0.8, "#5f4229"]]}
+          - {wall: true, at: [1, 1], px: [-0.8, 0.4], clip: out, aa: true, c: "rgba(46,32,20,0.85)"}
+          - {at: [-0.6, 0.6], c: "rgba(46,36,24,0.8)"}
   intro:                        # opening glide: start zoomed out (some sketch around), glide into the default view
     enabled: true
     start_zoom: 0.72            # x the default (home) zoom (>= viewer.gestures.min_zoom_ratio)

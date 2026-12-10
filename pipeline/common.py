@@ -238,7 +238,7 @@ def viewer_page_config(cfg: dict[str, Any], district: str, style: str,
             # #11 dice: + map px per metre of height (tall buildings: zoom so chip to ground fits)
             "ui_dice": {**u.get("dice", {}), "px_per_m": math.cos(math.radians(cfg["camera"]["pitch_deg"])) / m_per_px(cfg)},
             "ui_locate": u.get("locate", {}), "geo": geo_info(cfg),   # #29 locate me (web/locate.js)
-            "ui_edge": {k: v for k, v in u["edge"].items() if k not in EDGE_PIPE},   # island map edge (web/edge.js)
+            "ui_edge": {k: v for k, v in u["edge"].items() if k not in EDGE_PIPE},   # map edge outline (web/edge.js)
             "dzi_info": {s: dzi_info(path(cfg, "tiles") / f"{district}_{s}" / f"{district}_{s}.dzi") for s in styles},
             "halo_px": u["progress"]["halo_px"], "bg_info": bg_info(path(cfg, "tiles") / f"{district}_ui" / "bg.json"),
             "v": data_dir_versions(cfg, district),

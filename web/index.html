@@ -278,17 +278,18 @@ window.TF = (() => {
     const PR = UL.press || {}, ds = document.documentElement.style;   // #18 press feedback colours + fade (CSS vars)
     ds.setProperty("--tf-hot", PR.colour || "#d8452f"); ds.setProperty("--tf-hot-text", PR.text || "#f6f0df"); ds.setProperty("--tf-fade", (PR.fade_ms ?? 200) + "ms");
     // background style (?bg=) colour from the start (the page behind the see-through parts of the map canvas)
-    // island edge (city mode, web/edge.js): the page is the cloud sea instead (owner 2026-12-10: no sketch beyond the island)
-    const ISL = T.island = !!(cfg.city && cfg.ui_edge && !T.off.has("edge"));
-    const B = cfg.ui_background, bgName = T.bgName = B && B.styles[q.get("bg")] ? q.get("bg") : B && B.style,
-      S = ISL ? { bg: cfg.ui_edge.sea, dots: "" } : !T.off.has("bg") && B && B.styles[bgName];
+    const B = cfg.ui_background, bgName = T.bgName = B && B.styles[q.get("bg")] ? q.get("bg") : B && B.style, S = !T.off.has("bg") && B && B.styles[bgName];
     if (S) {
       const hex = S.bg.startsWith("#"), st = document.createElement("style");
       st.textContent = `html{background:${hex ? S.bg : "#ece6d4"}}body{background:${S.dots ? `${S.bg} radial-gradient(${S.dots} 1px, transparent 1.2px) 0 0 / 8px 8px` : S.bg};background-attachment:fixed}` +
                        `#loader{--tf-bg:${hex ? S.bg : "transparent"}}`;
       document.head.append(st);
     }
-    if (T.off.has("edge") || (cfg.city && cfg.ui_edge)) cfg.halo_px = 0;   // ?off=edge: no soft map edge; city: the island edge (edge.js) instead
+    // map edge outline (city mode, web/edge.js; owner 2026-12-10): config ui_edge.style, ?edge=<style> picks another,
+    // ?edge=none / ?off=edge = no outline (the old soft box edge + "coming soon" grid). With it: no soft box edge, no grid.
+    const EG = cfg.ui_edge, ek = q.get("edge");
+    T.outline = cfg.city && EG && !T.off.has("edge") && ek !== "none" ? (EG.styles[ek] ? ek : EG.style) : null;
+    if (T.off.has("edge") || T.outline) cfg.halo_px = 0;   // ?off=edge: no soft map edge; outline: it replaces the soft edge
     if (!D) return cfg;
     const base = CY ? CY.base : url.replace(/\.dzi$/, "_files/");
     T.source = { base, fmt: D.fmt, overlap: D.overlap, tile: D.tile, w: D.w, h: D.h };
@@ -464,9 +465,9 @@ addEventListener("DOMContentLoaded", async () => {
   // double-tap = zoom in at the pointer (shift + double-click = out); drag = pan with gentle inertia; wheel / trackpad
   // pinch / Safari gesture = smooth zoom at the cursor; touch: pinch + two-finger pan, double-tap-drag zoom, two-finger
   // tap = zoom out; +/- buttons and keys +, -, arrows, 0.
-  const B = cfg.ui_background, BS = !TF.island && !OFF.has("bg") && B && B.styles[TF.bgName];
+  const B = cfg.ui_background, BS = !OFF.has("bg") && B && B.styles[TF.bgName];
   // canvas colour: the page colour when it is plain (opaque canvas = cheapest for the compositor), else see-through
-  const clear = TF.island ? cfg.ui_edge.sea : !BS ? "#ece6d4" : /^#[0-9a-f]{6}$/i.test(BS.bg) && !BS.dots ? BS.bg : null;
+  const clear = !BS ? "#ece6d4" : /^#[0-9a-f]{6}$/i.test(BS.bg) && !BS.dots ? BS.bg : null;
   const map = window.tinyMap = TinyMap.create(document.getElementById("map"), {
     cfg: { gestures: G, render: cfg.render || {}, min_pixel_ratio: cfg.min_pixel_ratio },
     w: SRC.w, h: SRC.h, tile: SRC.tile, overlap: SRC.overlap, fmt: SRC.fmt, base: SRC.base, crossOrigin: !!cfg.cross_origin,
@@ -731,13 +732,13 @@ addEventListener("DOMContentLoaded", async () => {
   const cityDir = TF.city ? `tiles/${TF.city.name}_ui` : uiDir, cityUi = TF.dir(cityDir), cityQ = ver(cityDir);
   const bgDir = cfg.bg_ui ? `tiles/${cfg.bg_ui}` : uiDir, bgBase = TF.dir(bgDir), bgQ = ver(bgDir);
   // background (GL layer): low-res picture at once, the big one after the sharp view (TF.sharp); grid + city line +
-  // "coming soon" once progress.json is in
-  const bg = OFF.has("bg") || !BS ? null : window.tinyBackground = TinyBackground.init(map, B, TF.bgName, bgBase, bgQ, { after: TF.sharp, lo: TF.lo, bgInfo: cfg.bg_info });
-  // loader v2: labels + progress data wait for the handoff (TF.ready), so the first view gets the whole connection
-  // map edge = island (owner pick 2026-12-10, web/edge.js): city mode, after the first view; ?off=edge = none
-  if (TF.city && cfg.ui_edge && !OFF.has("edge")) TF.ready.then(() => Promise.all([getJSON(`${cityUi}/edge.json${cityQ}`),
+  // "coming soon" once progress.json is in (not with the map edge outline: owner 2026-12-10)
+  const bg = OFF.has("bg") || !BS ? null : window.tinyBackground = TinyBackground.init(map, B, TF.bgName, bgBase, bgQ, { after: TF.sharp, lo: TF.lo, bgInfo: cfg.bg_info, soon: !TF.outline });
+  // map edge outline (web/edge.js, after the first view): traced outline tiles/<city>_ui/edge.json (pipeline/24_edge.py)
+  if (TF.outline) TF.ready.then(() => Promise.all([getJSON(`${cityUi}/edge.json${cityQ}`),
     new Promise((res, rej) => { const sc = document.createElement("script"); sc.src = TF.js("edge"); sc.onload = res; sc.onerror = rej; document.head.append(sc); })]))
-    .then(([d]) => { window.tinyEdge = TinyEdge.init(map, cfg.ui_edge, d); }).catch(e => console.warn("no map edge:", e));
+    .then(([d]) => { window.tinyEdge = TinyEdge.init(map, cfg.ui_edge, d, TF.outline, { bg, clear }); }).catch(e => console.warn("no map edge:", e));
+  // loader v2: labels + progress data wait for the handoff (TF.ready), so the first view gets the whole connection
   TF.ready.then(() => getJSON(`${cityUi}/progress.json${cityQ}`)).then(d => {
     window.tinyProgress = TinyProgress.init(d); TF.progress = d;
     if (bg) bg.progress(d);

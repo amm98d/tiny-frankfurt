@@ -330,8 +330,7 @@ def build_site(cfg: dict[str, Any], man: dict[str, Any], branch: str) -> Path:
         v={f"tiles/{n}": f["dir"].rsplit("-", 1)[1] for n, f in F.items() if f["kind"] != "style"},
         **man.get("config", {}))
     pages.PUB = man
-    island = bool(man.get("config", {}).get("city") and cfg["ui"].get("edge"))   # city mode: island edge, page = cloud sea
-    rendered = {pg: render_page(cfg, district, pg, bg_ui=man.get("config", {}).get("bg_ui"), island=island) for pg in PAGES}
+    rendered = {pg: render_page(cfg, district, pg, bg_ui=man.get("config", {}).get("bg_ui")) for pg in PAGES}
     plan = [(p, p.relative_to(web).as_posix()) for p in files_of(web, set(dep["skip_files"]))
             if (p.name not in PAGES or p.parent != web) and p.relative_to(web).parts[0] not in dep.get("skip_dirs", [])]
     # #7b: exact paths only (Pages joins the values of overlapping rules). Pages also serves /about for /about.html.

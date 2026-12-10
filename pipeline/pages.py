@@ -213,11 +213,10 @@ def fonts_head(cfg: dict[str, Any]) -> list[str]:
             f"<script>{js}</script>"]
 
 
-def head(cfg: dict[str, Any], district: str, page: str, bg_ui: str | None = None, island: bool = False) -> str:
-    """island: city mode with the island edge (web/edge.js): the page is the cloud sea, no background picture."""
+def head(cfg: dict[str, Any], district: str, page: str, bg_ui: str | None = None) -> str:
     a, sh, site = cfg["ui"]["about"], cfg["ui"]["share"], cfg["deploy"]["site_url"].rstrip("/")
     bg = cfg["ui"]["background"]
-    bg_col = cfg["ui"]["edge"]["sea"] if island else bg["styles"][bg["style"]]["bg"]
+    bg_col = bg["styles"][bg["style"]]["bg"]
     legal = cfg["ui"]["legal"]
     title = a["title"] if page == "index.html" else legal["pages"][LEGAL[page]]["title"] if page in LEGAL else a["page_title"]
     url = site + "/" + ("" if page == "index.html" else page)
@@ -261,7 +260,7 @@ def head(cfg: dict[str, Any], district: str, page: str, bg_ui: str | None = None
         *(lang_head(cfg) if page not in LEGAL else []),
     ]
     if page == "index.html":   # #6 first frame: page colour of the default background + its low-res picture right away
-        img = None if island else bg["styles"][bg["style"]].get("image")
+        img = bg["styles"][bg["style"]].get("image")
         ui = bg_ui or f"{district}_ui"   # #24 city mode: the city-wide picture (T39)
         lo = f"tiles/{ui}/bg_{img}_lo.webp"
         tags.append(f'<style>html, body {{ background: {e(bg_col if bg_col.startswith("#") else "#ece6d4")}; }}</style>')
@@ -308,10 +307,10 @@ def about_lang(cfg: dict[str, Any], district: str, progress_ui: str | None, T: A
 
 
 def parts(cfg: dict[str, Any], district: str, page: str, progress_ui: str | None = None,
-          bg_ui: str | None = None, island: bool = False) -> dict[str, str]:
+          bg_ui: str | None = None) -> dict[str, str]:
     a, L = cfg["ui"]["about"], cfg["ui"]["loader"]
     ad = {**a, "made_by": de(cfg, a["made_by"])}
-    p = {"head": head(cfg, district, page, bg_ui, island), "title": html.escape(a["title"]),
+    p = {"head": head(cfg, district, page, bg_ui), "title": html.escape(a["title"]),
          "tagline": dual(inline(a["tagline"]), inline(de(cfg, a["tagline"]))),
          "made_by": dual(made_by(a), made_by(ad)), "chip_about": html.escape(a["chip_about"]),
          "chip_label": html.escape(a["chip_about_label"]), "loader_text": dual(html.escape(L["text"]), html.escape(de(cfg, L["text"]))),
@@ -326,9 +325,9 @@ def parts(cfg: dict[str, Any], district: str, page: str, progress_ui: str | None
 
 
 def render_page(cfg: dict[str, Any], district: str, page: str, progress_ui: str | None = None,
-                bg_ui: str | None = None, island: bool = False) -> str:
+                bg_ui: str | None = None) -> str:
     src = (path(cfg, "web") / page).read_text(encoding="utf-8")
-    P = parts(cfg, district, page, progress_ui, bg_ui, island)
+    P = parts(cfg, district, page, progress_ui, bg_ui)
     out = ATTR_MARK.sub(lambda m: m[1] + P[m[2]] if m[2] in P else m[0], src)
     out = MARK.sub(lambda m: f"<!--tf:{m[1]}-->{P[m[1]]}<!--/tf-->" if m[1] in P else m[0], out)
     return version_refs(cfg, out)
