@@ -9,6 +9,10 @@ The AI drew the runway / taxiway asphalt mottled (green + grey blotches, swirl l
           px (identical in every district -> no seams), a thin ink outline where it meets other ground, then crisp
           markings: white centreline dashes, side lines, threshold piano keys, aiming points; yellow taxiway centrelines.
   planes  bright blobs with a thick core (not thin old markings) on the surface stay, with their outline + shadow.
+  aprons  (runways.apron) OSM aprons get one even concrete tone the same way (the AI drew them mottled grey / green);
+          planes stay, rendered buildings are not ground px so they stay too.
+  sand    (runways.sand) tan / cream px next to the paved surface (AI paved shoulders, blast pads, junction fillets drawn
+          as sand) -> asphalt: solid tan areas connected to the surface, up to sand.px out; loose specks stay.
 Input kept once as <d>_<style>_prerunway.tif (re-runs read it: idempotent; 05f / 05g re-runs drop the flag).
 
   .venv/Scripts/python pipeline/05h_runways.py --district airport
@@ -66,6 +70,8 @@ def geometry(cfg: dict[str, Any], osm: Any) -> dict[str, Any]:
     taxi = shapely.union_all([LineString(w.xy).buffer(width(cfg, w, "taxiway") / 2) for w in taxi_ways]) \
         if taxi_ways else Polygon()
     apron = shapely.union_all(aprons) if aprons else Polygon()
+    if not apron.is_empty and rc["apron"]["grow_m"]:
+        apron = apron.buffer(rc["apron"]["grow_m"])
     white: list[Any] = []
     ends: dict[int, int] = {}
     for w in run_ways:   # a runway split into several ways: thresholds only at ends no other runway way shares
@@ -151,8 +157,9 @@ def build_mask(cfg: dict[str, Any], d: str, meta: dict[str, Any], force: bool) -
     rc = cfg["runways"]
     mos = path(cfg, "mosaic")
     f = mos / f"{d}_{rc['mask_file']}.npz"
-    key = json.dumps({k: rc[k] for k in ("width_m", "aa_px", "marks", "area", "shade", "ink")} | {"sh": rc["shoulder"]["px"]},
-                     sort_keys=True)
+    key = json.dumps({k: rc[k] for k in ("width_m", "aa_px", "marks", "area", "shade", "ink")}
+                     | {"sh": rc["shoulder"]["px"], "sand": rc["sand"]["px"],
+                        "apron": [rc["apron"]["enabled"], rc["apron"]["grow_m"]]}, sort_keys=True)
     newest = max((path(cfg, "render") / f"{s}.exr").stat().st_mtime for s in meta["squares"])
     if f.exists() and not force and f.stat().st_mtime > newest:
         z = np.load(f, allow_pickle=False)
@@ -177,10 +184,12 @@ def build_mask(cfg: dict[str, Any], d: str, meta: dict[str, Any], force: bool) -
     ys1 = [min(h, fr["px_window"][1] + fr["px_window"][3] - oy) for _, fr in frames]
     cx, cy, cw, ch = min(xs0), min(ys0), max(xs1) - min(xs0), max(ys1) - min(ys0)
     D = np.full((ch, cw), -99.0, np.float32)
-    A, WH, YE = (np.zeros((ch, cw), np.float32) for _ in range(3))
+    DA = np.full((ch, cw), -99.0, np.float32)
+    WH, YE = (np.zeros((ch, cw), np.float32) for _ in range(2))
     LIT = np.ones((ch, cw), np.float32)
     amb, sun = light_levels(cfg["render"])
     so_min, aa = cfg["street"]["so_min"], rc["aa_px"]
+    reach = max(rc["shoulder"]["px"], rc["sand"]["px"] if rc["sand"]["enabled"] else 0) + 1   # px out of the surface
     S: dict[float, dict[str, Shape]] = {}
     for s, fr in frames:
         p = load_passes(path(cfg, "render") / f"{s}.exr")
@@ -191,13 +200,13 @@ def build_mask(cfg: dict[str, Any], d: str, meta: dict[str, Any], force: bool) -
         ys, xs, W = ys[pre], xs[pre], W[pre]
         pm = fr["m_per_px"]
         if pm not in S:
-            S[pm] = {k: Shape(G[k], pm, aa, rc["ink"]["px"] + 1 if k == "surf" else 0,
-                              rc["shoulder"]["px"] + 2 if k == "surf" else 0) for k in ("surf", "apron", "white", "yellow")}
+            S[pm] = {k: Shape(G[k], pm, aa, rc["ink"]["px"] + 1 if k in ("surf", "apron") else 0,
+                              reach + 1 if k in ("surf", "apron") else 0) for k in ("surf", "apron", "white", "yellow")}
         sp = S[pm]
         ds = sp["surf"].dist(W)
-        on = ds > -max(aa, rc["shoulder"]["px"] + 1)
-        ys, xs, W, ds = ys[on], xs[on], W[on], ds[on]
-        ap = np.clip(0.5 + sp["apron"].dist(W) / aa, 0, 1)
+        da = sp["apron"].dist(W) if rc["apron"]["enabled"] else np.full(len(W), -99.0, np.float32)
+        on = (ds > -max(aa, reach)) | (da > -max(aa, reach))
+        ys, xs, W, ds, da = ys[on], xs[on], W[on], ds[on], da[on]
         wh = np.clip(0.5 + sp["white"].dist(W) / aa, 0, 1)
         ye = np.clip(0.5 + sp["yellow"].dist(W) / aa, 0, 1)
         lit = np.clip((p["light"][ys, xs] - amb) / sun / rc["shade"]["t"], 0, 1)
@@ -205,12 +214,12 @@ def build_mask(cfg: dict[str, Any], d: str, meta: dict[str, Any], force: bool) -
         ok = (Y >= 0) & (Y < ch) & (X >= 0) & (X < cw)
         Y, X = Y[ok], X[ok]
         D[Y, X] = np.maximum(D[Y, X], ds[ok])   # squares overlap: same world -> same px
-        A[Y, X] = np.maximum(A[Y, X], ap[ok])
+        DA[Y, X] = np.maximum(DA[Y, X], da[ok])
         WH[Y, X] = np.maximum(WH[Y, X], wh[ok])
         YE[Y, X] = np.maximum(YE[Y, X], ye[ok])
         LIT[Y, X] = lit[ok]
         print(f"  {s}: {int(ok.sum())} runway / taxiway px", flush=True)
-    out = {"key": np.array(key), "crop": np.array([cx, cy, cw, ch]), "D": D, "A": (A * 255).astype(np.uint8),
+    out = {"key": np.array(key), "crop": np.array([cx, cy, cw, ch]), "D": D, "DA": DA,
            "WH": (WH * 255).astype(np.uint8), "YE": (YE * 255).astype(np.uint8), "LIT": (LIT * 255).astype(np.uint8)}
     np.savez_compressed(f, **out)
     return out
@@ -243,7 +252,8 @@ def plane_keep(cfg: dict[str, Any], px: np.ndarray, surf: np.ndarray) -> np.ndar
     pl = cfg["runways"]["planes"]
     lab = oklab(px)
     L = lab[..., 0]
-    bright = (L > pl["l_min"]) & (box_sum(surf, pl["shadow_px"], "constant") > 0)
+    bright = (L > pl["l_min"]) & (np.hypot(lab[..., 1], lab[..., 2]) < pl["c_max"]) \
+        & (box_sum(surf, pl["shadow_px"], "constant") > 0)   # c_max: white planes, not cream sand / AI blobs
     if not bright.any():
         return np.zeros(L.shape, np.float32)
     r = pl["core_r"]
@@ -264,37 +274,91 @@ def plane_keep(cfg: dict[str, Any], px: np.ndarray, surf: np.ndarray) -> np.ndar
     return np.clip(box_sum(keep, f, "edge") / (2 * f + 1) ** 2, 0, 1) if f else keep
 
 
+def label(m: np.ndarray) -> np.ndarray:
+    im = pyvips.Image.new_from_memory(np.ascontiguousarray(m.astype(np.uint8)).tobytes(), m.shape[1], m.shape[0], 1, "uchar")
+    return np.ndarray(buffer=im.labelregions().write_to_memory(), dtype=np.int32, shape=m.shape)
+
+
+def feather(m: np.ndarray, f: int) -> np.ndarray:
+    m = m.astype(np.float32)
+    return np.clip(box_sum(m, f, "edge") / (2 * f + 1) ** 2, 0, 1) if f else m
+
+
+def sand_alpha(cfg: dict[str, Any], lab0: np.ndarray, Dc: np.ndarray) -> np.ndarray:
+    """0..1: solid tan / cream areas outside the paved surface, within sand.px of it and touching it."""
+    sd = cfg["runways"]["sand"]
+    L, a, b = lab0[..., 0], lab0[..., 1], lab0[..., 2]
+    tan = (L > sd["l"][0]) & (L < sd["l"][1]) & (a > sd["a_min"]) & (b > sd["b_min"])
+    r = sd["r"]
+    tan = box_sum(tan, r, "edge") / (2 * r + 1) ** 2 > sd["share"]
+    cand = tan & (Dc > -sd["px"]) & (Dc < 0.5)
+    if not cand.any():
+        return np.zeros(Dc.shape, np.float32)
+    lb = label(cand)
+    seed = cand & (box_sum(Dc > -1.0, 2, "constant") > 0)
+    n = lb.max() + 1
+    area = np.bincount(lb[cand], minlength=n)
+    touch = np.bincount(lb[seed], minlength=n)
+    good = (area >= sd["min_px"]) & (touch > 0)
+    return feather(cand & good[lb], sd["feather_px"])
+
+
+def calm_alpha(cfg: dict[str, Any], lab0: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Apron ground (the AI's mottled grey / green / tan blotches) to repaint: (0..1 alpha, 0..1 detail weight).
+    Objects stay: ink lines, white planes, vivid colours + a keep_px ring. In neighbourhoods dense with objects (AI
+    buildings, parked plane rows) the repaint keeps the fine light / dark detail (L minus its local mean)."""
+    c = cfg["runways"]["apron"]["calm"]
+    L, C = lab0[..., 0], np.hypot(lab0[..., 1], lab0[..., 2])
+    white = (L > c["white_l"]) & (C < c["white_c"])
+    vivid = (C > c["vivid_c"]) & (lab0[..., 1] > c["vivid_a_min"])
+    obj = (L < c["ink_l"]) | white | vivid
+    r = c["dense_r"]
+    dense = box_sum(obj, r, "edge") / (2 * r + 1) ** 2 >= c["dense_max"]
+    near = box_sum(obj, c["keep_px"], "constant") > 0
+    return feather(~(obj | near), c["feather_px"]), feather(dense, r)
+
+
 def compose(cfg: dict[str, Any], px: np.ndarray, M: dict[str, np.ndarray], gx0: int, gy0: int) -> tuple[np.ndarray, int]:
     rc = cfg["runways"]
     aa = rc["aa_px"]
-    Dd = M["D"]
-    a_surf = np.clip(0.5 + Dd / aa, 0, 1) * (1 - M["A"] / 255.0)
-    if not (a_surf > 0).any():
+    Dd, Da = M["D"], M["DA"]
+    A = np.clip(0.5 + Da / aa, 0, 1)                 # OSM apron (concrete)
+    a_run = np.clip(0.5 + Dd / aa, 0, 1) * (1 - A)   # runway / taxiway (asphalt; inside an apron the apron rule)
+    Dc = np.maximum(Dd, Da)                          # signed px to the whole paved area
+    a_pave = np.maximum(a_run, A)
+    if not (a_pave > 0).any():
         return px, 0
-    keep = plane_keep(cfg, px, a_surf > 0.5)
+    keep = plane_keep(cfg, px, a_pave > 0.5)
+    lab0 = oklab(px)
+    detail = np.zeros(A.shape, np.float32)
+    if A.any():
+        ca, dw = calm_alpha(cfg, lab0)
+        a_pave = np.maximum(a_run, A * ca)
+        c = rc["apron"]["calm"]
+        r = c["detail_r"]
+        detail = A * dw * c["detail_gain"] * (lab0[..., 0] - box_sum(lab0[..., 0], r, "edge") / (2 * r + 1) ** 2)
     # shoulders: the AI drew the asphalt wider than OSM (paved shoulders, fillets): grey-looking px near the surface
     so = rc["shoulder"]
-    lab0 = oklab(px)
     grey = (np.hypot(lab0[..., 1], lab0[..., 2]) < so["c_max"]) & (lab0[..., 0] > so["l_min"]) & (lab0[..., 0] < so["l_max"])
     r = so["r"]
-    grey = (box_sum(grey, r, "edge") / (2 * r + 1) ** 2 > so["share"]).astype(np.float32)
-    f = so["feather_px"]
-    grey = np.clip(box_sum(grey, f, "edge") / (2 * f + 1) ** 2, 0, 1)
-    band = (Dd > -so["px"]) & (Dd < 0.5)
-    a_sh = np.where(band, grey * np.clip((Dd + so["px"]) / 4, 0, 1), 0) * (1 - M["A"] / 255.0)
-    a_surf = np.maximum(a_surf, a_sh)
-    alpha = a_surf * (1 - keep)
+    grey = feather(box_sum(grey, r, "edge") / (2 * r + 1) ** 2 > so["share"], so["feather_px"])
+    band = (Dc > -so["px"]) & (Dc < 0.5)
+    a_sh = np.where(band, grey * np.clip((Dc + so["px"]) / 4, 0, 1), 0)
+    if rc["sand"]["enabled"]:
+        a_sh = np.maximum(a_sh, sand_alpha(cfg, lab0, Dc))
+    alpha = np.maximum(a_pave, a_sh) * (1 - keep)
     lit = M["LIT"] / 255.0
     sh = rc["shade"]["l_gain"]
     base = oklab(np.array([hex_rgb(rc["asphalt_hex"]["runway"])], np.uint8))[0]
+    con = oklab(np.array([hex_rgb(rc["apron"]["hex"])], np.uint8))[0]
     lab = np.empty(px.shape, np.float32)
-    lab[..., 0] = base[0] * (sh + (1 - sh) * lit) + noise(cfg, gx0, gy0, px.shape[1], px.shape[0])
-    lab[..., 1], lab[..., 2] = base[1], base[2]
+    for i in range(3):
+        lab[..., i] = base[i] * (1 - A) + con[i] * A
+    lab[..., 0] = lab[..., 0] * (sh + (1 - sh) * lit) + noise(cfg, gx0, gy0, px.shape[1], px.shape[0]) + detail
     ink = rc["ink"]
     r = int(ink["px"]) + 2
     shn = box_sum(a_sh, r, "edge") / (2 * r + 1) ** 2   # no outline inside a painted shoulder
-    iw = (np.clip(ink["px"] - Dd + 0.5, 0, 1) * (Dd > -0.5) * ink["alpha"] * (1 - M["A"] / 255.0)
-          * np.clip(1 - 2 * shn, 0, 1))[..., None]
+    iw = (np.clip(ink["px"] - Dc + 0.5, 0, 1) * (Dc > -0.5) * ink["alpha"] * np.clip(1 - 2 * shn, 0, 1))[..., None]
     lab = lab * (1 - iw) + oklab(np.array([hex_rgb(ink["hex"])], np.uint8))[0] * iw
     for k, hx in (("WH", rc["white_hex"]), ("YE", rc["yellow_hex"])):
         m = (M[k] / 255.0)[..., None]
@@ -345,10 +409,10 @@ def main() -> int:
             y1 = min(ch, y0 + sh)
             a, b = max(0, y0 - ov), min(ch, y1 + ov)
             px = np.ndarray(buffer=img.crop(cx, cy + a, cw, b - a).write_to_memory(), dtype=np.uint8, shape=(b - a, cw, 3))
-            Ms = {k: M[k][a:b] for k in ("D", "A", "WH", "YE", "LIT")}
+            Ms = {k: M[k][a:b] for k in ("D", "DA", "WH", "YE", "LIT")}
             o, k = compose(cfg, px, Ms, ox + cx, oy + cy + a)
             patch[y0:y1] = o[y0 - a:y1 - a]
-            n += int(np.count_nonzero(Ms["D"][y0 - a:y1 - a] > 0))
+            n += int(np.count_nonzero(np.maximum(Ms["D"], Ms["DA"])[y0 - a:y1 - a] > 0))
             print(f"  rows {y0}-{y1}", flush=True)
         img = img.insert(pyvips.Image.new_from_memory(patch.tobytes(), cw, ch, 3, "uchar"), cx, cy)
     t = cfg["stitch"]["tiff"]

@@ -4242,7 +4242,13 @@ runways:
     threshold: {inset_m: 6, len_m: 30, w_m: 1.8, gap_m: 1.8, edge_m: 3, centre_gap_m: 3.6}   # piano keys
     aiming: {at_m: 400, len_m: 45, w_m: 9, off_m: 9}       # aiming-point blocks (from each threshold)
     taxi_centre: {w_m: 0.8, enabled: true}                # yellow taxiway centreline (not on runways / aprons)
-  planes: {l_min: 0.78, core_r: 3, min_px: 300, min_core: 25, keep_px: 3, shadow_px: 16, dark_l: 0.4, feather_px: 1}
+  planes: {l_min: 0.86, c_max: 0.035, core_r: 3, min_px: 300, min_core: 25, keep_px: 3, shadow_px: 16, dark_l: 0.4, feather_px: 1}   # l_min / c_max: white planes only (pale concrete pads L~0.8 and cream AI blobs C~0.05 go)
+  apron:                        # OSM aprons: plain (mottled) ground -> one even concrete tone, slightly lighter than asphalt
+    enabled: true
+    hex: "#979a9f"
+    grow_m: 0
+    calm: {ink_l: 0.3, white_l: 0.8, white_c: 0.05, vivid_c: 0.14, vivid_a_min: -0.02, dense_r: 16, dense_max: 0.06, keep_px: 2, feather_px: 2, detail_r: 3, detail_gain: 0.8}   # objects (ink / white / vivid px + ring) stay; dense areas keep fine detail
+  sand: {enabled: true, px: 160, l: [0.58, 0.97], a_min: -0.005, b_min: 0.012, r: 4, share: 0.5, min_px: 400, feather_px: 2}   # tan / cream / pale-concrete areas touching the surface, up to px out -> asphalt
   stripe_px: 1024               # compose rows per stripe (+ overlap_px)
   overlap_px: 192
 
