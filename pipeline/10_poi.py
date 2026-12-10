@@ -252,6 +252,9 @@ def main() -> int:
     used_names: set[str] = set()
 
     def place(name: str, cands: list[dict[str, Any]], at: list[float] | None = None) -> tuple[np.ndarray, float, dict[str, str]] | None:
+        if not cands and at:   # #30: tower sprite without an OSM poi entry -> its configured top
+            r = anc.of(None, {}, at)
+            return (r[0], r[1], {}) if r else None
         for e in sorted(cands, key=geom_order):
             r = anc.of(e["geom"], e["tags"], at)
             if r:

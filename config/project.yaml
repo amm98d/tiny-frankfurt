@@ -2351,6 +2351,15 @@ poi:
     - {match: "^Börse$", label: "Börse", wiki: "Frankfurt Stock Exchange", desc: "Stock exchange building of 1879, with the bull and bear outside."}
     - {match: "^Silberturm$", wiki: "Silberturm", desc: "166 m silver tower from 1978, once the tallest in Germany."}
     - {match: "^Messeturm$", wiki: "Messeturm", desc: "257 m 'pencil' tower at the trade fair (1991)."}
+    # #30 tower sprites outside the centre: at = top of the sprite (16_towers model top + 1 m), OSM match optional
+    - {match: "^Höchster Schloss$", label: "Höchster Schloss", at: [467615.1, 5549653.8, 49], desc: "Keep of the old Höchst castle by the Main, with a baroque cap of 1681."}
+    - {match: "^Zollturm$", label: "Zollturm", at: [467673.7, 5549669.0, 23], desc: "Gate tower from the 14th century on the castle square, rebuilt in 1664."}
+    - {match: "^Ev. Kirche Bonames$", label: "Ev. Kirche Bonames", at: [476002.2, 5558864.5, 30], desc: "Baroque village church of 1642-61 with a slate roof turret."}
+    - {match: "^Weißer Turm$", label: "Weißer Turm", at: [482348.0, 5556081.5, 22], desc: "Late gothic defence tower of 1472 in Bergen, with a white stone cone."}
+    - {match: "^Berger Warte$", label: "Berger Warte", at: [481316.6, 5556419.3, 13], wiki: "Berger Warte", desc: "Watchtower of 1557 on Frankfurt's highest point."}
+    - {match: "^Ev. Kirche Nieder-Erlenbach$", label: "Ev. Kirche Nieder-Erlenbach", at: [479400.8, 5561119.8, 34], desc: "Late gothic village church; its tower dates from 1715."}
+    - {match: "^St. Jakobus Harheim$", label: "St. Jakobus Harheim", at: [477983.0, 5558944.0, 24], desc: "Brick Catholic church of 1932-33."}
+    - {match: "^Friedenskirche Harheim$", label: "Friedenskirche Harheim", at: [478098.1, 5559374.5, 30], desc: "Protestant church of 1964-65 with an open concrete bell tower."}
   district_names: {"Sachsenhausen Nord": "Sachsenhausen", "Sachsenhausen Süd": "Sachsenhausen", "Westend Süd": "Westend", "Westend Nord": "Westend", "Nordend West": "Nordend", "Nordend Ost": "Nordend"}   # OSM quarter -> shown name ("" = hide)
 
 # #3 progress: how much of Frankfurt is done (pipeline/11_progress.py -> out/tiles/<district>_ui/progress.json).
@@ -2872,6 +2881,14 @@ i18n:
     "Stock exchange building of 1879, with the bull and bear outside.": "Börsengebäude von 1879, mit Bulle und Bär davor."
     "166 m silver tower from 1978, once the tallest in Germany.": "166 m hoher silberner Turm von 1978, einst der höchste Deutschlands."
     "257 m 'pencil' tower at the trade fair (1991).": "257 m hoher „Bleistift“ an der Messe (1991)."
+    "Keep of the old Höchst castle by the Main, with a baroque cap of 1681.": "Bergfried des alten Höchster Schlosses am Main, mit barocker Haube von 1681."
+    "Gate tower from the 14th century on the castle square, rebuilt in 1664.": "Torturm aus dem 14. Jahrhundert am Schlossplatz, 1664 neu aufgebaut."
+    "Baroque village church of 1642-61 with a slate roof turret.": "Barocke Dorfkirche von 1642-61 mit Dachreiter aus Schiefer."
+    "Late gothic defence tower of 1472 in Bergen, with a white stone cone.": "Spätgotischer Wehrturm von 1472 in Bergen, mit weißem Steinhelm."
+    "Watchtower of 1557 on Frankfurt's highest point.": "Wachturm von 1557 auf Frankfurts höchstem Punkt."
+    "Late gothic village church; its tower dates from 1715.": "Spätgotische Dorfkirche; ihr Turm stammt von 1715."
+    "Brick Catholic church of 1932-33.": "Katholische Backsteinkirche von 1932-33."
+    "Protestant church of 1964-65 with an open concrete bell tower.": "Evangelische Kirche von 1964-65 mit offenem Glockenturm aus Beton."
     # landmark card texts of the OSM extras (Wikidata descriptions, 10_poi.py)
     "Skyscraper in Frankfurt, Germany.": "Hochhaus in Frankfurt."
     "Skyscraper in Frankfurt.": "Hochhaus in Frankfurt."
@@ -3557,6 +3574,25 @@ tower_sprites:
     logo:       {tones: [["#d8312a"], ["#c42a24"], ["#ad241f"]]}   # IG Metall red
     logo_white: {tones: [["#f6f3ec"], ["#e6e2da"], ["#d2cdc4"]]}
     roof_ig:    {tones: [["#a3a4ab", "#7f8089"], ["#93949c", "#76777f"], ["#7e7f88", "#62636b"]]}   # IG Metall roofs: grey-blue as the AI drew them
+    rubble:     {tones: [["#c2b6a0", "#c2b6a0", "#b07a62"], ["#9f9584", "#9f9584", "#8f604c"], ["#726a5e", "#726a5e", "#664437"]],
+                 noise: {cell_m: 0.9, share: 0.22}}   # farnorth_e Nieder-Erlenbach: unplastered stone, red sandstone bits
+    rubble_win: {tones: [["#c2b6a0", "#3a3430"], ["#9f9584", "#302b28"], ["#726a5e", "#252220"]], storey_m: 7.5, bay_m: 4.6, windows: [[0.25, 0.75], [0.42, 0.58]]}
+    red_sandstone: {tones: [["#b5604c", "#b5604c"], ["#94503f", "#94503f"], ["#6b3a2e", "#6b3a2e"]]}   # cornices + rings
+    slate_belfry: {tones: [["#6b7078", "#2a2c30"], ["#55595f", "#232528"], ["#3b3e43", "#1c1d20"]], storey_m: 5.0, bay_m: 7.0, windows: [[0.25, 0.45], [0.38, 0.62]]}   # louvre under the clock
+    brick_frame: {tones: [["#b4553e", "#dedad0"], ["#954533", "#bdb9b0"], ["#6a3226", "#8a877f"]], storey_m: 3.6, band: 0.12, bay_m: 4.6, mullion: 0.1}   # Friedenskirche Harheim: brick panels in a pale concrete frame
+    louvre:     {tones: [["#6b5a48", "#dedad0"], ["#54473a", "#bdb9b0"], ["#3b322a", "#8a877f"]], storey_m: 0.5, band: 0.25, bay_m: 4.6, mullion: 0.1}   # dark timber slats, concrete posts
+    concrete_cap: {tones: [["#dedad0", "#dedad0"], ["#bdb9b0", "#bdb9b0"], ["#8a877f", "#8a877f"]]}
+    brick_jak:  {tones: [["#a8573f", "#2d2624"], ["#8a4834", "#272120"], ["#62352a", "#1f1a19"]], storey_m: 17.5, bay_m: 8.0, windows: [[0.66, 0.86], [0.4, 0.6]]}   # St. Jakobus Harheim: one tall arched window high up
+    plaster:    {tones: [["#f2efe7", "#e3dfd5"], ["#d3cfc5", "#c6c2b8"], ["#a29e95", "#97938a"]], storey_m: 6.0, band: 0.04}   # Hoechst Schlossturm: white plaster
+    plaster_win: {tones: [["#f2efe7", "#3b3a3a"], ["#d3cfc5", "#333232"], ["#a29e95", "#2a2929"]], storey_m: 7.5, bay_m: 3.6, windows: [[0.4, 0.62], [0.42, 0.58]]}   # small windows
+    plaster_drum: {tones: [["#f2efe7", "#3b3a3a"], ["#d3cfc5", "#333232"], ["#a29e95", "#2a2929"]], storey_m: 4.5, bay_m: 2.4, windows: [[0.25, 0.75], [0.35, 0.65]]}   # upper drum: tall windows
+    church_white: {tones: [["#f1eee6", "#3a3430"], ["#d2cec5", "#302b28"], ["#a19d95", "#252220"]], storey_m: 8.0, bay_m: 4.5, windows: [[0.25, 0.8], [0.4, 0.6]]}   # Ev. Kirche Bonames: white plaster, tall arched windows
+    slate_clock: {tones: [["#6b7078", "#e8e4da"], ["#55595f", "#c9c5bb"], ["#3b3e43", "#97938a"]], storey_m: 3.0, bay_m: 3.0, windows: [[0.3, 0.7], [0.3, 0.7]]}   # slate turret storey, light clock face
+    rubble_frieze: {tones: [["#c2b6a0", "#5e554a"], ["#9f9584", "#4d463d"], ["#726a5e", "#3a352f"]], storey_m: 1.5, bay_m: 0.9, windows: [[0.0, 0.5], [0.2, 0.8]]}   # Weisser Turm: corbelled parapet
+    plaster_cone: {tones: [["#ecebe6", "#ecebe6"], ["#cfcdc6", "#cfcdc6"], ["#9c9a94", "#9c9a94"]]}   # Weisser Turm: whitewashed stone cone
+    warte_plaster: {tones: [["#e2e0d8", "#3b3a3a"], ["#c4c2ba", "#333232"], ["#94928b", "#2a2929"]], storey_m: 4.2, bay_m: 4.0, windows: [[0.45, 0.7], [0.45, 0.58]]}   # Berger Warte: grey-white render, slit windows
+    warte_cap:  {tones: [["#cfccc3", "#cfccc3"], ["#b0ada5", "#b0ada5"], ["#85837d", "#85837d"]]}   # stone cone
+    slate_wall: {tones: [["#6b7078", "#2a2c30"], ["#55595f", "#232528"], ["#3b3e43", "#1c1d20"]], storey_m: 3.6, bay_m: 3.2, windows: [[0.3, 0.72], [0.36, 0.64]]}   # Zollturm: slate-clad upper storeys
   variants:                     # extra looks of a sprite (same model): layer <key>_<variant>.png in towers.json (?towers=mix2)
     mix2:                       # Commerzbank gloss touch: as glossy as the towers c around it, same white cores + gardens + mast
       towers: [commerzbank]
@@ -3794,6 +3830,166 @@ tower_sprites:
       roof: {w_m: 7.8, slab_m: 0.5, peak_m: 0.9}
       outline: {hex: "#5a3d22", px: 0, parts: false}   # thin timber: any silhouette outline (+ a line at every joint) eats the 2 px members
                                 # (lattice pattern: material 'lattice')
+    ev_kirche_niedererlenbach:  # #30 farnorth_e: Ev. Kirche Nieder-Erlenbach (late gothic, tower 1715): the AI drew the nave only, the
+                                # west tower + spire were lost. Commons photos: unplastered stone tower, red sandstone cornices,
+                                # slate-clad clock storey, octagonal slate lantern, slate spire, ball + cross; stone nave, slate roof
+      osm_id: 111239862
+      label: "Ev. Kirche Nieder-Erlenbach"
+      kind: church
+      district: farnorth_e
+      always: true
+      google_occlude: true
+      fill: mirror
+      tower_az: 274             # west end (OSM bell tower part 796506273 sits there)
+      tower_m: 7.0
+      tower_body_m: 15.5
+      wall: rubble_win
+      tower_wall: rubble
+      eave_m: 7.5
+      ridge_m: 15.0
+      tower_sections:
+        - {w: [7.4, 7.4], z: [15.5, 16.0], mat: red_sandstone}
+        - {w: [7.0, 7.0], z: [16.0, 21.0], mat: slate_belfry, top: slate_roof}
+        - {w: [7.6, 7.6], z: [21.0, 21.5], mat: red_sandstone, top: slate_roof}
+        - {w: [7.6, 3.4], z: [21.5, 22.4], mat: slate_roof, top: slate_roof}
+        - {r: [1.8, 1.8], z: [22.4, 25.0], mat: slate_watch, n: 8, top: slate_roof}
+        - {r: [2.2, 2.2], z: [25.0, 25.4], mat: red_sandstone, n: 8, top: slate_roof}
+      spire_base_m: 25.4
+      spire_r_m: 2.2
+      spire_m: 31.0
+      mast: {top_m: 33.0, r_m: [0.2, 0.05], mat: spire, light: false}
+    jakobus_harheim:            # #30 farnorth_e: St. Jakobus, Harheim (1932/33, brick): the AI lost the whole church (smear). Commons
+                                # photo: red-brown brick, heavy square tower with a low gable roof at the street end, slate nave roof
+      osm_id: 193981946
+      label: "St. Jakobus"
+      kind: church
+      district: farnorth_e
+      always: true
+      google_occlude: true
+      fill: mirror
+      tower_az: 47              # tower at the NE end ...
+      tower_at: [477983.0, 5558944.0]   # ... beside the church way (LoD2 render: own part, roof top 20.3 m)
+      tower_m: 6.5
+      tower_body_m: 17.0
+      tower_wall: brick_jak
+      eave_m: 9.0
+      ridge_m: 15.5
+      tower_roof: gable
+      spire_m: 20.5
+      mast: {top_m: 22.5, r_m: [0.2, 0.05], mat: spire, light: false}
+    friedenskirche_harheim:     # #30 farnorth_e: Friedenskirche, Harheim (1964/65, Wimmenauer): the AI drew only a thin red stroke for
+                                # the 26 m bell tower. Commons photo: square tower, red brick panels in a pale concrete frame,
+                                # dark timber louvres on top, cross. Tower: own LoD2 part SW of the church way (top 26.1 m)
+      at: [478098.2, 5559374.5]
+      at_r_m: 2.3
+      az: 123                   # faces along the church's axes
+      label: "Friedenskirche"
+      kind: tv_tower
+      district: farnorth_e
+      always: true
+      google_occlude: true
+      fill: mirror
+      sections:
+        - {w: [4.6, 4.6], z: [0, 18.5], mat: brick_frame}
+        - {w: [4.6, 4.6], z: [18.5, 25.6], mat: louvre}
+        - {w: [4.8, 4.8], z: [25.6, 26.1], mat: concrete_cap, top: concrete_cap}
+      mast: {top_m: 28.5, r_m: [0.15, 0.1], mat: spire, light: false}
+    schlossturm_hoechst:        # #30 Hoechst: Schlossturm (Bergfried of the Hoechster Schloss, 50 m, baroque cap 1681). The AI drew a white
+                                # cylinder with an orange cone. de.wikipedia + Commons photos: white round shaft, cornice + small
+                                # round drum with windows, dark slate bell cap with an open lantern + spike. LoD2 46.1 m, Google 48.4
+      osm_id: 95162828
+      label: "Höchster Schloss"
+      kind: tv_tower
+      district: west2
+      always: true
+      fill: mirror
+      seg_m: 0.6
+      sections:
+        - {r: [3.45, 3.4], z: [0, 33.5], mat: plaster_win, top: slate}
+        - {r: [3.75, 3.75], z: [33.5, 34.4], mat: plaster, top: slate}
+        - {r: [2.7, 2.7], z: [34.4, 38.8], mat: plaster_drum, top: slate}
+        - {r: [3.0, 3.0], z: [38.8, 39.3], mat: plaster, top: slate}
+        - {r: [3.0, 1.1], z: [39.3, 42.6], mat: slate_dome, n: 16}
+        - {r: [0.95, 0.95], z: [42.6, 44.2], mat: lantern, n: 8, top: slate}
+        - {r: [1.1, 0.1], z: [44.2, 46.4], mat: slate_dome, n: 8}
+      mast: {top_m: 48.4, r_m: [0.15, 0.05], mat: spire, light: false}
+    zollturm_hoechst:           # #30 Hoechst: Zollturm (14th c. gate tower on the Schlossplatz, rebuilt 1664): lost in the AI's trees.
+                                # Commons photos: square, stone ground floor with the gate arch, two slate-clad storeys, steep slate
+                                # pyramid roof with a finial. LoD2 21.0 m, Google 21.5
+      osm_id: 54533568
+      label: "Zollturm"
+      kind: tv_tower
+      district: west2
+      always: true
+      fill: mirror              # no google_occlude: the Google trees in front hid all but the roof (the tower stands on the open Schlossplatz)
+      az: 54                    # faces along the OSM square
+      sections:
+        - {w: [8.6, 8.6], z: [0, 6.0], mat: gatestone_gate}
+        - {w: [8.6, 8.6], z: [6.0, 13.0], mat: slate_wall, top: slate_roof}
+        - {w: [9.2, 0.3], z: [13.0, 20.6], mat: slate_roof, top: slate_roof}
+      mast: {top_m: 22.0, r_m: [0.12, 0.05], mat: spire, light: false}
+    ev_kirche_bonames:          # #30 north strip: Ev. Kirche Bonames (baroque 1642-61): the AI drew a tenement block over it. dewiki +
+                                # Commons photos: long white-plastered hall church, red sandstone corners, steep slate roof, stepped
+                                # slate roof turret (square clock storey, octagonal belfry, bell cap, lantern, spire) at the west gable
+      osm_id: 109767690
+      label: "Ev. Kirche Bonames"
+      kind: church
+      district: farnorth_w
+      always: true
+      google_occlude: true
+      fill: mirror
+      tower_az: 242             # west gable (footprint axis 62 / 242)
+      nave_w_m: 11.5
+      wall: church_white
+      eave_m: 8.5
+      ridge_m: 16.0
+      tower_m: 3.6
+      turret_m: 9.0             # turret box starts inside the roof
+      turret_in_m: 0.6
+      tower_body_m: 19.5
+      tower_wall: slate_clock
+      tower_sections:
+        - {r: [1.75, 1.75], z: [19.5, 22.0], mat: slate_watch, n: 8, top: slate_roof}
+        - {r: [2.0, 0.9], z: [22.0, 23.2], mat: slate_dome, n: 8, top: slate_roof}
+        - {r: [0.85, 0.85], z: [23.2, 24.6], mat: lantern, n: 8, top: slate_roof}
+      spire_base_m: 24.6
+      spire_r_m: 1.0
+      spire_m: 27.0
+      mast: {top_m: 28.6, r_m: [0.12, 0.05], mat: spire, light: false}
+    weisser_turm_bergen:        # #30 north-east: Weisser Turm, Bergen-Enkheim (late gothic defence tower, 1472): lost in the AI houses.
+                                # Commons photos: round rough-stone shaft with small windows, corbelled parapet ring, tall whitewashed
+                                # stone cone + finial. LoD2 12.3 m (shaft), footprint 4.8 m; cone from the photos (~ shaft x 0.6)
+      osm_id: 117958931
+      label: "Weißer Turm"
+      kind: tv_tower
+      district: northeast
+      always: true
+      google_occlude: true
+      fill: mirror
+      seg_m: 0.5
+      sections:
+        - {r: [2.75, 2.7], z: [0, 10.6], mat: rubble_win, top: rubble}
+        - {r: [3.05, 3.05], z: [10.6, 12.3], mat: rubble_frieze, top: rubble}
+        - {r: [2.3, 0.15], z: [12.3, 19.8], mat: plaster_cone, n: 16}
+      mast: {top_m: 21.0, r_m: [0.12, 0.05], mat: spire, light: false}
+    berger_warte:               # #30 north-east: Berger Warte (1557, Landwehr watchtower on Frankfurt's highest point, 12 m): only a pale
+                                # stroke in the AI's trees; not in LoD2. de.wikipedia + Commons: round tower, grey-white render, slit
+                                # windows, pointed stone cone; stone stair annex left out (low, hidden by the trees)
+      osm_id: 157002012
+      label: "Berger Warte"
+      kind: tv_tower
+      district: northeast
+      always: true
+      fill: mirror
+      ghost:                    # the AI's pale stroke in the trees, ~8 px left + 33 px up of the real spot: refilled
+        sections: [{r: [1.8, 1.8], z: [0, 13], mat: warte_plaster}]
+        mast: {top_m: 16.5, r_m: [1.0, 0.2]}
+        shift_px: [-8, -33]
+      seg_m: 0.5
+      sections:
+        - {r: [2.2, 2.15], z: [0, 8.6], mat: warte_plaster, top: warte_cap}
+        - {r: [2.25, 0.15], z: [8.6, 12.0], mat: warte_cap, n: 16}
+      mast: {top_m: 12.4, r_m: [0.1, 0.05], mat: spire, light: false}
 
 # roads: post-AI road + bike-lane stamps (pipeline/17_roads.py). The AI redraw smooths roads; this brings Z4b's crisp
 # road structure back onto AIC3 (lines + road tone), only on visible ground of our render (buildings, trees, bridges,
