@@ -602,6 +602,12 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       return qn++;
     };
     const qUpload = () => { gl.bindBuffer(gl.ARRAY_BUFFER, VB); gl.bufferData(gl.ARRAY_BUFFER, qf.subarray(0, qn * 24), gl.STREAM_DRAW); };
+    function underLevels(l) {   // levels drawn under missing / fading tiles of level l, coarse first
+      const lo = Math.min(l - 1, Math.max(0, l - (RC.fallback_levels || 4))), levels = [];
+      if (pinBase != null && pinBase < lo) levels.push(pinBase);
+      for (let fl = Math.max(0, lo); fl < l; fl++) levels.push(fl);
+      return levels;
+    }
     function drawTiles(R, now) {
       const l = levelFor(s * bs);
       drawNo++;
@@ -618,11 +624,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       }
       const under = [];
       if (hole) {   // coarser loaded levels underneath (coarse first): no holes while the sharp level loads
-        const lo = Math.min(l - 1, Math.max(0, l - (RC.fallback_levels || 4)));
-        const levels = [];
-        if (pinBase != null && pinBase < lo) levels.push(pinBase);
-        for (let fl = Math.max(0, lo); fl < l; fl++) levels.push(fl);
-        for (const fl of levels) { const rr = range(fl);
+        for (const fl of underLevels(l)) { const rr = range(fl);
           for (let y = rr.c; y <= rr.d; y++) for (let x = rr.a; x <= rr.b; x++) { const e = cache.get(`${fl}/${x}_${y}`); if (e) under.push([e, 1]); } }
       }
       holes = hole; complete = !hole;
@@ -1116,6 +1118,14 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       pin(l, base) { pin = l; pinBase = base ?? pinBase; mark(); },
       unpin(blend) { pin = null; blendMs = blend || 0; mark(); },
       get fullyLoaded() { return complete && !decoded.length; },
+      // QA (pipeline/qa_prefetch.py): grid tiles of the view that draw no tile at any level now (empty paper)
+      blank() {
+        const l = levelFor(s * bs), r = range(l), lv = underLevels(l);
+        let n = 0;
+        for (let y = r.c; y <= r.d; y++) for (let x = r.a; x <= r.b; x++)
+          if (has(l, x, y) && !cache.has(`${l}/${x}_${y}`) && !lv.some(fl => cache.has(`${fl}/${x >> (l - fl)}_${y >> (l - fl)}`))) n++;
+        return n;
+      },
       onRestore(f) { restores.push(f); },
       // #19 tile look (L.aux = its tile set {base, fmt, q}): setLook(L) compiles it once (null = none); useLook(on) draws with it
       // + fetches the aux tiles of the view (off: aux textures freed, plain tiles again). auxReady = every drawn tile has its aux.
