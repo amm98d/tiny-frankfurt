@@ -2691,7 +2691,7 @@ ui:
     levels: [-6, 0]             # k = 2^n for n in this range (one texture px per device px, + lod_bias levels coarser)
     lod_bias: 0
     band_px: 300                # blocks at least this far out (and within sea_reach[0]) are open sea: one flat quad, no texture
-    cache_blocks: 64            # baked blocks kept on the GPU (256 KB each); the least recently drawn go first (coarsest level: always kept)
+    cache_blocks: 64            # baked blocks kept on the GPU (256 KB each; at least 2x what one screen draws); least recently drawn go first (coarsest level: always kept)
     bake_ms: 6                  # at rest: bake missing blocks for up to this long per frame (moving: one, only where nothing coarser covers)
     grid_px: 2048               # lookup grid of edge pieces / puffs (map px)
     depth: 110                  # block side: height (map px) under the cut edge

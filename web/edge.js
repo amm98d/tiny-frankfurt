@@ -222,10 +222,12 @@ window.TinyEdge = (() => {
       e.kind = "tex"; baked++;
       const d = performance.now() - t0; st.bakes++; st.bakeMs += d; if (d > st.bakeMax) st.bakeMax = d;
     }
-    function evict() {
-      if (baked <= E.cache_blocks) return;
-      const live = [...cache.values()].filter(e => e.kind === "tex" && e.k > kMin).sort((a, b) => a.used - b.used);
-      for (const e of live.slice(0, baked - E.cache_blocks)) { gl().deleteTexture(e.t); e.t = null; e.kind = "bake"; baked--; }
+    let onScreen = 0;   // baked blocks the last frame drew
+    function evict() {   // above the cap (at least twice what one screen needs): least recently drawn first, never this frame's
+      const cap = Math.max(E.cache_blocks, onScreen * 2);
+      if (baked <= cap) return;
+      const old = [...cache.values()].filter(e => e.kind === "tex" && e.k > kMin && e.used < frameNo).sort((a, b) => a.used - b.used);
+      for (const e of old.slice(0, baked - cap)) { gl().deleteTexture(e.t); e.t = null; e.kind = "bake"; baked--; }
     }
     // the coarsest level: all baked at start (always a fallback)
     const levelBlocks = (k, x0, y0, x1, y1) => { const M = S / k, out = [];
@@ -260,19 +262,20 @@ window.TinyEdge = (() => {
         frameNo++;
         const k = Math.min(kMax, Math.max(kMin, 2 ** Math.ceil(Math.log2(v.sDev) - E.lod_bias)));
         const groups = new Map(), seaQ = [], want = [];
+        onScreen = 0;
         const push = (t, b, u = [0, 0, 1, 1]) => { let G = groups.get(t); if (!G) groups.set(t, G = []); G.push(b[0], b[1], b[2], b[3], u[0], u[1], u[2], u[3]); };
         for (const [bx, by] of levelBlocks(k, x0, y0, x1, y1)) {
           const e = classify(k, bx, by);
           if (e.kind === "none") continue;
           if (e.kind === "sea") { seaQ.push(e.b); continue; }
-          if (e.kind === "tex") { e.used = frameNo; push(e.t, e.b); continue; }
+          if (e.kind === "tex") { e.used = frameNo; onScreen++; push(e.t, e.b); continue; }
           // not baked yet: the nearest baked coarser block, its part over this block
           let covered = false;
           for (let kk = k / 2; kk >= kMin; kk /= 2) {
             const M = S / kk, p = classify(kk, Math.floor(e.b[0] / M), Math.floor(e.b[1] / M));
             if (p.kind === "none") { covered = true; break; }
             if (p.kind === "sea") { seaQ.push(e.b); covered = true; break; }
-            if (p.kind === "tex") { p.used = frameNo; const pb = p.b;
+            if (p.kind === "tex") { p.used = frameNo; onScreen++; const pb = p.b;
               push(p.t, e.b, [(e.b[0] - pb[0]) / M, (e.b[1] - pb[1]) / M, (e.b[2] - pb[0]) / M, (e.b[3] - pb[1]) / M]); covered = true; break; }
           }
           want.push([e, covered]);
