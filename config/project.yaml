@@ -2675,6 +2675,42 @@ ui:
     throttle_ms: 150            # list check at most this often while the view moves (+ one check when it holds)
     text: {title: "in view", more: "+{n} more · zoom in", none: "no landmark here · zoom out"}
     colours: {ink: "#20232b", paper: *paper, pin: *label_red, mute: "#6b6a66", todo: "#cdc3ab"}
+  edge:                         # map edge = island (owner pick 2026-12-10, DECISIONS): the map is a block that floats on a cloud
+                                # sea; web/edge.js. Outline: pipeline/24_edge.py traces it from the city pyramid -> <city>_ui/edge.json
+    trace_px: 8                 # 24_edge: traced on the pyramid level with this many map px per px
+    close_px: 24                # 24_edge: alpha gaps up to this wide are closed first
+    inset_px: 40                # 24_edge: the cut line runs this far inside the drawn edge (hides its ragged fringe; >= simplify_px)
+    round_px: 24                # 24_edge: corners rounded by this radius
+    simplify_px: 40             # 24_edge: line simplified to this tolerance (straightens the small stair steps of diagonal edges)
+    min_area_px: 250000         # 24_edge: map parts smaller than this (map px^2) are dropped; holes too, below min_hole_px
+    min_hole_px: 250000
+    sea: "#e4e9f3"              # the cloud sea colour
+    sea_reach: [1300, 2200]     # sea at full strength up to [0] map px out from the edge, gone at [1] (the background shows beyond)
+    sea_steps: 12               # ... in this many even steps
+    block_px: 256               # web: the edge is baked once per block of this many texture px, at a zoom level k (px per map px)
+    levels: [-6, 0]             # k = 2^n for n in this range (one texture px per device px, + lod_bias levels coarser)
+    lod_bias: 0
+    band_px: 300                # blocks at least this far out (and within sea_reach[0]) are open sea: one flat quad, no texture
+    cache_blocks: 64            # baked blocks kept on the GPU (256 KB each); the least recently drawn go first (coarsest level: always kept)
+    bake_ms: 6                  # at rest: bake missing blocks for up to this long per frame (moving: one, only where nothing coarser covers)
+    grid_px: 2048               # lookup grid of edge pieces / puffs (map px)
+    depth: 110                  # block side: height (map px) under the cut edge
+    soil: {side: "#7c5636", bands: [[44, 16, "#8d6743"], [62, 9, "#a5814f"], [80, 14, "#6c4a2e"], [102, 14, "#5a3c25"]], lines: [24, 54, 70, 90],
+           line: "rgba(40,25,12,0.28)", top: [9, 18, "#4e3521"], grass: [2, 5, "#6f8c3c"], bottom: "#3a2717", lip: "rgba(255,250,235,0.6)",
+           stones: {every: 9, share: 0.55, dark: "#5b4129", light: "#b39f84"}}   # bands: [y below the edge, width, colour]
+    shadow: {rgb: [92, 104, 148], steps: [0.18, 0.13, 0.09, 0.065, 0.04], dx: [-14, -7], dy: [116, 7]}   # soft shadow on the sea: step i at (dx0 + i dx1, dy0 + i dy1)
+    clouds:                     # puffs on the sea along the edge; the drawn top of each stays off the map and the block's upper soil
+      sprites: 10               # baked puff pictures (every 3rd flat)
+      sprite: [512, 320, 220]   # puff picture size: width, height, height of a flat one (px)
+      push_px: 15               # 24_edge: a puff on the map / too close is pushed out by this, at most push_max times (then dropped)
+      push_max: 80
+      seed: 7
+      cut: 66                   # a puff top may not reach above this far down the block side (map px under the edge)
+      margin: 22                # ... nor within this of the edge line
+      rows: [[100, [70, 150], [210, 320], 1, 1], [140, [150, 360], [340, 500], 1, 0], [230, [420, 800], [520, 740], 1, 0], [340, [850, 1350], [720, 1000], 1, 0]]   # [spacing along the edge, distance out [min, max], width [min, max], alpha, flat]
+      drift: [[16, 34], [22, 44]]   # amplitude (map px) [min, max], period (s) [min, max]
+      fps: 25                   # drift redraws per second, only while live puffs are in view; none with prefers-reduced-motion
+      bake_k: 0.125             # levels with k <= this bake the puffs into their blocks (no drift: under a px there); finer = live sprites
   intro:                        # opening glide: start zoomed out (some sketch around), glide into the default view
     enabled: true
     start_zoom: 0.72            # x the default (home) zoom (>= viewer.gestures.min_zoom_ratio)

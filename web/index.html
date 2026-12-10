@@ -285,7 +285,7 @@ window.TF = (() => {
                        `#loader{--tf-bg:${hex ? S.bg : "transparent"}}`;
       document.head.append(st);
     }
-    if (T.off.has("edge")) cfg.halo_px = 0;   // ?off=edge: no soft map edge
+    if (T.off.has("edge") || (cfg.city && cfg.ui_edge)) cfg.halo_px = 0;   // ?off=edge: no soft map edge; city: the island edge (edge.js) instead
     if (!D) return cfg;
     const base = CY ? CY.base : url.replace(/\.dzi$/, "_files/");
     T.source = { base, fmt: D.fmt, overlap: D.overlap, tile: D.tile, w: D.w, h: D.h };
@@ -477,8 +477,6 @@ addEventListener("DOMContentLoaded", async () => {
     TF.mark("nogl"); return;
   }
   window.TFHUD_drawer = "own webgl2";
-  // edge prototype (owner 2026-11-21): ?edge=clouds|paper|diorama|island|distant|wisps = one way of ending the map, on one stretch of the west edge only (web/edge.js); off by default = nothing loads
-  { const ek = params.get("edge"); if (/^(clouds|paper|diorama|island|distant|wisps)$/.test(ek || "")) TF.ready.then(() => { const sc = document.createElement("script"); sc.src = TF.js("edge"); sc.onload = () => { window.tinyEdge = TinyEdge.init(map, ek); }; document.head.append(sc); }); }
   const W = map.W, H = map.H, BX0 = map.box[0], BY0 = map.box[1];   // #24: content box (city mode: may start at negative map px)
   const centre = () => [map.vw / 2, map.vh / 2];
   // +/- buttons and keys (not while typing; ctrl/cmd + key stays browser zoom)
@@ -733,6 +731,10 @@ addEventListener("DOMContentLoaded", async () => {
   // "coming soon" once progress.json is in
   const bg = OFF.has("bg") || !BS ? null : window.tinyBackground = TinyBackground.init(map, B, TF.bgName, bgBase, bgQ, { after: TF.sharp, lo: TF.lo, bgInfo: cfg.bg_info });
   // loader v2: labels + progress data wait for the handoff (TF.ready), so the first view gets the whole connection
+  // map edge = island (owner pick 2026-12-10, web/edge.js): city mode, after the first view; ?off=edge = none
+  if (TF.city && cfg.ui_edge && !OFF.has("edge")) TF.ready.then(() => Promise.all([getJSON(`${cityUi}/edge.json${cityQ}`),
+    new Promise((res, rej) => { const sc = document.createElement("script"); sc.src = TF.js("edge"); sc.onload = res; sc.onerror = rej; document.head.append(sc); })]))
+    .then(([d]) => { window.tinyEdge = TinyEdge.init(map, cfg.ui_edge, d); }).catch(e => console.warn("no map edge:", e));
   TF.ready.then(() => getJSON(`${cityUi}/progress.json${cityQ}`)).then(d => {
     window.tinyProgress = TinyProgress.init(d); TF.progress = d;
     if (bg) bg.progress(d);

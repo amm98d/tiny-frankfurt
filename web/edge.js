@@ -1,88 +1,19 @@
-// Edge prototype (owner 2026-11-21): three ways to end the map at its edge, tried on ONE stretch of the west edge
-// (Sossenheim, ?at=-16270,2585,0.5). ?edge=clouds | paper | diorama (index.html; no flag = this file is never loaded).
-// Mixes of clouds + diorama (owner 2026-12-02): ?edge=island (block floats on a cloud sea, cloud tops stay below its upper
-// soil) | distant (diorama on its floor, a thin cloud band far out) | wisps (diorama, a few small clouds now and then cross its lip).
-// A map layer in the one WebGL canvas (map px: pans + zooms with the map). Everything is baked ONCE on the scratch
-// canvas (TF.bake): a smooth low-res "far" picture (ground / cloud sea) + full-res blocks along the edge only + (clouds)
-// a few puff sprites. Only the clouds move: a slow drift, 25 redraws/s (timer) and only while the stretch is in view; none with
-// prefers-reduced-motion. Prototype numbers live in P (they move to config/project.yaml if the owner keeps one).
+// Map edge = island (owner pick 2026-12-10, DECISIONS): the map is a block of earth that floats on a cloud sea; cloud puffs
+// lie on the sea along the whole edge, their tops below the block's upper soil. Numbers: config ui.edge (config.json
+// ui_edge). Outline + puffs: tiles/<city>_ui/edge.json (pipeline/24_edge.py, traced from the city pyramid: follows every
+// cover / city.trim_px change). A map layer in the one WebGL canvas (map px: pans + zooms with the map).
+// Perf (phones first): the edge is baked ONCE per block on a 2D canvas and kept as a texture: blocks of
+// block_px texture px at a power-of-two scale k (px per map px) that follows the zoom (like the tile pyramid: about one
+// texture px per device px); only blocks the edge passes through are baked, open sea = one flat quad. The coarsest
+// level is baked at start (always a fallback); a missing block shows its coarser parent until it is baked (a few per
+// frame at rest, one while moving only when nothing covers it). Least recently drawn blocks are freed above cache_blocks.
+// Puffs: baked into the blocks of coarse levels (k <= clouds.bake_k: the drift is under a px there); zoomed in they are
+// sprites that drift: one redraw per 1 / fps s, only while puffs are in view; none with prefers-reduced-motion.
 "use strict";
 window.TinyEdge = (() => {
-  const P = {
-    // the drawn map's real edge on this stretch (map px, traced from the city tiles); walking it, the void is on the left
-    edge: [[-15520, 1210], [-16984, 1392], [-16984, 1968], [-16480, 2960], [-16168, 2956], [-13440, 2616]],
-    box: [-19200, 600, -12000, 5200],   // what the pictures cover (map px)
-    fade_in: 500, fade_out: 1100,       // the treatment fades in / out over this much edge at the stretch's two ends
-    far: [1300, 2200],                  // outside the edge: full strength up to far[0], gone at far[1]
-    mask_k: 1 / 16, far_k: 1 / 8, block: 512,
-    clouds: { fog_k: 1 / 32, fog_from: 30, fog: "#e2e7f1", sprites: 10, reach: 110, fps: 25, seed: 7,
-              // rows of puffs along the edge: spacing (map px of edge), distance from the edge (- = inside), width
-              rows: [[130, [-50, 20], [320, 480], 1, 1], [130, [20, 220], [400, 600], 1, 0], [210, [280, 620], [540, 780], 1, 0], [330, [680, 1300], [720, 1040], 1, 0]],
-              drift: [[16, 34], [22, 44]] },   // drift: amplitude (map px), period (s)
-    paper: { inset: 50, band: 140, ground: "#c9c0ae", paper: "#f7f2e5", torn: [[7, 90], [3, 26], [1.5, 8]], rim: [6, 9, 4] },
-    diorama: { inset: 40, band: 300, depth: 110, ground: "#e3ded2" },
-    // mixes: block = the diorama block above; puff rows as in clouds ([spacing, distance, width, alpha, flat])
-    island: { fog: "#e4e9f3", far_k: 1 / 16, cut: 66, margin: 22, shadow: [92, 104, 148],
-              rows: [[100, [70, 150], [210, 320], 1, 1], [140, [150, 360], [340, 500], 1, 0], [230, [420, 800], [520, 740], 1, 0], [340, [850, 1350], [720, 1000], 1, 0]] },
-    distant: { fog: "#e4e9f3", from: 330, soft: [7, 28], clear: 200,
-               rows: [[120, [330, 420], [260, 380], 0.95, 1], [200, [430, 640], [420, 580], 1, 0], [320, [700, 1100], [620, 900], 1, 0]] },
-    wisps: { n: 9, w: [210, 300], alpha: 0.92, slide: 160, per: [40, 64], on: 0.68, ramp: 0.14, seed: 23 },
-  };
-
-  // ---- geometry (map px) ------------------------------------------------------------------------------------------
-  const norm = (x, y) => { const l = Math.hypot(x, y) || 1; return [x / l, y / l]; };
-  const segN = (a, b) => norm(-(b[1] - a[1]), b[0] - a[0]);   // outward normal (void side)
-  function offset(pts, d) {   // whole line moved d along its outward normal (miter joins)
-    return pts.map((p, i) => {
-      const n1 = i > 0 ? segN(pts[i - 1], p) : null, n2 = i < pts.length - 1 ? segN(p, pts[i + 1]) : null;
-      if (!n1) return [p[0] + n2[0] * d, p[1] + n2[1] * d];
-      if (!n2) return [p[0] + n1[0] * d, p[1] + n1[1] * d];
-      const k = 1 + n1[0] * n2[0] + n1[1] * n2[1];
-      return [p[0] + (n1[0] + n2[0]) / k * d, p[1] + (n1[1] + n2[1]) / k * d];
-    });
-  }
-  function dense(pts, step) {   // points every ~step px: [x, y, s (arc), nx, ny]
-    const out = []; let s0 = 0;
-    for (let i = 0; i < pts.length - 1; i++) {
-      const a = pts[i], b = pts[i + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = segN(a, b), k = Math.max(1, Math.round(L / step));
-      for (let j = 0; j < k; j++) { const t = j / k; out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, s0 + L * t, n[0], n[1]]); }
-      s0 += L;
-    }
-    const e = pts[pts.length - 1], n = segN(pts[pts.length - 2], e); out.push([e[0], e[1], s0, n[0], n[1]]);
-    return out;
-  }
-  function nearest(T, x, y) {   // -> [s (arc), signed distance (+ = outside)]
-    let best = Infinity, bs = 0, bd = 0, s0 = 0;
-    for (let i = 0; i < T.length - 1; i++) {
-      const a = T[i], b = T[i + 1], dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy, L = Math.sqrt(L2);
-      const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / L2)), px = a[0] + dx * t, py = a[1] + dy * t;
-      const d = Math.hypot(x - px, y - py);
-      if (d < best) { best = d; bs = s0 + L * t; const n = segN(a, b); bd = (x - px) * n[0] + (y - py) * n[1] >= 0 ? d : -d; }
-      s0 += L;
-    }
-    return [bs, bd];
-  }
   const sstep = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   function rng(seed) { let s = seed >>> 0 || 1; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
-  function noise1(seed) {   // smooth 1D value noise, -1..1
-    const h = i => { let x = (i * 374761393 + seed * 668265263) | 0; x = (x ^ (x >>> 13)) * 1274126177 | 0; return ((x ^ (x >>> 16)) >>> 0) / 4294967296 * 2 - 1; };
-    return u => { const i = Math.floor(u), f = u - i, w = (1 - Math.cos(f * Math.PI)) / 2; return h(i) * (1 - w) + h(i + 1) * w; };
-  }
-  const fbm = (oct, seed) => { const ns = oct.map((_, i) => noise1(seed + i * 17)); return s => oct.reduce((v, [a, wl], i) => v + a * ns[i](s / wl), 0); };
-
-  // closed paths: the inside (map side) / the outside (void side) of a line that runs from the top-left end to the right end
-  function inside(g, line, dx = 0, dy = 0) {
-    const a = line[0], e = line[line.length - 1], F = 6000;
-    g.beginPath(); g.moveTo(a[0] + dx, a[1] + dy); for (const p of line) g.lineTo(p[0] + dx, p[1] + dy);
-    g.lineTo(e[0] + F + dx, e[1] + dy); g.lineTo(e[0] + F + dx, a[1] - F + dy); g.lineTo(a[0] + dx, a[1] - F + dy); g.closePath();
-  }
-  function outside(g, line, dx = 0, dy = 0) {
-    const a = line[0], e = line[line.length - 1], F = 6000;
-    g.beginPath(); g.moveTo(a[0] + dx, a[1] + dy); for (const p of line) g.lineTo(p[0] + dx, p[1] + dy);
-    g.lineTo(e[0] + F + dx, e[1] + dy); g.lineTo(e[0] + F + dx, e[1] + F + dy); g.lineTo(a[0] - F + dx, e[1] + F + dy);
-    g.lineTo(a[0] - F + dx, a[1] - F + dy); g.lineTo(a[0] + dx, a[1] - F + dy); g.closePath();
-  }
-  const strokeLine = (g, line, dx = 0, dy = 0) => { g.beginPath(); line.forEach((p, i) => i ? g.lineTo(p[0] + dx, p[1] + dy) : g.moveTo(p[0] + dx, p[1] + dy)); g.stroke(); };
+  const hexRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
 
   // ---- cloud puff sprite: a cauliflower heap of round puffs (back ones higher), each lit from the top left with a cool
   // shaded rim, so overlaps read as soft folds; warm sunlit top, cool flat underside, faint soft edge (illustrated look)
@@ -98,7 +29,7 @@ window.TinyEdge = (() => {
     const blob = (g, grow = 0) => { g.beginPath(); for (const [x, y, rr] of circ) { g.moveTo(x + rr + grow, y); g.arc(x, y, rr + grow, 0, 7); } };
     const below = (g, k) => { g.beginPath(); g.rect(0, 0, w, base + k); g.clip(); };
     const shifted = (g, dx, dy, k) => { g.beginPath(); for (const [x, y, rr] of circ) { const R_ = rr * k, X = x + rr * dx, Y = y + rr * dy; g.moveTo(X + R_, Y); g.arc(X, Y, R_, 0, 7); } };
-    return TF.bake(w, h, g => {
+    const paint = g => {
       g.save(); below(g, h);
       g.fillStyle = "rgba(150,160,196,0.3)"; blob(g, 1.5); g.fill();                    // faint edge
       g.restore(); g.save(); below(g, h); blob(g); g.clip();
@@ -113,172 +44,266 @@ window.TinyEdge = (() => {
       sun.addColorStop(0, "rgba(255,244,214,0.22)"); sun.addColorStop(1, "rgba(255,244,214,0)");
       g.fillStyle = sun; g.fillRect(0, 0, w, h);
       g.restore();
-    });
+    };
+    // a 2D canvas copy (baked into coarse blocks) + a small one (far out: cheap, no aliasing)
+    const big = document.createElement("canvas"); big.width = w; big.height = h; paint(big.getContext("2d"));
+    const sw = 64, sm = document.createElement("canvas"); sm.width = sw; sm.height = Math.round(h * sw / w);
+    const sg = sm.getContext("2d"); sg.imageSmoothingQuality = "high"; sg.drawImage(big, 0, 0, sm.width, sm.height);
+    return { big, sm, a: h / w, flat };
   }
 
-  function init(map, mode) {
-    const R = map.R, gl = () => map.gl, T = P.edge, B = P.box, BW = B[2] - B[0], BH = B[3] - B[1];
-    const LEN = dense(T, 1e9).pop()[2];
-    const fade = (x, y) => { const [s, d] = nearest(T, x, y);
-      return sstep(0, P.fade_in, s) * sstep(LEN, LEN - P.fade_out, s) * (d <= P.far[0] ? 1 : sstep(P.far[1], P.far[0], d)); };
-    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    let far = null, band = null, puffs = [], sprites = [], t0 = performance.now(), last = 0;
-    const cloudy = /^(clouds|island|distant|wisps)$/.test(mode);
-
-    // fade mask (alpha), low res, applied to every baked picture
-    const mw = Math.ceil(BW * P.mask_k), mh = Math.ceil(BH * P.mask_k), md = new ImageData(mw, mh);
-    for (let j = 0; j < mh; j++) for (let i = 0; i < mw; i++) md.data[(j * mw + i) * 4 + 3] = Math.round(255 * fade(B[0] + (i + 0.5) / P.mask_k, B[1] + (j + 0.5) / P.mask_k));
-    const maskBm = TF.bake(mw, mh, g => g.putImageData(md, 0, 0));
-    const applyMask = g => { g.globalCompositeOperation = "destination-in"; g.imageSmoothingEnabled = true; g.drawImage(maskBm, B[0], B[1], BW, BH); g.globalCompositeOperation = "source-over"; };
-
-    // ---- per look: paint(g, hi) in map px. hi = full-res edge block, else the low-res far picture --------------------
-    let paint, bandPx;
-    if (mode === "paper") {
-      const C = P.paper, L0 = offset(T, -C.inset), tear = fbm(C.torn, 3), rim = fbm([[C.rim[0], 40], [C.rim[2], 6]], 9), r = rng(5);
-      const Lin = dense(L0, 4).map(([x, y, s, nx, ny]) => { const o = tear(s); return [x + nx * o, y + ny * o]; });
-      const Lout = dense(L0, 3).map(([x, y, s, nx, ny]) => { const o = tear(s) + C.rim[1] + rim(s) + r() * 3; return [x + nx * o, y + ny * o]; });
-      const Lfar = offset(T, 10);
-      bandPx = C.band;
-      paint = (g, hi) => {
-        if (!hi) { g.fillStyle = C.ground; outside(g, Lfar); g.fill(); return; }
-        g.fillStyle = C.ground; g.fillRect(B[0], B[1], BW, BH);
-        for (const [dx, dy, a] of [[2, 5, 0.16], [4, 9, 0.12], [7, 14, 0.08], [10, 20, 0.05]]) { g.fillStyle = `rgba(70,55,35,${a})`; inside(g, Lout, dx, dy); g.fill(); }
-        g.fillStyle = C.paper; inside(g, Lout); g.fill();
-        g.strokeStyle = "rgba(160,145,118,0.55)"; g.lineWidth = 1.2; g.lineJoin = "round"; strokeLine(g, Lout);
-        g.globalCompositeOperation = "destination-out"; inside(g, Lin); g.fill(); g.globalCompositeOperation = "source-over";
-        g.strokeStyle = "rgba(80,70,50,0.2)"; g.lineWidth = 1.5; strokeLine(g, Lin);
-      };
-    } else if (mode !== "clouds") {   // diorama and the three mixes: the same earth block
-      const C = P.diorama, D = C.depth, L0 = offset(T, -C.inset), Lfar = offset(T, 10), r = rng(11);
-      const stones = dense(L0, 9).filter(() => r() < 0.55).map(([x, y]) => [x + (r() - 0.5) * 8, y + 24 + r() * (D - 32), 1.2 + r() * 2.2, r()]);
-      const I = P.island, Dn = P.distant, sea = mode === "island", sh = sea ? I.shadow : [60, 50, 40];
-      bandPx = C.band;
-      paint = (g, hi) => {
-        if (!hi) {
-          if (sea) { g.fillStyle = I.fog; outside(g, Lfar); g.fill(); return; }   // the cloud sea under the block
-          g.fillStyle = C.ground; outside(g, Lfar); g.fill();
-          if (mode === "distant") for (let i = 0; i < Dn.soft[0]; i++) {          // floor fades into a cloud bank far out
-            g.fillStyle = Dn.fog; g.globalAlpha = 1 / (Dn.soft[0] - i); outside(g, offset(T, Dn.from + i * Dn.soft[1])); g.fill(); }
-          g.globalAlpha = 1; return;
-        }
-        if (!sea) { g.fillStyle = C.ground; g.fillRect(B[0], B[1], BW, BH); }
-        for (const [i, a] of [[0, 0.14], [1, 0.1], [2, 0.07], [3, 0.05], [4, 0.03]]) { g.fillStyle = `rgba(${sh},${sea ? a * 1.3 : a})`; inside(g, L0, -14 - i * 7, D + 6 + i * 7); g.fill(); }
-        g.save(); outside(g, L0); g.clip();
-        g.fillStyle = "#7c5636"; inside(g, L0, 0, D); g.fill();                       // the slab's side face
-        g.lineJoin = "round";
-        const band_ = (k, w, c) => { g.strokeStyle = c; g.lineWidth = w; strokeLine(g, L0, 0, k); };
-        band_(44, 16, "#8d6743"); band_(62, 9, "#a5814f"); band_(80, 14, "#6c4a2e"); band_(D - 8, 14, "#5a3c25");
-        for (const k of [24, 54, 70, 90]) band_(k, 1.5, "rgba(40,25,12,0.28)");
-        band_(9, 18, "#4e3521"); band_(2, 5, "#6f8c3c");                                // topsoil + grass lip
-        for (const [x, y, rr, c] of stones) { g.fillStyle = c < 0.5 ? "#5b4129" : "#b39f84"; g.beginPath(); g.ellipse(x, y, rr * 1.3, rr, 0, 0, 7); g.fill(); }
-        g.strokeStyle = "#3a2717"; g.lineWidth = 2; strokeLine(g, L0, 0, D);
-        g.restore();
-        g.fillStyle = "#000"; g.globalCompositeOperation = "destination-out"; inside(g, L0); g.fill(); g.globalCompositeOperation = "source-over";
-        g.strokeStyle = "rgba(255,250,235,0.6)"; g.lineWidth = 2; strokeLine(g, L0);   // lit cut edge
-      };
-    } else {   // clouds: a soft cloud sea far out (low res) + puffs along the edge
-      const C = P.clouds, Lfog = offset(T, C.fog_from);
-      bandPx = 0;
-      paint = (g, hi) => { if (hi) return; g.fillStyle = C.fog; outside(g, Lfog); g.fill(); };
+  // ---- outline: rings (map px), segment grid (distance / nearby segments), even-odd point test -------------------
+  function outline(D, cell) {
+    const rings = D.rings.map(r => Float64Array.from(r)), segs = [], grid = new Map();
+    for (const r of rings) for (let i = 0, n = r.length / 2; i < n; i++) {
+      const j = (i + 1) % n; segs.push([r[2 * i], r[2 * i + 1], r[2 * j], r[2 * j + 1]]);
     }
+    segs.forEach((s, id) => {
+      const x0 = Math.floor(Math.min(s[0], s[2]) / cell), x1 = Math.floor(Math.max(s[0], s[2]) / cell);
+      const y0 = Math.floor(Math.min(s[1], s[3]) / cell), y1 = Math.floor(Math.max(s[1], s[3]) / cell);
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const k = x + "," + y; (grid.get(k) || grid.set(k, []).get(k)).push(id); }
+    });
+    const near = (x0, y0, x1, y1) => {   // segment ids whose cells touch the box
+      const out = new Set();
+      for (let y = Math.floor(y0 / cell); y <= Math.floor(y1 / cell); y++) for (let x = Math.floor(x0 / cell); x <= Math.floor(x1 / cell); x++) {
+        const L = grid.get(x + "," + y); if (L) for (const id of L) out.add(id); }
+      return out;
+    };
+    const ptSeg = (px, py, s) => { const dx = s[2] - s[0], dy = s[3] - s[1], L2 = dx * dx + dy * dy || 1;
+      const t = Math.max(0, Math.min(1, ((px - s[0]) * dx + (py - s[1]) * dy) / L2)); return Math.hypot(px - s[0] - dx * t, py - s[1] - dy * t); };
+    const ptBox = (px, py, b) => Math.hypot(Math.max(b[0] - px, 0, px - b[2]), Math.max(b[1] - py, 0, py - b[3]));
+    const cross = (s, b) => {   // segment meets the box (Liang-Barsky)
+      let t0 = 0, t1 = 1; const dx = s[2] - s[0], dy = s[3] - s[1];
+      for (const [p, q] of [[-dx, s[0] - b[0]], [dx, b[2] - s[0]], [-dy, s[1] - b[1]], [dy, b[3] - s[1]]]) {
+        if (p === 0) { if (q < 0) return false; continue; }
+        const t = q / p; if (p < 0) { if (t > t1) return false; if (t > t0) t0 = t; } else { if (t < t0) return false; if (t < t1) t1 = t; }
+      }
+      return true;
+    };
+    // distance (map px) from the box to the edge, searched up to max (more = "> max")
+    const dist = (b, max) => {
+      let best = Infinity;
+      for (const id of near(b[0] - max, b[1] - max, b[2] + max, b[3] + max)) {
+        const s = segs[id];
+        if (cross(s, b)) return 0;
+        best = Math.min(best, ptBox(s[0], s[1], b), ptBox(s[2], s[3], b),
+          ptSeg(b[0], b[1], s), ptSeg(b[2], b[1], s), ptSeg(b[0], b[3], s), ptSeg(b[2], b[3], s));
+      }
+      return best;
+    };
+    const inside = (x, y) => {   // even-odd over every ring
+      let c = false;
+      for (const s of segs) if ((s[1] > y) !== (s[3] > y) && x < s[0] + (y - s[1]) * (s[2] - s[0]) / (s[3] - s[1])) c = !c;
+      return c;
+    };
+    const path = new Path2D();
+    for (const r of rings) { path.moveTo(r[0], r[1]); for (let i = 2; i < r.length; i += 2) path.lineTo(r[i], r[i + 1]); path.closePath(); }
+    const outside = new Path2D(); outside.rect(-1e6, -1e6, 2e6, 2e6); outside.addPath(path);
+    const part = ids => { const p = new Path2D(); for (const id of ids) { const s = segs[id]; p.moveTo(s[0], s[1]); p.lineTo(s[2], s[3]); } return p; };
+    return { rings, segs, near, dist, inside, path, outside, part };
+  }
 
-    function build() {
+  function init(map, E, D) {
+    const R = map.R, gl = () => map.gl, C = E.clouds, S = E.block_px, O = outline(D, E.grid_px);
+    const reach = E.sea_reach, depth = E.depth, so = E.soil, SH = E.shadow;
+    const kMin = 2 ** E.levels[0], kMax = 2 ** E.levels[1];
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches, anim = !reduced;
+    const sea = [...hexRgb(E.sea), 1];
+    const box = D.box.map((v, i) => v + (i < 2 ? -reach[1] : reach[1]));   // nothing to draw outside this
+    // stones in the block side, every soil.stones.every px of edge (seeded): [x, y, r, light]
+    const stones = [], sr = rng(11), stoneGrid = new Map(), SC = 1024;
+    for (const s of O.segs) {
+      const L = Math.hypot(s[2] - s[0], s[3] - s[1]);
+      for (let t = 0; t < L; t += so.stones.every) {
+        if (sr() >= so.stones.share) continue;
+        const f = t / L, x = s[0] + (s[2] - s[0]) * f + (sr() - 0.5) * 8, y = s[1] + (s[3] - s[1]) * f + 24 + sr() * (depth - 32);
+        const st = [x, y, 1.2 + sr() * 2.2, sr()], k = Math.floor(x / SC) + "," + Math.floor(y / SC);
+        stones.push(st); (stoneGrid.get(k) || stoneGrid.set(k, []).get(k)).push(st);
+      }
+    }
+    // puffs from edge.json: [x, y, w, sprite, alpha, amp, period s, phase]; grid by anchor (cell = pgrid map px)
+    const puffs = D.puffs || [], PG = E.grid_px, pgrid = new Map();
+    puffs.forEach((p, i) => { const k = Math.floor(p[0] / PG) + "," + Math.floor(p[1] / PG); (pgrid.get(k) || pgrid.set(k, []).get(k)).push(i); });
+    const puffsIn = (x0, y0, x1, y1) => {   // indices whose drawn box may touch the box, back to front
+      const m = 1100, out = [];
+      for (let y = Math.floor((y0 - m * 0.3) / PG); y <= Math.floor((y1 + m * 0.7) / PG); y++)
+        for (let x = Math.floor((x0 - m / 2) / PG); x <= Math.floor((x1 + m / 2) / PG); x++) { const L = pgrid.get(x + "," + y); if (L) out.push(...L); }
+      return out.sort((a, b) => a - b);   // puffs are sorted by y in the file
+    };
+    const r0 = rng(C.seed), sprites = [];
+    for (let i = 0; i < C.sprites; i++) { const fl = i % 3 === 2; sprites.push(puffSprite(r0, C.sprite[0], fl ? C.sprite[2] : C.sprite[1], fl)); }
+    let sprTex = null;   // GL textures of the sprites (mipmapped), made when live puffs are first drawn
+    const spriteTex = () => {
+      if (sprTex) return sprTex;
       const GL = gl();
-      // far picture (smooth low res): clouds bake it coarser = a soft edge
-      const k = mode === "clouds" ? P.clouds.fog_k : mode === "island" ? P.island.far_k : P.far_k, fw = Math.ceil(BW * k), fh = Math.ceil(BH * k);
-      const fbm_ = TF.bake(fw, fh, g => { g.setTransform(k, 0, 0, k, -B[0] * k, -B[1] * k); paint(g, false); applyMask(g); });
-      R.picture(fbm_, GL.LINEAR).then(p => { far = p; map.redraw(); });
-      // full-res blocks along the edge only
-      if (bandPx) {
-        const pts = dense(T, 32), S = P.block, pieces = [];
-        for (let by = 0; by < BH; by += S) for (let bx = 0; bx < BW; bx += S) {
-          const x0 = B[0] + bx, y0 = B[1] + by;
-          if (!pts.some(p => p[0] > x0 - bandPx && p[0] < x0 + S + bandPx && p[1] > y0 - bandPx && p[1] < y0 + S + bandPx)) continue;
-          const bm = TF.bake(S, S, g => { g.setTransform(1, 0, 0, 1, -x0, -y0); paint(g, true); applyMask(g); });
-          pieces.push({ t: R.texture(bm, GL.LINEAR), x: bx, y: by, w: S, h: S }); if (bm.close) bm.close();
-        }
-        band = { w: BW, h: BH, pieces, free() { pieces.forEach(p => GL.deleteTexture(p.t)); pieces.length = 0; } };
-      }
-      if (cloudy) {
-        const C = P.clouds, r = rng(C.seed);
-        sprites = [];
-        for (let i = 0; i < C.sprites; i++) { const fl = i % 3 === 2, bm = puffSprite(r, 512, fl ? 220 : 320, fl); sprites.push({ t: R.picture(bm, GL.LINEAR), a: (fl ? 220 : 320) / 512, flat: fl }); }
-        Promise.all(sprites.map(s => s.t)).then(ps => { ps.forEach((p, i) => { sprites[i].pic = p; }); map.redraw(); });
-        if (!puffs.length && mode === "wisps") {   // a few small clouds that slide along the lip and fade in / out
-          const W = P.wisps, rw = rng(W.seed), L0 = offset(T, -P.diorama.inset);
-          const pts = dense(L0, 8), n = pts.length;
-          for (let i = 0; i < W.n; i++) {
-            const [x, y, , nx, ny] = pts[Math.floor(n * (i + 0.2 + rw() * 0.6) / W.n)], w = W.w[0] + (W.w[1] - W.w[0]) * rw();
-            const a = fade(x, y) * W.alpha; if (a < 0.04) continue;
-            const per = (W.per[0] + (W.per[1] - W.per[0]) * rw()) * 1000;
-            puffs.push({ x: x + nx * 10, y: y + ny * 10 + w * 0.12, w, sp: Math.floor(rw() * sprites.length), a, tx: ny, ty: -nx,
-                         amp: W.slide, per, ph: rw() * 6.283, per2: per * 0.53, ph2: rw() * 6.283 });
-          }
-        } else if (!puffs.length) {
-          const M = mode === "clouds" ? C : P[mode], L0 = offset(T, -P.diorama.inset);
-          // island / distant: a puff (its drawn top, wherever it drifts) must stay off the map, the lip and the block's upper soil
-          let bad = null;
-          if (mode !== "clouds") {
-            const cv = document.createElement("canvas").getContext("2d"), cut = mode === "island" ? M.cut : P.diorama.depth + 60;
-            const mg = mode === "island" ? M.margin : M.clear;
-            inside(cv, L0, 0, cut);
-            const hit = (x, y) => cv.isPointInPath(x, y) || nearest(L0, x, y)[1] < mg;
-            bad = (cx, cy, w, h, flat, amp) => { for (let u = -1; u <= 1; u += 0.25) for (const dx of [-amp, 0, amp]) {
-              const x = cx + dx + u * 0.46 * w, y = cy - 0.7 * h + h * ((flat ? 0.22 : 0.06) + 0.55 * u * u) - amp * 0.22;
-              if (hit(x, y)) return true; } return false; };
-          }
-          for (const [step, dr, wr, al, wisp] of M.rows) for (const [x, y, , nx, ny] of dense(T, step)) {
-            const w = wr[0] + (wr[1] - wr[0]) * r(), d0 = dr[0] + (dr[1] - dr[0]) * r();
-            let d = wisp || bad ? d0 : Math.max(d0, w * 0.45 - C.reach);
-            const j = (r() - 0.5) * step * 0.6;
-            let cx = x + ny * -j + nx * d, cy = y + nx * j + ny * d;   // big puffs reach at most C.reach inside
-            const a = fade(cx, cy) * al; if (a < 0.04) continue;
-            const flats = [...sprites.keys()].filter(i => sprites[i].flat), sp = wisp ? flats[Math.floor(r() * flats.length)] : Math.floor(r() * C.sprites);
-            const amp = C.drift[0][0] + (C.drift[0][1] - C.drift[0][0]) * r();
-            let a2 = a;
-            if (bad) {   // push it out along the normal until clear (its alpha follows the new spot)
-              const h = w * sprites[sp].a; let k = 0;
-              while (bad(cx, cy, w, h, sprites[sp].flat, amp) && k++ < 80) { d += 15; cx = x + ny * -j + nx * d; cy = y + nx * j + ny * d; }
-              if (k > 80) continue;
-              a2 = fade(cx, cy) * al; if (a2 < 0.04) continue;
-            }
-            puffs.push({ x: cx, y: cy, w, sp, a: a2, amp, per: (C.drift[1][0] + (C.drift[1][1] - C.drift[1][0]) * r()) * 1000, ph: r() * 6.283 });
-          }
-          puffs.sort((p, q) => p.y - q.y);   // back to front
-        }
-      }
-    }
-    build();
-    map.onRestore(() => { far = band = null; build(); });
+      // live puffs: uploaded from a TF.bake bitmap like the owner-approved prototype (its soft rims read a bit darker)
+      sprTex = sprites.map(s => { const bm = TF.bake(s.big.width, s.big.height, g => g.drawImage(s.big, 0, 0)), t = R.texture(bm, GL.LINEAR);
+        if (bm.close) bm.close(); GL.bindTexture(GL.TEXTURE_2D, t);
+        GL.generateMipmap(GL.TEXTURE_2D); GL.texParameteri(GL.TEXTURE_2D, GL.TEXTURE_MIN_FILTER, GL.LINEAR_MIPMAP_LINEAR); return t; });
+      return sprTex;
+    };
 
-    const inView = () => { const v = R.view, x0 = v.mx0, y0 = v.my0, x1 = x0 + v.vw / v.s, y1 = y0 + v.vh / v.s;
-      return x1 > B[0] && x0 < B[2] && y1 > B[1] && y0 < B[3]; };
-    const anim = cloudy && !reduced;
-    const L = map.add({ z: 28, name: "edge-proto",
+    // ---- one block: level k (texture px per map px), index bx, by -> its map box ----------------------------------
+    const blockBox = (k, bx, by) => { const M = S / k; return [bx * M, by * M, (bx + 1) * M, (by + 1) * M]; };
+    const steps = E.sea_steps;
+    function paint(g, k, b) {
+      const [X0, Y0, X1, Y1] = b, M = X1 - X0;
+      g.setTransform(k, 0, 0, k, -X0 * k, -Y0 * k);
+      g.lineJoin = g.lineCap = "round";
+      // 1 the sea: within reach[1] of the edge (outside the block: cut away at 5), full from reach[0] in; even steps
+      const seaIds = O.near(X0 - reach[1], Y0 - reach[1], X1 + reach[1], Y1 + reach[1]), seaPath = O.part(seaIds);
+      g.strokeStyle = E.sea;
+      for (let i = 0; i < steps; i++) {
+        const d = reach[1] - (reach[1] - reach[0]) * i / (steps - 1);
+        g.globalAlpha = 1 / (steps - i); g.lineWidth = 2 * d; g.stroke(seaPath);
+      }
+      g.globalAlpha = 1;
+      // 2 the block's soft shadow on the sea (down left)
+      for (let i = 0; i < SH.steps.length; i++) {
+        g.fillStyle = `rgba(${SH.rgb},${SH.steps[i]})`;
+        g.save(); g.translate(SH.dx[0] + i * SH.dx[1], SH.dy[0] + i * SH.dy[1]); g.fill(O.path, "evenodd"); g.restore();
+      }
+      // 3 the block's side: under the edge, depth px deep, only where it is not map (south-facing parts show)
+      const near = O.part(O.near(X0 - depth - 40, Y0 - depth - 40, X1 + 40, Y1 + 40));
+      g.save();
+      g.clip(O.outside, "evenodd");
+      g.translate(0, depth); g.clip(O.path, "evenodd"); g.translate(0, -depth);
+      g.fillStyle = so.side; g.fillRect(X0, Y0, M, M);
+      const band = (dy, w, c) => { g.strokeStyle = c; g.lineWidth = w; g.translate(0, dy); g.stroke(near); g.translate(0, -dy); };
+      for (const [dy, w, c] of so.bands) band(dy, w, c);
+      if (k >= 0.125) for (const dy of so.lines) band(dy, 1.5, so.line);
+      band(...so.top); band(...so.grass);
+      if (k >= 0.25) for (let y = Math.floor((Y0 - depth) / SC); y <= Math.floor(Y1 / SC); y++) for (let x = Math.floor((X0 - 8) / SC); x <= Math.floor((X1 + 8) / SC); x++)
+        for (const [sx, sy, rr, c] of stoneGrid.get(x + "," + y) || []) {
+          g.fillStyle = c < 0.5 ? so.stones.dark : so.stones.light; g.beginPath(); g.ellipse(sx, sy, rr * 1.3, rr, 0, 0, 7); g.fill(); }
+      band(depth, 2, so.bottom);
+      g.restore();
+      // 4 coarse levels: the puffs, baked (no drift there)
+      if (k <= C.bake_k) for (const i of puffsIn(X0, Y0, X1, Y1)) {
+        const [x, y, w, sp, a] = puffs[i], s = sprites[sp], h = w * s.a;
+        if (x + w / 2 < X0 || x - w / 2 > X1 || y + h * 0.3 < Y0 || y - h * 0.7 > Y1) continue;
+        g.globalAlpha = a; g.drawImage(w * k < 64 ? s.sm : s.big, x - w / 2, y - h * 0.7, w, h);
+      }
+      g.globalAlpha = 1;
+      // 5 the map itself stays the tiles: cut out; 6 a lit cut edge
+      g.globalCompositeOperation = "destination-out"; g.fillStyle = "#000"; g.fill(O.path, "evenodd"); g.globalCompositeOperation = "source-over";
+      g.strokeStyle = so.lip; g.lineWidth = 2; g.stroke(near);
+    }
+
+    // block state: "none" (nothing there), "sea" (open sea at full strength: one flat quad), or a baked texture
+    const cache = new Map();   // key -> {k, b, kind, t, used}
+    let baked = 0, frameNo = 0, pending = [], timer = 0, livePuffs = 0;
+    function classify(k, bx, by) {
+      const key = k + ":" + bx + ":" + by;
+      let e = cache.get(key);
+      if (e) return e;
+      const b = blockBox(k, bx, by);
+      if (b[2] < box[0] || b[0] > box[2] || b[3] < box[1] || b[1] > box[3]) e = { kind: "none" };
+      else {
+        const d = O.dist(b, reach[1] + 1);
+        if (d > reach[1]) e = { kind: "none" };   // far inside the map or far out: nothing
+        else if (d > 0 && !O.inside((b[0] + b[2]) / 2, (b[1] + b[3]) / 2) && d >= E.band_px && d + Math.hypot(b[2] - b[0], b[3] - b[1]) <= reach[0] && k > C.bake_k)
+          e = { kind: "sea" };
+        else e = { kind: "bake" };
+      }
+      e.k = k; e.b = b; e.key = key; cache.set(key, e);
+      return e;
+    }
+    // blocks are painted on one plain canvas and uploaded from it: straight alpha, as the map's shader wants (an
+    // ImageBitmap from TF.bake arrives premultiplied: alpha twice = grey bands in the sea's fade). NEAREST like the tiles.
+    const cv = document.createElement("canvas"); cv.width = cv.height = S;
+    const cg = cv.getContext("2d", { willReadFrequently: false });
+    const st = { bakes: 0, bakeMs: 0, bakeMax: 0, initMs: 0 };
+    function bake(e) {
+      const GL = gl(), t0 = performance.now();
+      cg.setTransform(1, 0, 0, 1, 0, 0); cg.globalAlpha = 1; cg.globalCompositeOperation = "source-over"; cg.clearRect(0, 0, S, S);
+      cg.save(); paint(cg, e.k, e.b); cg.restore();
+      e.t = R.texture(cv, GL.NEAREST);
+      e.kind = "tex"; baked++;
+      const d = performance.now() - t0; st.bakes++; st.bakeMs += d; if (d > st.bakeMax) st.bakeMax = d;
+    }
+    function evict() {
+      if (baked <= E.cache_blocks) return;
+      const live = [...cache.values()].filter(e => e.kind === "tex" && e.k > kMin).sort((a, b) => a.used - b.used);
+      for (const e of live.slice(0, baked - E.cache_blocks)) { gl().deleteTexture(e.t); e.t = null; e.kind = "bake"; baked--; }
+    }
+    // the coarsest level: all baked at start (always a fallback)
+    const levelBlocks = (k, x0, y0, x1, y1) => { const M = S / k, out = [];
+      for (let by = Math.floor(Math.max(y0, box[1]) / M); by * M < Math.min(y1, box[3]); by++)
+        for (let bx = Math.floor(Math.max(x0, box[0]) / M); bx * M < Math.min(x1, box[2]); bx++) out.push([bx, by]);
+      return out; };
+    function bakeCoarse() { for (const [bx, by] of levelBlocks(kMin, box[0], box[1], box[2], box[3])) { const e = classify(kMin, bx, by); if (e.kind === "bake") bake(e); } }
+    const tInit = performance.now(); bakeCoarse(); st.initMs = performance.now() - tInit;
+    map.onRestore(() => { for (const e of cache.values()) if (e.kind === "tex") e.kind = "bake"; baked = 0; sprTex = null; bakeCoarse(); map.redraw(); });
+
+    const quad = [], seaTex = { t: null };
+    const seaT = () => { if (!seaTex.t || seaTex.ctx !== gl()) { seaTex.t = R.texture(null, gl().NEAREST, 1, 1, new Uint8Array(sea.map(v => Math.round(v * 255)))); seaTex.ctx = gl(); } return seaTex.t; };
+    const L = map.add({ z: 28, name: "edge",
+      update() {   // bake what the last frame missed: some at rest, one while moving (only if nothing covers it)
+        if (!pending.length) return false;
+        const t0 = performance.now(), moving = map.moving;
+        while (pending.length) {
+          const [e, covered] = pending.shift();
+          if (e.kind !== "bake") continue;
+          if (moving && covered) continue;
+          bake(e);
+          if (moving || performance.now() - t0 > E.bake_ms) break;
+        }
+        evict();
+        if (!moving) pending = pending.filter(([e]) => e.kind === "bake");
+        map.redraw();
+        return pending.length ? true : false;
+      },
       draw(R_) {
-        if (far) R_.image(far, B);
-        if (band) R_.image(band, B);
-        if (!puffs.length || !sprites.length) return;
-        const t = anim ? performance.now() - t0 : 0;
-        for (const p of puffs) {
-          const s = sprites[p.sp]; if (!s || !s.pic) continue;
-          const w = p.w, h = w * s.a, ph = 6.283 * t / p.per + p.ph;
-          let x, y, a = p.a;
-          if (p.tx !== undefined) {   // wisp: slides along the lip, shows only while its pulse is up
-            const v = 0.5 + 0.5 * Math.sin(6.283 * t / p.per2 + p.ph2), W = P.wisps; a *= sstep(W.on, W.on + W.ramp, v);
-            if (a < 0.01) continue;
-            x = p.x + p.tx * p.amp * Math.sin(ph); y = p.y + p.ty * p.amp * Math.sin(ph);
-          } else { x = p.x + p.amp * Math.sin(ph); y = p.y + p.amp * 0.22 * Math.sin(ph * 0.71 + 1.3); }
-          R_.image(s.pic, [x - w / 2, y - h * 0.7, x + w / 2, y + h * 0.3], { alpha: a });
+        const v = R_.view, x0 = v.mx0, y0 = v.my0, x1 = x0 + v.cw / v.sDev, y1 = y0 + v.ch / v.sDev;
+        if (x1 < box[0] || x0 > box[2] || y1 < box[1] || y0 > box[3]) { livePuffs = 0; return; }
+        frameNo++;
+        const k = Math.min(kMax, Math.max(kMin, 2 ** Math.ceil(Math.log2(v.sDev) - E.lod_bias)));
+        const groups = new Map(), seaQ = [], want = [];
+        const push = (t, b, u = [0, 0, 1, 1]) => { let G = groups.get(t); if (!G) groups.set(t, G = []); G.push(b[0], b[1], b[2], b[3], u[0], u[1], u[2], u[3]); };
+        for (const [bx, by] of levelBlocks(k, x0, y0, x1, y1)) {
+          const e = classify(k, bx, by);
+          if (e.kind === "none") continue;
+          if (e.kind === "sea") { seaQ.push(e.b); continue; }
+          if (e.kind === "tex") { e.used = frameNo; push(e.t, e.b); continue; }
+          // not baked yet: the nearest baked coarser block, its part over this block
+          let covered = false;
+          for (let kk = k / 2; kk >= kMin; kk /= 2) {
+            const M = S / kk, p = classify(kk, Math.floor(e.b[0] / M), Math.floor(e.b[1] / M));
+            if (p.kind === "none") { covered = true; break; }
+            if (p.kind === "sea") { seaQ.push(e.b); covered = true; break; }
+            if (p.kind === "tex") { p.used = frameNo; const pb = p.b;
+              push(p.t, e.b, [(e.b[0] - pb[0]) / M, (e.b[1] - pb[1]) / M, (e.b[2] - pb[0]) / M, (e.b[3] - pb[1]) / M]); covered = true; break; }
+          }
+          want.push([e, covered]);
+        }
+        for (const b of seaQ) push(seaT(), b);
+        R_.quads([...groups].map(([t, f]) => [t, f, f.length / 8]));
+        if (want.length) { pending = want; map.redraw(); }
+        // live puffs (zoomed in): drift, back to front
+        livePuffs = 0;
+        if (k > C.bake_k && puffs.length) {
+          const T = spriteTex(), t = anim ? performance.now() / 1000 : 0, byA = new Map();
+          for (const i of puffsIn(x0, y0, x1, y1)) {
+            const [px, py, w, sp, a, amp, per, ph0] = puffs[i], s = sprites[sp], h = w * s.a, ph = 6.283 * t / per + ph0;
+            const x = px + amp * Math.sin(ph), y = py + amp * 0.22 * Math.sin(ph * 0.71 + 1.3);
+            if (x + w / 2 < x0 || x - w / 2 > x1 || y + h * 0.3 < y0 || y - h * 0.7 > y1) continue;
+            livePuffs++;
+            const ak = Math.round(a * 8) / 8;   // alpha in a few steps: one draw list per step
+            let A = byA.get(ak); if (!A) byA.set(ak, A = []);
+            A.push([T[sp], x - w / 2, y - h * 0.7, x + w / 2, y + h * 0.3]);
+          }
+          // one draw per (alpha, sprite) run in back-to-front order
+          for (const [a, list] of [...byA].sort((p, q) => q[0] - p[0])) {
+            let run = null; const runs = [];
+            for (const [tex, ...b] of list) { if (!run || run[0] !== tex) runs.push(run = [tex, [], 0]); run[1].push(...b, 0, 0, 1, 1); run[2]++; }
+            R_.quads(runs, { alpha: a });
+          }
+          if (livePuffs && anim && !timer) timer = setTimeout(() => { timer = 0; if (livePuffs) map.redraw(); }, 1000 / C.fps);
         }
       } });
-    // drift: one redraw per tick (a timer, not an update() that asks for frames: no empty frames between drawn ones),
-    // only while the stretch is in view; a view change starts it again
-    let timer = 0;
-    const tick = () => { timer = 0; if (!inView()) return; map.redraw(); timer = setTimeout(tick, 1000 / P.clouds.fps); };
-    if (anim) map.on("change", () => { if (!timer) timer = setTimeout(tick, 1000 / P.clouds.fps); });
     map.redraw();
-    return { mode, layer: L, get puffs() { return puffs.length; }, get blocks() { return band ? band.pieces.length : 0; } };
+    return { layer: L, get baked() { return baked; }, get blocks() { return cache.size; }, get puffs() { return puffs.length; }, get live() { return livePuffs; }, stats: st };
   }
   return { init };
 })();
