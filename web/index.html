@@ -842,12 +842,14 @@ addEventListener("DOMContentLoaded", async () => {
   // the "history" toggle (off by default; ?history=1|0) opens the year slider, whose textures load only while
   // it is on. Script + data load after the sharp view (never compete with map tiles).
   const historyB = layerBtn("historyBtn", "history", "tf_history", (params.get("history") ?? "0") === "1");
-  const hd = `tiles/${cfg.district}_history`, hb = TF.dir(hd);
+  // #30 city: one merged history for the whole map (25_city_history, content-box px -> a sub-map at the box's top left)
+  const hcd = TF.city && `tiles/${TF.city.name}_history`, hcity = !!(hcd && cfg.v && cfg.v[hcd]);
+  const hd = hcity ? hcd : `tiles/${cfg.district}_history`, hb = TF.dir(hd);
   if (cfg.v && cfg.v[hd]) TF.ready.then(() => {   // #phone-first: even the script waits for the handoff (first view first)
     const hq = ver(hd), sc = document.createElement("script");
     sc.src = TF.js("history");
     sc.onload = () => Promise.all([TF.sharp.then(() => getJSON(`${hb}/history.json${hq}`)), labelsP])
-      .then(([d, labels]) => { const h = window.tinyHistory = TinyHistory.init(d, map, { base: hb, q: hq, labels }); historyB.ready(v => { h.set(v); if (v && TF.closeLayers) TF.closeLayers(); }); })
+      .then(([d, labels]) => { const h = window.tinyHistory = TinyHistory.init(d, hcity && (BX0 || BY0) ? map.sub(BX0, BY0, W, H) : map, { base: hb, q: hq, labels }); historyB.ready(v => { h.set(v); if (v && TF.closeLayers) TF.closeLayers(); }); })
       .catch(e => { console.warn("no history:", e); historyB.fail(); });
     document.head.append(sc);
   }); else historyB.fail();

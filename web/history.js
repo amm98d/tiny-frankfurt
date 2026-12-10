@@ -144,47 +144,47 @@ window.TinyHistory = (() => {
     // (left end), ▶ / next then go to the first moment
     const moms = (data.moments || []).map(m => ({ ...m, t: S.T(m.at + 0.5) }));
     const st = { t: 0, play: false, playT: 0 };
-    // GPU memory (DECISIONS T37): lo = the whole city at 1 px = lo_factor code px, cut into one piece per block (~3 MB);
-    // full-res blocks (512 x 512 RG8, 0.5 MB) only for visible blocks once zoomed in, at most hi_max_blocks (least
-    // recently drawn go first). Everything is freed when the slider closes.
-    const B = data.block_px, LF = data.lo_factor, [CW, CH] = data.code_size, BL = B / LF;
-    let lo = null, on = false, loading = null, gen = 0;
-    const hi = new Map();   // "bx_by" -> {piece, used} | {pending}
+    // GPU memory (DECISIONS T37): lo = the whole map at 1 px = lo_factor code px, one texture drawn per block; full-res
+    // blocks (512 x 512 RG8, 0.5 MB) only for visible blocks once zoomed in, at most hi_max_blocks (least recently drawn
+    // go first). #30 city: lo is coarse (1/16) and a mid level (mid/, 1/mid_factor per block) fills the zooms between.
+    // Each block is drawn once, from the finest level it has (no double alpha). Everything is freed when the slider closes.
+    const B = data.block_px, LF = data.lo_factor, MF = data.mid_factor || 0, [CW, CH] = data.code_size, BL = B / LF;
+    let lo = null, on = false, loading = null, gen = 0, qf = new Float32Array(64 * 8);
+    const hi = new Map();   // "h|m bx_by" -> {piece, used} | {pending}
     const free = () => {
       gen++;
-      if (lo) { for (const q of lo.pieces) gl.deleteTexture(q.t); lo = null; }
+      if (lo) { gl.deleteTexture(lo.t); lo = null; }
       for (const v of hi.values()) if (v.piece) gl.deleteTexture(v.piece.t);
       hi.clear();
     };
     const load = () => loading || lo || (loading = (async () => {
       const g0 = gen, im = await map.R.load(`${o.base}/lo.png${o.q}`);
-      const cut = data.blocks.map(([bx, by]) => [bx * BL, by * BL, Math.min(BL, im.width - bx * BL), Math.min(BL, im.height - by * BL)]).filter(c => c[2] > 0 && c[3] > 0);
-      const pieces = rgPieces(map, im, cut);
-      const w = im.width, h = im.height;
+      const w = im.width, h = im.height, [q] = rgPieces(map, im, [[0, 0, w, h]]);
       if (im.close) im.close();
       loading = null;
-      if (g0 !== gen || !on) { for (const q of pieces) gl.deleteTexture(q.t); return; }   // closed while loading
-      lo = { w, h, pieces, byKey: new Map(pieces.map((q, i) => [`${data.blocks[i][0]}_${data.blocks[i][1]}`, q])) };
+      if (g0 !== gen || !on) { gl.deleteTexture(q.t); return; }   // closed while loading
+      lo = { t: q.t, w, h };
       map.redraw();
     })().catch(e => { loading = null; console.warn("history:", e); }));
     let fetching = 0;
-    function fetchHi(key) {   // one block at a time, never while the view moves (T30)
-      hi.set(key, { pending: true });
-      const g0 = gen, [bx, by] = key.split("_").map(Number);
+    function fetchHi(key, lv) {   // one block at a time, never while the view moves (T30); lv "h" = full res, "m" = mid
+      const id = lv + key;
+      hi.set(id, { pending: true });
+      const g0 = gen, [bx, by] = key.split("_").map(Number), f = lv === "m" ? MF : 1;
       fetching++;
-      map.R.load(`${o.base}/blocks/${key}.png${o.q}`).then(im => {
+      map.R.load(`${o.base}/${lv === "m" ? "mid" : "blocks"}/${key}.png${o.q}`).then(im => {
         const run = () => {
           if (map.moving) { setTimeout(run, 120); return; }
           fetching--;
           if (g0 !== gen) { if (im.close) im.close(); return; }
           const [q] = rgPieces(map, im, [[0, 0, im.width, im.height]]);
           if (im.close) im.close();
-          q.x = bx * B; q.y = by * B;
-          hi.set(key, { piece: q, used: performance.now() });
+          q.x = bx * B / f; q.y = by * B / f;
+          hi.set(id, { piece: q, used: performance.now() });
           map.redraw();
         };
         run();
-      }).catch(() => { fetching--; hi.delete(key); });
+      }).catch(() => { fetching--; hi.delete(id); });
     }
     map.onRestore(() => { lo = null; loading = null; hi.clear(); gen++; if (on) load(); });
     const uni = (g, P) => {
@@ -208,24 +208,40 @@ window.TinyHistory = (() => {
       },
       draw(R) {
         if (!on || !lo || st.t >= 1) return;
-        const box = [0, 0, CW * K, CH * K];
-        if (R.view.sDev * K < U.hi_from_px) { R.image({ w: lo.w, h: lo.h, pieces: lo.pieces }, box, { mode: 4, fade: true, uni }); return; }
-        // zoomed in: full-res for visible blocks that are in, lo for the rest (each block drawn once: no double alpha)
+        const box = [0, 0, CW * K, CH * K], d = R.view.sDev * K;
+        const lv = d >= U.hi_from_px ? 2 : MF && d * MF >= U.hi_from_px ? 1 : 0;   // finest level wanted at this zoom
         const v = R.view, bm = B * K, x0 = v.mx0, y0 = v.my0, x1 = x0 + map.vw / map.s, y1 = y0 + map.vh / map.s, now = performance.now();
-        const his = [], los = [];
+        const his = [], mids = [];
+        let n = 0;
+        const get = (lvk, key, want) => {   // a loaded piece (marked used), else start its fetch when wanted
+          const e = hi.get(lvk + key);
+          if (e && e.piece) { e.used = now; return e.piece; }
+          if (!e && want && fetching < 2) fetchHi(key, lvk);
+          return null;
+        };
         for (const [bx, by] of data.blocks) {
           if ((bx + 1) * bm < x0 || (by + 1) * bm < y0 || bx * bm > x1 || by * bm > y1) continue;
-          const key = `${bx}_${by}`, e = hi.get(key);
-          if (e && e.piece) { e.used = now; his.push(e.piece); continue; }
-          if (!e && fetching < 2) fetchHi(key);
-          const q = lo.byKey.get(key); if (q) los.push(q);
+          const key = `${bx}_${by}`;
+          if (lv >= 1) {
+            const p = lv === 2 && get("h", key, true);
+            if (p) { his.push(p); continue; }
+            const m = MF && get("m", key, lv === 1 || !hi.has("h" + key));
+            if (m) { mids.push(m); continue; }
+          }
+          // lo: this block's part of the one lo texture (code px -> map px; uv in the lo picture)
+          const cx1 = Math.min((bx + 1) * B, CW), cy1 = Math.min((by + 1) * B, CH);
+          if (qf.length < (n + 1) * 8) { const g = new Float32Array(qf.length * 2); g.set(qf); qf = g; }
+          qf.set([bx * bm, by * bm, cx1 * K, cy1 * K, bx * BL / lo.w, by * BL / lo.h, cx1 / LF / lo.w, cy1 / LF / lo.h], n * 8); n++;
         }
-        if (los.length) R.image({ w: lo.w, h: lo.h, pieces: los }, box, { mode: 4, fade: true, uni });
+        if (n) R.quads([[lo.t, qf, n]], { mode: 4, fade: true, uni });
+        if (mids.length) R.image({ w: CW / MF, h: CH / MF, pieces: mids }, box, { mode: 4, fade: true, uni });
         if (his.length) R.image({ w: CW, h: CH, pieces: his }, box, { mode: 4, fade: true, uni });
-        // keep at most hi_max_blocks on the GPU: drop the least recently drawn
-        if (hi.size > U.hi_max_blocks) {
-          const old = [...hi.entries()].filter(([, e]) => e.piece && e.used < now).sort((a, b) => a[1].used - b[1].used);
-          for (const [k, e] of old.slice(0, hi.size - U.hi_max_blocks)) { gl.deleteTexture(e.piece.t); hi.delete(k); }
+        // keep at most hi_max_blocks full-res (mid_max_blocks mid) blocks on the GPU: drop the least recently drawn
+        for (const [lvk, max] of [["h", U.hi_max_blocks], ["m", U.mid_max_blocks || 64]]) {
+          const ks = [...hi.entries()].filter(([k, e]) => k[0] === lvk && e.piece);
+          if (ks.length <= max) continue;
+          const old = ks.filter(([, e]) => e.used < now).sort((a, b) => a[1].used - b[1].used);
+          for (const [k, e] of old.slice(0, ks.length - max)) { gl.deleteTexture(e.piece.t); hi.delete(k); }
         }
       } });
 

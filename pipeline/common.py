@@ -47,6 +47,18 @@ def path(cfg: dict[str, Any], key: str) -> Path:
     return (ROOT if key == "web" else data_root()) / cfg["paths"][key]
 
 
+def district_mosaic_metas(cfg: dict[str, Any], district: str) -> list[dict[str, Any]]:
+    """Mosaic JSONs of one district: out/mosaic/<district>_<style>[_suffix].json. #30: the stem after the district must
+    start with the file's own style, so "south_*" never picks up another district's files ("south_strip_Z4b")."""
+    import json
+    out = []
+    for p in sorted(path(cfg, "mosaic").glob(f"{district}_*.json")):
+        j = json.loads(p.read_text("utf-8"))
+        if isinstance(j, dict) and "origin_px" in j and p.stem[len(district) + 1:].startswith(str(j.get("style", ""))):
+            out.append(j)
+    return out
+
+
 def base_args(description: str) -> argparse.ArgumentParser:
     """Standard pipeline CLI: --district / --tiles and --force."""
     p = argparse.ArgumentParser(description=description)

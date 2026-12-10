@@ -133,6 +133,23 @@ def flat(pts: np.ndarray) -> list[int]:
     return [int(v) for v in d.ravel()]
 
 
+def stadtteile(cfg: dict[str, Any], osm: dict[str, Any]) -> tuple[list[Any], list[Any], list[Any], Any]:
+    """(Stadtteile, Ortsbezirke (level 9), level 10, city polygon) from the cached Overpass answer, all as (relation,
+    polygon in cfg crs). Stadtteil = level 10, or a level 9 with no level 10 inside; only relations inside the city."""
+    sc = cfg["stadtteile"]
+    tr = Transformer.from_crs("EPSG:4326", cfg["crs"], always_xy=True)
+    rels = [e for e in osm["elements"] if e["type"] == "relation"]
+    city = next((e for e in rels if e["tags"].get("admin_level") in ("6", "8") and e["tags"].get("name") == sc["city_name"]), None)
+    l9 = [(e, polygon_of(e, tr)) for e in rels if e["tags"].get("admin_level") == "9"]
+    l10 = [(e, polygon_of(e, tr)) for e in rels if e["tags"].get("admin_level") == "10"]
+    cpoly = polygon_of(city, tr) if city else unary_union([p for _, p in l9 + l10])
+    inner = cpoly.buffer(-sc["inside_m"])
+    l10 = [(e, p) for e, p in l10 if inner.contains(p.representative_point())]
+    l9 = [(e, p) for e, p in l9 if inner.contains(p.representative_point())]
+    st = l10 + [(e, p) for e, p in l9 if not any(p.contains(q.representative_point()) for _, q in l10)]
+    return st, l9, l10, cpoly
+
+
 def main() -> int:
     import argparse
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -159,16 +176,7 @@ def main() -> int:
         print(f"skip {out_json} (up to date)")
         return 0
     osm = overpass(cfg, sc["query"], osm_p, args.force)
-    tr = Transformer.from_crs("EPSG:4326", cfg["crs"], always_xy=True)
-    rels = [e for e in osm["elements"] if e["type"] == "relation"]
-    city = next((e for e in rels if e["tags"].get("admin_level") in ("6", "8") and e["tags"].get("name") == sc["city_name"]), None)
-    l9 = [(e, polygon_of(e, tr)) for e in rels if e["tags"].get("admin_level") == "9"]
-    l10 = [(e, polygon_of(e, tr)) for e in rels if e["tags"].get("admin_level") == "10"]
-    cpoly = polygon_of(city, tr) if city else unary_union([p for _, p in l9 + l10])
-    inner = cpoly.buffer(-sc["inside_m"])
-    l10 = [(e, p) for e, p in l10 if inner.contains(p.representative_point())]
-    l9 = [(e, p) for e, p in l9 if inner.contains(p.representative_point())]
-    st = l10 + [(e, p) for e, p in l9 if not any(p.contains(q.representative_point()) for _, q in l10)]
+    st, l9, l10, cpoly = stadtteile(cfg, osm)
     print(f"{len(st)} Stadtteile ({len(l10)} level 10 + {len(st) - len(l10)} level 9 without parts), {len(l9)} Ortsbezirke")
     if len(st) != sc["expect"]:
         print(f"  warning: expected {sc['expect']} Stadtteile")

@@ -25,7 +25,7 @@ from pyproj import Transformer
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import linemerge, polygonize, polylabel, unary_union
 
-from common import ROOT, base_args, load_config, path, render_frame, resolve_squares, union_bbox, planned_crop, district_squares
+from common import ROOT, base_args, district_mosaic_metas, load_config, path, render_frame, resolve_squares, union_bbox, planned_crop, district_squares
 
 life = importlib.import_module("09_life")
 fetch = importlib.import_module("01_fetch_data")
@@ -33,9 +33,7 @@ fetch = importlib.import_module("01_fetch_data")
 
 def mosaic_crop(cfg: dict[str, Any], district: str) -> tuple[list[int], list[int]] | None:
     """origin_px + size_px shared by all <district>_* mosaics (05_stitch)."""
-    metas = sorted(path(cfg, "mosaic").glob(f"{district}_*.json"))
-    js = (json.loads(p.read_text("utf-8")) for p in metas)   # skip non-mosaic JSONs (e.g. 17_roads bike masks: lists)
-    crops = {(tuple(j["origin_px"]), tuple(j["size_px"])) for j in js if isinstance(j, dict) and "origin_px" in j}
+    crops = {(tuple(j["origin_px"]), tuple(j["size_px"])) for j in district_mosaic_metas(cfg, district)}
     if not crops and district in cfg["districts"]:   # #24: no mosaic yet -> the crop 05_stitch will use
         pc = planned_crop(cfg, district_squares(cfg, district))
         if pc:
@@ -207,8 +205,45 @@ def wikidata(cfg: dict[str, Any], qids: list[str]) -> dict[str, dict[str, str]]:
     return cache
 
 
+def quarter_labels(cfg: dict[str, Any], district: str, pr: Any, size: list[int], els: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """City quarters (OSM admin_level 10, k "d"): one label at the label point of the quarter's visible ground when it
+    covers poi.district_min_share of this map, or (#30, Stadtteile not in poi.district_own_skip) when at least
+    poi.district_own_share of the quarter itself is on this map (quarters split between two areas were dropped by both)."""
+    pc = cfg["poi"]
+    W, H = size
+    view = Polygon(pr.world(np.array([[0, 0], [W, 0], [W, H], [0, H]], float)))
+    quarters: dict[str, Any] = {}
+    for e in els:
+        t = e["tags"]
+        if t.get("boundary") == "administrative" and t.get("admin_level") in pc["district_levels"] and t.get("name"):
+            shown = pc["district_names"].get(t["name"], t["name"])
+            if shown:
+                quarters[shown] = unary_union([quarters[shown], e["geom"]]) if shown in quarters else e["geom"]
+    keep = {n for n, g in quarters.items() if (v := g.intersection(view)).area / view.area >= pc["district_min_share"]}
+    st_f = path(cfg, "raw") / "osm" / "stadtteile.json"
+    if st_f.exists():
+        # official Stadtteile (22_districts: level 10 + the five one-Stadtteil level 9 Ortsbezirke, inside Frankfurt only)
+        dmod = importlib.import_module("22_districts")
+        for e, g in dmod.stadtteile(cfg, json.loads(st_f.read_text("utf-8")))[0]:
+            shown = pc["district_names"].get(e["tags"]["name"], e["tags"]["name"])
+            if shown and shown not in pc.get("district_own_skip", []) and g.intersection(view).area / g.area >= pc["district_own_share"]:
+                quarters[shown] = unary_union([quarters[shown], g]) if shown in quarters else g
+                keep.add(shown)
+    out = []
+    for name, g in sorted(quarters.items()):
+        vis = g.intersection(view)
+        if vis.is_empty or name not in keep:
+            continue
+        part = max(getattr(vis, "geoms", [vis]), key=lambda q: q.area)
+        c = polylabel(part, tolerance=5)
+        p = pr.img(np.array([[c.x, c.y]]), 0.0)[0]
+        out.append({"n": name, "k": "d", "x": round(float(p[0]), 1), "y": round(float(p[1]), 1), "z": 0, "d": "", "w": "", "q": ""})
+    return out
+
+
 def main() -> int:
     ap = base_args(__doc__.splitlines()[0])
+    ap.add_argument("--quarters-only", action="store_true", help="#30: refresh only the quarter (district name) labels of an existing poi.json")
     args = ap.parse_args()
     if not args.district:
         print("10_poi needs --district (labels are per district mosaic)")
@@ -233,10 +268,19 @@ def main() -> int:
     key = hashlib.sha1(json.dumps([pc, cfg["ui"], origin, size, src.name], sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:12]
     depth = [p for s in squares for p in (ROOT / "out" / "google" / f"{s}_depth.exr", path(cfg, "render") / f"{s}.exr") if p.exists()]
     newest = max(p.stat().st_mtime for p in [src, *depth, Path(__file__)])
-    if out_json.exists() and not args.force and out_json.stat().st_mtime > newest and json.loads(out_json.read_text("utf-8")).get("key") == key:
+    if not args.quarters_only and out_json.exists() and not args.force and out_json.stat().st_mtime > newest and json.loads(out_json.read_text("utf-8")).get("key") == key:
         print(f"skip {out_json} (up to date)")
         return 0
     pr = life.Proj(cfg, origin)
+    if args.quarters_only:   # #30: refresh only the quarter names of an existing poi.json (landmarks + texts kept)
+        data = json.loads(out_json.read_text("utf-8"))
+        q = quarter_labels(cfg, args.district, pr, size, load_elements(src, cfg["crs"]))
+        data["labels"] = [l for l in data["labels"] if l["k"] != "d"] + q
+        for i, l in enumerate(data["labels"]):
+            l["r"] = i + 1
+        out_json.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), "utf-8")
+        print(f"{args.district}: quarters {', '.join(l['n'] for l in q)} -> {out_json}")
+        return 0
     hm, used = life.height_map(cfg, squares, origin, size)
     print(f"{args.district}: mosaic {size[0]}x{size[1]} px, heights from {len(used)} depth files, OSM {src.name}")
     els = load_elements(src, cfg["crs"])
@@ -306,24 +350,7 @@ def main() -> int:
     for e in extra:  # drop extras sitting on a better label (church tower, museum wing, ...)
         if all(np.hypot(e["x"] - l["x"], e["y"] - l["y"]) > pc["dedupe_px"] for l in labels):
             labels.append(e)
-    # city quarters: label point of their visible ground
-    W, H = size
-    view = Polygon(pr.world(np.array([[0, 0], [W, 0], [W, H], [0, H]], float)))
-    quarters: dict[str, Any] = {}
-    for e in els:
-        t = e["tags"]
-        if t.get("boundary") == "administrative" and t.get("admin_level") in pc["district_levels"] and t.get("name"):
-            shown = pc["district_names"].get(t["name"], t["name"])
-            if shown:
-                quarters[shown] = unary_union([quarters[shown], e["geom"]]) if shown in quarters else e["geom"]
-    for name, g in sorted(quarters.items()):
-        vis = g.intersection(view)
-        if vis.is_empty or vis.area / view.area < pc["district_min_share"]:
-            continue
-        part = max(getattr(vis, "geoms", [vis]), key=lambda q: q.area)
-        c = polylabel(part, tolerance=5)
-        p = pr.img(np.array([[c.x, c.y]]), 0.0)[0]
-        labels.append({"n": name, "k": "d", "x": round(float(p[0]), 1), "y": round(float(p[1]), 1), "z": 0, "d": "", "w": "", "q": ""})
+    labels += quarter_labels(cfg, args.district, pr, size, els)
     for i, l in enumerate(labels):
         l["r"] = i + 1
     data = {"v": 1, "key": key, "district": args.district, "size": size, "origin_px": origin, "labels": labels,

@@ -853,6 +853,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         if (!runs.length) return;
         qUpload();
         R.quadState(opt.xf || R.xf, opt);   // #24: a city sub-map passes its shifted xf (quads in its district px)
+        if (opt.uni) opt.uni(gl, P.q);   // extra uniforms for a mode (#30 history lo picture per block)
         for (const [t, a, n] of runs) { gl.bindTexture(gl.TEXTURE_2D, t); gl.drawArrays(gl.TRIANGLES, a * 6, n * 6); }
         R.blend();
       },

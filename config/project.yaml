@@ -2262,8 +2262,8 @@ deploy:
   check_workers: 16             # parallel HEADs in pipeline/ci_check.py
   cleanup_keep_days: 7          # r2_cleanup.py never deletes folders uploaded in the last N days (helpers' branches)
   city: false                   # #24 city mode (DECISIONS T34, T42: folders on R2 like every other): true = the site is every district merged by 20_city.py (owner flips it; --city forces it)
-  city_wide_data: [districts, sunset]   # #31: city-wide data dirs out/tiles/<city>_<kind>/ a city site ships (own folder, not in <city>_ui); #19 sunset = the city sunset pyramid (20_city --look sunset)
-  city_data: [life, light, towers, history, trains]   # per-district data dirs a city site ships (life/light/towers by view, web/city.js; history: anchor only for now)
+  city_wide_data: [districts, sunset, history]   # #31: city-wide data dirs out/tiles/<city>_<kind>/ a city site ships (own folder, not in <city>_ui); #19 sunset = the city sunset pyramid (20_city --look sunset)
+  city_data: [life, light, towers, trains]   # per-district data dirs a city site ships (life/light/towers by view, web/city.js); #30 history = one city folder (25_city_history)
   city_light: {towers: mix3, golden: null}   # #24: a city site ships only this look's light files (= index.html default ?towers / ?golden)
   pages_project: "tinyfrankfurt"   # <project>.pages.dev; custom domain tinyfrankfurt.de set in the dashboard
   pages_branch: "main"          # production branch (git main -> tinyfrankfurt.de)
@@ -2322,6 +2322,8 @@ poi:
   edge_px: 40                   # labels closer than this to the map edge (mosaic px) are dropped
   district_levels: ["10"]       # OSM admin_level of the city quarters (Stadtteile) used as district labels
   district_min_share: 0.10      # a quarter needs this share of the visible map ground to get a label
+  district_own_share: 0.5       # #30 ... or this share of the quarter itself is on this map (quarters split between two areas)
+  district_own_skip: [Altstadt, Innenstadt, Bahnhofsviertel, Gutleutviertel]   # ... not these inner quarters (centre unchanged: never labelled)
   extras:                       # OSM sights not in the curated list: need a wikidata tag + one of these tags, or a tower
     max: 30
     min_height_m: 100
@@ -2370,6 +2372,9 @@ poi:
     - {match: "^Ev. Kirche Nieder-Erlenbach$", label: "Ev. Kirche Nieder-Erlenbach", at: [479400.8, 5561119.8, 34], desc: "Late gothic village church; its tower dates from 1715."}
     - {match: "^St. Jakobus Harheim$", label: "St. Jakobus Harheim", at: [477983.0, 5558944.0, 24], desc: "Brick Catholic church of 1932-33."}
     - {match: "^Friedenskirche Harheim$", label: "Friedenskirche Harheim", at: [478098.1, 5559374.5, 30], desc: "Protestant church of 1964-65 with an open concrete bell tower."}
+    # #30 sweep: sprite towers the depth check drops (the AI drew a ghost / trees there): at = OSM footprint centre, sprite top + 1 m
+    - {match: "^Europaturm$", label: "Europaturm", at: [475318.2, 5553734.0, 338.5], wiki: "Europaturm", desc: "337 m TV tower of 1979 in Ginnheim, the tallest structure in Frankfurt."}
+    - {match: "^Goetheturm$", label: "Goetheturm", at: [479352.7, 5548565.8, 44], wiki: "Goetheturm", desc: "43 m wooden lookout tower in the Stadtwald, rebuilt in 2020 after arson."}
   district_names: {"Sachsenhausen Nord": "Sachsenhausen", "Sachsenhausen Süd": "Sachsenhausen", "Westend Süd": "Westend", "Westend Nord": "Westend", "Nordend West": "Nordend", "Nordend Ost": "Nordend"}   # OSM quarter -> shown name ("" = hide)
 
 # #3 progress: how much of Frankfurt is done (pipeline/11_progress.py -> out/tiles/<district>_ui/progress.json).
@@ -4237,6 +4242,10 @@ history:
   raster_scale: 2               # history.png = mosaic / this (1 px = 2x2 map px)
   block_px: 1024                # full-res code blocks (full mosaic px) with building px: blocks/<bx>_<by>.png, fetched only while visible + zoomed in (DECISIONS T31/T37)
   lo_factor: 4                  # lo.png = whole city at 1 px = this many code px (= 8 map px): drawn when zoomed out
+  city:                         # #30 25_city_history.py: all districts merged into <city>_history (content-box px)
+    lo_factor: 16               # lo.png = whole city at 1 px = 16 code px (= 32 map px, ~2000 x 1200, ~5 MB RG8 on the GPU)
+    mid_factor: 4               # mid/<bx>_<by>.png = each block at 1/4 (= the districts' old lo), fetched by view
+    down_share: 0.25            # lo / mid px = median year of the building px in its cell when they cover this share (else empty)
   code_steps: [[800, 20], [1700, 5], [1860, 1], [2031, 0]]   # history.png year codes 2..: [from year, bucket years] (0 = no building, 1 = unknown age; <= 254 buckets)
   note_chars: 170               # LfDH text: first sentence, cut here
   credits: "History: Landesamt für Denkmalpflege Hessen (dl-de/by-2.0), OpenStreetMap (ODbL), Wikidata (CC0), checked against Wikipedia"
@@ -4250,6 +4259,7 @@ history:
     fade_t_est: 0.12            # ... estimated years: much wider (an era, not a year)
     hi_from_px: 0.75            # full-res blocks once one code px covers this many device px (else the lo picture)
     hi_max_blocks: 16           # full-res blocks kept on the GPU (least recently drawn evicted; 512x512 RG8 = 0.5 MB each)
+    mid_max_blocks: 64          # #30 city: mid blocks kept on the GPU (128x128 RG8 = 32 KB each)
     plot_wash: 0.45             # an earlier building on the plot (before 1944): today's building shown under this paper wash
     pop_t: 0.05                 # ... then glows in the pin colour for this share of the slider (just built)
     pop_alpha: 0.35

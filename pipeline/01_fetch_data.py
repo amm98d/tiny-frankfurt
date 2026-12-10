@@ -218,17 +218,18 @@ def fetch_osm(session: requests.Session, cfg: dict[str, Any], area: Bbox, force:
     bb = f"{min(lats):.6f},{min(lons):.6f},{max(lats):.6f},{max(lons):.6f}"
     name = f"{prefix}_" + "{}_{}_{}_{}.json".format(*box)
     print(f"  overpass query, bbox {bb}")
-    for i, url in enumerate(oc["overpass_urls"]):  # one query; next mirror only if the server is busy / down
+    urls = oc["overpass_urls"]
+    for i, url in enumerate(urls):  # one query; next mirror only if the server is busy / down
         try:
             r = session.post(url, data={"data": oc[key].replace("{bbox}", bb)},
                              headers={"User-Agent": oc["user_agent"]}, timeout=oc["timeout_s"])
             r.raise_for_status()
+            n = len(r.json()["elements"])   # #30: an error page with status 200 (busy server) -> next mirror too
             break
-        except requests.RequestException as e:
-            print(f"  {url}: {e}")
-            if i == len(oc["overpass_urls"]) - 1:
+        except (requests.RequestException, ValueError, KeyError) as e:
+            print(f"  {url}: {str(e)[:200]}")
+            if i == len(urls) - 1:
                 raise
-    n = len(r.json()["elements"])  # fails loudly on an error page
     tmp = out / f"{name}.part"
     tmp.write_bytes(r.content)
     tmp.replace(out / name)

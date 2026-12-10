@@ -25,7 +25,7 @@ from PIL import Image, ImageDraw
 from shapely.geometry import LineString, MultiPolygon, Point, Polygon, box
 from shapely.ops import linemerge, unary_union
 
-from common import ROOT, base_args, load_config, m_per_px, path, render_frame, resolve_squares, union_bbox, square_bbox, view_axes, planned_crop
+from common import ROOT, base_args, district_mosaic_metas, load_config, m_per_px, path, render_frame, resolve_squares, union_bbox, square_bbox, view_axes, planned_crop
 from google_tiles import read_channel
 from osm_ground import Osm, find_osm, load_osm, parse_m
 
@@ -434,6 +434,8 @@ def river(b: Builder, osm: Osm, ext: Polygon) -> dict[str, Any]:
     holes += [Polygon(w.xy).buffer(0) for w in osm.ways if w.closed and w.tags.get("place") in ("island", "islet")]
     holes += [g for tags, g in osm.areas if tags.get("place") in ("island", "islet")]
     water = unary_union(water_parts).difference(unary_union(holes) if holes else Polygon()).intersection(ext.buffer(200))
+    if water.intersection(ext).is_empty:   # #30: the river is in the OSM file but not inside this district (airport, farwest)
+        return {}
     merged = lines_of(linemerge(cl, directed=True))
     centre = max(merged, key=lambda c: c.intersection(water).length)
     zw, cost = surface_z(b.pr, b.hm, sample_pts(water.intersection(ext), 25.0), np.arange(d["z_min"], 5.0, d["z_step"]))
@@ -654,9 +656,7 @@ def main() -> int:
     if args.view_only:
         return view_only(cfg, args.district)
     squares = resolve_squares(cfg, args)
-    metas = sorted(path(cfg, "mosaic").glob(f"{args.district}_*.json"))
-    js = (json.loads(p.read_text("utf-8")) for p in metas)   # skip non-mosaic JSONs (e.g. 17_roads bike masks: lists)
-    origins = {(tuple(j["origin_px"]), tuple(j["size_px"])) for j in js if isinstance(j, dict) and "origin_px" in j}
+    origins = {(tuple(j["origin_px"]), tuple(j["size_px"])) for j in district_mosaic_metas(cfg, args.district)}
     if not origins and (pc := planned_crop(cfg, squares)):   # #24: no mosaic yet -> the crop 05_stitch will use
         print(f"{args.district}: no mosaic yet, crop from the render windows {pc}")
         origins = {(tuple(pc[0]), tuple(pc[1]))}
