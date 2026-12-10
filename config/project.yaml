@@ -485,6 +485,14 @@ viewer:
     file_keep_ms: 10000          # #24: a city file's decoded grid tiles nobody asked for yet are kept this long
     upload_ms: 2                 # ... and no more than this many ms of uploads per frame (at least one tile)
     fallback_levels: 4           # coarser levels drawn under missing / fading tiles (no holes)
+    # streaming (owner 2026-12-10, web/map.js header): loads ahead of the screen in the background, like an open-world game
+    whole_map_px: 1024           # a coarse copy of the WHOLE map is always loaded (finest level whose longer side <= this px; ~3 MB GPU), never evicted, drawn under holes (fast zoom-out = soft, never paper). 0 = off
+    prefetch_ring: 0.5           # then a ring of this many screens on each side of the view (coarse level l-2 first, then l). 0 = off
+    prefetch_idle_ms: 150        # ... only once no tile on screen has been waiting this long (never delays the screen)
+    prefetch_parallel: 2         # ... this many downloads at once (fetch priority low)
+    prefetch_uploads_per_frame: 2   # ... uploads per frame, only when no visible tile waits, within upload_ms
+    prefetch_mb: 64              # ring tiles held at most (GPU MB) and always inside the cache budget (never evicts tiles on screen)
+    prefetch_mb_phone: 16        # phones: smaller ring (mobile data); none with the browser's Save-Data
     retry_max: 4                 # a failed tile is fetched again (network blip) ...
     retry_ms: 1500               # ... after this
     max_texture_px: 4096         # big pictures (background, overlays) are cut into pieces of at most this
@@ -4120,6 +4128,27 @@ roads_stamp:
 # from requestAnimationFrame + our per-job times (TF.frame.stats). Fails (exit 1) when a number is over its budget.
 # Numbers 2026-11-12 after T28 round 2 (desktop RTX 5060, ANGLE D3D11): every phase p95 ~18.4 ms, 0-2 long frames, slowest
 # job <= 20 ms; before T28: hidpi zoompan p95 37 / 7 long, phone 4x p95 91 / 17 long, deep zoom p95 54 / 24-31 long.
+# tile streaming check (pipeline/qa_prefetch.py): empty-paper flashes + frame times + bytes while zooming out / panning fast
+qa_prefetch:
+  chromium_channel: msedge       # real GPU (as qa_perf); Firefox + WebKit: Playwright's builds (no CPU / network throttle there)
+  start: "?at=-4444,3128,0.5"    # close start view (zoom out from here to the whole map)
+  load_s: 10                     # "first 10 s" bytes
+  loaded_timeout_s: 20           # then wait for the view to be loaded (at most this) ...
+  idle_s: 4                      # ... + this idle time (a person looks before moving)
+  zoom_notches: 8                # wheel notches of 100 px out (x1.6 each: 0.5 -> whole map)
+  zoom_step_ms: 120
+  pan_drags: 8                   # fast drags (alternating left / up) of pan_share of the screen in pan_ms each
+  pan_share: 0.7
+  pan_ms: 160
+  pan_gap_ms: 60
+  hold_s: 2                      # measured on after the gesture
+  long_ms: 50
+  networks:
+    fast4g: {latency_ms: 60, down_kbps: 9000, up_kbps: 1500}   # DevTools "Fast 4G"
+  cases:
+    desk:  {w: 1600, h: 900, dpr: 1}
+    hidpi: {w: 1512, h: 945, dpr: 2}                           # Retina laptop
+    phone: {w: 412, h: 915, dpr: 2.625, touch: true, cpu: 4, net: fast4g}   # CPU + network throttle: Chromium only
 qa_perf:
   browser: "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"
   port: 8021                    # 07_serve --port for the check (started + stopped by the script if nothing listens)
