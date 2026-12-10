@@ -285,7 +285,7 @@ window.TF = (() => {
                        `#loader{--tf-bg:${hex ? S.bg : "transparent"}}`;
       document.head.append(st);
     }
-    // map edge outline (city mode, web/edge.js; owner 2026-12-10): config ui_edge.style, ?edge=<style> picks another,
+    // map edge outline (city mode, web/edge.js; owner 2026-12-10): config ui_edge.style (cut),
     // ?edge=none / ?off=edge = no outline (the old soft box edge + "coming soon" grid). With it: no soft box edge, no grid.
     const EG = cfg.ui_edge, ek = q.get("edge");
     T.outline = cfg.city && EG && !T.off.has("edge") && ek !== "none" ? (EG.styles[ek] ? ek : EG.style) : null;

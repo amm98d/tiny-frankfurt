@@ -2693,43 +2693,20 @@ ui:
     simplify_px: 40             # 24_edge: line simplified to this tolerance (straightens the small stair steps of diagonal edges)
     min_area_px: 250000         # 24_edge: map parts smaller than this (map px^2) are dropped; holes too, below min_hole_px
     min_hole_px: 250000
-    style: sticker              # default style; ?edge=<name> = another one, ?edge=none (or ?off=edge) = no outline (old soft edge + "coming soon" grid)
+    style: cut                  # owner pick 2026-12-10 (sticker / pencil / wall variants: git bd7ba55); ?edge=none (or ?off=edge) = no outline (old soft edge + "coming soon" grid)
     fringe_px: 160              # the map tiles' ragged edge outside the line: painted over with the sketch this far out (map px)
-    step_px: 48                 # outline points at least every this many map px (pencil wobble)
+    step_px: 48                 # outline points at least every this many map px
     miter_max: 3                # corner joins: offset at most this x the stroke offset (sharp corners)
-    # strokes, drawn in order. Line strokes: colour by distance to the line, at = [from, to] CSS px (outward +, inside -;
+    # strokes, drawn in order: colour by distance to the line, at = [from, to] CSS px (outward +, inside -;
     # same width at every zoom), c = colour or [colour at from, colour at to] (smooth ramp); open = no cut below from
-    # (shadows, margins); clip: out / in = only outside / inside the line; shift [dx, dy] CSS px (drop shadow);
-    # wob = wobble [CSS px, wavelength 1, 2 (map px), seed]; grain 0..1.
-    # Wall strokes (wall: true): a band hanging straight down the screen from the line, at = share of the wall depth
-    # (+ px CSS px); depth = [map px, min, max CSS px]; bands = [[share of the depth, colour], ...]; shade = colour x
-    # [left-facing, right-facing]; aa = antialiased thin band.
+    # (shadows, margins); clip: out / in = only outside / inside the line; shift [dx, dy] CSS px (drop shadow).
     styles:
-      cut:                      # (a) paper cut-out: crisp ink line, soft drop shadow on the sketch
+      cut:                      # paper cut-out: crisp ink line, soft drop shadow on the sketch
         strokes:
           - {at: [0, 16], open: true, clip: out, shift: [2, 5], c: ["rgba(74,56,32,0.36)", "rgba(74,56,32,0)"]}
           - {at: [0, 4], open: true, clip: out, shift: [0.5, 1.5], c: ["rgba(60,44,24,0.3)", "rgba(60,44,24,0)"]}
           - {at: [-8, 0], clip: in, c: ["rgba(255,252,240,0)", "rgba(255,252,240,0.16)"]}
           - {at: [-0.7, 0.7], c: "#3a3125"}
-      sticker:                  # (b) die-cut sticker: cream margin around the land, thin ink line outside it, soft shadow
-        strokes:
-          - {at: [6, 16], open: true, clip: out, shift: [1, 3], c: ["rgba(74,56,32,0.3)", "rgba(74,56,32,0)"]}
-          - {at: [0, 7], open: true, clip: out, c: "#fbf8ef"}
-          - {at: [-0.5, 0.5], c: "rgba(70,58,40,0.3)"}
-          - {at: [6.4, 7.6], c: "#4a4033"}
-      pencil:                   # (c) hand-drawn: two wobbly strokes in the sketch's own ink (#918872, darker) + a light smudge
-        strokes:
-          - {at: [0, 9], open: true, clip: out, grain: 0.5, c: ["rgba(145,136,114,0.3)", "rgba(145,136,114,0)"]}
-          - {at: [-0.9, 0.9], grain: 0.2, wob: [2.6, 700, 110, 1.0], c: "rgba(92,84,68,0.95)"}
-          - {at: [0.7, 1.7], grain: 0.45, wob: [3.6, 500, 90, 4.0], c: "rgba(92,84,68,0.55)"}
-      wall:                     # (d) cake slice: an earth side wall under the front-facing edges, a fine line on all edges
-        depth: [110, 7, 30]
-        strokes:
-          - {wall: true, at: [1, 1], px: [0, 9], clip: out, c: ["rgba(70,52,30,0.3)", "rgba(70,52,30,0)"]}
-          - {wall: true, at: [0, 1], clip: out, shade: [1.08, 0.8],
-             bands: [[0, "#6f8c3c"], [0.08, "#4e3521"], [0.2, "#8d6743"], [0.45, "#a5814f"], [0.6, "#7c5636"], [0.8, "#5f4229"]]}
-          - {wall: true, at: [1, 1], px: [-0.8, 0.4], clip: out, aa: true, c: "rgba(46,32,20,0.85)"}
-          - {at: [-0.6, 0.6], c: "rgba(46,36,24,0.8)"}
   intro:                        # opening glide: start zoomed out (some sketch around), glide into the default view
     enabled: true
     start_zoom: 0.72            # x the default (home) zoom (>= viewer.gestures.min_zoom_ratio)
