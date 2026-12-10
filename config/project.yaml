@@ -2326,50 +2326,147 @@ poi:
     max: 30
     min_height_m: 100
     tags: {tourism: [attraction, museum, gallery], historic: [building, monument, church, castle, tower, city_gate, memorial], amenity: [place_of_worship, theatre]}
+    skip_tags: {memorial: [stolperstein]}   # not landmarks (a Stolperstein is a 10 cm brass plate; its OSM wikidata = the list article)
+  # Hand-written cards for OSM extras (Wikidata QID -> desc, optional label / wiki / wiki_de): one specific line from Wikipedia
+  # (de lead, CC BY-SA) instead of the generic Wikidata description. German: i18n.de_cards. wiki / wiki_de default to Wikidata's.
+  texts:
+    Q657979: {desc: "208 m DZ Bank tower of 1993, known for its crown."}
+    Q708060: {desc: "200 m office tower near the trade fair, built 2008-2011."}
+    Q15107362: {desc: "190 m tower of offices and flats with a 'hip swing' in the middle (2019)."}
+    Q42000797: {desc: "190 m hotel and office tower in the Europaviertel (2022)."}
+    Q195166: {desc: "186 m office tower of 1993 on a triangular plan."}
+    Q42000794: {desc: "180 m: Germany's tallest residential tower (2020)."}
+    Q686644: {desc: "170 m office tower across from the Alte Oper (2009), by Christoph Mäckler."}
+    Q830533: {desc: "170 m office tower with a 63 m residential tower beside it (2014)."}
+    Q2411083: {desc: "Continental Europe's largest English-language theatre, founded in 1979."}
+    Q686587: {desc: "159 m hotel and office tower of 1976 across from the trade fair."}
+    Q1738921: {desc: "155 m office tower in the banking district, built 2015-2019."}
+    Q166893: {desc: "154 m tower (2004) joined to a villa of 1915."}
+    Q198046: {desc: "148 m bank tower of 1977, for years the home of the European Central Bank."}
+    Q42000799: {desc: "145 m tower of flats and a hotel where the old AfE tower stood (2020)."}
+    Q195138: {desc: "142 m office tower on the Platz der Republik, built 1971-1974."}
+    Q555113: {desc: "142 m office tower on the Mainzer Landstraße, finished in 1981."}
+    Q59149414: {desc: "140 m flats tower of 2017, shaped like the old brewery tower."}
+    Q471326: {desc: "Twin office towers Kastor and Pollux by the trade fair (1997)."}
+    Q20962714: {desc: "136 m office tower of the PalaisQuartier, with folded aluminium and glass walls.", wiki_de: "Palaisquartier"}
+    Q42172924: {desc: "Hotel and office tower with a twisted top, built 2018-2023."}
+    Q1206439: {desc: "Gothic church of the Teutonic Order, with a baroque front of 1709-15."}
+    Q471336: {desc: "Office tower built 1973-76 for the Helaba bank, renewed in 2003-05."}
+    Q1423050: {desc: "Gothic church near the Zeil, built from the 14th to the 16th century."}
+    Q1973187: {desc: "Classicist garden pavilion of about 1810 in the Bockenheimer Anlage."}
+    Q456994: {desc: "Modern art museum founded in 1981, in Hans Hollein's 'slice of cake' building."}
+    Q1151086: {desc: "Romanesque church of 1219, later made Gothic; it came through the war almost unharmed."}
+    Q1205629: {desc: "German film museum and cinema in a listed villa on the Museumsufer."}
+    Q701496: {desc: "337.5 m telecom tower: Germany's second tallest, after Berlin's TV tower."}
+    Q1499511: {desc: "The Bundesbank's money museum, at its head office."}
+    Q1456376: {desc: "One of four watchtowers of the city's 14th-century outer defence line."}
+    Q1711260: {desc: "Education centre against antisemitism and racism, named after Anne Frank."}
+    Q15728218: {desc: "Protestant church of 1959 in Dornbusch's Albert-Schweitzer estate."}
+    Q1698933: {desc: "Baroque Protestant church in Bornheim (1779)."}
+    Q1498625: {desc: "Catholic church of 1929 in the Bornheimer Hang estate."}
+    Q16185693: {desc: "Catholic church of 1954 by Rudolf Schwarz, on an oval plan."}
+    Q130218769: {desc: "Catholic church on the Festeburgring in Preungesheim."}
+    Q19645405: {desc: "Protestant church in Eckenheim, a listed monument."}
+    Q1895582: {desc: "Catholic church in Seckbach, built in 1953."}
+    Q1380176: {label: "Festeburgkirche", desc: "Protestant church in Preungesheim."}
+    Q15853676: {desc: "Protestant church of 1959-62 by Werner W. Neumann, named after the Wartburg castle."}
+    Q15906187: {desc: "Protestant church of the Dornbusch district, named after it."}
+    Q56592088: {desc: "Home of the Ringelband family in Eschersheim, built in 1913."}
+    Q15788133: {desc: "Protestant church of 1971 in Ginnheim."}
+    Q471340: {desc: "117 m 'gate house' tower by O. M. Ungers that splits the trade fair in two (1984)."}
+    Q1355073: {desc: "Collection of historic cars, motorbikes and engines in the Gallus."}
+    Q1444958: {desc: "Working narrow-gauge field railways; Frankfurt's largest technology museum."}
+    Q106842920: {desc: "Catholic church in the Gallus."}
+    Q1901912: {label: "Markuskirche", desc: "Protestant church of 1912 in Bockenheim, rebuilt 1952-54 after the war."}
+    Q2318066: {desc: "Catholic church of St. Elisabeth in Bockenheim."}
+    Q15806717: {desc: "Protestant church of 1966 in Bockenheim's Kuhwald estate."}
+    Q20170867: {desc: "Protestant church in the Gallus, in brick expressionist style; a listed monument."}
+    Q1323412: {desc: "Protestant church in Rödelheim; a church here is first named in 788."}
+    Q876874: {desc: "Catholic church of 1927-29 by Hans Herkommer, on the Ginnheimer Höhe."}
+    Q2318920: {desc: "Late 18th-century Protestant hall church in old Bockenheim."}
+    Q19962339: {desc: "Classicist Protestant church in Hausen, a listed monument."}
+    Q19516848: {desc: "Catholic parish church in Bockenheim's Kuhwald estate."}
+    Q21600901: {desc: "Modern Catholic church in Hausen."}
+    Q1895950: {desc: "Catholic church and parish in the Gallus."}
+    Q1737788: {desc: "Half-timbered house of about 1720 on the Nidda, later owned by the Brentano family."}
+    Q2179315: {desc: "Site of Rödelheim's medieval castle, later the palace of the Counts of Solms; almost nothing is left."}
+    Q141963559: {label: "Zeppelinstein", desc: "Stone for the first airship landing in Frankfurt: Zeppelin's LZ 5 on 31 July 1909."}
+    Q1788647: {desc: "Memorial of 1925 to Bockenheim's 1,200 soldiers killed in World War I."}
+    Q1273442: {label: "Heimatmuseum Bergen-Enkheim", desc: "Local history museum, in Bergen-Enkheim's old town hall since 1959."}
+    Q1595647: {desc: "Local history museum of Seckbach."}
+    Q1555119: {desc: "Protestant church of Seckbach, on a churchyard with an old cemetery."}
+    Q1614961: {desc: "Catholic parish church of Fechenheim, built in 1896."}
+    Q18341199: {desc: "Baroque Protestant church in Enkheim, a listed monument."}
+    Q14914921: {desc: "Catholic church of 1931 in the Riederwald."}
+    Q2233114: {desc: "Baroque moated manor of 1700 on the walls of the castle of the Schelme von Bergen."}
+    Q140169642: {desc: "Protestant church in the Riederwald."}
+    Q18197431: {desc: "Late Gothic former chapel in Bergen, a listed monument."}
+    Q1819999: {desc: "Column of 1790 honouring Emperor Leopold II, on the Berger Rücken hills."}
+    Q1300220: {label: "Ehrenmal Seckbach", desc: "Memorial to Seckbach's dead of both world wars, in the Lohrpark on the Lohrberg."}
+    Q39642197: {desc: "Neo-Gothic Catholic parish church of Schwanheim."}
+    Q1247797: {desc: "Protestant church of Höchst (1883), known for its organ concerts."}
+    Q1616019: {desc: "Neo-Romanesque Catholic church in Höchst, a listed monument."}
+    Q28102550: {desc: "Neo-Romanesque Protestant church in Schwanheim, named after Martin Luther."}
+    Q116514737: {desc: "Neo-Romanesque Catholic hall church in Nied, a listed monument."}
+    Q19367256: {desc: "Classicist church in Nied, once shared by Protestants and Catholics."}
+    Q125275249: {desc: "Modern Protestant church in Griesheim (1954)."}
+    Q880539: {desc: "Carolingian church from after 830: the oldest building in Frankfurt."}
+    Q891542: {desc: "Large baroque palace of 1772-80 above the Main in Höchst."}
+    Q21821409: {label: "Ev. Kirche Sossenheim", desc: "Protestant church of 1898 in Sossenheim, a listed monument."}
+    Q123193265: {desc: "Renaissance house of 1582 in Höchst's old town.", wiki_de: "Höchster Altstadt"}
+    Q140169915: {desc: "Catholic church in Griesheim."}
+    Q123193290: {desc: "Renaissance house of about 1590-1600 in Höchst's old town.", wiki_de: "Höchster Altstadt"}
+    Q106842812: {desc: "Wayside chapel in Sossenheim, first built in 1755, rebuilt in Gothic revival style in 1883."}
+    Q106842033: {label: "Apostelkirche", desc: "Protestant church in Nied."}
+    Q123193253: {label: "Altes Rathaus Höchst", desc: "Höchst's old town hall, a Renaissance building of 1594-95.", wiki_de: "Höchster Altstadt"}
+    Q18580685: {desc: "Baroque Catholic church in Kalbach, a listed monument."}
+    Q139105408: {desc: "Modern Catholic parish church in Bonames."}
+    Q15638478: {desc: "Catholic church Zum guten Hirten, consecrated in 2000."}
   # Curated must-haves, in rank order (rank 1 first). match = regex on the OSM name; label = shown name (default = OSM name).
-  # at = [E, N, z_m] (EPSG:25832) overrides the OSM position; desc = 1-2 short English lines; wiki = English Wikipedia title.
+  # at = [E, N, z_m] (EPSG:25832) overrides the OSM position; desc = 1-2 short English lines; wiki / wiki_de = English / German
+  # Wikipedia title (the card links the German one in German mode); q = its Wikidata id when OSM has none (an OSM extra with it is dropped).
   curated:
-    - {match: "^Römer$", label: "Römer", wiki: "Römer (Frankfurt)", desc: "City hall since 1405: three gabled houses on the Römerberg square."}
-    - {match: "^Kaiserdom", label: "Dom", wiki: "Frankfurt Cathedral", desc: "Imperial cathedral where German kings were elected and crowned. Its 95 m tower tops the old town."}
-    - {match: "^Paulskirche$", wiki: "St. Paul's Church, Frankfurt", desc: "Seat of Germany's first freely elected parliament (1848-49)."}
-    - {match: "^Eiserner Steg$", wiki: "Eiserner Steg", desc: "Iron footbridge over the Main from 1869, covered in love locks."}
-    - {match: "^Alte Brücke$", wiki: "Alte Brücke (Frankfurt)", desc: "Bridge on the oldest crossing of the Main, used since the 1200s."}
-    - {match: "^Main Tower$", wiki: "Main Tower", desc: "200 m office tower with a public viewing deck on top."}
-    - {match: "^Commerzbank Tower$", wiki: "Commerzbank Tower", desc: "259 m: the tallest building in Germany (1997), with sky gardens inside."}
-    - {match: "^Städel", label: "Städel", wiki: "Städel", desc: "Art museum on the Museumsufer: 700 years of European painting."}
-    - {match: "^(Frankfurt \\(Main\\) )?Hauptbahnhof$", label: "Hauptbahnhof", wiki: "Frankfurt Central Station", desc: "Central station of 1888, one of Europe's busiest."}
-    - {match: "^Opernturm$", wiki: "Opernturm", desc: "170 m office tower next to the Alte Oper (2009)."}
-    - {match: "^Alte Oper$", wiki: "Alte Oper", desc: "Opera house of 1880, burnt out in 1944, reopened as a concert hall in 1981."}
-    - {match: "^(Europäische Zentralbank|EZB)", label: "European Central Bank", wiki: "Seat of the European Central Bank", desc: "ECB headquarters: a 185 m twin tower on the old market hall (2014)."}
-    - {match: "^Hauptwache$", wiki: "Hauptwache", desc: "Baroque guardhouse of 1730 on the city's busiest square, now a café."}
-    - {match: "^Historisches Museum", label: "Historisches Museum", wiki: "Historical Museum, Frankfurt", desc: "The city's history museum, by the river next to the Römer."}
-    - {match: "^Schirn", label: "Schirn", wiki: "Schirn Kunsthalle Frankfurt", desc: "Exhibition hall for modern and contemporary art (1986)."}
-    - {match: "^Alte Nikolaikirche$", wiki: "Old St. Nicholas Church", desc: "Gothic church on the Römerberg, once the council's own chapel."}
-    - {match: "^Kleinmarkthalle$", wiki: "Kleinmarkthalle", desc: "Covered food market from 1954, about 60 stalls."}
-    - {match: "^Goethe-Haus", label: "Goethe-Haus", wiki: "Goethe House", desc: "Birthplace of Johann Wolfgang von Goethe (1749), rebuilt after the war."}
-    - {match: "^Holbeinsteg$", wiki: "Holbeinsteg", desc: "Suspension footbridge of 1990 between the Städel and the city."}
-    - {match: "^Liebieghaus", label: "Liebieghaus", wiki: "Liebieghaus", desc: "Sculpture museum in an 1890s villa on the Museumsufer."}
-    - {match: "^Museum Angewandte Kunst$", wiki: "Museum Angewandte Kunst", desc: "Museum of applied arts: design, books and crafts."}
-    - {match: "^(Deutsches Filmmuseum|DFF)", label: "Filmmuseum", wiki: "Deutsches Filmmuseum", desc: "German film museum and cinema on the Museumsufer."}
-    - {match: "^Museum für Kommunikation", label: "Museum für Kommunikation", wiki: "Museum für Kommunikation Frankfurt", desc: "Museum of post, phones and media."}
-    - {match: "^Deutsches Architekturmuseum", label: "Architekturmuseum", wiki: "Deutsches Architekturmuseum", desc: "German architecture museum: a house built inside a house."}
-    - {match: "^Jüdisches Museum", label: "Jüdisches Museum", wiki: "Jewish Museum Frankfurt", desc: "Jewish life in Frankfurt, in the Rothschild palace."}
-    - {match: "^(MMK|Museum für Moderne Kunst)", label: "MMK", wiki: "Museum für Moderne Kunst", desc: "Modern art museum, nicknamed the 'slice of cake' for its shape."}
-    - {match: "^Untermainbrücke$", wiki: "Untermainbrücke", desc: "Road bridge of 1874 between the city and Sachsenhausen."}
-    - {match: "^Dreikönigskirche$", wiki: "Dreikönigskirche", desc: "Gothic revival church on the Sachsenhausen bank of the Main."}
-    - {match: "^Eschenheimer Turm$", at: [477099.8, 5551682.6, 49], wiki: "Eschenheimer Turm", desc: "Gate tower of 1428 from the old city wall."}
-    - {match: "^Börse$", label: "Börse", wiki: "Frankfurt Stock Exchange", desc: "Stock exchange building of 1879, with the bull and bear outside."}
-    - {match: "^Silberturm$", wiki: "Silberturm", desc: "166 m silver tower from 1978, once the tallest in Germany."}
-    - {match: "^Messeturm$", wiki: "Messeturm", desc: "257 m 'pencil' tower at the trade fair (1991)."}
+    - {match: "^Römer$", label: "Römer", wiki: "Römer (Frankfurt)", wiki_de: "Römer (Frankfurt am Main)", desc: "City hall since 1405: three gabled houses on the Römerberg square."}
+    - {match: "^Kaiserdom", label: "Dom", wiki: "Frankfurt Cathedral", wiki_de: "Kaiserdom St. Bartholomäus", desc: "Imperial cathedral where German kings were elected and crowned. Its 95 m tower tops the old town."}
+    - {match: "^Paulskirche$", wiki: "St. Paul's Church, Frankfurt", wiki_de: "Paulskirche (Frankfurt am Main)", desc: "Seat of Germany's first freely elected parliament (1848-49)."}
+    - {match: "^Eiserner Steg$", wiki: "Eiserner Steg", wiki_de: "Eiserner Steg (Frankfurt am Main)", desc: "Iron footbridge over the Main, built 1868-69, covered in love locks."}
+    - {match: "^Alte Brücke$", wiki: "Alte Brücke (Frankfurt)", wiki_de: "Alte Brücke (Frankfurt am Main)", desc: "Bridge on the oldest crossing of the Main, used since the 1200s."}
+    - {match: "^Main Tower$", wiki: "Main Tower", wiki_de: "Main Tower", desc: "200 m office tower with a public viewing deck on top."}
+    - {match: "^Commerzbank Tower$", wiki: "Commerzbank Tower", wiki_de: "Commerzbank Tower", desc: "259 m: the tallest building in Germany (1997), with sky gardens inside."}
+    - {match: "^Städel", label: "Städel", wiki: "Städel", wiki_de: "Städelsches Kunstinstitut", desc: "Art museum on the Museumsufer: 700 years of European painting."}
+    - {match: "^(Frankfurt \\(Main\\) )?Hauptbahnhof$", label: "Hauptbahnhof", wiki: "Frankfurt Central Station", wiki_de: "Frankfurt (Main) Hauptbahnhof", desc: "Central station of 1888, one of Europe's busiest."}
+    - {match: "^Opernturm$", wiki: "Opernturm", wiki_de: "Opernturm", desc: "170 m office tower next to the Alte Oper (2009)."}
+    - {match: "^Alte Oper$", wiki: "Alte Oper", wiki_de: "Alte Oper", desc: "Opera house of 1880, burnt out in 1944, reopened as a concert hall in 1981."}
+    - {match: "^(Europäische Zentralbank|EZB)", label: "European Central Bank", wiki: "Seat of the European Central Bank", wiki_de: "Sitz der Europäischen Zentralbank", desc: "ECB headquarters: a 185 m twin tower on the old market hall (2014)."}
+    - {match: "^Hauptwache$", wiki: "Hauptwache", wiki_de: "Hauptwache (Frankfurt am Main)", desc: "Baroque guardhouse of 1730 on the city's busiest square, now a café."}
+    - {match: "^Historisches Museum", label: "Historisches Museum", wiki: "Historical Museum, Frankfurt", wiki_de: "Historisches Museum Frankfurt", desc: "The city's history museum, by the river next to the Römer."}
+    - {match: "^Schirn", label: "Schirn", wiki: "Schirn Kunsthalle Frankfurt", wiki_de: "Schirn Kunsthalle Frankfurt", desc: "Exhibition hall for modern and contemporary art (1986)."}
+    - {match: "^Alte Nikolaikirche$", wiki: "Old St. Nicholas Church", wiki_de: "Alte Nikolaikirche", desc: "Gothic church on the Römerberg, once the council's own chapel."}
+    - {match: "^Kleinmarkthalle$", wiki: "Kleinmarkthalle", wiki_de: "Kleinmarkthalle Frankfurt", desc: "Covered food market from 1954, about 60 stalls."}
+    - {match: "^Goethe-Haus", label: "Goethe-Haus", wiki: "Goethe House", wiki_de: "Goethe-Haus", desc: "Birthplace of Johann Wolfgang von Goethe (1749), rebuilt after the war."}
+    - {match: "^Holbeinsteg$", wiki: "Holbeinsteg", wiki_de: "Holbeinsteg", desc: "Suspension footbridge of 1990 between the Städel and the city."}
+    - {match: "^Liebieghaus", label: "Liebieghaus", wiki: "Liebieghaus", wiki_de: "Liebieghaus Skulpturensammlung", desc: "Sculpture museum in an 1890s villa on the Museumsufer."}
+    - {match: "^Museum Angewandte Kunst$", wiki: "Museum Angewandte Kunst", wiki_de: "Museum Angewandte Kunst (Frankfurt am Main)", desc: "Museum of applied arts: design, books and crafts."}
+    - {match: "^(Deutsches Filmmuseum|DFF)", label: "Filmmuseum", wiki: "Deutsches Filmmuseum", wiki_de: "Deutsches Filmmuseum", desc: "German film museum and cinema on the Museumsufer."}
+    - {match: "^Museum für Kommunikation", label: "Museum für Kommunikation", wiki: "Museum für Kommunikation Frankfurt", wiki_de: "Museum für Kommunikation Frankfurt", desc: "Museum of post, phones and media."}
+    - {match: "^Deutsches Architekturmuseum", label: "Architekturmuseum", wiki: "Deutsches Architekturmuseum", wiki_de: "Deutsches Architekturmuseum", desc: "German architecture museum: a house built inside a house."}
+    - {match: "^Jüdisches Museum", label: "Jüdisches Museum", wiki: "Jewish Museum Frankfurt", wiki_de: "Jüdisches Museum Frankfurt", desc: "Jewish life in Frankfurt, in the Rothschild palace."}
+    - {match: "^(MMK|Museum für Moderne Kunst)", label: "MMK", wiki: "Museum für Moderne Kunst", wiki_de: "Museum für Moderne Kunst", desc: "Modern art museum, nicknamed the 'slice of cake' for its shape."}
+    - {match: "^Untermainbrücke$", wiki: "Untermainbrücke", wiki_de: "Untermainbrücke", desc: "Road bridge of 1874 between the city and Sachsenhausen."}
+    - {match: "^Dreikönigskirche$", wiki: "Dreikönigskirche", wiki_de: "Dreikönigskirche (Frankfurt am Main)", desc: "Gothic revival church on the Sachsenhausen bank of the Main."}
+    - {match: "^Eschenheimer Turm$", at: [477099.8, 5551682.6, 49], wiki: "Eschenheimer Turm", wiki_de: "Eschenheimer Turm", desc: "Gate tower of 1428 from the old city wall."}
+    - {match: "^Börse$", label: "Börse", wiki: "Frankfurt Stock Exchange", wiki_de: "Deutsche Börse Frankfurt", desc: "Stock exchange building of 1879, with the bull and bear outside."}
+    - {match: "^Silberturm$", wiki: "Silberturm", wiki_de: "Silberturm", desc: "166 m silver tower from 1978, once the tallest in Germany."}
+    - {match: "^Messeturm$", wiki: "Messeturm", wiki_de: "Messeturm (Frankfurt am Main)", desc: "257 m 'pencil' tower at the trade fair (1991)."}
     # #30 tower sprites outside the centre: at = top of the sprite (16_towers model top + 1 m), OSM match optional
-    - {match: "^Höchster Schloss$", label: "Höchster Schloss", at: [467615.1, 5549653.8, 49], desc: "Keep of the old Höchst castle by the Main, with a baroque cap of 1681."}
-    - {match: "^Zollturm$", label: "Zollturm", at: [467673.7, 5549669.0, 23], desc: "Gate tower from the 14th century on the castle square, rebuilt in 1664."}
-    - {match: "^Ev. Kirche Bonames$", label: "Ev. Kirche Bonames", at: [476002.2, 5558864.5, 30], desc: "Baroque village church of 1642-61 with a slate roof turret."}
-    - {match: "^Weißer Turm$", label: "Weißer Turm", at: [482348.0, 5556081.5, 22], desc: "Late gothic defence tower of 1472 in Bergen, with a white stone cone."}
-    - {match: "^Berger Warte$", label: "Berger Warte", at: [481316.6, 5556419.3, 13], wiki: "Berger Warte", desc: "Watchtower of 1557 on Frankfurt's highest point."}
-    - {match: "^Ev. Kirche Nieder-Erlenbach$", label: "Ev. Kirche Nieder-Erlenbach", at: [479400.8, 5561119.8, 34], desc: "Late gothic village church; its tower dates from 1715."}
-    - {match: "^St. Jakobus Harheim$", label: "St. Jakobus Harheim", at: [477983.0, 5558944.0, 24], desc: "Brick Catholic church of 1932-33."}
-    - {match: "^Friedenskirche Harheim$", label: "Friedenskirche Harheim", at: [478098.1, 5559374.5, 30], desc: "Protestant church of 1964-65 with an open concrete bell tower."}
+    - {match: "^Höchster Schloss$", label: "Höchster Schloss", wiki_de: "Höchster Schloß", at: [467615.1, 5549653.8, 49], desc: "Keep of the old Höchst castle by the Main, with a baroque cap of 1681."}
+    - {match: "^Zollturm$", label: "Zollturm", wiki_de: "Höchster Altstadt", at: [467673.7, 5549669.0, 23], desc: "Gate tower from the 14th century on the castle square, rebuilt in 1664."}
+    - {match: "^Ev. Kirche Bonames$", label: "Ev. Kirche Bonames", wiki_de: "Evangelische Kirche Bonames", at: [476002.2, 5558864.5, 30], desc: "Baroque village church of 1642-61 with a slate roof turret."}
+    - {match: "^Weißer Turm$", label: "Weißer Turm", wiki_de: "Weißer Turm (Bergen-Enkheim)", at: [482348.0, 5556081.5, 22], desc: "Late gothic defence tower of 1472 in Bergen, with a white stone cone."}
+    - {match: "^Berger Warte$", label: "Berger Warte", at: [481316.6, 5556419.3, 13], wiki: "Berger Warte", wiki_de: "Berger Warte", desc: "Watchtower of 1557 on Frankfurt's highest point."}
+    - {match: "^Ev. Kirche Nieder-Erlenbach$", label: "Ev. Kirche Nieder-Erlenbach", wiki_de: "Evangelische Kirche Nieder-Erlenbach", at: [479400.8, 5561119.8, 34], desc: "Late gothic village church; its tower dates from 1715."}
+    - {match: "^St. Jakobus Harheim$", label: "St. Jakobus Harheim", wiki_de: "St. Jakobus (Frankfurt-Harheim)", at: [477983.0, 5558944.0, 24], desc: "Brick Catholic church of 1932-33."}
+    - {match: "^Friedenskirche Harheim$", label: "Friedenskirche Harheim", q: Q15752678, wiki_de: "Friedenskirche (Frankfurt-Harheim)", at: [478098.1, 5559374.5, 30], desc: "Protestant church of 1964-65 with an open concrete bell tower."}
   district_names: {"Sachsenhausen Nord": "Sachsenhausen", "Sachsenhausen Süd": "Sachsenhausen", "Westend Süd": "Westend", "Westend Nord": "Westend", "Nordend West": "Nordend", "Nordend Ost": "Nordend"}   # OSM quarter -> shown name ("" = hide)
 
 # #3 progress: how much of Frankfurt is done (pipeline/11_progress.py -> out/tiles/<district>_ui/progress.json).
@@ -2428,7 +2525,7 @@ ui:
     pad_px: 3                   # min gap between labels (CSS px)
     phone_px: 600               # viewport narrower than this = phone sizes
     size_px: {landmark: 14, district: 16, landmark_phone: 11, district_phone: 8}
-    card: {wiki: "Wikipedia", zoom: "Zoom in", close: "Close", wiki_base: "https://en.wikipedia.org/wiki/", zoom_to: 1.5}
+    card: {wiki: "Wikipedia", zoom: "Zoom in", close: "Close", wiki_base: "https://en.wikipedia.org/wiki/", wiki_base_de: "https://de.wikipedia.org/wiki/", zoom_to: 1.5}
   progress:
     # #6 owner: must read as "work in progress, grows over time", never as "still loading"
     line: "work in progress"
@@ -2840,7 +2937,7 @@ i18n:
     "City hall since 1405: three gabled houses on the Römerberg square.": "Rathaus seit 1405: drei Giebelhäuser am Römerberg."
     "Imperial cathedral where German kings were elected and crowned. Its 95 m tower tops the old town.": "Kaiserdom, in dem deutsche Könige gewählt und gekrönt wurden. Sein 95 m hoher Turm überragt die Altstadt."
     "Seat of Germany's first freely elected parliament (1848-49).": "Sitz des ersten frei gewählten deutschen Parlaments (1848-49)."
-    "Iron footbridge over the Main from 1869, covered in love locks.": "Eiserne Fußgängerbrücke über den Main von 1869, voller Liebesschlösser."
+    "Iron footbridge over the Main, built 1868-69, covered in love locks.": "Eiserne Fußgängerbrücke über den Main, gebaut 1868-69, voller Liebesschlösser."
     "Bridge on the oldest crossing of the Main, used since the 1200s.": "Brücke am ältesten Mainübergang, genutzt seit den 1200er-Jahren."
     "200 m office tower with a public viewing deck on top.": "200 m hoher Büroturm mit öffentlicher Aussichtsplattform."
     "259 m: the tallest building in Germany (1997), with sky gardens inside.": "259 m: das höchste Gebäude Deutschlands (1997), mit Himmelsgärten im Inneren."
@@ -2898,7 +2995,7 @@ i18n:
     "Burnt out in March 1944; rebuilt behind the old facades, reopened 1955.": "Im März 1944 ausgebrannt; hinter den alten Fassaden wiederaufgebaut, 1955 wiedereröffnet."
     "Gothic cathedral built about 1250-1514; tower finished 1877 after the 1867 fire. Burnt out in 1944, restored by 1953.": "Gotischer Dom, erbaut etwa 1250-1514; der Turm wurde nach dem Brand von 1867 im Jahr 1877 vollendet. 1944 ausgebrannt, bis 1953 wiederhergestellt."
     "Built 1789-1833; seat of the 1848 parliament. Burnt out in 1944, rebuilt with a new roof, reopened 1948.": "Erbaut 1789-1833; Sitz des Parlaments von 1848. 1944 ausgebrannt, mit neuem Dach wiederaufgebaut, 1948 wiedereröffnet."
-    "Footbridge since 1868, rebuilt bigger in 1912. Blown up in March 1945, rebuilt in 1946.": "Fußgängerbrücke seit 1868, 1912 größer neu gebaut. Im März 1945 gesprengt, 1946 wiederaufgebaut."
+    "Footbridge built 1868-69, rebuilt bigger in 1912. Blown up in March 1945, rebuilt in 1946.": "Fußgängerbrücke, gebaut 1868-69, 1912 größer neu gebaut. Im März 1945 gesprengt, 1946 wiederaufgebaut."
     "A bridge here since at least 1222. Today's stone bridge opened in 1926; partly blown up in 1945, steel middle span 1965.": "Hier steht seit mindestens 1222 eine Brücke. Die heutige Steinbrücke wurde 1926 eröffnet; 1945 teils gesprengt, Mittelteil aus Stahl 1965."
     "Helaba skyscraper built 1996-1999, opened January 2000.": "Hochhaus der Helaba, erbaut 1996-1999, eröffnet im Januar 2000."
     "Commerzbank headquarters, built 1994-1997; Europe's tallest building until 2003.": "Zentrale der Commerzbank, erbaut 1994-1997; bis 2003 das höchste Gebäude Europas."
@@ -2994,6 +3091,99 @@ i18n:
     "2014: the European Central Bank moves into its new tower": "2014: die Europäische Zentralbank zieht in ihren neuen Turm"
     "2018: the new old town between Dom and Römer opens (the Römerberg east row was rebuilt in 1984)": "2018: die neue Altstadt zwischen Dom und Römer öffnet (die Ostzeile am Römerberg wurde 1984 wiederaufgebaut)"
     "2019-2022: a new tower boom: Omniturm, Grand Tower, ONE": "2019-2022: ein neuer Hochhausboom: Omniturm, Grand Tower, ONE"
+    # OSM extras (poi.texts desc)
+    "208 m DZ Bank tower of 1993, known for its crown.": "208 m hoher Turm der DZ Bank von 1993, bekannt für seine Krone."
+    "200 m office tower near the trade fair, built 2008-2011.": "200 m hoher Büroturm nahe der Messe, gebaut 2008-2011."
+    "190 m tower of offices and flats with a 'hip swing' in the middle (2019).": "190 m hoher Turm mit Büros und Wohnungen und einem „Hüftschwung“ in der Mitte (2019)."
+    "190 m hotel and office tower in the Europaviertel (2022).": "190 m hoher Hotel- und Büroturm im Europaviertel (2022)."
+    "186 m office tower of 1993 on a triangular plan.": "186 m hoher Büroturm von 1993 mit dreieckigem Grundriss."
+    "180 m: Germany's tallest residential tower (2020).": "180 m: Deutschlands höchstes Wohnhochhaus (2020)."
+    "170 m office tower across from the Alte Oper (2009), by Christoph Mäckler.": "170 m hoher Büroturm gegenüber der Alten Oper (2009), von Christoph Mäckler."
+    "170 m office tower with a 63 m residential tower beside it (2014).": "170 m hoher Büroturm, daneben ein 63 m hohes Wohnhaus (2014)."
+    "Continental Europe's largest English-language theatre, founded in 1979.": "Größtes englischsprachiges Theater auf dem europäischen Festland, gegründet 1979."
+    "159 m hotel and office tower of 1976 across from the trade fair.": "159 m hohes Hotel- und Bürohochhaus von 1976 gegenüber der Messe."
+    "155 m office tower in the banking district, built 2015-2019.": "155 m hoher Büroturm im Bankenviertel, gebaut 2015-2019."
+    "154 m tower (2004) joined to a villa of 1915.": "154 m hoher Turm (2004), verbunden mit einer Villa von 1915."
+    "148 m bank tower of 1977, for years the home of the European Central Bank.": "148 m hoher Bankturm von 1977, lange Sitz der Europäischen Zentralbank."
+    "145 m tower of flats and a hotel where the old AfE tower stood (2020).": "145 m hoher Turm mit Wohnungen und Hotel, wo früher der AfE-Turm stand (2020)."
+    "142 m office tower on the Platz der Republik, built 1971-1974.": "142 m hoher Büroturm am Platz der Republik, gebaut 1971-1974."
+    "142 m office tower on the Mainzer Landstraße, finished in 1981.": "142 m hoher Büroturm an der Mainzer Landstraße, fertig 1981."
+    "140 m flats tower of 2017, shaped like the old brewery tower.": "140 m hoher Wohnturm von 2017 in der Form des alten Brauereiturms."
+    "Twin office towers Kastor and Pollux by the trade fair (1997).": "Die Zwillings-Bürotürme Kastor und Pollux an der Messe (1997)."
+    "136 m office tower of the PalaisQuartier, with folded aluminium and glass walls.": "136 m hoher Büroturm des Palaisquartiers mit geknickten Fassaden aus Aluminium und Glas."
+    "Hotel and office tower with a twisted top, built 2018-2023.": "Hotel- und Büroturm mit gedrehter Spitze, gebaut 2018-2023."
+    "Gothic church of the Teutonic Order, with a baroque front of 1709-15.": "Gotische Kirche des Deutschen Ordens mit barocker Fassade von 1709-15."
+    "Office tower built 1973-76 for the Helaba bank, renewed in 2003-05.": "Büroturm, 1973-76 für die Helaba gebaut, 2003-05 erneuert."
+    "Gothic church near the Zeil, built from the 14th to the 16th century.": "Gotische Kirche nahe der Zeil, gebaut vom 14. bis zum 16. Jahrhundert."
+    "Classicist garden pavilion of about 1810 in the Bockenheimer Anlage.": "Klassizistischer Gartenpavillon von etwa 1810 in der Bockenheimer Anlage."
+    "Modern art museum founded in 1981, in Hans Hollein's 'slice of cake' building.": "Museum für moderne Kunst, gegründet 1981, im „Tortenstück“ von Hans Hollein."
+    "Romanesque church of 1219, later made Gothic; it came through the war almost unharmed.": "Romanische Kirche von 1219, später gotisch umgebaut; sie überstand den Krieg fast unversehrt."
+    "German film museum and cinema in a listed villa on the Museumsufer.": "Deutsches Filmmuseum mit Kino in einer denkmalgeschützten Villa am Museumsufer."
+    "337.5 m telecom tower: Germany's second tallest, after Berlin's TV tower.": "337,5 m hoher Fernmeldeturm, nach dem Berliner Fernsehturm der zweithöchste Deutschlands."
+    "The Bundesbank's money museum, at its head office.": "Das Geldmuseum der Deutschen Bundesbank an ihrem Hauptsitz."
+    "One of four watchtowers of the city's 14th-century outer defence line.": "Einer der vier Warttürme der Frankfurter Landwehr aus dem 14. Jahrhundert."
+    "Education centre against antisemitism and racism, named after Anne Frank.": "Bildungsstätte gegen Antisemitismus und Rassismus, benannt nach Anne Frank."
+    "Protestant church of 1959 in Dornbusch's Albert-Schweitzer estate.": "Evangelische Kirche von 1959 in der Albert-Schweitzer-Siedlung am Dornbusch."
+    "Baroque Protestant church in Bornheim (1779).": "Barocke evangelische Kirche in Bornheim (1779)."
+    "Catholic church of 1929 in the Bornheimer Hang estate.": "Katholische Kirche von 1929 in der Siedlung Bornheimer Hang."
+    "Catholic church of 1954 by Rudolf Schwarz, on an oval plan.": "Katholische Kirche von 1954 von Rudolf Schwarz, mit ovalem Grundriss."
+    "Catholic church on the Festeburgring in Preungesheim.": "Katholische Kirche am Festeburgring in Preungesheim."
+    "Protestant church in Eckenheim, a listed monument.": "Evangelische Kirche in Eckenheim, ein Kulturdenkmal."
+    "Catholic church in Seckbach, built in 1953.": "Katholische Kirche in Seckbach, gebaut 1953."
+    "Protestant church in Preungesheim.": "Evangelische Kirche in Preungesheim."
+    "Protestant church of 1959-62 by Werner W. Neumann, named after the Wartburg castle.": "Evangelische Kirche von 1959-62 von Werner W. Neumann, benannt nach der Wartburg."
+    "Protestant church of the Dornbusch district, named after it.": "Evangelische Kirche im Stadtteil Dornbusch, nach dem sie benannt ist."
+    "Home of the Ringelband family in Eschersheim, built in 1913.": "Wohnhaus der Familie Ringelband in Eschersheim, gebaut 1913."
+    "Protestant church of 1971 in Ginnheim.": "Evangelische Kirche von 1971 in Ginnheim."
+    "117 m 'gate house' tower by O. M. Ungers that splits the trade fair in two (1984).": "117 m hohes „Torhaus“ von O. M. Ungers, das die Messe in zwei Teile teilt (1984)."
+    "Collection of historic cars, motorbikes and engines in the Gallus.": "Sammlung historischer Autos, Motorräder und Motoren im Gallus."
+    "Working narrow-gauge field railways; Frankfurt's largest technology museum.": "Fahrbereite Feldbahnen auf 600 mm Spur; Frankfurts größtes Technikmuseum."
+    "Catholic church in the Gallus.": "Katholische Kirche im Gallus."
+    "Protestant church of 1912 in Bockenheim, rebuilt 1952-54 after the war.": "Evangelische Kirche von 1912 in Bockenheim, nach dem Krieg 1952-54 neu gebaut."
+    "Catholic church of St. Elisabeth in Bockenheim.": "Katholische Kirche St. Elisabeth in Bockenheim."
+    "Protestant church of 1966 in Bockenheim's Kuhwald estate.": "Evangelische Kirche von 1966 in der Kuhwaldsiedlung in Bockenheim."
+    "Protestant church in the Gallus, in brick expressionist style; a listed monument.": "Evangelische Kirche im Gallus im Stil des Backsteinexpressionismus; ein Kulturdenkmal."
+    "Protestant church in Rödelheim; a church here is first named in 788.": "Evangelische Kirche in Rödelheim; eine Kirche hier wird schon 788 erwähnt."
+    "Catholic church of 1927-29 by Hans Herkommer, on the Ginnheimer Höhe.": "Katholische Kirche von 1927-29 von Hans Herkommer auf der Ginnheimer Höhe."
+    "Late 18th-century Protestant hall church in old Bockenheim.": "Evangelische Hallenkirche aus dem späten 18. Jahrhundert im alten Ortskern von Bockenheim."
+    "Classicist Protestant church in Hausen, a listed monument.": "Klassizistische evangelische Kirche in Hausen, ein Kulturdenkmal."
+    "Catholic parish church in Bockenheim's Kuhwald estate.": "Katholische Pfarrkirche in der Kuhwaldsiedlung in Bockenheim."
+    "Modern Catholic church in Hausen.": "Moderne katholische Kirche in Hausen."
+    "Catholic church and parish in the Gallus.": "Katholische Kirche und Gemeinde im Gallus."
+    "Half-timbered house of about 1720 on the Nidda, later owned by the Brentano family.": "Fachwerkhaus von etwa 1720 an der Nidda, später im Besitz der Familie Brentano."
+    "Site of Rödelheim's medieval castle, later the palace of the Counts of Solms; almost nothing is left.": "Ort der mittelalterlichen Burg Rödelheim, später Schloss der Grafen zu Solms; fast nichts ist erhalten."
+    "Stone for the first airship landing in Frankfurt: Zeppelin's LZ 5 on 31 July 1909.": "Gedenkstein für die erste Luftschifflandung in Frankfurt: Zeppelins LZ 5 am 31. Juli 1909."
+    "Memorial of 1925 to Bockenheim's 1,200 soldiers killed in World War I.": "Denkmal von 1925 für die 1.200 im Ersten Weltkrieg gefallenen Bockenheimer Soldaten."
+    "Local history museum, in Bergen-Enkheim's old town hall since 1959.": "Heimatmuseum, seit 1959 im historischen Rathaus von Bergen-Enkheim."
+    "Local history museum of Seckbach.": "Heimatmuseum des Stadtteils Seckbach."
+    "Protestant church of Seckbach, on a churchyard with an old cemetery.": "Evangelische Kirche in Seckbach, auf einem Kirchhof mit altem Friedhof."
+    "Catholic parish church of Fechenheim, built in 1896.": "Katholische Pfarrkirche in Fechenheim, gebaut 1896."
+    "Baroque Protestant church in Enkheim, a listed monument.": "Barocke evangelische Kirche in Enkheim, ein Kulturdenkmal."
+    "Catholic church of 1931 in the Riederwald.": "Katholische Kirche von 1931 im Riederwald."
+    "Baroque moated manor of 1700 on the walls of the castle of the Schelme von Bergen.": "Barockes Wasserschlösschen von 1700 auf den Mauern der Burg der Schelme von Bergen."
+    "Protestant church in the Riederwald.": "Evangelische Kirche im Riederwald."
+    "Late Gothic former chapel in Bergen, a listed monument.": "Spätgotische ehemalige Kapelle in Bergen, ein Kulturdenkmal."
+    "Column of 1790 honouring Emperor Leopold II, on the Berger Rücken hills.": "Säule von 1790 zu Ehren von Kaiser Leopold II. auf dem Berger Rücken."
+    "Memorial to Seckbach's dead of both world wars, in the Lohrpark on the Lohrberg.": "Ehrenmal für die Seckbacher Gefallenen der Weltkriege im Lohrpark auf dem Lohrberg."
+    "Neo-Gothic Catholic parish church of Schwanheim.": "Neugotische katholische Pfarrkirche in Schwanheim."
+    "Protestant church of Höchst (1883), known for its organ concerts.": "Evangelische Kirche in Höchst (1883), bekannt für ihre Orgelkonzerte."
+    "Neo-Romanesque Catholic church in Höchst, a listed monument.": "Neuromanische katholische Kirche in Höchst, ein Kulturdenkmal."
+    "Neo-Romanesque Protestant church in Schwanheim, named after Martin Luther.": "Neuromanische evangelische Kirche in Schwanheim, benannt nach Martin Luther."
+    "Neo-Romanesque Catholic hall church in Nied, a listed monument.": "Neuromanische katholische Hallenkirche in Nied, ein Kulturdenkmal."
+    "Classicist church in Nied, once shared by Protestants and Catholics.": "Klassizistische Kirche in Nied, früher von Protestanten und Katholiken gemeinsam genutzt."
+    "Modern Protestant church in Griesheim (1954).": "Moderne evangelische Kirche in Griesheim (1954)."
+    "Carolingian church from after 830: the oldest building in Frankfurt.": "Karolingische Kirche aus der Zeit nach 830: das älteste Gebäude Frankfurts."
+    "Large baroque palace of 1772-80 above the Main in Höchst.": "Großer Barockpalast von 1772-80 über dem Main in Höchst."
+    "Protestant church of 1898 in Sossenheim, a listed monument.": "Evangelische Kirche von 1898 in Sossenheim, ein Kulturdenkmal."
+    "Renaissance house of 1582 in Höchst's old town.": "Renaissancehaus von 1582 in der Höchster Altstadt."
+    "Catholic church in Griesheim.": "Katholische Kirche in Griesheim."
+    "Renaissance house of about 1590-1600 in Höchst's old town.": "Renaissancehaus von etwa 1590-1600 in der Höchster Altstadt."
+    "Wayside chapel in Sossenheim, first built in 1755, rebuilt in Gothic revival style in 1883.": "Flurkapelle in Sossenheim, zuerst 1755 gebaut, 1883 neugotisch wiederaufgebaut."
+    "Protestant church in Nied.": "Evangelische Kirche in Nied."
+    "Höchst's old town hall, a Renaissance building of 1594-95.": "Altes Rathaus von Höchst, ein Renaissancebau von 1594-95."
+    "Baroque Catholic church in Kalbach, a listed monument.": "Barocke katholische Kirche in Kalbach, ein Kulturdenkmal."
+    "Modern Catholic parish church in Bonames.": "Moderne katholische Pfarrkirche in Bonames."
+    "Catholic church Zum guten Hirten, consecrated in 2000.": "Katholische Kirche Zum guten Hirten, geweiht im Jahr 2000."
   de_pages:
     # about page (ui.about), built by pipeline/pages.py in both languages
     "Frankfurt as a tiny pixel-art city, square by square.": "Frankfurt als winzige Pixel-Stadt, Quadrat für Quadrat."
@@ -4382,7 +4572,7 @@ history:
     Q195146: {b: 1955, o: 1405, r: "1951-55 after the 1944 fire", note: "Burnt out in March 1944; rebuilt behind the old facades, reopened 1955.", osm: ["Haus zum Römer"]}
     Q57341: {b: 1514, r: "restored 1948-53", note: "Gothic cathedral built about 1250-1514; tower finished 1877 after the 1867 fire. Burnt out in 1944, restored by 1953.", osm: ["Kaiserdom St. Bartholomäus", "St. Bartholomäus Dom"]}
     Q198106: {b: 1948, o: 1833, r: "1947-48 after the 1944 fire", note: "Built 1789-1833; seat of the 1848 parliament. Burnt out in 1944, rebuilt with a new roof, reopened 1948.", osm: ["Paulskirche"]}
-    Q1313525: {b: 1946, o: 1868, r: "1946 (blown up 1945)", note: "Footbridge since 1868, rebuilt bigger in 1912. Blown up in March 1945, rebuilt in 1946.", osm: ["Eiserner Steg"]}
+    Q1313525: {b: 1946, o: 1868, r: "1946 (blown up 1945)", note: "Footbridge built 1868-69, rebuilt bigger in 1912. Blown up in March 1945, rebuilt in 1946.", osm: ["Eiserner Steg"]}
     Q435406: {b: 1926, r: "middle span 1965", note: "A bridge here since at least 1222. Today's stone bridge opened in 1926; partly blown up in 1945, steel middle span 1965."}
     Q321291: {b: 1999, note: "Helaba skyscraper built 1996-1999, opened January 2000."}
     Q151765: {b: 1997, note: "Commerzbank headquarters, built 1994-1997; Europe's tallest building until 2003."}

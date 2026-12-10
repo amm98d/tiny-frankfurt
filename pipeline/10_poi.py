@@ -1,8 +1,9 @@
 """Map labels (#2): landmarks + city quarters for the viewer -> out/tiles/<district>_ui/poi.json.
 
 Data: one cached Overpass query (config poi.query, file prefix "poi", same area as 01_fetch_data) + the curated
-must-have list (config poi.curated: rank order, short English text, Wikipedia title). OSM sights with a wikidata tag
-that are not curated are added after them, text from Wikidata (cached in data/raw/osm/wikidata.json).
+must-have list (config poi.curated: rank order, short English text, Wikipedia titles). OSM sights with a wikidata tag
+that are not curated are added after them, text from Wikidata (cached in data/raw/osm/wikidata.json) unless config
+poi.texts has a hand-written one for that QID. Every label carries the English (w) and German (wd) Wikipedia title.
 Positions in MOSAIC px with 09_life's projection (same crop as 05_stitch, so they fit every style). Buildings are
 anchored at their visible top: the highest z where the depth (Google / render EXR) agrees with the footprint lifted
 to z; that also proves the building is really drawn on this map (else no label). Bridges sit on their deck height,
@@ -186,14 +187,15 @@ def geom_order(e: dict[str, Any]) -> int:
 
 
 def wikidata(cfg: dict[str, Any], qids: list[str]) -> dict[str, dict[str, str]]:
-    """Qid -> {desc, wiki} (English), cached in data/raw/osm/wikidata.json; one request per 50 ids."""
+    """Qid -> {desc, wiki, dewiki} (English description, en + de Wikipedia titles), cached in data/raw/osm/wikidata.json;
+    one request per 50 ids. Cache entries from before dewiki was stored are fetched again."""
     cache_p = path(cfg, "raw") / "osm" / "wikidata.json"
     cache: dict[str, dict[str, str]] = json.loads(cache_p.read_text("utf-8")) if cache_p.exists() else {}
-    todo = [q for q in dict.fromkeys(qids) if q not in cache and re.fullmatch(r"Q\d+", q)]
+    todo = [q for q in dict.fromkeys(qids) if "dewiki" not in cache.get(q, {}) and re.fullmatch(r"Q\d+", q)]
     for i in range(0, len(todo), 50):
         try:
             r = requests.get(cfg["poi"]["wikidata_api"], params={"action": "wbgetentities", "ids": "|".join(todo[i:i + 50]),
-                             "props": "descriptions|sitelinks", "languages": "en", "sitefilter": "enwiki", "format": "json"},
+                             "props": "descriptions|sitelinks", "languages": "en", "sitefilter": "enwiki|dewiki", "format": "json"},
                              headers={"User-Agent": cfg["osm"]["user_agent"]}, timeout=60)
             r.raise_for_status()
         except requests.RequestException as e:
@@ -201,7 +203,8 @@ def wikidata(cfg: dict[str, Any], qids: list[str]) -> dict[str, dict[str, str]]:
             break
         for q, ent in r.json().get("entities", {}).items():
             cache[q] = {"desc": ent.get("descriptions", {}).get("en", {}).get("value", ""),
-                        "wiki": ent.get("sitelinks", {}).get("enwiki", {}).get("title", "")}
+                        "wiki": ent.get("sitelinks", {}).get("enwiki", {}).get("title", ""),
+                        "dewiki": ent.get("sitelinks", {}).get("dewiki", {}).get("title", "")}
     if todo:
         cache_p.write_text(json.dumps(cache, ensure_ascii=False, indent=0), "utf-8")
     return cache
@@ -273,17 +276,21 @@ def main() -> int:
             continue
         p, z, tags = r
         labels.append({"n": c.get("label") or tags.get("name", c["match"]), "k": "l", "x": round(float(p[0]), 1), "y": round(float(p[1]), 1),
-                       "z": round(z), "d": c.get("desc", ""), "w": c.get("wiki", ""), "q": tags.get("wikidata", ""), "c": 1})   # c = curated (#11 dice)
+                       "z": round(z), "d": c.get("desc", ""), "w": c.get("wiki", ""), "wd": c.get("wiki_de", ""),
+                       "q": c.get("q") or tags.get("wikidata", ""), "c": 1})   # c = curated (#11 dice); q: config wins (sprite-only towers)
         used_names.update(names)
     n_cur = len(labels)
     # OSM extras with a wikidata tag
     ex = pc["extras"]
+    texts = pc.get("texts") or {}
+    cur_q = {l["q"] for l in labels if l["q"]}   # a curated sight again under another OSM name (Friedenskirche = Friedenskirche Harheim)
     extra = []
     for n, cands in by_name.items():
         if n in used_names or any(n == l["n"] for l in labels):
             continue
-        tagged = [e for e in cands if e["tags"].get("wikidata") and (any(e["tags"].get(k) in v for k, v in ex["tags"].items())
-                  or "building" in e["tags"])]
+        tagged = [e for e in cands if e["tags"].get("wikidata") and e["tags"]["wikidata"] not in cur_q
+                  and not any(e["tags"].get(k) in v for k, v in (ex.get("skip_tags") or {}).items())
+                  and (any(e["tags"].get(k) in v for k, v in ex["tags"].items()) or "building" in e["tags"])]
         if not tagged:
             continue
         r = place(n, tagged)
@@ -294,15 +301,18 @@ def main() -> int:
         if not tagish and z < ex["min_height_m"]:
             continue
         score = z + (60 if tags.get("tourism") in ("attraction", "museum") else 0) + (30 if tagish else 0)
-        extra.append((score, {"n": n, "k": "l", "x": round(float(p[0]), 1), "y": round(float(p[1]), 1), "z": round(z), "d": "", "w": "", "q": tags["wikidata"]}))
+        t = texts.get(tags["wikidata"]) or {}   # hand-written card (config poi.texts): label, desc, wiki, wiki_de
+        extra.append((score, {"n": t.get("label") or n, "k": "l", "x": round(float(p[0]), 1), "y": round(float(p[1]), 1), "z": round(z),
+                              "d": t.get("desc", ""), "w": t.get("wiki", ""), "wd": t.get("wiki_de", ""), "q": tags["wikidata"]}))
     extra = [e for _, e in sorted(extra, key=lambda t: -t[0])[:ex["max"]]]
-    wd = wikidata(cfg, [e["q"] for e in labels + extra if e["q"] and (not e["d"] or not e["w"])])
-    for e in labels + extra:
+    wd = wikidata(cfg, [e["q"] for e in extra if e["q"]])   # curated: texts + both titles come from config only
+    for e in extra:
         info = wd.get(e["q"], {})
         d = re.sub(r"\[\[(?:[^|\]]*\|)?([^\]]*)\]\]", r"\1", info.get("desc", "")).strip()
         if not e["d"] and len(d.split()) >= pc["min_desc_words"]:
             e["d"] = d[:1].upper() + d[1:] + ("" if d.endswith(".") else ".")
         e["w"] = e["w"] or info.get("wiki", "")
+        e["wd"] = e["wd"] or info.get("dewiki", "")
     for e in extra:  # drop extras sitting on a better label (church tower, museum wing, ...)
         if all(np.hypot(e["x"] - l["x"], e["y"] - l["y"]) > pc["dedupe_px"] for l in labels):
             labels.append(e)
