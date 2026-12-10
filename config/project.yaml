@@ -4248,6 +4248,7 @@ runways:
     hex: "#979a9f"
     grow_m: 0
     calm: {ink_l: 0.3, white_l: 0.8, white_c: 0.05, vivid_c: 0.14, vivid_a_min: -0.02, dense_r: 16, dense_max: 0.06, keep_px: 2, feather_px: 2, detail_r: 3, detail_gain: 0.8}   # objects (ink / white / vivid px + ring) stay; dense areas keep fine detail
+    tree: {r: 10, share: 0.35, white_max: 0.01, pink_a_min: 0.008, pink_b_max: 0.03, pink_l_min: 0.6, pink_c_max: 0.05, olive_a_max: -0.01, olive_b_min: 0.08}   # AI forest on an apron (canopy share, no plane near) -> cleared
   sand: {enabled: true, px: 160, l: [0.58, 0.97], a_min: -0.005, b_min: 0.012, r: 4, share: 0.5, min_px: 400, feather_px: 2}   # tan / cream / pale-concrete areas touching the surface, up to px out -> asphalt
   stripe_px: 1024               # compose rows per stripe (+ overlap_px)
   overlap_px: 192

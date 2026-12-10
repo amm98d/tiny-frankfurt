@@ -312,6 +312,14 @@ def calm_alpha(cfg: dict[str, Any], lab0: np.ndarray) -> tuple[np.ndarray, np.nd
     white = (L > c["white_l"]) & (C < c["white_c"])
     vivid = (C > c["vivid_c"]) & (lab0[..., 1] > c["vivid_a_min"])
     obj = (L < c["ink_l"]) | white | vivid
+    t = cfg["runways"]["apron"]["tree"]   # the AI drew fake forests on some aprons (pink / olive canopies + ink rings): clear them, not objects
+    A_, B_ = lab0[..., 1], lab0[..., 2]
+    canopy = ((A_ > t["pink_a_min"]) & (B_ < t["pink_b_max"]) & (L > t["pink_l_min"]) & (C < t["pink_c_max"])) \
+        | ((A_ < t["olive_a_max"]) & (B_ > t["olive_b_min"]))
+    r = t["r"]
+    k = (2 * r + 1) ** 2
+    forest = (box_sum(canopy, r, "edge") / k >= t["share"]) & (box_sum(white, r, "edge") / k <= t["white_max"])
+    obj &= ~forest | white
     r = c["dense_r"]
     dense = box_sum(obj, r, "edge") / (2 * r + 1) ** 2 >= c["dense_max"]
     near = box_sum(obj, c["keep_px"], "constant") > 0
