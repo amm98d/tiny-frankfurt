@@ -2614,7 +2614,7 @@ ui:
     chip_about_label: "about tiny frankfurt / how it was made"
     page_title: "about · tiny frankfurt"
     back: "← back to the map"
-    hero_alt: "Frankfurt's skyline and the Main as pixel art, with a small map of the whole city"   # og.jpg + about hero: describe share.og.pick
+    hero_alt: "Frankfurt's skyline and the Main as pixel art, with a small map of the city"   # og.jpg + about hero: describe share.og.pick
     progress: "So far: **{done} of {total} squares** ({pct}\u00a0%): Altstadt, Innenstadt, Sachsenhausen and the banking towers. Growing district by district."
     sections:
       - h: "What is this?"
@@ -2726,7 +2726,7 @@ ui:
       quality: 78               # 2026-12-10: 78 keeps the busy skyline picture under ~300 KB
       size: [1200, 630]
       chip: {corner: tr, title_px: 48, tagline_px: 22, url_px: 16, pad_px: 16, border_px: 4, shadow_px: 5, margin_px: 26,
-             tagline: "All of Frankfurt as a tiny pixel-art city."}   # own line: the picture is English-only (T43); "" = ui.about.tagline
+             tagline: "Frankfurt as a tiny pixel-art city."}   # own line: the picture is English-only (T43); "" = ui.about.tagline
       # 2026-12-10 whole city: screenshots of the live map (UI hidden) instead of one district's mosaic.
       # 13_share.py --district centre --og-variants <dir> = every variant + thumbnails + og_compare.png (owner picks)
       source: shots             # shots | mosaic (old: crop_px of the <style> mosaic, centre only)
@@ -3334,7 +3334,7 @@ i18n:
     "Frankfurt as a tiny pixel-art city, square by square.": "Frankfurt als winzige Pixel-Stadt, Quadrat für Quadrat."
     "made with ❤️ by {author}": "gemacht mit ❤️ von {author}"
     "← back to the map": "← zurück zur Karte"
-    "Frankfurt's skyline and the Main as pixel art, with a small map of the whole city": "Frankfurts Skyline und der Main als Pixel-Art, mit einer kleinen Karte der ganzen Stadt"
+    "Frankfurt's skyline and the Main as pixel art, with a small map of the city": "Frankfurts Skyline und der Main als Pixel-Art, mit einer kleinen Karte der Stadt"
     "So far: **{done} of {total} squares** ({pct} %): Altstadt, Innenstadt, Sachsenhausen and the banking towers. Growing district by district.": "Bisher: **{done} von {total} Quadraten** ({pct} %): Altstadt, Innenstadt, Sachsenhausen und die Banktürme. Es wächst Viertel für Viertel."
     "What is this?": "Was ist das?"
     "An isometric pixel-art map of Frankfurt am Main. Zoom in, pan around, and watch the trams, boats, bikes and people.": "Eine isometrische Pixel-Art-Karte von Frankfurt am Main. Reinzoomen, herumschieben und den Trams, Booten, Rädern und Menschen zuschauen."

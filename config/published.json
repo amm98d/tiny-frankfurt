@@ -19,11 +19,17 @@
    "bytes": 12490208
   },
   "centre_ui": {
-   "dir": "centre_ui-8aed46b4",
+   "dir": "centre_ui-4489dd08",
    "kind": "ui",
-   "files": 5,
-   "bytes": 539562,
+   "files": 11,
+   "bytes": 6984541,
    "list": [
+    "bg.json",
+    "bg_atlas_idx.bin",
+    "bg_night_idx.bin",
+    "bg_sketch.webp",
+    "bg_sketch_idx.bin",
+    "bg_sketch_lo.webp",
     "lines.json",
     "og.jpg",
     "og_meta.json",
