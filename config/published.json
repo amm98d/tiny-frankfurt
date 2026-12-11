@@ -13,16 +13,16 @@
    "bytes": 596720984
   },
   "city_ui": {
-   "dir": "city_ui-6a8b02ed",
+   "dir": "city_ui-1d673dab",
    "kind": "ui",
    "files": 898,
-   "bytes": 11991418
+   "bytes": 12489268
   },
   "centre_ui": {
-   "dir": "centre_ui-3be4be2f",
+   "dir": "centre_ui-8aed46b4",
    "kind": "ui",
    "files": 5,
-   "bytes": 536843,
+   "bytes": 539562,
    "list": [
     "lines.json",
     "og.jpg",
@@ -31,20 +31,26 @@
     "progress.json"
    ]
   },
+  "city_districts": {
+   "dir": "city_districts-644218d1",
+   "kind": "districts",
+   "files": 1,
+   "bytes": 64426,
+   "list": [
+    "districts.json"
+   ]
+  },
   "city_sunset": {
    "dir": "city_sunset-afde0dd5",
    "kind": "sunset",
    "files": 4073,
    "bytes": 329310062
   },
-  "city_districts": {
-   "dir": "city_districts-de9be7ca",
-   "kind": "districts",
-   "files": 1,
-   "bytes": 64430,
-   "list": [
-    "districts.json"
-   ]
+  "city_history": {
+   "dir": "city_history-9e1bcbc0",
+   "kind": "history",
+   "files": 1780,
+   "bytes": 10971595
   },
   "centre_life": {
    "dir": "centre_life-80ea6e6b",
@@ -73,12 +79,6 @@
     "messeturm.png",
     "towers.json"
    ]
-  },
-  "centre_history": {
-   "dir": "centre_history-0b29d800",
-   "kind": "history",
-   "files": 93,
-   "bytes": 2469867
   },
   "centre_trains": {
    "dir": "centre_trains-1f74f16e",
@@ -128,64 +128,6 @@
     "towers.json"
    ]
   },
-  "north_history": {
-   "dir": "north_history-357d673f",
-   "kind": "history",
-   "files": 50,
-   "bytes": 1132386,
-   "list": [
-    "blocks/0_0.png",
-    "blocks/0_1.png",
-    "blocks/0_2.png",
-    "blocks/10_0.png",
-    "blocks/10_1.png",
-    "blocks/10_2.png",
-    "blocks/11_0.png",
-    "blocks/11_1.png",
-    "blocks/11_2.png",
-    "blocks/12_0.png",
-    "blocks/12_1.png",
-    "blocks/12_2.png",
-    "blocks/13_0.png",
-    "blocks/13_1.png",
-    "blocks/13_2.png",
-    "blocks/14_0.png",
-    "blocks/14_1.png",
-    "blocks/14_2.png",
-    "blocks/15_0.png",
-    "blocks/15_1.png",
-    "blocks/15_2.png",
-    "blocks/1_0.png",
-    "blocks/1_1.png",
-    "blocks/1_2.png",
-    "blocks/2_0.png",
-    "blocks/2_1.png",
-    "blocks/2_2.png",
-    "blocks/3_0.png",
-    "blocks/3_1.png",
-    "blocks/3_2.png",
-    "blocks/4_0.png",
-    "blocks/4_1.png",
-    "blocks/4_2.png",
-    "blocks/5_0.png",
-    "blocks/5_1.png",
-    "blocks/5_2.png",
-    "blocks/6_0.png",
-    "blocks/6_1.png",
-    "blocks/6_2.png",
-    "blocks/7_0.png",
-    "blocks/7_1.png",
-    "blocks/7_2.png",
-    "blocks/8_0.png",
-    "blocks/8_1.png",
-    "blocks/8_2.png",
-    "blocks/9_0.png",
-    "blocks/9_1.png",
-    "blocks/9_2.png",
-    "history.json",
-    "lo.png"
-   ]
-  },
   "west_life": {
    "dir": "west_life-94ecad4b",
    "kind": "life",
@@ -221,62 +163,27 @@
     "towers.json"
    ]
   },
-  "west_history": {
-   "dir": "west_history-07790a3a",
-   "kind": "history",
-   "files": 50,
-   "bytes": 942515,
+  "east_life": {
+   "dir": "east_life-e4c926f9",
+   "kind": "life",
+   "files": 134,
+   "bytes": 2676108
+  },
+  "south_life": {
+   "dir": "south_life-8708fc76",
+   "kind": "life",
+   "files": 174,
+   "bytes": 3617532
+  },
+  "south_light": {
+   "dir": "south_light-e89a80fc",
+   "kind": "light",
+   "files": 3,
+   "bytes": 207777,
    "list": [
-    "blocks/0_0.png",
-    "blocks/0_1.png",
-    "blocks/0_2.png",
-    "blocks/0_3.png",
-    "blocks/0_4.png",
-    "blocks/0_5.png",
-    "blocks/1_0.png",
-    "blocks/1_1.png",
-    "blocks/1_2.png",
-    "blocks/1_3.png",
-    "blocks/1_4.png",
-    "blocks/1_5.png",
-    "blocks/2_0.png",
-    "blocks/2_1.png",
-    "blocks/2_2.png",
-    "blocks/2_3.png",
-    "blocks/2_4.png",
-    "blocks/2_5.png",
-    "blocks/3_0.png",
-    "blocks/3_1.png",
-    "blocks/3_2.png",
-    "blocks/3_3.png",
-    "blocks/3_4.png",
-    "blocks/3_5.png",
-    "blocks/4_0.png",
-    "blocks/4_1.png",
-    "blocks/4_2.png",
-    "blocks/4_3.png",
-    "blocks/4_4.png",
-    "blocks/4_5.png",
-    "blocks/5_0.png",
-    "blocks/5_1.png",
-    "blocks/5_2.png",
-    "blocks/5_3.png",
-    "blocks/5_4.png",
-    "blocks/5_5.png",
-    "blocks/6_0.png",
-    "blocks/6_1.png",
-    "blocks/6_2.png",
-    "blocks/6_3.png",
-    "blocks/6_4.png",
-    "blocks/6_5.png",
-    "blocks/7_0.png",
-    "blocks/7_1.png",
-    "blocks/7_2.png",
-    "blocks/7_3.png",
-    "blocks/7_4.png",
-    "blocks/7_5.png",
-    "history.json",
-    "lo.png"
+    "light.json",
+    "towers_mix3.png",
+    "towers_mix3_lo.png"
    ]
   },
   "south_towers": {
@@ -289,6 +196,18 @@
     "towers.json"
    ]
   },
+  "northwest_life": {
+   "dir": "northwest_life-5a1f92c0",
+   "kind": "life",
+   "files": 132,
+   "bytes": 2266366
+  },
+  "north2_life": {
+   "dir": "north2_life-9701ea86",
+   "kind": "life",
+   "files": 129,
+   "bytes": 2557153
+  },
   "north2_towers": {
    "dir": "north2_towers-770747bb",
    "kind": "towers",
@@ -298,6 +217,12 @@
     "peter_paul_heddernheim.png",
     "towers.json"
    ]
+  },
+  "northeast_life": {
+   "dir": "northeast_life-fc477cfe",
+   "kind": "life",
+   "files": 163,
+   "bytes": 3326647
   },
   "northeast_towers": {
    "dir": "northeast_towers-03efb63c",
@@ -309,6 +234,12 @@
     "towers.json",
     "weisser_turm_bergen.png"
    ]
+  },
+  "west2_life": {
+   "dir": "west2_life-d6d5878a",
+   "kind": "life",
+   "files": 121,
+   "bytes": 2207299
   },
   "west2_towers": {
    "dir": "west2_towers-1ed9d7ed",
@@ -322,6 +253,69 @@
     "zollturm_hoechst.png"
    ]
   },
+  "southwest_life": {
+   "dir": "southwest_life-0fc27175",
+   "kind": "life",
+   "files": 126,
+   "bytes": 2511492
+  },
+  "farnorth_w_life": {
+   "dir": "farnorth_w_life-3be885ae",
+   "kind": "life",
+   "files": 49,
+   "bytes": 935544,
+   "list": [
+    "deck_0_3.png",
+    "deck_2_2.png",
+    "deck_2_4.png",
+    "deck_4_3.png",
+    "deck_4_4.png",
+    "deck_6_4.png",
+    "life.json",
+    "mask_0_0.png",
+    "mask_0_1.png",
+    "mask_0_2.png",
+    "mask_0_3.png",
+    "mask_0_4.png",
+    "mask_0_5.png",
+    "mask_1_0.png",
+    "mask_1_1.png",
+    "mask_1_2.png",
+    "mask_1_3.png",
+    "mask_1_4.png",
+    "mask_1_5.png",
+    "mask_2_0.png",
+    "mask_2_1.png",
+    "mask_2_2.png",
+    "mask_2_3.png",
+    "mask_2_4.png",
+    "mask_2_5.png",
+    "mask_3_0.png",
+    "mask_3_1.png",
+    "mask_3_2.png",
+    "mask_3_3.png",
+    "mask_3_4.png",
+    "mask_3_5.png",
+    "mask_4_0.png",
+    "mask_4_1.png",
+    "mask_4_2.png",
+    "mask_4_3.png",
+    "mask_4_4.png",
+    "mask_4_5.png",
+    "mask_5_0.png",
+    "mask_5_1.png",
+    "mask_5_2.png",
+    "mask_5_3.png",
+    "mask_5_4.png",
+    "mask_5_5.png",
+    "mask_6_0.png",
+    "mask_6_1.png",
+    "mask_6_2.png",
+    "mask_6_3.png",
+    "mask_6_4.png",
+    "mask_6_5.png"
+   ]
+  },
   "farnorth_w_towers": {
    "dir": "farnorth_w_towers-2e0470ca",
    "kind": "towers",
@@ -331,6 +325,12 @@
     "ev_kirche_bonames.png",
     "towers.json"
    ]
+  },
+  "farnorth_e_life": {
+   "dir": "farnorth_e_life-0d5d6f7c",
+   "kind": "life",
+   "files": 71,
+   "bytes": 939848
   },
   "farnorth_e_towers": {
    "dir": "farnorth_e_towers-766c8ccf",
@@ -342,6 +342,76 @@
     "friedenskirche_harheim.png",
     "jakobus_harheim.png",
     "towers.json"
+   ]
+  },
+  "farwest_life": {
+   "dir": "farwest_life-8d9bf064",
+   "kind": "life",
+   "files": 57,
+   "bytes": 832018
+  },
+  "stadtwald_life": {
+   "dir": "stadtwald_life-16d5bbd8",
+   "kind": "life",
+   "files": 72,
+   "bytes": 2031641
+  },
+  "airport_life": {
+   "dir": "airport_life-7bdd5ded",
+   "kind": "life",
+   "files": 50,
+   "bytes": 415972,
+   "list": [
+    "deck_11_3.png",
+    "deck_12_3.png",
+    "deck_13_3.png",
+    "life.json",
+    "mask_0_0.png",
+    "mask_0_1.png",
+    "mask_0_2.png",
+    "mask_10_0.png",
+    "mask_10_1.png",
+    "mask_10_3.png",
+    "mask_11_0.png",
+    "mask_11_1.png",
+    "mask_11_2.png",
+    "mask_11_3.png",
+    "mask_11_4.png",
+    "mask_12_0.png",
+    "mask_12_1.png",
+    "mask_12_2.png",
+    "mask_12_3.png",
+    "mask_12_4.png",
+    "mask_13_0.png",
+    "mask_13_1.png",
+    "mask_13_2.png",
+    "mask_13_3.png",
+    "mask_13_4.png",
+    "mask_1_0.png",
+    "mask_1_1.png",
+    "mask_1_2.png",
+    "mask_2_0.png",
+    "mask_2_1.png",
+    "mask_2_3.png",
+    "mask_3_0.png",
+    "mask_3_1.png",
+    "mask_4_0.png",
+    "mask_4_1.png",
+    "mask_4_3.png",
+    "mask_5_0.png",
+    "mask_5_3.png",
+    "mask_6_0.png",
+    "mask_6_2.png",
+    "mask_6_3.png",
+    "mask_7_0.png",
+    "mask_7_2.png",
+    "mask_7_3.png",
+    "mask_8_0.png",
+    "mask_8_3.png",
+    "mask_8_4.png",
+    "mask_9_0.png",
+    "mask_9_3.png",
+    "mask_9_4.png"
    ]
   }
  },
@@ -369,7 +439,7 @@
    "districts": [
     {
      "name": "centre",
-     "gen": 1,
+     "gen": 29,
      "offset": [
       0,
       0
@@ -390,7 +460,6 @@
       "life": true,
       "light": true,
       "towers": true,
-      "history": true,
       "trains": true
      },
      "box": [
@@ -402,7 +471,7 @@
     },
     {
      "name": "north",
-     "gen": 2,
+     "gen": 30,
      "offset": [
       -2262,
       -2967
@@ -423,7 +492,6 @@
       "life": true,
       "light": true,
       "towers": true,
-      "history": true,
       "trains": false
      },
      "box": [
@@ -456,7 +524,6 @@
       "life": true,
       "light": true,
       "towers": true,
-      "history": true,
       "trains": false
      },
      "box": [
@@ -1476,10 +1543,9 @@
       ]
      ],
      "data": {
-      "life": false,
+      "life": true,
       "light": false,
       "towers": false,
-      "history": false,
       "trains": false
      },
      "box": [
@@ -2205,10 +2271,9 @@
       ]
      ],
      "data": {
-      "life": false,
-      "light": false,
+      "life": true,
+      "light": true,
       "towers": true,
-      "history": false,
       "trains": false
      },
      "box": [
@@ -2928,10 +2993,9 @@
       ]
      ],
      "data": {
-      "life": false,
+      "life": true,
       "light": false,
       "towers": false,
-      "history": false,
       "trains": false
      },
      "box": [
@@ -3585,10 +3649,9 @@
       ]
      ],
      "data": {
-      "life": false,
+      "life": true,
       "light": false,
       "towers": true,
-      "history": false,
       "trains": false
      },
      "box": [
@@ -4698,10 +4761,9 @@
       ]
      ],
      "data": {
-      "life": false,
+      "life": true,
       "light": false,
       "towers": true,
-      "history": false,
       "trains": false
      },
      "box": [
@@ -4731,10 +4793,9 @@
       ]
      ],
      "data": {
-      "life": false,
+      "life": true,
       "light": false,
       "towers": true,
-      "history": false,
       "trains": false
      },
      "box": [
@@ -5598,10 +5659,9 @@
       ]
      ],
      "data": {
-      "life": false,
+      "life": true,
       "light": false,
       "towers": false,
-      "history": false,
       "trains": false
      },
      "box": [
@@ -5631,10 +5691,9 @@
       ]
      ],
      "data": {
-      "life": false,
+      "life": true,
       "light": false,
       "towers": true,
-      "history": false,
       "trains": false
      },
      "box": [
@@ -5664,10 +5723,9 @@
       ]
      ],
      "data": {
-      "life": false,
+      "life": true,
       "light": false,
       "towers": true,
-      "history": false,
       "trains": false
      },
      "box": [
@@ -5697,10 +5755,9 @@
       ]
      ],
      "data": {
-      "life": false,
+      "life": true,
       "light": false,
       "towers": false,
-      "history": false,
       "trains": false
      },
      "box": [
@@ -5730,10 +5787,9 @@
       ]
      ],
      "data": {
-      "life": false,
+      "life": true,
       "light": false,
       "towers": false,
-      "history": false,
       "trains": false
      },
      "box": [
@@ -5775,10 +5831,9 @@
       ]
      ],
      "data": {
-      "life": false,
+      "life": true,
       "light": false,
       "towers": false,
-      "history": false,
       "trains": false
      },
      "box": [
@@ -6753,7 +6808,6 @@
       "life": false,
       "light": false,
       "towers": false,
-      "history": false,
       "trains": false
      },
      "box": [
@@ -7038,7 +7092,6 @@
       "life": false,
       "light": false,
       "towers": false,
-      "history": false,
       "trains": false
      },
      "box": [
@@ -7083,7 +7136,6 @@
       "life": false,
       "light": false,
       "towers": false,
-      "history": false,
       "trains": false
      },
      "box": [
@@ -8340,7 +8392,6 @@
       "life": false,
       "light": false,
       "towers": false,
-      "history": false,
       "trains": false
      },
      "box": [
@@ -8823,7 +8874,6 @@
       "life": false,
       "light": false,
       "towers": false,
-      "history": false,
       "trains": false
      },
      "box": [
@@ -9798,7 +9848,6 @@
       "life": false,
       "light": false,
       "towers": false,
-      "history": false,
       "trains": false
      },
      "box": [
@@ -10695,7 +10744,6 @@
       "life": false,
       "light": false,
       "towers": false,
-      "history": false,
       "trains": false
      },
      "box": [
@@ -10980,7 +11028,6 @@
       "life": false,
       "light": false,
       "towers": false,
-      "history": false,
       "trains": false
      },
      "box": [
@@ -11325,7 +11372,6 @@
       "life": false,
       "light": false,
       "towers": false,
-      "history": false,
       "trains": false
      },
      "box": [
@@ -11850,7 +11896,6 @@
       "life": false,
       "light": false,
       "towers": false,
-      "history": false,
       "trains": false
      },
      "box": [
@@ -14205,7 +14250,6 @@
       "life": false,
       "light": false,
       "towers": false,
-      "history": false,
       "trains": false
      },
      "box": [
@@ -16314,7 +16358,6 @@
       "life": false,
       "light": false,
       "towers": false,
-      "history": false,
       "trains": false
      },
      "box": [
@@ -18591,7 +18634,6 @@
       "life": false,
       "light": false,
       "towers": false,
-      "history": false,
       "trains": false
      },
      "box": [
@@ -18622,7 +18664,7 @@
  },
  "progress": {
   "v": 1,
-  "key": "fff710af8714",
+  "key": "3f738da7f09d",
   "district": "centre",
   "size": [
    12873,
