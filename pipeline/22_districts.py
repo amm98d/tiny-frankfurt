@@ -58,7 +58,7 @@ def overpass(cfg: dict[str, Any], query: str, cache: Path, force: bool) -> dict[
 def wikidata(cfg: dict[str, Any], qids: list[str], cache: Path) -> dict[str, dict[str, Any]]:
     """Qid -> {pop, pop_date, en, enwiki, dewiki}; one request per 50 ids, cached."""
     out: dict[str, dict[str, Any]] = json.loads(cache.read_text("utf-8")) if cache.exists() else {}
-    todo = [q for q in dict.fromkeys(qids) if q not in out and re.fullmatch(r"Q\d+", q)]
+    todo = [q for q in dict.fromkeys(qids) if "dewiki" not in out.get(q, {}) and re.fullmatch(r"Q\d+", q)]   # old entries: no titles
     for i in range(0, len(todo), 50):
         try:
             r = requests.get(cfg["poi"]["wikidata_api"], params={"action": "wbgetentities", "ids": "|".join(todo[i:i + 50]),

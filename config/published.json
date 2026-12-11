@@ -13,10 +13,10 @@
    "bytes": 596720984
   },
   "city_ui": {
-   "dir": "city_ui-1d673dab",
+   "dir": "city_ui-d810661a",
    "kind": "ui",
    "files": 898,
-   "bytes": 12489268
+   "bytes": 12490208
   },
   "centre_ui": {
    "dir": "centre_ui-8aed46b4",
@@ -47,10 +47,10 @@
    "bytes": 329310062
   },
   "city_history": {
-   "dir": "city_history-9e1bcbc0",
+   "dir": "city_history-653b04a0",
    "kind": "history",
    "files": 1780,
-   "bytes": 10971595
+   "bytes": 10970509
   },
   "centre_life": {
    "dir": "centre_life-80ea6e6b",
@@ -413,6 +413,12 @@
     "mask_9_3.png",
     "mask_9_4.png"
    ]
+  },
+  "centre_history": {
+   "dir": "centre_history-e66ca0e2",
+   "kind": "history",
+   "files": 93,
+   "bytes": 2468781
   }
  },
  "config": {
@@ -18664,7 +18670,7 @@
  },
  "progress": {
   "v": 1,
-  "key": "3f738da7f09d",
+  "key": "6d386f3e9f5a",
   "district": "centre",
   "size": [
    12873,

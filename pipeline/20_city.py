@@ -428,10 +428,16 @@ class City:
                 if any(o["n"] == lb["n"] and abs(o["x"] - x) + abs(o["y"] - y) < c["dedupe_px"] for o in poi["labels"]):
                     continue
                 poi["labels"].append({**lb, "x": round(x, 1), "y": round(y, 1)})
-        for qs in quarters.values():
+        # a quarter that is one Stadtteil of the districts layer (22_districts, same map px): its label point there. The mean
+        # of the areas' points only covers what each area showed (Höchst sat 3,500 px off); merged names (Nordend =
+        # Nordend West + Ost) keep the mean
+        dj = tiles / f"{self.name}_districts" / "districts.json"
+        centre = {d["n"]: d["c"] for d in json.loads(dj.read_text("utf-8"))["districts"]} if dj.exists() else {}
+        for name, qs in quarters.items():
             assert poi is not None
-            poi["labels"].append({**qs[0], "x": round(sum(q["x"] for q in qs) / len(qs), 1),
-                                  "y": round(sum(q["y"] for q in qs) / len(qs), 1)})
+            pt = centre.get(name)
+            poi["labels"].append({**qs[0], "x": float(pt[0]) if pt else round(sum(q["x"] for q in qs) / len(qs), 1),
+                                  "y": float(pt[1]) if pt else round(sum(q["y"] for q in qs) / len(qs), 1)})
         if poi:
             poi["size"] = [man["box"][2], man["box"][3]]
             put("poi.json", poi)

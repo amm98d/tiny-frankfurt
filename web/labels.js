@@ -211,11 +211,13 @@ window.TinyLabels = (() => {
       if (sel) sel.el.classList.remove("sel");
       sel = it; it.el.classList.add("sel"); arrowSide = null;
       const l = it.l, K = U.card;
-      card.innerHTML = `<button class="x" aria-label="${t(K.close)}" title="${t(K.close)}">×</button><h3></h3>${l.d ? "<p></p>" : ""}<div class="row"><button class="act">${t(K.zoom)}</button>${l.w ? `<a target="_blank" rel="noopener">${t(K.wiki)} ↗</a>` : ""}</div>`;
+      card.innerHTML = `<button class="x" aria-label="${t(K.close)}" title="${t(K.close)}">×</button><h3></h3>${l.d ? "<p></p>" : ""}<div class="row"><button class="act">${t(K.zoom)}</button>${l.w || l.wd ? `<a target="_blank" rel="noopener">${t(K.wiki)} ↗</a>` : ""}</div>`;
       card.querySelector("h3").textContent = t(l.n);
       if (l.d) card.querySelector("p").textContent = t(l.d);
       if (hooks.card) { const x = hooks.card(l); if (x) card.querySelector(".row").before(x); }   // #23 history block
-      if (l.w) { const a = card.querySelector("a"); a.href = K.wiki_base + encodeURIComponent(l.w.replace(/ /g, "_"));
+      if (l.w || l.wd) {   // German mode: German Wikipedia when it has the article; else whichever exists
+        const de = window.TFL && TFL.lang === "de", useDe = l.wd && (de || !l.w), a = card.querySelector("a");
+        a.href = (useDe ? K.wiki_base_de : K.wiki_base) + encodeURIComponent((useDe ? l.wd : l.w).replace(/ /g, "_"));
         a.addEventListener("click", () => TF.track("wiki", { poi: l.n })); }
       card.querySelector(".x").onclick = close;
       card.querySelector(".act").onclick = () => {
