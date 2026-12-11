@@ -64,6 +64,7 @@ void main() {
       aux: LOOK.aux,
       on() { map.setLook(LOOK); map.useLook(true); loadSpr(); },
       get ready() { return map.lookOn && map.look === LOOK && map.auxReady; },
+      get coarse() { return map.lookOn && map.look === LOOK && map.auxCoarseReady; },   // #32 the softer look is in (sharp tiles loading)
       set(kv) {   // look strength 0..1
         k = kv;
         map.R.overlayHide = k;                                 // the live tower overlay fades out (baked into the tiles)

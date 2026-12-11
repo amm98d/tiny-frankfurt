@@ -374,7 +374,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     let AUX = null, auxGen = 0, progGen = 0;
     const UV1 = [0, 0, 1, 1];
     const auxLoading = new Set(), auxFailed = new Map(), auxDecoded = [], auxQueued = new Set();
-    let auxOn = false, auxMissing = 0;
+    let auxOn = false, auxMissing = 0, auxMissingC = 0;   // C: of the coarse look levels (whole-map copy + fallback level)
     const auxUrl = (l, x, y) => `${AUX.base}${l}/${x}_${y}.${AUX.fmt || FMT}${AUX.q || ""}`;   // q = content version (cached forever)
     const decodeRaw = async blob => createImageBitmap(blob, { premultiplyAlpha: "none", colorSpaceConversion: "none" });
     const fetchOpts = o.crossOrigin ? { mode: "cors", credentials: "omit" } : {};
@@ -724,16 +724,33 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         // look tiles for the view's tiles of the level wanted now + (#32) its fallback level (l - 2) and the whole-map copy:
         // those show while a sharp tile's look tile loads (pan / zoom with the look on), so they are look tiles too. GPU:
         // the view at one level + ~1/16 + the whole map at whole_map_px (DECISIONS T38). Fallbacks first (few, coarse).
-        auxMissing = 0;
-        const par = RC.look_parallel_loads || 10;
+        auxMissing = 0; auxMissingC = LL.lvs.length > 1 ? 0 : 1;   // only l: no coarse look to start with
+        const par = RC.look_parallel_loads || 10, todo = [];
         for (const al of LL.lvs) { const ra = range(al, al === WL ? 1e9 : 0);   // the whole-map copy: all of it (a pan never meets a plain one)
           for (let y = ra.c; y <= ra.d; y++) for (let x = ra.a; x <= ra.b; x++) {
             const k = `${al}/${x}_${y}`, e = cache.get(k);
-            if (!e || e.a) continue;
+            if (!e) { if (al !== l && has(al, x, y)) auxMissingC++; continue; }   // a coarse map tile not in yet: no coarse look there
+            if (e.a) continue;
             if ((auxFailed.get(k) || 0) >= 2) continue;   // no look tile there (a district without one yet): drawn plain, never holds the look back
-            auxMissing++;
-            if (!auxLoading.has(k) && !auxQueued.has(k) && auxLoading.size < par) loadAux(k, e.l, e.x, e.y, e.w, e.h);
+            auxMissing++; if (al !== l) auxMissingC++;
+            if (!auxLoading.has(k) && !auxQueued.has(k)) todo.push(e);
           } }
+        // #32 faster tap: coarse levels first (they show first), then the view's tiles nearest the screen centre first; a grid
+        // tile whose file is already on its way takes no slot (city: one file = FSPLIT^2 grid tiles, one fetch)
+        if (todo.length) {
+          const d2 = e => { const f = 2 ** (MAXL - e.l), dx = (e.x + 0.5) * TS * f - cx + POX, dy = (e.y + 0.5) * TS * f - cy + POY; return dx * dx + dy * dy; };
+          todo.sort((a, b) => (a.l === l) - (b.l === l) || d2(a) - d2(b));
+          // while a coarse look tile waits or is on its way, at most look_parallel_sharp of the sharp level's at once: most
+          // of the bandwidth to the coarse ones (they show first), a few sharp ones still start (warm cache: no wait)
+          let cw = todo[0].l !== l, ns = 0;
+          for (const k of auxLoading) if (+k.slice(0, k.indexOf("/")) !== l) cw = true; else ns++;
+          const sp = RC.look_parallel_sharp ?? 8;
+          for (const e of todo) {
+            if (cw && e.l === l && ns++ >= sp) break;
+            if (auxLoading.size >= par && (FSPLIT === 1 || !auxFiles.has(auxUrl(e.l, Math.floor(e.x / FSPLIT), Math.floor(e.y / FSPLIT))))) continue;
+            loadAux(`${e.l}/${e.x}_${e.y}`, e.l, e.x, e.y, e.w, e.h);
+          }
+        }
       }
       if (!qn) return;
       qUpload();
@@ -1225,22 +1242,28 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         look = L; AUX = L && L.aux || null; P.t = null; if (L) makeLook(); mark();
       },
       get look() { return look; },
-      useLook(on) { on = !!(on && AUX && look); if (on === auxOn) return; auxOn = on; if (!on) auxFree(); else auxMissing = 1; redraw(); },
+      useLook(on) { on = !!(on && AUX && look); if (on === auxOn) return; auxOn = on; if (!on) auxFree(); else auxMissing = auxMissingC = 1; redraw(); },
       get lookOn() { return auxOn; },
       // #19 sunset prefetch: URLs of the look tiles for the tiles drawn now at the wanted level (with a look tile set lk),
       // nearest the screen centre first
-      lookUrls(lk) {
-        const out = [];
-        const LL = lookLevels(lastLevel);   // #32 + the fallback level of the view and the whole-map copy (look tiles too)
-        for (const e of cache.values()) if (LL.lvs.includes(e.l) && (e.l === WL || e.used >= drawNo - 1)) {
-          const f = 2 ** (MAXL - e.l), dx = (e.x + 0.5) * TS * f - cx, dy = (e.y + 0.5) * TS * f - cy;
-          out.push([dx * dx + dy * dy, `${lk.base}${e.l}/${Math.floor(e.x / FSPLIT)}_${Math.floor(e.y / FSPLIT)}.${lk.fmt || FMT}${lk.q || ""}`]);   // city: one file per FSPLIT^2 grid tiles
-        }
-        return [...new Set(out.sort((a, b) => a[0] - b[0]).map(o => o[1]))];
+      // #32 + the view's fallback level and the whole-map copy (look tiles too), those first (they show first on the tap);
+      // coarse = only those (phones: a few small files)
+      lookUrls(lk, coarse) {
+        const out = [], l = lastLevel, LL = lookLevels(l);
+        for (const al of LL.lvs) { if (coarse && al === l) continue;
+          const ra = range(al, al === WL ? 1e9 : 0), f = 2 ** (MAXL - al);
+          for (let y = ra.c; y <= ra.d; y++) for (let x = ra.a; x <= ra.b; x++) if (has(al, x, y)) {
+            const dx = (x + 0.5) * TS * f - cx + POX, dy = (y + 0.5) * TS * f - cy + POY;
+            out.push([al === l ? 1 : 0, dx * dx + dy * dy, `${lk.base}${al}/${Math.floor(x / FSPLIT)}_${Math.floor(y / FSPLIT)}.${lk.fmt || FMT}${lk.q || ""}`]);   // city: one file per FSPLIT^2 grid tiles
+          } }
+        return [...new Set(out.sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(o => o[2]))];
       },
       get auxReady() { return auxOn && complete && !decoded.length && auxMissing === 0 && !auxDecoded.length; },
+      // #32 the coarse look levels (whole-map copy + the view's fallback level: map + look tiles) are all in: a strict look
+      // shows a softer sunset everywhere (never a day tile) while the sharp tiles load (sharp day tiles still loading too)
+      get auxCoarseReady() { return auxOn && auxMissingC === 0; },
       auxDbg: () => ({   // QA: look tile loading state
-        missing: auxMissing, loading: auxLoading.size, decoded: auxDecoded.length, failed: auxFailed.size, budget: Math.round(budget / 1048576) }),
+        missing: auxMissing, coarse: auxMissingC, loading: auxLoading.size, decoded: auxDecoded.length, failed: auxFailed.size, budget: Math.round(budget / 1048576) }),
       compile: (vs, fs, names) => compile(vs, fs, names), VQ,
       // fn(now) runs once at the start of the next map frame, before the view is drawn (camera flights: same frame)
       next(fn) { pre.add(fn); request(); }, cancelNext(fn) { pre.delete(fn); },
