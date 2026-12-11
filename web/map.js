@@ -671,15 +671,29 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       for (let fl = Math.max(0, lo); fl < l; fl++) levels.push(fl);
       return levels;
     }
+    // #32 the look is showing (k > 0; looks without strength(): always while on) / a tile can draw under it: its look tile
+    // is in, or there is none (district without one: plain is its look)
+    const lookStrict = () => !!(P.t && auxOn && look && (!look.strength || look.strength() > 0.004));
+    const lookOk = e => !!e.a || (auxFailed.get(`${e.l}/${e.x}_${e.y}`) || 0) >= 2;
+    // levels that get look tiles while it is on: the whole-map copy, the fallback level (schedule's l - 2), l. pl = the
+    // coarsest of the fallbacks = the only level that may draw plain under a strict look (before its look tile is in)
+    function lookLevels(l) {
+      const lb = Math.max(pinBase ?? 0, l - 2), lvs = [...new Set([WL != null && WL < l ? WL : null, lb < l ? lb : null, l])].filter(v => v != null).sort((a, b) => a - b);
+      return { lb, lvs, pl: lvs.length > 1 ? lvs[0] : null };
+    }
     function drawTiles(R, now) {
       const l = levelFor(s * bs);
       drawNo++;
       if (l !== lastLevel) { lastLevel = l; complete = false; }
       const r = range(l), draws = [];   // [entry, alpha]
       let hole = false;
+      // #32 a look on (k > 0): a tile whose look tile is not in yet is a hole (a coarser tile WITH its look tile shows), never
+      // a plain day tile beside look tiles (half the screen sunset, half not). k = 0 (waiting for the tap's tiles): as before
+      const strict = lookStrict(), LL = lookLevels(l);
       for (let y = r.c; y <= r.d; y++) for (let x = r.a; x <= r.b; x++) {
         const e = cache.get(`${l}/${x}_${y}`);
         if (!e) { if (has(l, x, y)) hole = true; continue; }   // #24: no tile there (outside every district) = no hole
+        if (strict && !lookOk(e)) { hole = true; continue; }
         if (e.born === 0) e.born = now;
         const a = e.born > 0 && blendMs ? Math.min(1, (now - e.born) / blendMs) : 1;
         if (a < 1) { hole = true; dirty = true; request(); }   // fading in: draw again next frame
@@ -687,8 +701,9 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       }
       const under = [];
       if (hole) {   // coarser loaded levels underneath (coarse first): no holes while the sharp level loads
-        for (const fl of underLevels(l)) { const rr = range(fl);
-          for (let y = rr.c; y <= rr.d; y++) for (let x = rr.a; x <= rr.b; x++) { const e = cache.get(`${fl}/${x}_${y}`); if (e) under.push([e, 1]); } }
+        const ul = underLevels(l), pl = LL.pl ?? ul[0];   // #32 strict look: only pl may draw plain (never paper), the rest need their look tile
+        for (const fl of ul) { const rr = range(fl);
+          for (let y = rr.c; y <= rr.d; y++) for (let x = rr.a; x <= rr.b; x++) { const e = cache.get(`${fl}/${x}_${y}`); if (e && (!strict || fl === pl || lookOk(e))) under.push([e, 1]); } }
       }
       holes = hole; complete = !hole;
       qn = 0;
@@ -698,19 +713,31 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         e.q = e.ps.map(p => qPush(px + p.ox * f + POX, py + p.oy * f + POY, Math.min(PW, px + (p.ox + p.w) * f) + POX, Math.min(PH, py + (p.oy + p.h) * f) + POY, ...(p.uv || [])));
         e.used = drawNo; cache.delete(`${e.l}/${e.x}_${e.y}`); cache.set(`${e.l}/${e.x}_${e.y}`, e);   // LRU order
       }
+      if (P.t && auxOn) {
+        // #32 look on only: the view's fallback level (l - 2) counts as on screen (its look tiles stay for the next pan)
+        const lb = LL.lb;
+        if (lb < l) { const rb = range(lb);
+          for (let y = rb.c; y <= rb.d; y++) for (let x = rb.a; x <= rb.b; x++) {
+            const k = `${lb}/${x}_${y}`, e = cache.get(k);
+            if (e && e.used !== drawNo) { e.used = drawNo; cache.delete(k); cache.set(k, e); }
+          } }
+        // look tiles for the view's tiles of the level wanted now + (#32) its fallback level (l - 2) and the whole-map copy:
+        // those show while a sharp tile's look tile loads (pan / zoom with the look on), so they are look tiles too. GPU:
+        // the view at one level + ~1/16 + the whole map at whole_map_px (DECISIONS T38). Fallbacks first (few, coarse).
+        auxMissing = 0;
+        const par = RC.look_parallel_loads || 10;
+        for (const al of LL.lvs) { const ra = range(al, al === WL ? 1e9 : 0);   // the whole-map copy: all of it (a pan never meets a plain one)
+          for (let y = ra.c; y <= ra.d; y++) for (let x = ra.a; x <= ra.b; x++) {
+            const k = `${al}/${x}_${y}`, e = cache.get(k);
+            if (!e || e.a) continue;
+            if ((auxFailed.get(k) || 0) >= 2) continue;   // no look tile there (a district without one yet): drawn plain, never holds the look back
+            auxMissing++;
+            if (!auxLoading.has(k) && !auxQueued.has(k) && auxLoading.size < par) loadAux(k, e.l, e.x, e.y, e.w, e.h);
+          } }
+      }
       if (!qn) return;
       qUpload();
       if (P.t && auxOn) {   // #19 look (sunset): tiles with their aux tile use the look program, the rest plain (in order)
-        auxMissing = 0;
-        const par = RC.look_parallel_loads || 10;
-        // only the tiles of the level wanted now get a look tile (coarser stand-ins under them draw with the flat
-        // fallback tint): GPU memory = the view at one level, as the map tiles (DECISIONS T38)
-        for (const [e] of all) if (!e.a && e.l === lastLevel) {
-          const k = `${e.l}/${e.x}_${e.y}`, nf = auxFailed.get(k) || 0;
-          if (nf >= 2) continue;   // no look tile there (a district without one yet): drawn plain, never holds the look back
-          auxMissing++;
-          if (!auxLoading.has(k) && !auxQueued.has(k) && auxLoading.size < par) loadAux(k, e.l, e.x, e.y, e.w, e.h);
-        }
         const U = P.t;
         let cur = 0, la = -1, ll = -1;   // 1 = look program bound, 2 = plain
         for (const [e, a] of all) {
@@ -1204,7 +1231,8 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       // nearest the screen centre first
       lookUrls(lk) {
         const out = [];
-        for (const e of cache.values()) if (e.l === lastLevel && e.used >= drawNo - 1) {
+        const LL = lookLevels(lastLevel);   // #32 + the fallback level of the view and the whole-map copy (look tiles too)
+        for (const e of cache.values()) if (LL.lvs.includes(e.l) && (e.l === WL || e.used >= drawNo - 1)) {
           const f = 2 ** (MAXL - e.l), dx = (e.x + 0.5) * TS * f - cx, dy = (e.y + 0.5) * TS * f - cy;
           out.push([dx * dx + dy * dy, `${lk.base}${e.l}/${Math.floor(e.x / FSPLIT)}_${Math.floor(e.y / FSPLIT)}.${lk.fmt || FMT}${lk.q || ""}`]);   // city: one file per FSPLIT^2 grid tiles
         }
