@@ -887,9 +887,13 @@ city:
   tile_size: 512                # T34: 512 px (Pages 20k files; ~7.4k tile files for 584 squares vs ~28.7k at 256)
   feather_px: 512               # overlap of two districts: each fades in over this many px from its own cover edge
   priority: true                # #24 round 4: in an overlap the earlier district (merge order) wins; later ones only fill its feather ramp (no 50/50 ghosts)
-  ghost_cut: {blur_px: 24, diff_lo: 5, diff_hi: 12, at: 0.2, width_px: 16}   # #24 round 4 (see-through airport): where two districts drew different things (blurred mean |RGB diff|), the feather ramp becomes a steep cut at wsum = at (near the earlier district's edge: it keeps its picture)
-  ghost_fade_w: 0.5             # ghost_cut only at full strength where the later district's own feather weight is >= this
-                                # (narrow overlaps, e.g. north ending 85 px into centre: a cut there = hard straight line)
+  ghost_cut: {blur_px: 24, diff_lo: 1, diff_hi: 2.5, at: 0.2, width_px: 16, cross: 0.5}   # #24 round 4 (see-through airport): where two districts drew different things (blurred mean |RGB diff|), the feather ramp becomes a steep cut at wsum = at (near the earlier district's edge: it keeps its picture)
+                                # #24 (owner 2026-12-12, ghosts again): diff 5..12 let fields with pylons / house rows (same
+                                # colours, other details) cross-fade over 512 px -> 1..2.5 (only identical px keep the feather);
+                                # cross: the earlier districts win where wsum >= min(at, cross * later district's weight) =
+                                # near where the ramps cross when the later one fades out itself (narrow overlaps, fill
+                                # corners; ties go to the earlier one); only the loser's weight drops (no lift to 1: a third
+                                # district deeper there still shows). Replaces ghost_fade_w (it made those long cross-fades)
   trim_px:                      # #24 round 4 (owner: two thin strips stick out of the map edge, with white holes; no data on disk
                                 # fills them): map px rects cut out of these districts' covers; both cuts lie outside Frankfurt
     northeast: [[24980, -3700, 28500, 0], [23960, -3190, 28500, 0]]   # east: Offenbach strip south of the Main bend + the notch under it
@@ -910,6 +914,14 @@ city:
     max_life: 1                 # street life of at most this many districts at once (the one under the screen centre; 2 = 54-66 MB > life_mb 48)
     grid_px: 256                # viewer tile grid: each 512 px file = 2 x 2 grid tiles (one fetch + decode, in a worker). A 512 px
                                 # grid made Firefox draw at 30 fps (twice the frames with holes -> fallback layers under most frames)
+# #24 (owner 2026-12-12, ghosts again): pipeline/qa_ghosts.py replays the city merge per tile and counts ghost px = two
+# districts that drew different things, both visible
+qa_ghosts:
+  share: 0.2                    # both districts give at least this share of the final colour (= see-through)
+  diff: 20                      # ... and their pictures differ by at least this (mean |RGB diff|, 0-255, over a blur_px box)
+  blur_px: 3
+  wide_px: 12                   # ... inside a blend zone at least 2 * wide_px + 1 px wide (a 16 px ghost-cut step is not a ghost)
+  spot_px: 500                  # a tile with at least this many ghost px = one ghost spot in the report
 # T1 + docs/DATA_SOURCES.md: Hessen open data download.
 fetch:
   api_url: "https://gds.hessen.de/INTERSHOP/rest/WFS/HLBG-Geodaten-Site/-/downloadcenter"

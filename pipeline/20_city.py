@@ -212,6 +212,7 @@ class City:
             return 0
         cp.parent.mkdir(parents=True, exist_ok=True)
         wp.parent.mkdir(parents=True, exist_ok=True)
+        cp.unlink(missing_ok=True)   # a preview cache may be hard-linked to the real one: never write through the link
         opaque = bool((a[..., 3] == 255).all())
         arr = np.ascontiguousarray(a[..., :3] if opaque else a)
         im = pyvips.Image.new_from_memory(arr.tobytes(), arr.shape[1], arr.shape[0], arr.shape[2], "uchar") \
@@ -273,9 +274,8 @@ class City:
             sl = (slice(b0 + oy - box[1], b1 + oy - box[1]), slice(a0 + ox - box[0], a1 + ox - box[0]))
             if prio:   # this district only fills what the earlier ones leave (their feather ramps): w * (1 - sum so far)
                 wd = np.full((b1 - b0, a1 - a0), wt, np.float32) if isinstance(wt, float) else wt[sl]
-                if cut:
-                    self.ghost_cut(cut, acc[sl], wsum[sl], px, wd)
-                ws = wd * np.clip(1 - wsum[sl], 0, 1)
+                g = self.ghost_cut(cut, acc[sl], wsum[sl], px, wd) if cut else 1.0
+                ws = wd * np.clip(1 - wsum[sl], 0, 1) * g
                 acc[sl] += px * ws[..., None]
                 wsum[sl] += ws
             elif isinstance(wt, float):
@@ -287,27 +287,40 @@ class City:
                 wsum[sl] += ws
         return acc, wsum
 
-    def ghost_cut(self, cut: dict[str, Any], acc: np.ndarray, wsum: np.ndarray, px: np.ndarray, wd: np.ndarray) -> None:
+    def ghost_cut(self, cut: dict[str, Any], acc: np.ndarray, wsum: np.ndarray, px: np.ndarray, wd: np.ndarray) -> np.ndarray | float:
         """#24 round 4 (owner: see-through airport buildings): in the feather ramp of the earlier districts (0 < wsum < 1)
         a later district that drew something else (blurred mean |RGB diff| from diff_lo to diff_hi) no longer cross-fades
         over feather_px: the earlier ones' weight goes to a steep step at wsum = at (width_px wide). Two pictures that
-        agree keep the long feather. In place on acc / wsum (views of the tile arrays)."""
+        agree keep the long feather. In place on acc / wsum (views of the tile arrays); returns the factor on the later
+        district's own weight (cut.cross)."""
         part = (wsum > 0) & (wsum < 1) & (wd > 0)
         if not part.any():
-            return
+            return 1.0
         prev = acc / np.maximum(wsum, 1e-6)[..., None]
         r = cut["blur_px"]
         dif = np.abs(px - prev).mean(-1) * part
         n = box_sum(part, r)
         dif = box_sum(dif, r) / np.maximum(n, 1)
         k = np.clip((dif - cut["diff_lo"]) / (cut["diff_hi"] - cut["diff_lo"]), 0, 1) * part
-        # a later district that is itself fading out (its own cover edge lies inside this ramp: a narrow overlap) cannot take
-        # the earlier ones' weight: the step would become a hard straight line at its edge, so keep the cross-fade there
-        k *= np.clip(wd / self.c["ghost_fade_w"], 0, 1)
+        if cut.get("cross"):
+            # #24 (owner 2026-12-12, ghosts again): the earlier ones win where their weight is >= min(at, cross * wd) (where the
+            # later district fades out itself, e.g. narrow overlaps / fill corners, that is near where the two ramps cross:
+            # inside both covers, never a line on the later one's own edge; cross < 1: a tie, e.g. two covers that end at the
+            # same map edge, goes to the earlier one). The loser's weight goes to 0, the winner's stays as it is (lifting it to
+            # 1 would also shut out a third district that lies deeper there: straight lines). The step is relative (wsum / t):
+            # as steep as the plain one at t = at, and still steep where both weights are tiny (near a shared edge)
+            t = np.maximum(np.minimum(cut["at"], cut["cross"] * wd), 1e-6)
+            win = np.clip((wsum / t - 1) * (cut["at"] * self.F / cut["width_px"]) + 0.5, 0, 1)
+            f = 1 - k * (1 - win)
+            acc *= f[..., None]
+            wsum *= f
+            return 1 - k * win
+        # the 2026-12-10 merge (qa_ghosts --live): the earlier ones' weight steps to 0 / 1 at wsum = at
         steep = np.clip((wsum - cut["at"]) * (self.F / cut["width_px"]) + 0.5, 0, 1)
         a2 = wsum + (steep - wsum) * k
         acc *= np.where(wsum > 0, a2 / np.maximum(wsum, 1e-6), 0)[..., None]
         wsum[...] = a2
+        return 1.0
 
     def make_parent(self, l: int, x: int, y: int) -> int:
         """2x2 mean of the four children (alpha-weighted; opaque = (a + b + c + d + 2) // 4 like vips dzsave; alpha = max)."""
@@ -345,6 +358,21 @@ class City:
         # alpha = max of the four (an odd level edge or a cover edge never turns into a see-through line)
         out[..., 3] = np.maximum(np.maximum(a[0::2, 0::2], a[1::2, 0::2]), np.maximum(a[0::2, 1::2], a[1::2, 1::2]))
         return self.save(l, x, y, out)
+
+    def overlap_tiles(self) -> set[tuple[int, int]]:
+        """Max-level tiles where >= 2 districts have px and the first one does not cover the whole tile at weight 1: the
+        only tiles the overlap settings (priority, ghost_cut) change."""
+        ds, T, F = self.state["districts"], self.T, self.F
+        covers = {d: [tuple(r) for r in ds[d]["cover"]] for d in self.order()}
+        out = set()
+        for x, y in self.tiles_meeting([r for cv in covers.values() for r in cv]):
+            box = (x * T + self.fx, y * T + self.fy, (x + 1) * T + self.fx, (y + 1) * T + self.fy)
+            hit = [d for d, cv in covers.items() if meets(box, cv)]
+            if len(hit) < 2 or any(q[0] <= box[0] - F and q[1] <= box[1] - F and q[2] >= box[2] + F and q[3] >= box[3] + F
+                                   for q in covers[hit[0]]):
+                continue
+            out.add((x, y))
+        return out
 
     def order(self) -> list[str]:
         ds = self.state["districts"]
@@ -584,6 +612,8 @@ def main() -> int:
                     "even if the mosaic changed since its merge (that change waits for a normal merge)")
     ap.add_argument("--trim-src", default="", help="with --trim-only: d=file,... the picture that is merged now (e.g. "
                     "out/mosaic/airport_AIC3roads5_prerunway.tif), so the re-made tiles near the cuts match the rest")
+    ap.add_argument("--overlaps", action="store_true", help="#24: city.ghost_cut changed: re-make only the tiles where "
+                    "districts overlap (+ their parents) and update every district's signature; other tiles stay as they are")
     ap.add_argument("--look", help="#19: merge out/<paths.LOOK>/<d>_LOOK.tif with the colour city's covers (e.g. sunset)")
     args = ap.parse_args()
     if not args.district:
@@ -613,6 +643,22 @@ def main() -> int:
         city.src[k] = v
     want = names if args.district == "all" else args.district.split(",")   # a,b,c: one build for several
     ds = city.state["districts"]
+    if args.overlaps:
+        if args.district != "all":
+            print("--overlaps needs --district all")
+            return 1
+        gc = [json.dumps(c["ghost_cut"], sort_keys=True)] if c.get("priority") and c.get("ghost_cut") else []
+        for d, st in ds.items():   # sig = [size, mtime, cover, feather, (1 = priority), (ghost_cut json), quality, ...]
+            rest = st["sig"][4:]
+            rest = rest[1:] if rest[:1] == [1] else rest
+            rest = rest[1:] if rest and str(rest[0]).startswith("{") else rest
+            st["sig"] = [*st["sig"][:4], *([1] if c.get("priority") else []), *gc, *rest]
+        T = city.T
+        tiles = city.overlap_tiles()
+        print(f"{city.key}: {len(tiles)} overlap tiles to re-make")
+        city.build([(x * T + city.fx, y * T + city.fy, (x + 1) * T + city.fx, (y + 1) * T + city.fy) for x, y in tiles])
+        city.write()
+        return 0
     dirty: list[Rect] = []
     ax, ay = found[1]["origin_px"]
     grow = c["feather_px"] + ((c.get("ghost_cut") or {}).get("blur_px", 0) if c.get("priority") else 0)
