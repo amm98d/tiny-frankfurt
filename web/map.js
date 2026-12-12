@@ -794,6 +794,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     }
 
     let curXf = null, curFade = false, mode = -1;
+    let clipBits = 0, layerClip = 0;   // clip: stencil bits that mean "inside the map"; layerClip: of the layer drawing now
     // R: what layers draw with. All coordinates: map px unless the name says Dev (backing / device px).
     const R = {
       get gl() { return gl; }, P: () => P,
@@ -911,9 +912,13 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         gl.useProgram(P.m.p); gl.bindVertexArray(P.m.vao); gl.activeTexture(gl.TEXTURE0); gl.uniform1i(P.m.u_t, 0);
         gl.uniform4fv(P.m.u_xf, xf); gl.uniform4fv(P.m.u_g, g); gl.uniform1f(P.m.u_ch, ch);
         for (const [c, i] of list) { gl.uniform4fv(P.m.u_box, c.box); gl.bindTexture(gl.TEXTURE_2D, c.t); gl.drawArrays(gl.TRIANGLES, i * 6, 6); }
-        gl.colorMask(true, true, true, true); gl.disable(gl.STENCIL_TEST);
+        gl.colorMask(true, true, true, true); R.stencilTest(0);
       },
-      stencilTest(bits) { if (!bits) { gl.disable(gl.STENCIL_TEST); return; } gl.enable(gl.STENCIL_TEST); gl.stencilMask(0); gl.stencilFunc(gl.EQUAL, 0, bits); gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP); },
+      // pass where the given bits are 0 (and, in a clipped layer, the clip bits are set: inside the map outline)
+      stencilTest(bits) { const m = bits | layerClip; if (!m) { gl.disable(gl.STENCIL_TEST); return; }
+        gl.enable(gl.STENCIL_TEST); gl.stencilMask(0); gl.stencilFunc(gl.EQUAL, layerClip, m); gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP); },
+      // clip bits for layers added with clip: true (set each frame by a layer drawn before them: edge.js, bit 128)
+      clip(bits) { clipBits = bits; },
       stencilClear() { gl.stencilMask(0xff); gl.clearStencil(0); gl.clear(gl.STENCIL_BUFFER_BIT); },
       // dashed lines: lines = [[x0, y0, x1, y1, ...], ...] map px (closed: repeat the first point). Static buffer.
       dashes(lines) {
@@ -997,10 +1002,14 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         if (clear) gl.clearColor(clear[0] * R.tint[0], clear[1] * R.tint[1], clear[2] * R.tint[2], 1); else gl.clearColor(0, 0, 0, 0);
         gl.stencilMask(0xff); gl.clearStencil(0);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
+        clipBits = 0;
         for (const L of layers) {
           if (L.on === false) continue;
           const t = performance.now();
+          // clip: true = nothing of this layer outside the map outline (street life, lights, history: edge.js bit 128)
+          layerClip = L.clip ? clipBits : 0; R.stencilTest(0);
           try { L.draw(R, now); } catch (e) { console.error(L.name, e); }
+          if (layerClip) { layerClip = 0; R.stencilTest(0); }
           FR.time("map:" + L.name, performance.now() - t);
         }
         stats.draws++;
@@ -1253,7 +1262,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         constrain: (sv, x, y) => { const c = constrain(sv, x + dx, y + dy); return [c[0] - dx, c[1] - dy]; },
         on: (n, f) => { const g = n === "change" ? v => f(sview(v)) : f; ons.push([n, g]); on(n, g); },
         add: L => {
-          const w2 = { z: L.z, name: L.name, get on() { return L.on; }, draw: (_, now) => L.draw(RS, now),
+          const w2 = { z: L.z, name: L.name, clip: L.clip, get on() { return L.on; }, draw: (_, now) => L.draw(RS, now),
                        update: L.update ? now => L.update(now, RS) : undefined };
           wraps.set(L, w2); add(w2); return L;
         },

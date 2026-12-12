@@ -198,7 +198,7 @@ window.TinyHistory = (() => {
       g.uniform4f(P.u_c2, ink[0], ink[1], ink[2], U.line_alpha);
       g.uniform4f(P.u_g, pin[0], pin[1], pin[2], U.pop_alpha);
     };
-    map.add({ z: 14, name: "history",
+    map.add({ z: 14, name: "history", clip: true,
       update(now) {   // a year glide (key moment step, or play going from moment to moment)
         if (!st.glide) return false;
         const gd = st.glide, f = Math.min(1, (now - gd.t0) / gd.ms), e = f < .5 ? 2 * f * f : 1 - (-2 * f + 2) ** 2 / 2;

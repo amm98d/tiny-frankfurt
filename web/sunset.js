@@ -51,7 +51,7 @@ void main() {
       map.redraw();
     })());
     const freeSpr = () => { if (!spr) return; spr.ls.forEach(x => x.vl.free()); spr.at.forEach(A => A.free()); spr = null; sprP = null; };
-    map.add({ z: 13, name: "sunset-sprites", draw(R) {   // after the sprites (12): only their light (cool / warm by k)
+    map.add({ z: 13, name: "sunset-sprites", clip: true, draw(R) {   // after the sprites (12): only their light (cool / warm by k)
       if (k < 0.004) return;   // off: nothing per frame
       if (!spr) { if (!sprP && L()) loadSpr(); return; }   // city: the anchor's light data may come after the tap
       spr.at.forEach(A => A.tick());

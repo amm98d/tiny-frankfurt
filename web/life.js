@@ -1074,7 +1074,7 @@ window.TinyLife = (() => {
       }
       R2.stencilTest(0);
     }
-    const layer = map.add({ z: 20, name: "life", update, draw });
+    const layer = map.add({ z: 20, name: "life", clip: true, update, draw });   // clip: only inside the map outline (edge.js)
     // #24 city mode: a district's life is freed when its district leaves the view (GPU memory: atlas + mask chunks)
     let dead = false;
     function destroy() {

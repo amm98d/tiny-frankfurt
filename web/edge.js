@@ -2,7 +2,8 @@
 // edge makes it look finished. Outline: tiles/<city>_ui/edge.json (pipeline/24_edge.py, traced from the city pyramid,
 // a bit inside the drawn edge: follows every cover / city.trim_px change). Styles: config ui.edge.styles (?edge=<name>).
 // A map layer in the one WebGL canvas, drawn straight from the outline each frame (no baked textures, no 2D canvas):
-//   1 stencil bit 128 = inside the outline (triangle fans, even-odd by INVERT: holes work too)
+//   1 stencil bit 128 = inside the outline (triangle fans, even-odd by INVERT: holes work too), in its own layer right
+//     after the tiles: layers added with clip: true (street life, lights, history) draw only inside it (map.R.clip)
 //   2 the map tiles' own ragged fringe just outside the outline (a band of fringe_px map px, stencil bit 64) is painted
 //     over with the page colour + the background picture again (TinyBackground.drawPicture): the sketch runs right up
 //     to the outline
@@ -128,7 +129,7 @@ void main() {
       runs.push([first, (m + 1) * 2]);
       for (let i = 1; i + 1 < n; i++) for (const k of [0, i, i + 1]) fan.push(r[2 * k], r[2 * k + 1]);
     }
-    return { segs, strip: new Float32Array(strip), fan: new Float32Array(fan), caps: new Float32Array(caps), runs };
+    return { segs, inside, strip: new Float32Array(strip), fan: new Float32Array(fan), caps: new Float32Array(caps), runs };
   }
 
   // map: TinyMap; E: config ui_edge; D: edge.json; name: style; o.bg: TinyBackground (or null), o.clear: page colour
@@ -184,23 +185,36 @@ void main() {
     const clearC = o.clear ? col(o.clear) : [0, 0, 0, 0];
     const st = { draws: 0, skipped: 0 };
 
-    const L = map.add({ z: 28, name: "edge", draw(R, now) {
+    let near = false;   // this frame: outline near the view (set by the mask layer, read by the edge layer)
+    const view = (gl, p, v) => { gl.useProgram(p.p); gl.uniform4f(p.u_v, v.mx0, v.my0, v.sDev, v.bs); gl.uniform2f(p.u_cv, v.cw, v.ch); };
+    // 1 stencil bit 128 = inside the outline, before every clip: true layer. View far from the outline: no stencil
+    // work; inside = no clip, outside = clip everything (bit 128 never set)
+    const mask = map.add({ z: 10.5, name: "edge-mask", draw(R) {
       const v = R.view, s = v.sDev / v.bs, x0 = v.mx0, y0 = v.my0, x1 = x0 + v.cw / v.sDev, y1 = y0 + v.ch / v.sDev;
       const m = FR + far / s;
-      let near = false;
+      near = false;
       for (const b of segBox) if (b[0] < x1 + m && b[2] > x0 - m && b[1] < y1 + m && b[3] > y0 - m) { near = true; break; }
-      if (!near) { st.skipped++; return; }
+      if (!near) { R.clip(G.inside((x0 + x1) / 2, (y0 + y1) / 2) ? 0 : 128); return; }
+      const gl = map.gl;
+      if (!ok) make();
+      view(gl, P, v); gl.uniform2f(P.u_off, 0, 0);
+      gl.enable(gl.STENCIL_TEST); gl.colorMask(false, false, false, false);
+      gl.stencilMask(128); gl.stencilFunc(gl.ALWAYS, 0, 0xff); gl.stencilOp(gl.KEEP, gl.KEEP, gl.INVERT);
+      gl.bindVertexArray(vFan); gl.drawArrays(gl.TRIANGLES, 0, G.fan.length / 2);
+      gl.colorMask(true, true, true, true); gl.stencilMask(0xff); gl.disable(gl.STENCIL_TEST); gl.bindVertexArray(null);
+      R.clip(128);
+    } });
+
+    const L = map.add({ z: 28, name: "edge", draw(R, now) {
+      const v = R.view, s = v.sDev / v.bs;
+      if (!near || mask.on === false) { st.skipped++; return; }
       st.draws++;
       const gl = map.gl;
       if (!ok) make();
-      const view = p => { gl.useProgram(p.p); gl.uniform4f(p.u_v, x0, y0, v.sDev, v.bs); gl.uniform2f(p.u_cv, v.cw, v.ch); };
       const runs = () => { for (const [a, n] of G.runs) gl.drawArrays(gl.TRIANGLE_STRIP, a, n); };
       const fanN = G.fan.length / 2;
-      // 1 stencil bit 128 = inside the outline
-      view(P); gl.uniform2f(P.u_off, 0, 0); gl.uniform3fv(P.u_tint, R.tint);
-      gl.enable(gl.STENCIL_TEST); gl.colorMask(false, false, false, false);
-      gl.stencilMask(128); gl.stencilFunc(gl.ALWAYS, 0, 0xff); gl.stencilOp(gl.KEEP, gl.KEEP, gl.INVERT);
-      gl.bindVertexArray(vFan); gl.drawArrays(gl.TRIANGLES, 0, fanN);
+      view(gl, P, v); gl.uniform2f(P.u_off, 0, 0); gl.uniform3fv(P.u_tint, R.tint);
+      gl.enable(gl.STENCIL_TEST);
       // 2 bit 64 = the fringe band outside the outline (ribbon 0 .. fringe_px map px)
       gl.bindVertexArray(vStrip);
       gl.stencilMask(64); gl.stencilFunc(gl.EQUAL, 64, 128); gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
@@ -220,10 +234,10 @@ void main() {
         field(gl, v);
         gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.viewport(0, 0, fw, fh);
         gl.clearColor(1, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
-        view(I); gl.uniform2f(I.u_off, 0, 0);   // inside: G toggled per covering fan triangle
+        view(gl, I, v); gl.uniform2f(I.u_off, 0, 0);   // inside: G toggled per covering fan triangle
         gl.colorMask(false, true, false, false); gl.blendFunc(gl.ONE_MINUS_DST_COLOR, gl.ZERO);
         gl.bindVertexArray(vFan); gl.drawArrays(gl.TRIANGLES, 0, fanN);
-        view(C); gl.uniform1f(C.u_r, rDev);   // distance: MIN over the segments
+        view(gl, C, v); gl.uniform1f(C.u_r, rDev);   // distance: MIN over the segments
         gl.colorMask(true, false, false, false); gl.blendEquation(gl.MIN);
         gl.bindVertexArray(vCaps); gl.drawArrays(gl.TRIANGLES, 0, G.caps.length / 6);
         gl.blendEquation(gl.FUNC_ADD); gl.colorMask(true, true, true, true); R.blend();
@@ -250,7 +264,7 @@ void main() {
       R.blend();
     } });
     map.redraw();
-    return { layer: L, style: name, stats: st };
+    return { layer: L, mask, style: name, stats: st };
   }
   return { init };
 })();
