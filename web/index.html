@@ -1186,7 +1186,10 @@ addEventListener("DOMContentLoaded", async () => {
       btn.hidden = false; show();
       btn.onclick = ev => {
         x.want = !x.want; show(); TF.track("sunset", { state: x.want ? "on" : "off" });
-        if (x.want) tTap = performance.now();
+        if (x.want) {
+          tTap = performance.now();
+          if (ev) { TF.closeLayers(); if (ev.detail === 0) $id("layersBtn").focus(); }   // owner 2026-12-17: sunset on closes the layers panel (keyboard: focus back on its button)
+        }
         const run = () => x.want ? turnOn(ev) : go();
         if (x.api) run(); else load().then(run).catch(e => { console.warn("no sunset:", e); btn.hidden = true; });
       };
