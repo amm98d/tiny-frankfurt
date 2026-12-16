@@ -7,22 +7,22 @@
  },
  "folders": {
   "city_AIC3roads5": {
-   "dir": "city_AIC3roads5-f4389533",
+   "dir": "city_AIC3roads5-8282f6c9",
    "kind": "style",
    "files": 7274,
-   "bytes": 596776186
+   "bytes": 596820501
   },
   "city_ui": {
-   "dir": "city_ui-d810661a",
+   "dir": "city_ui-14188da1",
    "kind": "ui",
    "files": 898,
-   "bytes": 12490208
+   "bytes": 12463100
   },
   "centre_ui": {
-   "dir": "centre_ui-4489dd08",
+   "dir": "centre_ui-d845b5c8",
    "kind": "ui",
    "files": 11,
-   "bytes": 6984541,
+   "bytes": 6978725,
    "list": [
     "bg.json",
     "bg_atlas_idx.bin",

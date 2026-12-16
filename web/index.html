@@ -1136,7 +1136,10 @@ addEventListener("DOMContentLoaded", async () => {
       // the map's look loader takes the same downloads), and they were warmed quietly once the day tiles were in (below).
       // The look turns on at the arrival (an interrupted glide: where it stopped). Already there (HM.near): no glide.
       const HM = SB.home || {}, PF = SB.prefetch, xo = cfg.cross_origin ? { mode: "cors", credentials: "omit" } : {};
-      const homeV = () => { const v = startView(); return { s: v[0], cx: v[1], cy: v[2] }; };
+      // owner 2026-12-17: not the start view but HM.view (skyline + station + river): centre at [x, y] (city map px), landscape:
+      // w map px across the screen; portrait phones: the start view's zoom there. No HM.view = the start view.
+      const homeV = () => { const v = startView(), q = AD && HM.view; if (!q) return { s: v[0], cx: v[1], cy: v[2] };
+        const s = portrait() ? v[0] : Math.min(map.maxS(), map.vw / q.w), c = map.constrain(s, q.at[0], q.at[1]); return { s, cx: c[0], cy: c[1] }; };
       const atHome = v => { const n = HM.near ?? 0.04;
         return Math.abs(Math.log(map.s / v.s)) < n && Math.abs(map.cx - v.cx) * map.s < n * map.vw && Math.abs(map.cy - v.cy) * map.s < n * map.vh; };
       const pinned = new Set();   // the start view's sunset files: never dropped from TF.lookPre
@@ -1177,7 +1180,7 @@ addEventListener("DOMContentLoaded", async () => {
         const dip = reduced ? 0 : Math.max(0, Math.log(Math.sqrt(map.s * v.s) / sFit));
         const arrive = () => { after = null; go(); };
         glide = false;
-        flyTo(v.s, [v.cx, v.cy], reduced ? 1 : HM.glide_ms ?? 1200, () => { goStart(); arrive(); }, dip);
+        flyTo(v.s, [v.cx, v.cy], reduced ? 1 : HM.glide_ms ?? 1200, () => { map.set(v.s, v.cx, v.cy); arrive(); }, dip);
         after = arrive;   // drag / wheel / key during the glide: the look turns on where it stopped
       };
       btn.hidden = false; show();
