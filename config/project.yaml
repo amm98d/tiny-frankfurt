@@ -923,6 +923,17 @@ qa_ghosts:
   blur_px: 3
   wide_px: 12                   # ... inside a blend zone at least 2 * wide_px + 1 px wide (a 16 px ghost-cut step is not a ghost)
   spot_px: 500                  # a tile with at least this many ghost px = one ghost spot in the report
+  baked_rest: 0.35              # qa_baked_ghosts: F must be a clean mix of the two windows (rest <= this * their difference)
+  baked_min_px: 400             # qa_baked_ghosts: a window with at least this many mixed px = one baked ghost spot
+  baked_house_px: 1500          # ... and a see-through house spot = at least this many of them where only one picture is green
+# #24 (owner 2026-12-16): pipeline/05i_unghost.py re-composes those mixes from the 05b window pictures (one picture per px)
+unghost:
+  src_blur_px: 4                # each px takes the picture closer to the photo layer (mean |RGB diff| over this box)
+  blob_px: 8                    # ... choice smoothed over this box (cut follows houses / tree groups, no straight line)
+  feather_px: 2                 # ... and feathered this much
+  grow_px: 8                    # re-composed area = the mix + this margin (faded in)
+  water_tol: 14                 # px this close to ai_map.water_rgb keep the final water (05b osm_water)
+  splice_px: 48                 # the re-run chain's picture is taken only inside the mask grown by this (rest stays bit-identical)
 # T1 + docs/DATA_SOURCES.md: Hessen open data download.
 fetch:
   api_url: "https://gds.hessen.de/INTERSHOP/rest/WFS/HLBG-Geodaten-Site/-/downloadcenter"
