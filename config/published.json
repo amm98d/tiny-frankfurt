@@ -47,10 +47,10 @@
    ]
   },
   "city_sunset": {
-   "dir": "city_sunset-afde0dd5",
+   "dir": "city_sunset-17e9c431",
    "kind": "sunset",
-   "files": 4073,
-   "bytes": 329310062
+   "files": 7274,
+   "bytes": 590368190
   },
   "city_history": {
    "dir": "city_history-653b04a0",
