@@ -694,12 +694,19 @@ def main() -> int:
         if not trim_only and not qc_ok(cfg, d, tif, args.qc_ok):
             return 1
         cover = cover_of(meta)
-        if cfg["districts"].get(d, {}).get("city_fill"):   # T42: only where no other district has px (+ feather)
+        fill = cfg["districts"].get(d, {}).get("city_fill")
+        keep = bool(fill and old and not args.force and set(cuts) == set(old_cuts) and old["sig"][2:4] == sig[2:4])
+        if keep:   # a redrawn fill district keeps its merged cover: made again it would shrink to what today's other
+            # districts leave, so px far from the redraw (and the sunset, built on these covers) would change
+            cover = [tuple(r) for r in old["cover"]]
+            sig += [v for v in old["sig"] if str(v).startswith("fill:")]
+            print(f"{d}: city_fill cover kept ({len(cover)} rects)")
+        elif fill:   # T42: only where no other district has px (+ feather)
             others = [tuple(r) for o, st in ds.items() if o != d for r in st["cover"]]
             cover = fill_cover(cover, others, c["feather_px"])
             print(f"{d}: city_fill cover {sum((r[2] - r[0]) * (r[3] - r[1]) for r in cover) / 1e6:.1f} Mpx")
             sig.append("fill:" + ",".join(sorted(o for o in ds if o != d)))
-        if cuts:
+        if cuts and not keep:
             cover = trim_cover(cover, cuts)
             print(f"{d}: trimmed by {len(cuts)} city.trim_px rects")
         if trim_only:   # only the cut areas (+ the feather / ghost-cut reach of the new cover edges) change
