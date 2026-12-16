@@ -2347,7 +2347,7 @@ poi:
   district_levels: ["10"]       # OSM admin_level of the city quarters (Stadtteile) used as district labels
   district_min_share: 0.10      # a quarter needs this share of the visible map ground to get a label
   district_own_share: 0.5       # #30 ... or this share of the quarter itself is on this map (quarters split between two areas)
-  district_own_skip: [Altstadt, Innenstadt, Bahnhofsviertel, Gutleutviertel]   # ... not these inner quarters (centre unchanged: never labelled)
+  district_own_skip: []         # ... names listed here never get a label (owner 2026-12-17: the 4 inner ones shown too)
   extras:                       # OSM sights not in the curated list: need a wikidata tag + one of these tags, or a tower
     max: 0                      # #33 owner list: only poi.curated is labelled (was 30)
     min_height_m: 100
