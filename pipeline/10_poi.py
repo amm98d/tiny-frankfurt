@@ -51,7 +51,7 @@ def mosaic_crop(cfg: dict[str, Any], district: str) -> tuple[list[int], list[int
     return list(o), list(s)
 
 
-def load_elements(src: Path, crs: str, seen: set[tuple[str, Any]] | None = None) -> list[dict[str, Any]]:
+def load_elements(src: Path, crs: str, seen: set[tuple[str, Any]] | None = None, ways: set[int] | None = None) -> list[dict[str, Any]]:
     """Overpass JSON -> [{tags, type, geom}] in EPSG:25832 (nodes = Point, closed ways = Polygon, relations = area)."""
     tr = Transformer.from_crs("EPSG:4326", crs, always_xy=True)
 
@@ -62,6 +62,8 @@ def load_elements(src: Path, crs: str, seen: set[tuple[str, Any]] | None = None)
 
     out = []
     for e in json.loads(src.read_text("utf-8"))["elements"]:
+        if ways is not None and not (e["type"] == "way" and e.get("id") in ways):   # #33 only these OSM ways
+            continue
         if seen is not None:   # #24 city sketch: chunked queries overlap -> each OSM element once
             if (e["type"], e.get("id")) in seen:
                 continue
@@ -88,7 +90,7 @@ def load_elements(src: Path, crs: str, seen: set[tuple[str, Any]] | None = None)
         if geom is not None and not geom.is_empty:
             if not geom.is_valid:
                 geom = geom.buffer(0)
-            out.append({"tags": tags, "type": e["type"], "geom": geom})
+            out.append({"tags": tags, "type": e["type"], "id": e.get("id"), "geom": geom})
     return out
 
 
@@ -101,8 +103,8 @@ class Anchor:
         self.bld = buildings
         self.tree = shapely.STRtree(buildings) if buildings else None
 
-    def inside(self, p: np.ndarray) -> bool:
-        e = self.pc["edge_px"]
+    def inside(self, p: np.ndarray, e: float | None = None) -> bool:
+        e = self.pc["edge_px"] if e is None else e
         return e <= p[0] <= self.W - e and e <= p[1] <= self.H - e
 
     def drawn(self, p: np.ndarray) -> bool:
@@ -156,7 +158,7 @@ class Anchor:
         if at:
             z = at[2] if len(at) > 2 else 0.0
             p = self.pr.img(np.array([at[:2]], float), z)[0]
-            return (p, z) if self.inside(p) else None
+            return (p, z) if self.inside(p, 0) else None   # #33 a fixed spot (tower top) may sit near this area's edge
         try:
             z_max = min(pc["z_max_m"], float(tags["height"].split()[0]) * 1.15 + 5)  # OSM height (with antenna slack) caps the search
         except (KeyError, ValueError):
@@ -293,7 +295,21 @@ def main() -> int:
     print(f"{args.district}: mosaic {size[0]}x{size[1]} px, heights from {len(used)} depth files, OSM {src.name}")
     els = load_elements(src, cfg["crs"])
     bsrc = find_osm(path(cfg, "raw") / "osm", area, "buildings")
-    blds = [e["geom"] for e in load_elements(bsrc, cfg["crs"]) if "building" in e["tags"] and e["geom"].geom_type in ("Polygon", "MultiPolygon")]
+    bels = load_elements(bsrc, cfg["crs"])
+    blds = [e["geom"] for e in bels if "building" in e["tags"] and e["geom"].geom_type in ("Polygon", "MultiPolygon")]
+    ways = {e["id"]: e for e in bels if e["type"] == "way"}   # #33 curated `way`: a building by OSM way id
+    ground_read = [False]
+
+    def way_el(wid: int) -> dict[str, Any] | None:
+        """#33: OSM way by id from the buildings data, else from the ground data (stadium, ...); None = not in this area."""
+        if wid not in ways and not ground_read[0]:
+            ground_read[0] = True
+            try:
+                gels = load_elements(find_osm(path(cfg, "raw") / "osm", area, "osm"), cfg["crs"], ways={c["way"] for c in pc["curated"] if c.get("way")})
+            except FileNotFoundError:
+                gels = []
+            ways.update({e["id"]: e for e in gels if e["type"] == "way" and e["id"] not in ways})
+        return ways.get(wid)
     anc = Anchor(cfg, pr, hm, blds)
     by_name: dict[str, list[dict[str, Any]]] = {}
     for e in els:
@@ -315,16 +331,20 @@ def main() -> int:
 
     # curated must-haves (rank order)
     for c in pc["curated"]:
-        rx = re.compile(c["match"])
-        names = [n for n in by_name if rx.search(n)]
-        cands = [e for n in names for e in by_name[n]]
+        if c.get("way"):   # #33: placed on this OSM way (no poi entry, or the name is not the label)
+            e = way_el(c["way"])
+            names, cands = [], [e] if e else []
+        else:
+            rx = re.compile(c["match"])
+            names = [n for n in by_name if rx.search(n)]
+            cands = [e for n in names for e in by_name[n]]
         if not cands and not c.get("at"):
             continue
-        r = place(c["match"], cands, c.get("at"))
+        r = place(c.get("match", c.get("label", "")), cands, c.get("at"))
         if not r:
             continue
         p, z, tags = r
-        labels.append({"n": c.get("label") or tags.get("name", c["match"]), "k": "l", "x": round(float(p[0]), 1), "y": round(float(p[1]), 1),
+        labels.append({"n": c.get("label") or tags.get("name", c.get("match", "")), "k": "l", "x": round(float(p[0]), 1), "y": round(float(p[1]), 1),
                        "z": round(z), "d": c.get("desc", ""), "w": c.get("wiki", ""), "wd": c.get("wiki_de", ""),
                        "q": c.get("q") or tags.get("wikidata", ""), "c": 1})   # c = curated (#11 dice); q: config wins (sprite-only towers)
         used_names.update(names)
