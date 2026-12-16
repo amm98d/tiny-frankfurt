@@ -1097,7 +1097,7 @@ addEventListener("DOMContentLoaded", async () => {
     else {
       const ease = u => u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2;
       const X = window.tinyLooks = { sunset: { want: false, state: "off", api: null } }, x = X.sunset;   // QA: tinyLooks.sunset.state
-      let p = null, k0 = 0, t0 = 0, tw = 0;
+      let p = null, k0 = 0, t0 = 0, tw = 0, tc = 0;
       // owner 2026-11-16: the button shows the loading dots from the tap until the look is fully in (end of the fade)
       const show = () => toggle(btn, x.want, "sunset", x.want && x.state !== "on");
       const load = () => p || (p = new Promise((ok, no) => {
@@ -1108,7 +1108,11 @@ addEventListener("DOMContentLoaded", async () => {
         const a = x.api;
         if (!a || x.state === "off" || x.state === "on") return false;
         if (x.state === "wait") {
-          if (a.ready) { x.state = "in"; t0 = now; k0 = a.k; TF.marks.sunset_in = now - tw; }
+          // #32 faster tap: once the coarse look (whole-map copy + the view's fallback level) is in, wait at most
+          // coarse_first_ms more for the sharp look tiles, then fade in with the softer look (it sharpens as they come)
+          const cf = SB.coarse_first_ms;
+          if (!tc && cf != null && a.coarse) { tc = now; TF.marks.sunset_coarse = now - tw; }
+          if (a.ready || (tc && now - tc >= cf)) { x.state = "in"; t0 = now; k0 = a.k; TF.marks.sunset_in = now - tw; }
           else if (now - tw > (SB.wait_s ?? 15) * 1000) { console.warn("sunset: tiles too slow"); x.want = false; a.off(); x.state = "off"; show(); return false; }
           else return true;   // checked every frame while waiting (was every 50 ms: up to 50 ms lost before the fade)
         }
@@ -1122,7 +1126,7 @@ addEventListener("DOMContentLoaded", async () => {
         const a = x.api, now = performance.now();
         if (!a) return;
         if (x.want && (x.state === "off" || x.state === "out")) {
-          if (x.state === "off") { a.on(); x.state = "wait"; tw = now; } else { x.state = "in"; t0 = now; k0 = a.k; }
+          if (x.state === "off") { a.on(); x.state = "wait"; tw = now; tc = 0; } else { x.state = "in"; t0 = now; k0 = a.k; }
         } else if (!x.want && x.state === "wait") { a.off(); x.state = "off"; }
         else if (!x.want && (x.state === "in" || x.state === "on")) { x.state = "out"; t0 = now; k0 = a.k; }
         show(); map.redraw();
@@ -1139,16 +1143,20 @@ addEventListener("DOMContentLoaded", async () => {
       // dropped); no decode, no GPU. Centre first, PF.parallel at once (low priority), up to PF.max_kb per run
       // (2026-11-16: 1500 KB covered only half a DPR 2 laptop view, the rest loaded cold on the tap)
       const PF = SB.prefetch, cn = navigator.connection || {};
+      // #32 phones (PF.phone "coarse"): only the coarse look levels (a few small files: the tap shows the softer look at once)
+      const pfCoarse = TF.phone && PF && PF.phone === "coarse";
       const pfOk = PF && !cn.saveData && !/(^|-)(2g|3g)$/.test(cn.effectiveType || "") && (PF.phone !== false || !TF.phone);
       if (pfOk) {
         const got = new Set(); let tm = 0, busy = false, again = false, held = 0;
         window.__sunsetPrefetch = { bytes: 0, files: 0 };
         const run = async () => {
           if (busy || x.state !== "off" || !x.api || map.animating) return;
+          if (!map.fullyLoaded) { arm(); return; }   // #32 the view's day tiles first (never slows the map)
           busy = true; let kb = 0;
-          const todo = map.lookUrls(x.api.aux).filter(u => !got.has(u));
+          const max = pfCoarse ? PF.phone_max_kb ?? 600 : PF.max_kb;
+          const todo = map.lookUrls(x.api.aux, pfCoarse).filter(u => !got.has(u));
           const one = async () => {
-            for (let u; (u = todo.shift()) && x.state === "off" && kb <= PF.max_kb;) {
+            for (let u; (u = todo.shift()) && x.state === "off" && kb <= max;) {
               got.add(u);
               try {
                 const r = await fetch(u, { priority: "low", ...(cfg.cross_origin ? { mode: "cors", credentials: "omit" } : {}) });
