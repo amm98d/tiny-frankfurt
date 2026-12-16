@@ -1097,7 +1097,7 @@ addEventListener("DOMContentLoaded", async () => {
     else {
       const ease = u => u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2;
       const X = window.tinyLooks = { sunset: { want: false, state: "off", api: null } }, x = X.sunset;   // QA: tinyLooks.sunset.state
-      let p = null, k0 = 0, t0 = 0, tw = 0, tc = 0;
+      let p = null, k0 = 0, t0 = 0, tw = 0, tc = 0, tTap = 0;   // tTap: the tap (TF.marks.sunset_*: from the tap, the glide home included)
       // owner 2026-11-16: the button shows the loading dots from the tap until the look is fully in (end of the fade)
       const show = () => toggle(btn, x.want, "sunset", x.want && x.state !== "on");
       const load = () => p || (p = new Promise((ok, no) => {
@@ -1111,15 +1111,15 @@ addEventListener("DOMContentLoaded", async () => {
           // #32 faster tap: once the coarse look (whole-map copy + the view's fallback level) is in, wait at most
           // coarse_first_ms more for the sharp look tiles, then fade in with the softer look (it sharpens as they come)
           const cf = SB.coarse_first_ms;
-          if (!tc && cf != null && a.coarse) { tc = now; TF.marks.sunset_coarse = now - tw; }
-          if (a.ready || (tc && now - tc >= cf)) { x.state = "in"; t0 = now; k0 = a.k; TF.marks.sunset_in = now - tw; }
+          if (!tc && cf != null && a.coarse) { tc = now; TF.marks.sunset_coarse = now - (tTap || tw); }
+          if (a.ready || (tc && now - tc >= cf)) { x.state = "in"; t0 = now; k0 = a.k; TF.marks.sunset_in = now - (tTap || tw); }
           else if (now - tw > (SB.wait_s ?? 15) * 1000) { console.warn("sunset: tiles too slow"); x.want = false; a.off(); x.state = "off"; show(); return false; }
           else return true;   // checked every frame while waiting (was every 50 ms: up to 50 ms lost before the fade)
         }
         const out = x.state === "out", u = Math.min(1, (now - t0) / ((out ? SB.fade_out_s ?? 0.3 : SB.fade_s ?? 0.3) * 1000)), e = ease(u);
         a.set(out ? k0 * (1 - e) : k0 + (1 - k0) * e);
         if (u < 1) return now + 1;
-        if (out) { a.off(); x.state = "off"; } else { x.state = "on"; TF.marks.sunset_on = now - tw; show(); }
+        if (out) { a.off(); x.state = "off"; } else { x.state = "on"; TF.marks.sunset_on = now - (tTap || tw); show(); }
         return false;
       } });
       const go = () => {   // move toward x.want from wherever the fade is
@@ -1131,10 +1131,64 @@ addEventListener("DOMContentLoaded", async () => {
         else if (!x.want && (x.state === "in" || x.state === "on")) { x.state = "out"; t0 = now; k0 = a.k; }
         show(); map.redraw();
       };
+      // #32 skyline (owner 2026-12-16): turning the sunset on glides back to the start view (the view after the opening
+      // zoom-in, = the recenter button's) first. Its sunset tiles start at once, high priority, coarse first (TF.lookPre:
+      // the map's look loader takes the same downloads), and they were warmed quietly once the day tiles were in (below).
+      // The look turns on at the arrival (an interrupted glide: where it stopped). Already there (HM.near): no glide.
+      const HM = SB.home || {}, PF = SB.prefetch, xo = cfg.cross_origin ? { mode: "cors", credentials: "omit" } : {};
+      // owner 2026-12-17: not the start view but HM.view (skyline + station + river): centre at [x, y] (city map px), landscape:
+      // w map px across the screen; portrait phones: the start view's zoom there. No HM.view = the start view.
+      const homeV = () => { const v = startView(), q = AD && HM.view; if (!q) return { s: v[0], cx: v[1], cy: v[2] };
+        const s = portrait() ? v[0] : Math.min(map.maxS(), map.vw / q.w), c = map.constrain(s, q.at[0], q.at[1]); return { s, cx: c[0], cy: c[1] }; };
+      const atHome = v => { const n = HM.near ?? 0.04;
+        return Math.abs(Math.log(map.s / v.s)) < n && Math.abs(map.cx - v.cx) * map.s < n * map.vw && Math.abs(map.cy - v.cy) * map.s < n * map.vh; };
+      const pinned = new Set();   // the start view's sunset files: never dropped from TF.lookPre
+      // one sunset file into TF.lookPre. High priority (the tap): in flight its promise is there too, the look loader awaits
+      // it instead of a 2nd download; low (quiet warm): only once in (a tap never waits for a low-priority download)
+      const fetchLook = (u, pri) => {
+        const have = TF.lookPre.get(u);
+        if (have) return Promise.resolve(have);
+        const pr = fetch(u, { priority: pri, ...xo }).then(r => { if (!r.ok) throw new Error(r.status); return r.blob(); });
+        if (pri === "high") TF.lookPre.set(u, pr);
+        return pr.then(b => { if (TF.lookPre.get(u) === pr || !TF.lookPre.has(u)) TF.lookPre.set(u, b); return b; },
+          () => { if (TF.lookPre.get(u) === pr) TF.lookPre.delete(u); return null; });
+      };
+      // up to max_kb of urls (in order), n at once; stop() = give up between files
+      const pool = async (urls, n, pri, maxKb, stop, pin) => {
+        let kb = 0; const todo = urls.slice();
+        const one = async () => { for (let u; !stop() && kb <= maxKb && (u = todo.shift());) {
+          if (pin) pinned.add(u);
+          const b = await fetchLook(u, pri); if (b) kb += b.size / 1024;
+        } };
+        await Promise.all(Array.from({ length: n }, one));
+        return !todo.length;
+      };
+      // during the glide: the start view's sunset files, coarse first. Stops at the arrival (the look loader takes over:
+      // files still on their way are awaited, never fetched twice)
+      const tapLoad = v => {
+        const aux = x.api.aux, c = map.lookUrls(aux, true, v), all = map.lookUrls(aux, false, v), stop = () => !x.want || x.state !== "off";
+        pool(c, c.length || 1, "high", Infinity, stop, true).then(() => pool(all, HM.tap_parallel ?? 6, "high", Infinity, stop, true));
+      };
+      const turnOn = ev => {
+        const a = x.api;
+        if (!a || !x.want || !ev || x.state !== "off") return go();   // ?sunset_qa / a fade in progress: no glide
+        const v = homeV();
+        if (atHome(v)) return go();
+        tapLoad(v);
+        const dx = v.cx - map.cx, dy = v.cy - map.cy;   // far: zoom out on the way (as the dice / locate glides)
+        const sFit = Math.max(map.minS(), (HM.dip_fill ?? 0.8) / Math.max(Math.abs(dx) / map.vw, Math.abs(dy) / map.vh, 1e-9));
+        const dip = reduced ? 0 : Math.max(0, Math.log(Math.sqrt(map.s * v.s) / sFit));
+        const arrive = () => { after = null; go(); };
+        glide = false;
+        flyTo(v.s, [v.cx, v.cy], reduced ? 1 : HM.glide_ms ?? 1200, () => { map.set(v.s, v.cx, v.cy); arrive(); }, dip);
+        after = arrive;   // drag / wheel / key during the glide: the look turns on where it stopped
+      };
       btn.hidden = false; show();
-      btn.onclick = () => {
+      btn.onclick = ev => {
         x.want = !x.want; show(); TF.track("sunset", { state: x.want ? "on" : "off" });
-        if (x.api) go(); else load().then(go).catch(e => { console.warn("no sunset:", e); btn.hidden = true; });
+        if (x.want) tTap = performance.now();
+        const run = () => x.want ? turnOn(ev) : go();
+        if (x.api) run(); else load().then(run).catch(e => { console.warn("no sunset:", e); btn.hidden = true; });
       };
       TF.sharp.then(() => load()).catch(() => {});   // script + init (shader compile) early: a tap never waits for them
       if (params.get("sunset_qa") === "1") TF.ready.then(() => btn.onclick());
@@ -1142,19 +1196,28 @@ addEventListener("DOMContentLoaded", async () => {
       // map's look loader takes them: no fetch on the tap; WebKit did not reuse the HTTP cache), at most PF.keep_kb (oldest
       // dropped); no decode, no GPU. Centre first, PF.parallel at once (low priority), up to PF.max_kb per run
       // (2026-11-16: 1500 KB covered only half a DPR 2 laptop view, the rest loaded cold on the tap)
-      const PF = SB.prefetch, cn = navigator.connection || {};
+      const cn = navigator.connection || {};
       // #32 phones (PF.phone "coarse"): only the coarse look levels (a few small files: the tap shows the softer look at once)
       const pfCoarse = TF.phone && PF && PF.phone === "coarse";
       const pfOk = PF && !cn.saveData && !/(^|-)(2g|3g)$/.test(cn.effectiveType || "") && (PF.phone !== false || !TF.phone);
       if (pfOk) {
-        const got = new Set(); let tm = 0, busy = false, again = false, held = 0;
+        const got = new Set(); let tm = 0, busy = false, again = false, held = 0, homeKey = "";
         window.__sunsetPrefetch = { bytes: 0, files: 0 };
         const run = async () => {
           if (busy || x.state !== "off" || !x.api || map.animating) return;
           if (!map.fullyLoaded) { arm(); return; }   // #32 the view's day tiles first (never slows the map)
           busy = true; let kb = 0;
+          // #32 skyline: first the start view's sunset files (the tap glides there), once per start view (screen size),
+          // coarse first, kept (pinned); phones up to home_phone_kb (centre first), desktop the whole view
+          const hv = homeV(), hk = [hv.s, hv.cx, hv.cy].map(Math.round).join();
+          if (hk !== homeKey) {
+            const ok = await pool(map.lookUrls(x.api.aux, false, hv), PF.parallel ?? 4, "low",
+              TF.phone ? PF.home_phone_kb ?? 1200 : PF.home_kb ?? PF.max_kb, () => x.state !== "off", true);
+            if (ok || x.state === "off") homeKey = hk;
+            if (x.state !== "off") { busy = false; return; }
+          }
           const max = pfCoarse ? PF.phone_max_kb ?? 600 : PF.max_kb;
-          const todo = map.lookUrls(x.api.aux, pfCoarse).filter(u => !got.has(u));
+          const todo = map.lookUrls(x.api.aux, pfCoarse).filter(u => !got.has(u) && !TF.lookPre.has(u));
           const one = async () => {
             for (let u; (u = todo.shift()) && x.state === "off" && kb <= max;) {
               got.add(u);
@@ -1163,7 +1226,7 @@ addEventListener("DOMContentLoaded", async () => {
                 if (!r.ok) { got.delete(u); continue; }
                 const bl = await r.blob(), n = bl.size;
                 TF.lookPre.set(u, bl); held += n;
-                for (const [k, v] of TF.lookPre) { if (held <= (PF.keep_kb ?? 8000) * 1024) break; TF.lookPre.delete(k); got.delete(k); held -= v.size; }
+                for (const [k, v] of TF.lookPre) { if (held <= (PF.keep_kb ?? 8000) * 1024) break; if (pinned.has(k) || !(v instanceof Blob)) continue; TF.lookPre.delete(k); got.delete(k); held -= v.size; }
                 kb += n / 1024; __sunsetPrefetch.bytes += n; __sunsetPrefetch.files++;
               } catch (e) { got.delete(u); }   // offline etc.: the tap loads it
             }

@@ -4868,7 +4868,14 @@ sunset_button:
   # 4500 left half of it to load on the tap (6.8 s cold) -> max_kb 9500, keep_kb 14000 (one such view + a bit of the last)
   # #32: runs only once the view's day tiles are all in; coarse levels first. Phones: "coarse" = only the coarse look levels
   # (at most phone_max_kb per view; the full view = ~2.6 MB on mobile data for a button most never tap)
-  prefetch: {idle_ms: 1500, max_kb: 9500, keep_kb: 14000, parallel: 4, phone: coarse, phone_max_kb: 600}
+  # #32 skyline: the start view's files first (the tap glides there), kept: desktop up to home_kb, phones home_phone_kb
+  prefetch: {idle_ms: 1500, max_kb: 9500, keep_kb: 14000, parallel: 4, phone: coarse, phone_max_kb: 600, home_kb: 9500, home_phone_kb: 1200}
+  # #32 skyline (owner 2026-12-16): the tap glides back to the start view first (= recenter), unless the view is already
+  # within `near` of it (log zoom / share of the screen); glide_ms, zoom out on the way when far (dip_fill as the dice);
+  # tap_parallel = the start view's sharp sunset files fetched at once during the glide (high priority, coarse first)
+  # view (owner 2026-12-17, his screenshot): where the tap glides to: at = centre, w = width shown (map px, landscape);
+  # portrait phones keep the start view's zoom there. Leave view out = the start view
+  home: {glide_ms: 1200, near: 0.04, dip_fill: 0.8, tap_parallel: 6, view: {at: [4197, 4001], w: 7590}}
 
 # #24 city fixes before/after sheet (pipeline/qa_city_fixes.py -> out/qa/city_fixes/sheet.png). box = global map px x, y, w, h.
 qa_city_fixes:
