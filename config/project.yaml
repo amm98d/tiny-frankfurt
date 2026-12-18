@@ -2905,8 +2905,8 @@ ui:
     enabled: true               # false = the heart stays plain text (and no button / link below)
     button: true                # owner 2026-12-18 (try): speech-bubble button at the end of the right-hand column; false = removed
     link: true                  # owner 2026-12-18 (try): "say hi" link in the "made with ❤ by" card; false = removed
-    link_title_max_px: 290      # with the link the card may grow to this (ui.layout.title_max_px otherwise; DE line ~280 px),
-                                # never under the button column; no room = "· say hi" wraps to a second line
+    link_place: a               # owner 2026-12-18 (try; card keeps its 220 px): a = own line under "made with ❤ by",
+                                # b = small in the top row beside "?". The page's ?hi=a|b overrides (preview)
     endpoint: "/api/feedback"
     turnstile_js: "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"   # loaded only when the box opens
     sitekey: "0x4AAAAAAG2hJYsM6RhSM2nX"   # public; widget tinyfrankfurt-feedback (managed, interaction-only)

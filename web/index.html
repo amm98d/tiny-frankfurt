@@ -131,11 +131,13 @@
   /* feedback box (web/feedback.js): the heart is a plain-looking button with a bigger invisible tap area */
   #title .fbh { all: unset; position: relative; cursor: pointer; } #title .fbh::before { content: ""; position: absolute; inset: -7px -5px; }
   #title .fbh:focus-visible { outline: 2px solid #d8452f; outline-offset: 1px; }
-  /* "say hi" (config ui.feedback.link): looks like the card's other links (same font + colour, underlined) */
-  /* the card may grow to config ui.feedback.link_title_max_px for it (never under the button column), else "· say hi" wraps */
-  #title:has(.fbw) { max-width: min(var(--tf-title-fb, 220px), calc(100vw - 2 * var(--tf-edge, 10px) - var(--tf-sq, 32px) - 12px)); }
-  #title .by:has(.fbw) { white-space: normal; } #title .mb, #title .fbw { white-space: nowrap; }
-  #title .fbl { all: unset; position: relative; text-decoration: underline; cursor: pointer; } #title .fbl::before { content: ""; position: absolute; inset: -7px -4px; }
+  /* "say hi" (config ui.feedback.link, owner 2026-12-18): the card keeps its width (ui.layout.title_max_px). Two places on
+     trial, #title[data-hi] (config ui.feedback.link_place; ?hi=a|b overrides): a = own line under "made with ❤ by", same
+     font + colour; b = small, in the top row beside "?". Looks like the card's other links (underlined). */
+  #title[data-hi="a"] .fbb, #title[data-hi="b"] .fba, #title:not([data-hi]) .fbw { display: none; }
+  #title .fba { display: block; margin-top: 1px; }
+  #title .fbb { flex: none; margin: 0 -4px; font-size: .85em; line-height: 1; color: #6b6a66; }   /* b: no room at 220 px, the card grows ~30 px (EN) */
+  #title .fbl { all: unset; position: relative; text-decoration: underline; cursor: pointer; } #title .fbl::before { content: ""; position: absolute; inset: -5px -4px; }
   #title .fbl:focus-visible { outline: 2px solid #d8452f; outline-offset: 1px; }
   @media (hover: hover) { #title .fbl:hover { color: #20232b; } }
   /* owner 2026-11-17: progress chip bottom left, right above the about box (top right is the language switch) */
@@ -286,7 +288,7 @@ window.TF = (() => {
       d.classList.toggle("ph", T.isPhone());
       for (const [k, v] of [["--tf-edge", L.edge_px], ["--tf-gap", L.gap_px], ["--tf-group-gap", L.group_gap_px], ["--tf-btn-h", L.btn_h_px],
                             ["--tf-btn-px", L.btn_pad_px], ["--tf-btn-fs", L.btn_font_px], ["--tf-sq", L.sq_px], ["--tf-sq-fs", L.sq_font_px], ["--tf-icon", L.icon_px], ["--tf-hit", L.hit_px],
-                            ["--tf-title-max", UL.title_max_px], ["--tf-title-fb", (cfg.ui_feedback || {}).link_title_max_px], ["--tf-pop-w", (UL.card || {}).w_px]])
+                            ["--tf-title-max", UL.title_max_px], ["--tf-pop-w", (UL.card || {}).w_px]])
         if (v != null) d.style.setProperty(k, v + "px");
     };
     T.layoutVars(); addEventListener("resize", T.layoutVars); addEventListener("pageshow", T.layoutVars);
@@ -429,7 +431,8 @@ window.TF = (() => {
 <button class="tb sq" id="locate" data-i18n hidden title="<!--tf:locate_title-->show where I am<!--/tf-->" aria-label="<!--tf:locate_title-->show where I am<!--/tf-->"><svg width="18" height="18" viewBox="0 0 9 9" aria-hidden="true"><path fill="currentColor"/></svg></button><!--tf:feedback_btn--><!--/tf--></div>
 <div id="langSw" role="group" aria-label="language" data-i18n><button type="button" data-l="en" lang="en"><!--tf:lang_en-->EN<!--/tf--></button><button type="button" data-l="de" lang="de"><!--tf:lang_de-->DE<!--/tf--></button></div>
 <div id="credits"></div>
-<div id="title" class="box"><div class="hd"><a class="nm" href="about.html"><!--tf:title-->tiny frankfurt<!--/tf--></a><a class="q" href="about.html" data-i18n title="<!--tf:chip_label-->about<!--/tf-->" aria-label="<!--tf:chip_label-->about<!--/tf-->"><!--tf:chip_about-->?<!--/tf--></a></div><span class="tag"><!--tf:tagline-->Frankfurt as a tiny pixel-art city, square by square.<!--/tf--></span><span class="by"><!--tf:made_by--><!--/tf--><span class="lg"><b> · </b><!--tf:legal_links--><a href="impressum.html">impressum</a> · <a href="datenschutz.html">datenschutz</a><!--/tf--></span></span></div>
+<div id="title" class="box" data-hi="<!--tf:hi_place-->a<!--/tf-->"><div class="hd"><a class="nm" href="about.html"><!--tf:title-->tiny frankfurt<!--/tf--></a><!--tf:hi_hd--><!--/tf--><a class="q" href="about.html" data-i18n title="<!--tf:chip_label-->about<!--/tf-->" aria-label="<!--tf:chip_label-->about<!--/tf-->"><!--tf:chip_about-->?<!--/tf--></a></div><span class="tag"><!--tf:tagline-->Frankfurt as a tiny pixel-art city, square by square.<!--/tf--></span><span class="by"><!--tf:made_by--><!--/tf--><!--tf:hi_by--><!--/tf--><span class="lg"><b> · </b><!--tf:legal_links--><a href="impressum.html">impressum</a> · <a href="datenschutz.html">datenschutz</a><!--/tf--></span></span></div>
+<script>{ const h = new URLSearchParams(location.search).get("hi"); if (h === "a" || h === "b") document.getElementById("title").dataset.hi = h; }</script>
 <div id="prog" class="box" hidden><svg aria-hidden="true"></svg><span class="pt"><span class="ln"></span><span class="ln2"></span><span class="ln3"></span><span class="bar"><i></i></span></span></div>
 <script>
 // T43 German mode (window.TFL from the head, pipeline/pages.py): static texts now (no flash), EN / DE switch top right
