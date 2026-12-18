@@ -90,11 +90,11 @@ L.apply();L.cards();fire()};
 h.lang=L.lang;L.cards();window.TFL=L})();"""
 
 
-def lang_head(cfg: dict[str, Any]) -> list[str]:
-    """T43: <html lang> before the body is parsed (no flash of the other language) + window.TFL."""
+def lang_head(cfg: dict[str, Any], cards: bool = True) -> list[str]:
+    """T43: <html lang> before the body is parsed (no flash of the other language) + window.TFL (cards=False: no card file)."""
     I = cfg["i18n"]
     js = (LANG_JS.replace("__DE__", json.dumps(I.get("de") or {}, ensure_ascii=False, separators=(",", ":")))
-          .replace("__KEY__", json.dumps(I["storage_key"])).replace("__URL__", json.dumps(cards_url(cfg))))
+          .replace("__KEY__", json.dumps(I["storage_key"])).replace("__URL__", json.dumps(cards_url(cfg) if cards else None)))
     return ['<style>html[lang="de"] .l-en, html:not([lang="de"]) .l-de { display: none !important; }</style>',
             f"<script>{js}</script>"]
 
@@ -147,9 +147,10 @@ def legal_text(L: dict[str, Any], text: str) -> str:
 
 def legal_body(cfg: dict[str, Any], page: str) -> str:
     L = cfg["ui"]["legal"]
-    P = L["pages"][LEGAL[page]]
-    out = [f'<p class="back"><a href="./">{html.escape(L["back"])}</a></p>', f'<h1>{html.escape(P["h1"])}</h1>',
-           f'<p class="tag" lang="en">{inline(P["note"])}</p>']
+    P, E = L["pages"][LEGAL[page]], L["en"]   # E: page UI in English (switch on EN); the legal text stays German
+    back = f'<p class="back"><a href="./">{dual(html.escape(E["back"]), html.escape(L["back"]))}</a></p>'
+    out = [back, f'<h1 lang="de">{html.escape(P["h1"])}</h1>', f'<p class="tag" lang="en">{inline(P["note"])}</p>',
+           f'<p class="l-en gonly" lang="en">{inline(E["german_only"])}</p>', '<div lang="de">']
     for s in P["sections"]:
         if s.get("when") and not L.get(s["when"]):
             continue
@@ -157,9 +158,9 @@ def legal_body(cfg: dict[str, Any], page: str) -> str:
         out += [f"<p>{legal_text(L, x)}</p>" for x in s.get("p", [])]
         if s.get("list"):
             out.append('<ul class="credits">' + "".join(f"<li>{legal_text(L, x)}</li>" for x in s["list"]) + "</ul>")
-    out.append(f'<p class="stand">{html.escape(L["stand"])}</p>')
-    out.append(f'<footer><p><a href="about.html">{html.escape(L["about"])}</a> · {legal_links(cfg, page)}</p>'
-               f'<p class="back"><a href="./">{html.escape(L["back"])}</a></p></footer>')
+    out.append(f'<p class="stand">{html.escape(L["stand"])}</p></div>')
+    out.append(f'<footer><p><a href="about.html">{dual(html.escape(E["about"]), html.escape(L["about"]))}</a> · '
+               f'{legal_links(cfg, page)}</p>{back}</footer>')
     return "\n" + "\n".join(out) + "\n"
 
 
@@ -257,7 +258,7 @@ def head(cfg: dict[str, Any], district: str, page: str, bg_ui: str | None = None
         f'<meta name="twitter:image:alt" content="{e(a["hero_alt"])}">',
         f'<style>:root {{ --tf-bg: {e(bg_col)}; }}</style>',
         *fonts_head(cfg),
-        *(lang_head(cfg) if page not in LEGAL else []),
+        *lang_head(cfg, cards=page not in LEGAL),   # legal pages: the switch changes only their UI (the text is German)
     ]
     if page == "index.html":   # #6 first frame: page colour of the default background + its low-res picture right away
         img = bg["styles"][bg["style"]].get("image")
@@ -306,6 +307,19 @@ def about_lang(cfg: dict[str, Any], district: str, progress_ui: str | None, T: A
     return "\n" + "\n".join(out) + "\n"
 
 
+def lang_switch(cfg: dict[str, Any]) -> str:
+    """EN | DE switch of the text pages (same look as the map's #langSw, page.css); the choice is shared with the map (TFL)."""
+    S = cfg["i18n"]["switch"]
+    return ('<div id="langSw" role="group" aria-label="language" data-i18n>'
+            f'<button type="button" data-l="en" lang="en">{html.escape(S["en"])}</button>'
+            f'<button type="button" data-l="de" lang="de">{html.escape(S["de"])}</button></div>'
+            '<script>(function(){var bs=document.querySelectorAll("#langSw button"),i;'
+            'function mark(){for(i=0;i<bs.length;i++){var on=bs[i].getAttribute("data-l")===TFL.lang;bs[i].className=on?"on":"";'
+            'bs[i].setAttribute("aria-pressed",on?"true":"false")}}'
+            'document.getElementById("langSw").addEventListener("click",function(e){var b=e.target.closest("button");'
+            'if(b)TFL.set(b.getAttribute("data-l"))});TFL.on(mark);mark()})();</script>')
+
+
 def parts(cfg: dict[str, Any], district: str, page: str, progress_ui: str | None = None,
           bg_ui: str | None = None) -> dict[str, str]:
     a, L = cfg["ui"]["about"], cfg["ui"]["loader"]
@@ -317,6 +331,8 @@ def parts(cfg: dict[str, Any], district: str, page: str, progress_ui: str | None
          "lang_en": html.escape(cfg["i18n"]["switch"]["en"]), "lang_de": html.escape(cfg["i18n"]["switch"]["de"]),
          "loader_pass": str(int(L["pass_ms"])), "recenter_title": html.escape(cfg["ui"]["recenter"]["title"]), "dice_title": html.escape(cfg["ui"]["dice"]["title"]),
          "locate_title": html.escape(cfg["ui"]["locate"]["title"]), "legal_links": legal_links(cfg)}
+    if page == "about.html" or page in LEGAL:
+        p["lang_sw"] = lang_switch(cfg)
     if page == "about.html":
         p["about"] = about_body(cfg, district, progress_ui)
     if page in LEGAL:
