@@ -42,7 +42,7 @@ from common import base_args, load_config, m_per_px, path, render_frame, square_
 from shader_style import GROUND, ROOF, ROOFOBJ, STREET, TREE, WALL
 
 Image.MAX_IMAGE_PIXELS = None
-QA: dict[str, Any] = {"keep_tmp": False, "near": None}   # QA run options (main)
+QA: dict[str, Any] = {"keep_tmp": False, "near": None, "tmp": None}   # QA run options (main)
 
 
 def timeline_at(TL: list[dict[str, float]], m: float) -> dict[str, float]:
@@ -584,6 +584,26 @@ def shift(a: np.ndarray, dy: int, dx: int, fill: float) -> np.ndarray:
     return out
 
 
+def rgb_oklab(rgb: np.ndarray) -> np.ndarray:
+    """straight sRGB 0..1 -> Oklab (L 0..1)."""
+    c = np.clip(rgb, 0, 1)
+    c = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+    M1 = np.array([[0.4122214708, 0.5363325363, 0.0514459929], [0.2119034982, 0.6806995451, 0.1073969566],
+                   [0.0883024619, 0.2817188376, 0.6299787005]], np.float32)
+    M2 = np.array([[0.2104542553, 0.7936177850, -0.0040720468], [1.9779984951, -2.4285922050, 0.4505937099],
+                   [0.0259040371, 0.7827717662, -0.8086757660]], np.float32)
+    return (np.cbrt(c @ M1.T) @ M2.T).astype(np.float32)
+
+
+def oklab_rgb(lab: np.ndarray) -> np.ndarray:
+    """Oklab -> straight sRGB 0..1 (clipped to the gamut)."""
+    M2i = np.array([[1.0, 0.3963377774, 0.2158037573], [1.0, -0.1055613458, -0.0638541728], [1.0, -0.0894841775, -1.2914855480]], np.float32)
+    M1i = np.array([[4.0767416621, -3.3077115913, 0.2309699292], [-1.2684380046, 2.6097574011, -0.3413193965],
+                    [-0.0041960863, -0.7034186147, 1.7076147010]], np.float32)
+    lin = np.clip((lab @ M2i.T) ** 3 @ M1i.T, 0, 1)
+    return np.where(lin <= 0.0031308, lin * 12.92, 1.055 * lin ** (1 / 2.4) - 0.055).astype(np.float32)
+
+
 class Land:
     """#32 the sunset on everything that is not a building (every area but the anchor, whose own look stays): warm
     soft light on lit ground + trees, trees lit / shaded by their render sun share, long tree shadows (tree px of the
@@ -611,6 +631,7 @@ class Land:
         self.T: list[tuple[np.ndarray, ...]] = []
         self.polys: list[tuple[Polygon, str, float, float]] = []
         self.srcs: list[Path] = []
+        self.mos: Any = None   # the colour mosaic (pyvips), set by the caller: drawn light + shade
         self.load_polys(meta)
         st = path(cfg, "mosaic").parent / "city" / f"{cfg['city']['name']}_{cfg['city']['style']}" / "state.json"
         ds = json.loads(st.read_text("utf-8"))["districts"] if st.exists() else {}
@@ -658,6 +679,8 @@ class Land:
                 G = rw.geometry(cfg, rw.aeroway_osm(cfg))
                 run = affinity.translate(G["run"], -self.go[0], -self.go[1])
                 taxi = affinity.translate(G["taxi"].difference(G["run"]).difference(G["apron"]), -self.go[0], -self.go[1])
+                grow = float(c["runway"].get("grow_m", 0))   # drawn asphalt incl. shoulders is wider than OSM
+                run, taxi = run.buffer(grow), taxi.buffer(grow).difference(run.buffer(grow))
                 for g, kind in ((run, "runway"), (taxi, "taxi")):
                     for p in life.polys_of(g.intersection(area)):
                         if p.area >= c["water_min_m2"]:
@@ -712,21 +735,21 @@ class Land:
         return self.terr[cy, cx]
 
     # -- one window
-    def fade(self, e: tuple[int, int, int, int]) -> np.ndarray | float:
-        """0 inside the anchor's cover .. 1 at anchor_fade_px from it (the centre keeps its look, no step at its edge)."""
-        F = float(self.c["anchor_fade_px"])
+    def anchor_dist(self, e: tuple[int, int, int, int]) -> np.ndarray | float:
+        """px distance to the anchor's cover (inf = farther than any set's fade): apply() fades the light in over it
+        (0 inside the centre's cover: the centre keeps its look, no step at its edge)."""
+        F = max([float(self.c["anchor_fade_px"])] + [float(v.get("fade_px", 0)) for v in self.c["variants"].values()])
         ex0, ey0, ex1, ey1 = e
         near = [r for r in self.anchor if r[0] - F < ex1 and ex0 < r[2] + F and r[1] - F < ey1 and ey0 < r[3] + F]
         if not near:
-            return 1.0
+            return math.inf
         yy, xx = np.mgrid[ey0:ey1, ex0:ex1].astype(np.float32)
         d = np.full(yy.shape, np.inf, np.float32)
         for a, b, c, e2 in near:
             dx = np.maximum(np.maximum(a - xx, 0), xx - c)
             dy = np.maximum(np.maximum(b - yy, 0), yy - e2)
             d = np.minimum(d, np.hypot(dx, dy))
-        f = np.clip(d / F, 0, 1)
-        return f * f * (3 - 2 * f)
+        return d
 
     def poly_ids(self, lx: np.ndarray, ly: np.ndarray) -> np.ndarray:
         """Index + 1 of the polygon each px's world point lies in (0 = none), via a world raster of the window."""
@@ -824,42 +847,74 @@ class Land:
                 lit_w = 1 - np.clip(np.maximum(lt.box_blur(tsh, 1), bnorm) + bsh * ~ground, 0, 1)
                 out[grp] = (msk[sl_core(e, core)], (band * (P["edge_min"] + (1 - P["edge_min"]) * mid ** P["mid_pow"]) * lit_w)[sl_core(e, core)],
                             lit_w[sl_core(e, core)])
-        f = self.fade(e)
+        f = self.anchor_dist(e)
         cs = sl_core(e, core)
-        out |= {"fade": f[cs] if isinstance(f, np.ndarray) else f, "ground": ground[cs], "tree": tree[cs], "tsh": tsh[cs], "lit": lit[cs],
-                "s_tree": s_tree[cs], "rim": rim[cs]}
+        # drawn light + shade: the picture's own local brightness (Oklab L minus its local mean), the raking-light texture
+        day = np.asarray(self.mos.crop(ex0, ey0, ex1 - ex0, ey1 - ey0).numpy(), np.float32)[..., :3] / 255
+        L = rgb_oklab(day)[..., 0]
+        r = int(c["tex_r"])
+        hp = L - lt.box_blur(lt.box_blur(L, r), r)
+        out |= {"adist": f[cs] if isinstance(f, np.ndarray) else f, "ground": ground[cs], "tree": tree[cs], "tsh": tsh[cs],
+                "lit": lit[cs], "s_tree": s_tree[cs], "rim": rim[cs], "hp": hp[cs]}
         return out
 
-    def apply(self, dst: np.ndarray, M: dict[str, Any], V: dict[str, float]) -> np.ndarray:
-        """One strength set over a window (straight rgb 0..1): tree shadows + shaded tree sides (multiply), warm soft
-        light, rim (screen), water + runway sheen (screen)."""
-        lt, c, su = self.calc.light, self.c, self.su
-        F = M["fade"]
-        F = F[..., None] if isinstance(F, np.ndarray) else F
-        cool = lt.hx(su["cool_hex"]) / 255
-        a = (V["tree_shadow_a"] * M["tsh"] + V["tree_shade_a"] * (1 - M["s_tree"]) * M["tree"])[..., None] * F
-        dst = dst * (1 - a + a * cool)
-        # warm sun light = a colour gain (> 1 red, < 1 blue): greens turn golden, not olive (a soft-light orange did)
-        gain = np.array(c["light_gain"], np.float32)
-        aw = (V["ground_warm_a"] * M["lit"] * M["ground"] + V["tree_lit_a"] * M["s_tree"] * M["lit"])[..., None] * F
-        dst = np.clip(dst * (1 + np.clip(aw, 0, 1) * (gain - 1)), 0, 1)
-        ar = (V["rim_a"] * M["rim"] * (1 - M["tsh"]) * np.where(M["tree"], c["tree_rim_k"], 1.0))[..., None] * F
-        sp = lt.hx(c["rim_hex"]) / 255 * ar
-        dst = sp + dst * (1 - sp)
-        for grp, pre in (("water", "water"), ("runway", "runway")):
+    def apply(self, dst: np.ndarray, M: dict[str, Any], V: dict[str, Any]) -> np.ndarray:
+        """One strength set over a window (straight rgb 0..1). kind light (S1/S2): per-px sunset light in Oklab like the
+        centre's (gold on lit ground, sunny tree sides + drawn highlights; deep cool shade on tree shadows, shaded tree
+        sides + drawn dark parts), rim (screen), runways = dark wet asphalt + a pale-gold glint towards the sun, lakes +
+        streams = darker body + strong sheen. kind grade (S3): one warm evening grade by brightness (no detail effects)."""
+        c = self.c
+        f = np.clip(M["adist"] / max(float(V.get("fade_px", c["anchor_fade_px"])), 1.0), 0, 1)
+        F = f * f * (3 - 2 * f)
+        Fa = F[..., None] if isinstance(F, np.ndarray) else F
+        lab = rgb_oklab(dst)
+        L, A, B = lab[..., 0], lab[..., 1], lab[..., 2]
+        if V["kind"] == "grade":
+            t = np.clip((L - V["lo"]) / (V["hi"] - V["lo"]), 0, 1)
+            hi = t * t * (3 - 2 * t)
+            sh = 1 - hi
+            L2 = L * (1 - V["shadow_k"] * sh) + V["hi_dL"] * hi * (1 - L)
+            A2 = A + V["warm_da"] + V["hi_da"] * hi - V["shadow_da"] * sh
+            B2 = B + V["warm_db"] + V["hi_db"] * hi - V["shadow_db"] * sh
+            out = oklab_rgb(np.stack([L2, A2, B2], -1))
+            return dst + (out - dst) * Fa
+        g, tr = M["ground"], M["tree"]
+        for grp in ("water", "runway"):   # lakes + runways get their own light below (no golden wash on asphalt)
+            if grp in M:
+                g = g & ~M[grp][0]
+        hpn = np.clip(M["hp"] / float(c["tex_scale"]), -1, 1)
+        own: Any = 1.0   # px of a lake / runway: only their own light (no drawn texture light)
+        for grp in ("water", "runway"):
+            if grp in M:
+                own = own * (1 - M[grp][0])
+        wl = (V["ground_lit"] * g * M["lit"] + V["tree_lit"] * tr * M["s_tree"] * (1 - M["tsh"]) + V["tex"] * np.clip(hpn, 0, 1) * own)
+        ws = (V["ground_shadow"] * g * np.clip(M["tsh"], 0, 1) + V["tree_shade"] * tr * (1 - M["s_tree"]) + V["tex"] * np.clip(-hpn, 0, 1) * own)
+        wl, ws = np.clip(wl, 0, 1.5), np.clip(ws, 0, 1.5)
+        L2 = L * (1 - V["shadow_k"] * np.clip(ws, 0, 1)) + V["lit_dL"] * wl * (1 - L)
+        gr = np.clip(-A / float(c["green_a"]), 0, 1)   # greens: less yellow, more red (gold, not lemon)
+        A2 = A + V["lit_da"] * wl * (1 + c["green_da_k"] * gr) - V["shadow_da"] * ws
+        B2 = B + V["lit_db"] * wl * (1 - c["green_db_k"] * gr) - V["shadow_db"] * ws
+        out = oklab_rgb(np.stack([L2, A2, B2], -1))
+        ar = (V["rim_a"] * M["rim"] * (1 - M["tsh"]) * np.where(tr, c["tree_rim_k"], 1.0))[..., None]
+        sp = self.calc.light.hx(c["rim_hex"]) / 255 * ar
+        out = sp + out * (1 - sp)
+        for grp in ("water", "runway"):
             if grp not in M:
                 continue
             msk, sheen, lit_w = M[grp]
             P = c[grp]
-            hexes = P if "base_hex" in P else su["water"]
-            sa = V[f"{pre}_peak_a"] * sheen ** P["gamma"]
-            a = np.maximum(V[f"{pre}_base_a"] * lit_w, sa) * msk
-            t1 = np.clip(sa / max(V[f"{pre}_base_a"] * 3, 1e-3), 0, 1)[..., None]
+            hexes = P if "core_hex" in P else self.su["water"]
+            k = msk[..., None].astype(np.float32)
+            hn = self.calc.light.hx(P["dark_hex"]) / 255
+            hn = hn / max(float(hn.max()), 1e-3)
+            ad = V[f"{grp}_dark"] * k   # wet / deep body away from the sun: darker + cooler (multiply by the cool hue)
+            out = out * (1 - ad) * (1 - ad + ad * hn)
+            sa = np.clip(V[f"{grp}_peak_a"] * sheen ** P["gamma"], 0, 1) * msk
             t2 = (np.clip(sheen / P["core_at"], 0, 1) ** 2)[..., None]
-            rgb = ((lt.hx(hexes["base_hex"]) * (1 - t1) + lt.hx(hexes["edge_hex"]) * t1) * (1 - t2) + lt.hx(hexes["core_hex"]) * t2) / 255
-            sp = rgb * (a[..., None] * F)
-            dst = sp + dst * (1 - sp)
-        return dst
+            rgb = (self.calc.light.hx(hexes["edge_hex"]) * (1 - t2) + self.calc.light.hx(hexes["core_hex"]) * t2) / 255
+            sp = rgb * sa[..., None]
+            out = sp + out * (1 - sp)
+        return dst + (np.clip(out, 0, 1) - dst) * Fa
 
 
 def sl_core(e: tuple[int, int, int, int], core: tuple[int, int, int, int]) -> tuple[slice, slice]:
@@ -1019,7 +1074,8 @@ def sunset_mosaic(cfg: dict[str, Any], d: str, force: bool, calc: bool, variants
         return 0
     lock.write_text(str(time.time()))
     try:
-        return _sunset_mosaic(cfg, d, meta, tif, data, use, S, st, al, order, blends, tower, name, outs, outd / "tmp" / name, TS, ref)
+        tmp = Path(QA["tmp"]) / name if QA.get("tmp") else outd / "tmp" / name
+        return _sunset_mosaic(cfg, d, meta, tif, data, use, S, st, al, order, blends, tower, name, outs, tmp, TS, ref)
     finally:
         lock.unlink(missing_ok=True)
 
@@ -1069,6 +1125,8 @@ def _sunset_mosaic(cfg: dict[str, Any], d: str, meta: dict[str, Any], tif: Path,
             print(f"  rows {y0}-{y1} of {H}", end="\r", flush=True)
     else:
         calc_obj = Calc(cfg, d, meta, tmp, ref, land=land)   # (life.json / OSM of the water: inputs via calc_inputs)
+        if calc_obj.land:
+            calc_obj.land.mos = mos   # the colour picture: drawn light + shade (texture)
         sh = max(st["shade"], 1e-6)
         calc_obj.sw = {n: al[f"ss_shadow_{n}"] / sh for n in S0_states(cfg)}   # cross-fade weights of the shadow states
         calc_obj.prepare()
@@ -1218,9 +1276,11 @@ def main() -> int:
     ap.add_argument("--variants", help="--mosaic: #32 land light strength sets (e.g. A,B,C) in one pass, each into --out/<set>/")
     ap.add_argument("--out", help="--mosaic: write the sunset mosaics here instead of out/sunset (previews)")
     ap.add_argument("--keep-tmp", action="store_true", help="QA: keep the window caches (a re-run skips the render reads)")
+    ap.add_argument("--tmp", help="QA: window cache folder (reuse another run's --keep-tmp caches)")
     ap.add_argument("--near", help="QA: x,y,r = only the windows within r px of city px x,y")
     args = ap.parse_args()
     QA["keep_tmp"] = args.keep_tmp
+    QA["tmp"] = args.tmp
     QA["near"] = tuple(int(v) for v in args.near.split(",")) if args.near else None
     if not args.district:
         print("20_sunset needs --district")
