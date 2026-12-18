@@ -4918,6 +4918,13 @@ sunset_button:
       S2: {kind: light, ground_lit: 1.0, tree_lit: 1.0, tex: 0.6, ground_shadow: 1.0, tree_shade: 1.0,
            lit_dL: 0.13, lit_da: 0.016, lit_db: 0.046, shadow_k: 0.38, shadow_da: 0.0, shadow_db: 0.065, rim_a: 0.6,
            water_dark: 0.35, water_peak_a: 1.0, runway_dark: 0.42, runway_peak_a: 1.0}
+      # S4 (owner 2026-12-18 go: "not similar to the centre"): kind centre = the centre's sun2 recipe on open land, from
+      # screen measurements (centre vs S1): shadow_a = tree shadows as the building shadows' cool multiply (sun2 cool_hex,
+      # x tree_shadow_fade to the tip); tree_shade_a = shaded tree sides cool like walls facing away; tree_warm_a = sunny
+      # tree sides the warm wall colour (normal blend, fades on dark px); ground_warm_a / green_warm_a = lit bare ground /
+      # lit grass a faint warm glow (no lift, no yellow); rim_a = sun-facing edges (rim_hex, screen)
+      S4: {kind: centre, shadow_a: 0.6, tree_shade_a: 0.6, tree_warm_a: 0.35, ground_warm_a: 0.32, green_warm_a: 0.06, rim_a: 0.6,
+           water_dark: 0.3, water_peak_a: 0.9, runway_dark: 0.35, runway_peak_a: 1.0}
       S3: {kind: grade, fade_px: 2400, lo: 0.35, hi: 0.75, shadow_k: 0.25, hi_dL: 0.06, warm_da: 0.015, warm_db: 0.04,
            hi_da: 0.015, hi_db: 0.03, shadow_da: 0.0, shadow_db: 0.06}
   # tap (owner 2026-11-16: no tint / glow, no slow fades): the button changes at once, the sunset tiles of the view load

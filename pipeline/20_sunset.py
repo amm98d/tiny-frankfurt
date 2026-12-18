@@ -855,8 +855,63 @@ class Land:
         r = int(c["tex_r"])
         hp = L - lt.box_blur(lt.box_blur(L, r), r)
         out |= {"adist": f[cs] if isinstance(f, np.ndarray) else f, "ground": ground[cs], "tree": tree[cs], "tsh": tsh[cs],
-                "lit": lit[cs], "s_tree": s_tree[cs], "rim": rim[cs], "hp": hp[cs]}
+                "lit": lit[cs], "s_tree": s_tree[cs], "rim": rim[cs], "hp": hp[cs], "bn": bnorm[cs]}
         return out
+
+    def sheen(self, out: np.ndarray, M: dict[str, Any], V: dict[str, Any]) -> np.ndarray:
+        """Lakes + streams = darker cool body + sheen towards the sun; runways + taxiways = dark wet asphalt + glint."""
+        for grp in ("water", "runway"):
+            if grp not in M:
+                continue
+            msk, sheen, lit_w = M[grp]
+            P = self.c[grp]
+            hexes = P if "core_hex" in P else self.su["water"]
+            k = msk[..., None].astype(np.float32)
+            hn = self.calc.light.hx(P["dark_hex"]) / 255
+            hn = hn / max(float(hn.max()), 1e-3)
+            ad = V[f"{grp}_dark"] * k   # wet / deep body away from the sun: darker + cooler (multiply by the cool hue)
+            out = out * (1 - ad) * (1 - ad + ad * hn)
+            sa = np.clip(V[f"{grp}_peak_a"] * sheen ** P["gamma"], 0, 1) * msk
+            t2 = (np.clip(sheen / P["core_at"], 0, 1) ** 2)[..., None]
+            rgb = (self.calc.light.hx(hexes["edge_hex"]) * (1 - t2) + self.calc.light.hx(hexes["core_hex"]) * t2) / 255
+            sp = rgb * sa[..., None]
+            out = sp + out * (1 - sp)
+        return out
+
+    def apply_centre(self, dst: np.ndarray, M: dict[str, Any], V: dict[str, Any], Fa: Any) -> np.ndarray:
+        """#32 S4 (kind centre): the centre's own sunset recipe (15_light sun2 on buildings) on open land, measured on
+        screen: no lift of lit ground (the centre's lit ground stays), long tree shadows = the building shadows' cool
+        multiply (sun2 cool_hex, shadow_new_a at the root, fading to the tip), trees lit like walls (sunny side = the warm
+        wall colour as a normal blend, fading out on dark px; shaded side = the cool multiply like walls facing away), a
+        faint warm glow on lit bare ground (fields, paths: the facades' orange, never yellow), lakes + runways their sheen."""
+        c, su, lt = self.c, self.su, self.calc.light
+        g, tr = M["ground"], M["tree"]
+        for grp in ("water", "runway"):
+            if grp in M:
+                g = g & ~M[grp][0]
+        cool = lt.hx(su["cool_hex"]) / 255
+        warm = lt.hx(su["warm_hex"]) / 255
+        L = rgb_oklab(dst)[..., 0]
+        dk = np.clip((L - su["dark_l"][0]) / (su["dark_l"][1] - su["dark_l"][0]), 0, 1)
+        lab = rgb_oklab(dst)
+        gr = np.clip(-lab[..., 1] / float(c["green_a"]), 0, 1)   # 1 = green (grass, crops): less warm glow
+        s = np.clip(M["s_tree"], 0, 1)
+        # cool multiply: tree shadows on ground (not where a building shadow already is) + shaded tree sides
+        a_sh = V["shadow_a"] * np.clip(M["tsh"] - M["bn"], 0, 1) * g
+        a_tc = V["tree_shade_a"] * tr * np.clip(1 - s, 0, 1) ** su["shade_pow"]
+        a_c = np.clip(a_sh + a_tc, 0, 1)[..., None]
+        out = dst * (1 - a_c + a_c * cool)
+        # warm normal blend: sunny tree sides (like walls), lit bare ground (fields), a trace on lit grass
+        a_tw = V["tree_warm_a"] * tr * s ** su["face_pow"] * (1 - M["tsh"]) * dk
+        a_gw = (V["ground_warm_a"] * (1 - gr) + V["green_warm_a"] * gr) * g * M["lit"] * dk
+        a_w = np.clip(a_tw + a_gw, 0, 1)[..., None]
+        out = out * (1 - a_w) + warm * a_w
+        # rim of light on sun-facing silhouettes (the centre's sunny facades: a few px brighter + orange)
+        ar = (V["rim_a"] * M["rim"] * (1 - M["tsh"]) * np.where(tr, c["tree_rim_k"], 1.0))[..., None]
+        sp = lt.hx(c["rim_hex"]) / 255 * ar
+        out = sp + out * (1 - sp)
+        out = self.sheen(out, M, V)
+        return dst + (np.clip(out, 0, 1) - dst) * Fa
 
     def apply(self, dst: np.ndarray, M: dict[str, Any], V: dict[str, Any]) -> np.ndarray:
         """One strength set over a window (straight rgb 0..1). kind light (S1/S2): per-px sunset light in Oklab like the
@@ -867,6 +922,8 @@ class Land:
         f = np.clip(M["adist"] / max(float(V.get("fade_px", c["anchor_fade_px"])), 1.0), 0, 1)
         F = f * f * (3 - 2 * f)
         Fa = F[..., None] if isinstance(F, np.ndarray) else F
+        if V["kind"] == "centre":
+            return self.apply_centre(dst, M, V, Fa)
         lab = rgb_oklab(dst)
         L, A, B = lab[..., 0], lab[..., 1], lab[..., 2]
         if V["kind"] == "grade":
@@ -898,22 +955,7 @@ class Land:
         ar = (V["rim_a"] * M["rim"] * (1 - M["tsh"]) * np.where(tr, c["tree_rim_k"], 1.0))[..., None]
         sp = self.calc.light.hx(c["rim_hex"]) / 255 * ar
         out = sp + out * (1 - sp)
-        for grp in ("water", "runway"):
-            if grp not in M:
-                continue
-            msk, sheen, lit_w = M[grp]
-            P = c[grp]
-            hexes = P if "core_hex" in P else self.su["water"]
-            k = msk[..., None].astype(np.float32)
-            hn = self.calc.light.hx(P["dark_hex"]) / 255
-            hn = hn / max(float(hn.max()), 1e-3)
-            ad = V[f"{grp}_dark"] * k   # wet / deep body away from the sun: darker + cooler (multiply by the cool hue)
-            out = out * (1 - ad) * (1 - ad + ad * hn)
-            sa = np.clip(V[f"{grp}_peak_a"] * sheen ** P["gamma"], 0, 1) * msk
-            t2 = (np.clip(sheen / P["core_at"], 0, 1) ** 2)[..., None]
-            rgb = (self.calc.light.hx(hexes["edge_hex"]) * (1 - t2) + self.calc.light.hx(hexes["core_hex"]) * t2) / 255
-            sp = rgb * sa[..., None]
-            out = sp + out * (1 - sp)
+        out = self.sheen(out, M, V)
         return dst + (np.clip(out, 0, 1) - dst) * Fa
 
 
