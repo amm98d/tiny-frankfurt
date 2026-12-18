@@ -21,8 +21,11 @@ export function shortUA(ua) {
     : /Windows/.test(ua) ? "Windows" : /Linux/.test(ua) ? "Linux" : "other";
   const apps = [["Instagram", /Instagram/], ["Facebook", /FBAN|FBAV/], ["LinkedIn", /LinkedInApp/], ["X", /Twitter/]];
   const app = apps.find(a => a[1].test(ua));
-  const m = ua.match(/(Edg|OPR|SamsungBrowser|Firefox|FxiOS|CriOS|Chrome|Version)\/(\d+)/);
-  const br = m ? ({ Edg: "Edge", OPR: "Opera", FxiOS: "Firefox", CriOS: "Chrome", Version: "Safari" }[m[1]] || m[1]) + " " + m[2] : "other";
+  // first hit in this order (Edge / Opera / Samsung UAs also say Chrome, Chrome UAs also say Safari)
+  const names = [["Edg", "Edge"], ["OPR", "Opera"], ["SamsungBrowser", "Samsung"], ["FxiOS", "Firefox"], ["Firefox", "Firefox"],
+    ["CriOS", "Chrome"], ["Chrome", "Chrome"], ["Version", "Safari"]];
+  let br = "other";
+  for (const [k, n] of names) { const m = ua.match(new RegExp(k + "\\/(\\d+)")); if (m) { br = n + " " + m[1]; break; } }
   return `${br} / ${os}${app ? " / " + app[0] + " app" : ""}`;
 }
 
