@@ -3,7 +3,7 @@
 // a bit inside the drawn edge: follows every cover / city.trim_px change). Styles: config ui.edge.styles (?edge=<name>).
 // A map layer in the one WebGL canvas, drawn straight from the outline each frame (no baked textures, no 2D canvas):
 //   1 stencil bit 128 = inside the outline (triangle fans, even-odd by INVERT: holes work too), in its own layer right
-//     after the tiles: layers added with clip: true (street life, lights, history) draw only inside it (map.R.clip)
+//     after the tiles: layers added with clip: true (street life, lights) draw only inside it (map.R.clip)
 //   2 the map tiles' own ragged fringe just outside the outline (a band of fringe_px map px, stencil bit 64) is painted
 //     over with the page colour + the background picture again (TinyBackground.drawPicture): the sketch runs right up
 //     to the outline

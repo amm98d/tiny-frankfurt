@@ -67,8 +67,6 @@ def german_ok(cfg: dict) -> list[str]:
     de = {**(I.get("de") or {}), **(I.get("de_cards") or {}), **(I.get("de_pages") or {})}
     a = cfg["ui"]["about"]
     need = [c["desc"] for c in cfg["poi"]["curated"] if c.get("desc")] + [t["desc"] for t in (cfg["poi"].get("texts") or {}).values() if t.get("desc")]
-    need += [x for v in cfg["history"]["landmarks"].values() for x in (v.get("note"), v.get("r")) if x]
-    need += [m["text"] for m in cfg["history"]["ui"]["moments"]]
     need += [a[k] for k in ("tagline", "made_by", "back", "hero_alt", "progress")]
     for s in a["sections"]:
         need += [s["h"], *s.get("p", []), *s.get("steps", []), *s.get("list", [])]

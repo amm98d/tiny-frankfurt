@@ -333,7 +333,7 @@ window.TinyDistricts = (() => {
       card.style.width = (PK.w_px ?? 300) + "px"; card.style.bottom = "auto";
       const E = PK.edge_px ?? 10, G = PK.gap_px ?? 18, W = card.offsetWidth, h = card.offsetHeight, vw = innerWidth, vh = innerHeight;
       const [ax, ay] = map.toScreen(anchor[0], anchor[1]), r = [ax - 4, ay - 4, ax + 4, ay + 4];
-      const ui = ["title", "prog", "ctrl", "credits", "langSw", "lstack", "hslider"].map(i => document.getElementById(i))
+      const ui = ["title", "prog", "ctrl", "credits", "langSw", "lstack"].map(i => document.getElementById(i))
         .filter(e => e && !e.hidden && e.offsetWidth).map(e => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; });
       const clampY = y => Math.round(Math.max(E, Math.min(vh - h - E, y))), clampX = x => Math.round(Math.max(E, Math.min(vw - W - E, x)));
       const top0 = clampY(ay - (PK.tip_dy_px ?? 30));

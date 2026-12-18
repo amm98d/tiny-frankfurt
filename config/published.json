@@ -52,12 +52,6 @@
    "files": 7274,
    "bytes": 590552471
   },
-  "city_history": {
-   "dir": "city_history-653b04a0",
-   "kind": "history",
-   "files": 1780,
-   "bytes": 10970509
-  },
   "centre_life": {
    "dir": "centre_life-80ea6e6b",
    "kind": "life",
@@ -419,12 +413,6 @@
     "mask_9_3.png",
     "mask_9_4.png"
    ]
-  },
-  "centre_history": {
-   "dir": "centre_history-e66ca0e2",
-   "kind": "history",
-   "files": 93,
-   "bytes": 2468781
   }
  },
  "config": {

@@ -99,13 +99,13 @@
   html.ph #card::before, html.ph #linecard::before, html.ph #dcard::before { content: ""; position: absolute; left: 50%; top: 8px; width: 40px; height: 4px; margin-left: -20px; background: #cdc3ab; }
   html.ph #card .x, html.ph #linecard .x, html.ph #dcard .x { top: 10px; right: 10px; }
   html.ph #card .arrow { display: none; }
-  /* owner 2026-11-17: phone sheets (cards, history panel, its year tab) slide up on open and down on close (TF.hideSheet);
+  /* owner 2026-11-17: phone sheets (cards) slide up on open and down on close (TF.hideSheet);
      none with "reduce motion" */
   @keyframes tf-up { from { transform: translateY(100%); } to { transform: none; } }
   @keyframes tf-down { from { transform: none; } to { transform: translateY(100%); } }
   @media (prefers-reduced-motion: no-preference) {
-    html.ph #card:not([hidden]), html.ph #linecard:not([hidden]), html.ph #dcard:not([hidden]), html.ph #hslider:not([hidden]), html.ph #hpeek.on { animation: tf-up .2s ease-out; }
-    html.ph #card.tf-out, html.ph #linecard.tf-out, html.ph #dcard.tf-out, html.ph #hslider.tf-out { animation: tf-down .18s ease-in forwards; }
+    html.ph #card:not([hidden]), html.ph #linecard:not([hidden]), html.ph #dcard:not([hidden]) { animation: tf-up .2s ease-out; }
+    html.ph #card.tf-out, html.ph #linecard.tf-out, html.ph #dcard.tf-out { animation: tf-down .18s ease-in forwards; }
   }
   /* phone with a sheet open: only the zoom block stays (floats above the sheet); about box + layer column + dice hide */
   html.ph.sheet #lwrap, html.ph.sheet #dice, html.ph.sheet #locate, html.ph.sheet #title { display: none; }
@@ -170,7 +170,7 @@
   #nogl .nm { display: block; margin-bottom: 6px; font-weight: 700; font-size: 15px; }
   @media (prefers-reduced-motion: reduce) { #loader .scene .tram { animation: none; transform: translateX(44px); } #loader .dots { animation: none; } }
 </style>
-<template id="tfjs"><script data-n="hud" src="hud.js"></script><script data-n="history" src="history.js"></script><script data-n="districts" src="districts.js"></script><script data-n="light" src="light.js"></script><script data-n="sunset" src="sunset.js"></script><script data-n="towers" src="towers.js"></script><script data-n="edge" src="edge.js"></script></template>
+<template id="tfjs"><script data-n="hud" src="hud.js"></script><script data-n="districts" src="districts.js"></script><script data-n="light" src="light.js"></script><script data-n="sunset" src="sunset.js"></script><script data-n="towers" src="towers.js"></script><script data-n="edge" src="edge.js"></script></template>
 <script>
 // #6 fast first view (round 3 + loader v2), #27 one-canvas viewer (DECISIONS T29). Runs in <head>, before the (deferred)
 // scripts: fetches config.json at once and starts the downloads of (1) a tiny preview of the whole map (a coarse DZI
@@ -413,7 +413,6 @@ window.TF = (() => {
 <button class="tb" id="sunsetBtn" data-i18n title="sunset on/off" hidden></button>
 <button class="tb" id="linesBtn" data-i18n title="U-Bahn, S-Bahn, tram and bus lines on/off"></button>
 <button class="tb" id="districtsBtn" data-i18n title="districts: Stadtteil borders on/off"></button>
-<button class="tb" id="historyBtn" data-i18n title="history: year slider on/off"></button>
 </div><button class="tb sq" id="layersBtn" data-i18n title="map layers" aria-label="map layers" aria-haspopup="true" aria-expanded="false" aria-controls="tools"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path id="liconP" d="M8 2h2v1h-2zM6 3h6v1h-6zM4 4h4v1h-4zM10 4h4v1h-4zM2 5h4v1h-4zM12 5h4v1h-4zM0 6h4v1h-4zM14 6h4v1h-4zM2 7h4v1h-4zM12 7h4v1h-4zM4 8h4v1h-4zM10 8h4v1h-4zM6 9h6v1h-6zM8 10h2v1h-2zM2 12h4v1h-4zM12 12h4v1h-4zM4 13h4v1h-4zM10 13h4v1h-4zM6 14h6v1h-6zM8 15h2v1h-2z" fill="currentColor"/></svg></button></div>
 <button class="tb sq wait" id="dice" data-i18n title="<!--tf:dice_title-->random spot<!--/tf--> (r)" aria-label="<!--tf:dice_title-->random spot<!--/tf-->" aria-disabled="true"><svg width="18" height="18" viewBox="0 0 9 9" aria-hidden="true"><path d="M1 0h7v1h-7zM1 8h7v1h-7zM0 1h1v7h-1zM8 1h1v7h-1zM2 2h1v1h-1zM6 2h1v1h-1zM4 4h1v1h-1zM2 6h1v1h-1zM6 6h1v1h-1z" fill="currentColor"/></svg></button>
 <div id="zoom"><button class="tb sq" id="zin" data-i18n title="zoom in (+)" aria-label="zoom in">+</button><button class="tb sq" id="zout" data-i18n title="zoom out (-)" aria-label="zoom out">&minus;</button><button class="tb sq" id="home" data-i18n title="<!--tf:recenter_title-->back to start<!--/tf--> (0)" aria-label="<!--tf:recenter_title-->back to start<!--/tf-->"><svg width="18" height="18" viewBox="0 0 9 9" aria-hidden="true"><path id="homeIco" d="M0 0h3v1h-3zM0 1h1v2h-1zM6 0h3v1h-3zM8 1h1v2h-1zM0 8h3v1h-3zM0 6h1v2h-1zM6 8h3v1h-3zM8 6h1v2h-1z" fill="currentColor"/></svg></button></div>
@@ -551,9 +550,7 @@ addEventListener("DOMContentLoaded", async () => {
     const sh = openSheet();
     de.classList.toggle("sheet", !!sh);
     rs.setProperty("--tf-sheet-b", cb + "px");
-    // owner 2026-11-17: phone history panel = bottom sheet too -> the control column sits above it
-    const hs = !sh && TF.isPhone() ? $id("hslider") : null, hsOn = hs && !hs.hidden && hs.offsetHeight;
-    const above = sh || (hsOn ? hs : null);
+    const above = sh;
     // a sheet sliding up (tf-up) is measured where it will rest, not mid-slide (the zoom block ended up behind the card)
     const restTop = el => { const t = getComputedStyle(el).transform; return el.getBoundingClientRect().top - (t && t !== "none" ? new DOMMatrixReadOnly(t).m42 : 0); };
     rs.setProperty("--tf-ctrl-b", (above ? Math.round(Y - restTop(above)) + (L.group_gap_px ?? gap) : cb + (L.above_credits_px ?? edge)) + "px");
@@ -566,17 +563,14 @@ addEventListener("DOMContentLoaded", async () => {
     rs.setProperty("--tf-card-b", Math.round(t.width ? Y - t.top + gap : cb + edge) + "px");
     if (window.tinyLabels) tinyLabels.uiChanged();
   };
-  TF.relayout = place;   // history.js: its phone sheet changed
   // phone sheets: slide down, then done() hides for real (cancelled when the sheet opens again first)
   const OUT_MS = 180, still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-  TF.cancelHide = el => { if (el && el._tfOut) { clearTimeout(el._tfOut); el._tfOut = 0; el.classList.remove("tf-out"); document.documentElement.classList.remove("tf-closing"); } };
+  TF.cancelHide = el => { if (el && el._tfOut) { clearTimeout(el._tfOut); el._tfOut = 0; el.classList.remove("tf-out"); } };
   TF.hideSheet = (el, done) => {
     TF.cancelHide(el);
     if (!TF.isPhone() || still() || el.hidden || !el.offsetHeight) { done(); return; }
-    const pk = $id("hpeek"); if (pk && el.id !== "hslider") pk.classList.remove("on");
-    document.documentElement.classList.add("tf-closing");   // the history sheet under a closing card shows again at once
     el.classList.add("tf-out");
-    el._tfOut = setTimeout(() => { el._tfOut = 0; el.classList.remove("tf-out"); document.documentElement.classList.remove("tf-closing"); done(); }, OUT_MS);
+    el._tfOut = setTimeout(() => { el._tfOut = 0; el.classList.remove("tf-out"); done(); }, OUT_MS);
   };
   place(); addEventListener("resize", place); document.fonts.ready.then(place);
   addEventListener("animationend", e => { if (e.animationName === "tf-up") place(); });   // backup: once a sheet has slid up
@@ -794,7 +788,6 @@ addEventListener("DOMContentLoaded", async () => {
     if (IC[k]) $id("liconP").setAttribute("d", IC[k]); }
   { const lb = $id("layersBtn"), de = document.documentElement, tools = $id("tools"), wrap = $id("lwrap");
     const isOpen = () => de.classList.contains("lopen");
-    TF.closeLayers = () => open(false);   // owner 2026-11-17: opening history closes the layers menu
     const open = (v, focus) => {
       if (v !== isOpen()) {
         de.classList.toggle("lopen", v); lb.setAttribute("aria-expanded", v ? "true" : "false");
@@ -841,21 +834,6 @@ addEventListener("DOMContentLoaded", async () => {
     window.tinyInview = TinyInview.init(labels, map, cfg.ui_inview);   // #22 in-view list (top left)
     return labels;
   }).catch(e => { console.warn("no labels:", e); labelsB.fail(); $id("dice").hidden = true; return null; });
-  // #23 history (web/history.js, data from pipeline/19_history.py): landmark cards always get the checked history block;
-  // the "history" toggle (off by default; ?history=1|0) opens the year slider, whose textures load only while
-  // it is on. Script + data load after the sharp view (never compete with map tiles).
-  const historyB = layerBtn("historyBtn", "history", "tf_history", (params.get("history") ?? "0") === "1");
-  // #30 city: one merged history for the whole map (25_city_history, content-box px -> a sub-map at the box's top left)
-  const hcd = TF.city && `tiles/${TF.city.name}_history`, hcity = !!(hcd && cfg.v && cfg.v[hcd]);
-  const hd = hcity ? hcd : `tiles/${cfg.district}_history`, hb = TF.dir(hd);
-  if (cfg.v && cfg.v[hd]) TF.ready.then(() => {   // #phone-first: even the script waits for the handoff (first view first)
-    const hq = ver(hd), sc = document.createElement("script");
-    sc.src = TF.js("history");
-    sc.onload = () => Promise.all([TF.sharp.then(() => getJSON(`${hb}/history.json${hq}`)), labelsP])
-      .then(([d, labels]) => { const h = window.tinyHistory = TinyHistory.init(d, hcity && (BX0 || BY0) ? map.sub(BX0, BY0, W, H) : map, { base: hb, q: hq, labels }); historyB.ready(v => { h.set(v); if (v && TF.closeLayers) TF.closeLayers(); }); })
-      .catch(e => { console.warn("no history:", e); historyB.fail(); });
-    document.head.append(sc);
-  }); else historyB.fail();
   // #14 transit lines (web/lines.js, data from pipeline/14_lines.py): OFF by default (lines.ui.default_on); ?lines=1|0;
   // Data (~45 KB) loads after the sharp view (TF.sharp), never competes with map tiles.
   const linesB = layerBtn("linesBtn", "lines", "tf_lines", (params.get("lines") ?? (cfg.lines_default_on ? "1" : "0")) !== "0");
@@ -922,15 +900,14 @@ addEventListener("DOMContentLoaded", async () => {
     // the control column; the card opens beside the label (popover), so the label + card block is centred there (fx).
     const freeRect = card => {
       const L = TF.L(), edge = L.edge_px ?? 10, gap = L.gap_px ?? 6, r = i => { const e = $id(i); return e && !e.hidden && e.offsetWidth ? e.getBoundingClientRect() : null; };
-      const hs = r("hslider"), hb = hs && hs.width ? hs.top - gap : innerHeight;   // #23 history slider panel: stay above it
       if (TF.isPhone()) {
         const sw = r("langSw"), pg = r("prog"), iv = r("lstack"), cr = r("credits");
-        return { f: [0, Math.max(sw ? sw.bottom : 0, iv ? iv.bottom : 0) + gap, innerWidth, Math.min(hb, pg ? pg.top - gap : innerHeight, card ? card.top - gap : cr ? cr.top - gap : innerHeight)], fx: 0 };
+        return { f: [0, Math.max(sw ? sw.bottom : 0, iv ? iv.bottom : 0) + gap, innerWidth, Math.min(pg ? pg.top - gap : innerHeight, card ? card.top - gap : cr ? cr.top - gap : innerHeight)], fx: 0 };
       }
       const k = r("ctrl"), K = UL.card || {};
-      return { f: [edge, edge, k ? k.left - gap : innerWidth - edge, Math.min(hb, innerHeight - edge)], fx: card ? ((K.gap_px ?? 18) + card.width) / 2 : 0 };
+      return { f: [edge, edge, k ? k.left - gap : innerWidth - edge, innerHeight - edge], fx: card ? ((K.gap_px ?? 18) + card.width) / 2 : 0 };
     };
-    // fly to landmark i (dice + #23 history key moments). openCard false: no card, the label lights up for a while
+    // fly to landmark i (dice). openCard false: no card, the label lights up for a while
     let lit = null, litT = 0;
     const goTo = (i, openCard = true) => {
       const s = { i, l: labels.lms[i].l }, l = s.l;
@@ -961,30 +938,6 @@ addEventListener("DOMContentLoaded", async () => {
       glide = false;
       flyTo(s1, c1, reduced ? 1 : D.duration_ms ?? 1600, () => { map.set(s1, c1[0], c1[1]); arrive(); }, reduced ? 0 : dip);
       after = arrive;   // an interrupted glide (drag, wheel, key) still opens the card
-    };
-    window.tinyGoTo = goTo;
-    // #23 key moments: fly so a map-px box fills `fit` of the free screen part; labels idx light up on arrival
-    window.tinyFlyBox = (box, idx = [], fit = 0.8) => {
-      labels.close();
-      const { f } = freeRect(null), fw = f[2] - f[0], fh = f[3] - f[1];
-      const bw = Math.max(1, box[2] - box[0]), bh = Math.max(1, box[3] - box[1]);
-      const s1 = Math.max(map.minS(), Math.min(map.maxS(), fit * Math.min(fw / bw, fh / bh)));
-      const ax = (f[0] + f[2]) / 2, ay = (f[1] + f[3]) / 2, vw = map.vw, vh = map.vh;
-      const c1 = [(box[0] + box[2]) / 2 + (vw / 2 - ax) / s1, (box[1] + box[3]) / 2 + (vh / 2 - ay) / s1];
-      const s0 = map.s, dx = c1[0] - map.cx, dy = c1[1] - map.cy;
-      const sFit = Math.max(map.minS(), (D.dip_fill ?? 0.8) / Math.max(Math.abs(dx) / vw, Math.abs(dy) / vh, 1e-9));
-      const dip = Math.max(0, Math.log(Math.sqrt(s0 * s1) / sFit));
-      const arrive = () => {
-        after = null;
-        if (lit) lit.classList.remove("sel");
-        for (const el of document.querySelectorAll("#labels .lm.hl")) el.classList.remove("sel", "hl");
-        clearTimeout(litT);
-        const els = idx.map(i => labels.lms[i].el); for (const el of els) el.classList.add("sel", "hl");
-        lit = null; litT = setTimeout(() => els.forEach(el => el.classList.remove("sel", "hl")), D.highlight_ms ?? 3500);
-      };
-      glide = false;
-      flyTo(s1, c1, reduced ? 1 : D.duration_ms ?? 1600, () => { map.set(s1, c1[0], c1[1]); arrive(); }, reduced ? 0 : dip);
-      after = arrive;
     };
     window.tinyDice = () => {
       roll();
