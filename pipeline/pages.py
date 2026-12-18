@@ -164,26 +164,11 @@ def legal_body(cfg: dict[str, Any], page: str) -> str:
     return "\n" + "\n".join(out) + "\n"
 
 
-HEART = re.compile("\u2764\ufe0f?")
-
-
-def made_by(a: dict[str, Any], heart: str = "") -> str:
-    """heart = aria-label: the first ❤ becomes the feedback box button (ui.feedback; map page only)."""
+def made_by(a: dict[str, Any]) -> str:
     name = html.escape(a["author"])
     if a.get("link"):
         name = f'<a href="{html.escape(a["link"])}" target="_blank" rel="noopener">{name}</a>'
-    out = html.escape(a["made_by"], quote=False).replace("{author}", name)
-    if heart:
-        out = HEART.sub(lambda m: f'<button type="button" class="fbh" data-fb aria-haspopup="dialog" aria-expanded="false" '
-                                  f'aria-label="{html.escape(heart)}" title="{html.escape(heart)}">{m[0]}</button>', out, count=1)
-    return out
-
-
-def say_hi(en: str, de_: str, cls: str) -> str:
-    """ui.feedback.link: the "say hi" link-styled button; cls fba = own line under "made with ❤ by" (place a),
-    fbb = small, in the top row beside "?" (place b). Both are rendered; #title[data-hi] shows one."""
-    b = '<button type="button" class="fbl" data-fb aria-haspopup="dialog" aria-expanded="false">{}</button>'
-    return f'<span class="fbw {cls}">{dual(b.format(html.escape(en)), b.format(html.escape(de_)))}</span>'
+    return html.escape(a["made_by"], quote=False).replace("{author}", name)
 
 
 FB_ICON = ('<svg width="18" height="18" viewBox="0 0 9 9" aria-hidden="true"><path d="M1 0h7v1h-7zM0 1h1v5h-1zM8 1h1v5h-1zM1 6h7v1h-7z'
@@ -191,7 +176,7 @@ FB_ICON = ('<svg width="18" height="18" viewBox="0 0 9 9" aria-hidden="true"><pa
 
 
 def feedback_btn(t: str) -> str:
-    """ui.feedback.button: the column button (last in #ctrl); title / aria-label translated by TFL (data-i18n)."""
+    """ui.feedback: the speech-bubble column button (last in #ctrl); title / aria-label translated by TFL (data-i18n)."""
     t = html.escape(t)
     return (f'<button class="tb sq" id="fbBtn" data-fb data-i18n title="{t}" aria-label="{t}" aria-haspopup="dialog" '
             f'aria-expanded="false">{FB_ICON}</button>')
@@ -351,18 +336,10 @@ def parts(cfg: dict[str, Any], district: str, page: str, progress_ui: str | None
     a, L = cfg["ui"]["about"], cfg["ui"]["loader"]
     ad = {**a, "made_by": de(cfg, a["made_by"])}
     F = cfg["ui"].get("feedback") or {}
-    on = bool(F.get("enabled")) and page == "index.html"
-    fb = F["text"]["heart"] if on else ""   # feedback box: the ❤ is its button
-    fl = F["text"]["link"] if on and F.get("link") else ""   # + "say hi" link (owner 2026-12-18, try)
-    place = str(F.get("link_place", "a"))
-    if place not in ("a", "b"):
-        raise SystemExit(f"ui.feedback.link_place must be a or b, not {place!r}")
     p = {"head": head(cfg, district, page, bg_ui), "title": html.escape(a["title"]),
          "tagline": dual(inline(a["tagline"]), inline(de(cfg, a["tagline"]))),
-         "made_by": dual(made_by(a, fb), made_by(ad, de(cfg, fb) if fb else "")),
-         "hi_place": place,
-         "hi_hd": say_hi(fl, de(cfg, fl), "fbb") if fl else "", "hi_by": say_hi(fl, de(cfg, fl), "fba") if fl else "",
-         "feedback_btn": feedback_btn(F["text"]["button"]) if on and F.get("button") else "",
+         "made_by": dual(made_by(a), made_by(ad)),
+         "feedback_btn": feedback_btn(F["text"]["button"]) if F.get("enabled") and page == "index.html" else "",   # owner 2026-12-18: the only opener
          "chip_about": html.escape(a["chip_about"]),
          "chip_label": html.escape(a["chip_about_label"]), "loader_text": dual(html.escape(L["text"]), html.escape(de(cfg, L["text"]))),
          "lang_en": html.escape(cfg["i18n"]["switch"]["en"]), "lang_de": html.escape(cfg["i18n"]["switch"]["de"]),

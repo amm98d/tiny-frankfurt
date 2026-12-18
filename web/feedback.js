@@ -1,5 +1,4 @@
-// Feedback box (owner 2026-12-18): the ❤ in "made with ❤ by" (title card), the "say hi" link next to it and the speech-bubble
-// button in the right-hand column (all [data-fb]; link + button = config ui.feedback.link / button) open a small paper box:
+// Feedback box (owner 2026-12-18): the speech-bubble button at the end of the right-hand column ([data-fb]) opens a small paper box:
 // message, optional name, Send. Loaded by index.html on the first tap; Turnstile (invisible unless it needs a click) loads
 // with it. POST config ui_feedback.endpoint (functions/api/feedback.js). Esc / x / tap outside closes; focus goes back to
 // what opened it.
@@ -65,7 +64,7 @@ window.TFFeedback = (function () {
     addEventListener("resize", place); if (window.visualViewport) visualViewport.addEventListener("resize", place);
   }
 
-  // desktop: right above the title card, or (opened from the column button) left of the button column, bottoms in line;
+  // desktop: left of the button column, bottoms in line (right above the title card if no column trigger);
   // phone: top of the screen (the keyboard covers the bottom)
   function place() {
     if (!box || box.hidden) return;
