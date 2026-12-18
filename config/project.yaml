@@ -2627,7 +2627,7 @@ ui:
   # Pages are filled from here by common.render_page (07_serve live, 08_deploy as files). Text links: [text](url).
   about:
     title: "tiny frankfurt"
-    tagline: "Frankfurt as a tiny pixel-art city, square by square."
+    tagline: "Frankfurt as a tiny pixel-art city."
     author: "amm98d"
     link: "https://github.com/amm98d"   # link on the author name
     made_by: "made with ❤️ by {author}"   # {author} = linked name; shown in the title card (bottom left) + about page footer
@@ -3256,7 +3256,7 @@ i18n:
     "Memorial stone of 1909 for the composer Felix Mendelssohn Bartholdy.": "Gedenkstein von 1909 für den Komponisten Felix Mendelssohn Bartholdy."
   de_pages:
     # about page (ui.about), built by pipeline/pages.py in both languages
-    "Frankfurt as a tiny pixel-art city, square by square.": "Frankfurt als winzige Pixel-Stadt, Quadrat für Quadrat."
+    "Frankfurt as a tiny pixel-art city.": "Frankfurt als winzige Pixel-Stadt."
     "made with ❤️ by {author}": "gemacht mit ❤️ von {author}"
     "← back to the map": "← zurück zur Karte"
     "Frankfurt's skyline and the Main as pixel art, with a small map of the city": "Frankfurts Skyline und der Main als Pixel-Art, mit einer kleinen Karte der Stadt"
