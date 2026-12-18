@@ -34,12 +34,15 @@ from typing import Any
 import numpy as np
 import pyvips
 from PIL import Image, ImageDraw
-from shapely.geometry import Polygon
+from shapely import affinity
+from shapely.geometry import LineString, Polygon, box
+from shapely.ops import unary_union
 
 from common import base_args, load_config, m_per_px, path, render_frame, square_bbox, union_bbox, view_axes
-from shader_style import ROOF
+from shader_style import GROUND, ROOF, ROOFOBJ, STREET, TREE, WALL
 
 Image.MAX_IMAGE_PIXELS = None
+QA: dict[str, Any] = {"keep_tmp": False, "near": None}   # QA run options (main)
 
 
 def timeline_at(TL: list[dict[str, float]], m: float) -> dict[str, float]:
@@ -271,7 +274,8 @@ class Calc:
     the roof samples that cast the long shadows are collected over the whole district first (prepare), so a window's
     shadows include the ones cast into it from outside. Window = core + margin_px (blurs, morphs, river measure)."""
 
-    def __init__(self, cfg: dict[str, Any], d: str, meta: dict[str, Any], tmp: Path, ref: dict[str, float] | None = None) -> None:
+    def __init__(self, cfg: dict[str, Any], d: str, meta: dict[str, Any], tmp: Path, ref: dict[str, float] | None = None,
+                 land: bool = False) -> None:
         self.ref = ref   # #32 city band (city_ref), None = the district's own river (old per-district band)
         self.light = importlib.import_module("15_light")
         self.cfg, self.d, self.tmp = cfg, d, tmp
@@ -294,6 +298,8 @@ class Calc:
         self.srcs = [dark, *(p for s in self.squares for p in [path(cfg, "render") / f"{s}.exr"] if p.exists())]
         self.water = Water(cfg, d, meta, tmp, self.near)
         self.srcs += self.water.srcs
+        self.land = Land(cfg, d, meta, self) if land else None   # #32 sunset on open land (not the anchor)
+        self.sw: dict[str, float] = {}   # shadow state weights (cross-fade), set by the caller
 
     def near(self, x0: int, y0: int, x1: int, y1: int) -> list[str]:
         """Squares whose render window meets this box (district px), in district order."""
@@ -316,7 +322,7 @@ class Calc:
     def stitch(self, e: tuple[int, int, int, int]) -> dict[str, np.ndarray]:
         ex0, ey0, ex1, ey1 = e
         return self.light.stitch(self.cfg, self.near(*e), [self.ox + ex0, self.oy + ey0], [ex1 - ex0, ey1 - ey0],
-                                 self.tmp / f"A_{ex0}_{ey0}_{ex1}_{ey1}.npz")
+                                 self.tmp / f"A_{ex0}_{ey0}_{ex1}_{ey1}.npz", land=self.land is not None)
 
     def sun_dir(self) -> tuple[float, float]:
         """Sun direction on screen (= 15_light.sun2_layers sx, sy)."""
@@ -362,6 +368,8 @@ class Calc:
                 ys, xs = ys[k], xs[k]
                 Y.append(ys.astype(np.int32)); X.append(xs.astype(np.int32))
                 Z.append(A["z"][ys - e[1], xs - e[0]]); G.append(remap[g[ys - e[1], xs - e[0]]])
+            if self.land:
+                self.land.collect(A, e, (x0, y0, x1, y1))
             del A, g, bld
             wm = self.water.mask(x0, y0, x1, y1)
             if wm.any():   # = sun2_layers: on = small(wm) > 0, u over the whole district (water_scale grid)
@@ -382,10 +390,13 @@ class Calc:
         self.sy, self.sx, self.sh = ys[k][o], xs[k][o], h[k][o]
         self.urange = (umin, umax) if umax >= umin else None
         print(f"  {len(ids)} buildings, {len(self.sh)} shadow casters, river {'yes' if self.urange else 'no'}")
+        if self.land:
+            self.land.finish_prepare()
 
-    def shadow(self, s: dict[str, Any], az_deg: float, el_deg: float, hb: tuple[int, int, int, int]) -> tuple[np.ndarray, np.ndarray]:
+    def shadow(self, s: dict[str, Any], az_deg: float, el_deg: float, hb: tuple[int, int, int, int],
+               casters: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None) -> tuple[np.ndarray, np.ndarray]:
         """15_light.shadow_soft (closed mask, t) on the shadow_scale grid box hb = (x0, y0, x1, y1), from every roof
-        sample whose shadow reaches it."""
+        sample whose shadow reaches it (casters = other samples (y, x, height m) sorted by y: #32 trees)."""
         right, up, _ = (np.array(a) for a in view_axes(self.cfg))
         m = m_per_px(self.cfg)
         sc = s["shadow_scale"]
@@ -398,8 +409,9 @@ class Calc:
         L = s["shadow_max_m"]
         ylo = hy0 * sc - max(0.0, L * w[1]) - L * max(0.0, down) - 2 * sc
         yhi = hy1 * sc - min(0.0, L * w[1]) - L * min(0.0, down) + 2 * sc
-        i0, i1 = np.searchsorted(self.sy, ylo, "left"), np.searchsorted(self.sy, yhi, "right")
-        ys, xs, h = self.sy[i0:i1].astype(np.int64), self.sx[i0:i1], self.sh[i0:i1]
+        cy, cx, ch = casters if casters is not None else (self.sy, self.sx, self.sh)
+        i0, i1 = np.searchsorted(cy, ylo, "left"), np.searchsorted(cy, yhi, "right")
+        ys, xs, h = cy[i0:i1].astype(np.int64), cx[i0:i1], ch[i0:i1]
         gy, gx = ys + h * down, xs.astype(np.float32)
         ex, ey = (gx + h * w[0]) / sc, (gy + h * w[1]) / sc
         k = ((np.maximum(gx / sc, ex) >= hx0 - 1) & (np.minimum(gx / sc, ex) <= hx1 + 1)
@@ -440,6 +452,7 @@ class Calc:
         del mos
         out = {"ss_cool": (lt.flat_layer(cool, su["cool_hex"], su["levels"]), 1, (ex0, ey0)),
                f"sun_warm_{S['base']}": (lt.flat_layer(warm, su["warm_hex"], su["levels"]), 1, (ex0, ey0))}
+        LA = {k: A[k] for k in ("lm", "lx", "ly", "lz", "ls")} if self.land else None
         del warm, cool, A
         sc = su["shadow_scale"]
         hs, hw = -(-self.H // sc), -(-self.W // sc)
@@ -455,6 +468,7 @@ class Calc:
         del ground
         k = S["shadow_store_scale"]
         new2 = None
+        bsh = np.zeros(g.shape, np.float32)   # #32 land: building ground shadow, weighted like the viewer's cross-fade
         for name, st in S["states"].items():
             s2 = {**su, **st}
             closed, tm = self.shadow(s2, s2["azimuth_deg"], s2["elevation_deg"], hb)
@@ -463,6 +477,8 @@ class Calc:
                 new2 = new
             sh = np.where(old, su["shadow_old_a"], 0.0) + np.where(new & ~old, su["shadow_new_a"] * (1 - su["shadow_fade"] * t), 0.0)
             sh = lt.box_blur(sh, su["shadow_blur_px"])
+            if self.land and self.sw.get(name, 0) > 0:
+                bsh += self.sw[name] * sh
             a = np.zeros(g.shape, np.float32)
             a[gnd] = sh[gnd]
             a[wm] = su["water"]["shadow_a"] * (lt.box_blur((new | old).astype(np.float32), su["shadow_blur_px"]) * wm)[wm]
@@ -472,6 +488,8 @@ class Calc:
         if new2 is None:
             new2 = full(self.shadow(su, su["azimuth_deg"], su["elevation_deg"], hb)[0])
         out[f"water_{S['base']}"] = (self.water_layer(wm, new2 | old, ex0, ey0), lc["water_scale"], (ex0, ey0))
+        if self.land:
+            out["_land"] = self.land.maps(LA, wm, bsh, e, (x0, y0, x1, y1))
         return out
 
     def water_layer(self, wm: np.ndarray, shadowed: np.ndarray, ex0: int, ey0: int) -> np.ndarray:
@@ -514,6 +532,338 @@ class Calc:
         im[..., 3] = np.round(q * 255).astype(np.uint8)
         im[q == 0] = 0
         return im
+
+
+# --- #32 sunset on open land (owner 2026-12-18: outside the centre it looked like a colour grade) ---------------------
+def district_osm(cfg: dict[str, Any], meta: dict[str, Any]) -> tuple[Any, list[Path]]:
+    """The district's OSM ground data (= Water: one covering file, else every file that touches it, merged)."""
+    life = importlib.import_module("09_life")
+    raw, bb = path(cfg, "raw") / "osm", union_bbox([square_bbox(cfg, s) for s in meta["squares"]])
+    try:
+        srcs = [life.find_osm(raw, bb)]
+    except FileNotFoundError:
+        idx = json.loads((raw / "index.json").read_text("utf-8"))
+        srcs = [raw / n for n, b in idx.items() if n.startswith("osm_") and (raw / n).exists()
+                and b[0] < bb[2] and bb[0] < b[2] and b[1] < bb[3] and bb[1] < b[3]]
+        if not srcs:
+            raise
+    osm = life.load_osm(srcs[0], cfg["crs"])
+    if len(srcs) > 1:
+        seen = {w.id for w in osm.ways}
+        ways, areas = list(osm.ways), list(osm.areas)
+        for s in srcs[1:]:
+            o = life.load_osm(s, cfg["crs"])
+            ways += [w for w in o.ways if w.id not in seen]
+            seen |= {w.id for w in o.ways}
+            areas += o.areas
+        osm = type(osm)(ways, areas, {})
+    return osm, srcs
+
+
+def nan_fill(a: np.ndarray) -> np.ndarray:
+    """Fill NaN cells from coarser levels (mean of 2x2 blocks, recursively): terrain under forests."""
+    if not np.isnan(a).any():
+        return a
+    if not np.isfinite(a).any():
+        return np.zeros_like(a)
+    h2, w2 = -(-a.shape[0] // 2), -(-a.shape[1] // 2)
+    p = np.pad(a, ((0, 2 * h2 - a.shape[0]), (0, 2 * w2 - a.shape[1])), constant_values=np.nan).reshape(h2, 2, w2, 2)
+    n = np.isfinite(p).sum(axis=(1, 3))
+    sm = np.where(n > 0, np.nansum(p, axis=(1, 3)) / np.maximum(n, 1), np.nan).astype(np.float32)
+    up = nan_fill(sm).repeat(2, 0).repeat(2, 1)[:a.shape[0], :a.shape[1]]
+    return np.where(np.isnan(a), up, a)
+
+
+def shift(a: np.ndarray, dy: int, dx: int, fill: float) -> np.ndarray:
+    """out[y, x] = a[y + dy, x + dx] (fill outside)."""
+    out = np.full_like(a, fill)
+    H, W = a.shape
+    ys, yd = slice(max(0, dy), H + min(0, dy)), slice(max(0, -dy), H - max(0, dy))
+    xs, xd = slice(max(0, dx), W + min(0, dx)), slice(max(0, -dx), W - max(0, dx))
+    out[yd, xd] = a[ys, xs]
+    return out
+
+
+class Land:
+    """#32 the sunset on everything that is not a building (every area but the anchor, whose own look stays): warm
+    soft light on lit ground + trees, trees lit / shaded by their render sun share, long tree shadows (tree px of the
+    render = casters, height over the terrain under them), a rim of light on sun-facing silhouettes, a sheen on all
+    water that is not the Main (OSM lakes, ponds, Nidda, canals, streams) and on runways + taxiways. maps() = the
+    strength-free maps of a window, apply() = one strength set (config sunset_button.land.variants). Masks come from
+    the render's world position of every px (no projection guess): px whose ground point lies in an OSM polygon."""
+
+    def __init__(self, cfg: dict[str, Any], d: str, meta: dict[str, Any], calc: Any) -> None:
+        self.cfg, self.c, self.calc = cfg, cfg["sunset_button"]["land"], calc
+        self.su = calc.su
+        az = math.radians(self.su["azimuth_deg"])
+        self.ud = (math.sin(az), math.cos(az))   # world direction towards the sun
+        g = cfg["grid"]
+        self.go = (g["origin_x"], g["origin_y"])
+        life = importlib.import_module("09_life")
+        pr = life.Proj(cfg, meta["origin_px"])
+        W, H = meta["size_px"]
+        wc = np.array([pr.world(np.array([[x, y]], float))[0] for x in (0, W) for y in (0, H)]) - self.go
+        mg = 800.0   # m: terrain heights move px up / down
+        self.wb = (wc[:, 0].min() - mg, wc[:, 1].min() - mg, wc[:, 0].max() + mg, wc[:, 1].max() + mg)
+        cm = float(self.c["terrain_cell_m"])
+        self.tw, self.th = int((self.wb[2] - self.wb[0]) / cm) + 1, int((self.wb[3] - self.wb[1]) / cm) + 1
+        self.terr = np.full((self.th, self.tw), np.inf, np.float32)
+        self.T: list[tuple[np.ndarray, ...]] = []
+        self.polys: list[tuple[Polygon, str, float, float]] = []
+        self.srcs: list[Path] = []
+        self.load_polys(meta)
+        st = path(cfg, "mosaic").parent / "city" / f"{cfg['city']['name']}_{cfg['city']['style']}" / "state.json"
+        ds = json.loads(st.read_text("utf-8"))["districts"] if st.exists() else {}
+        a = cfg["sunset_button"].get("city_sheen", {}).get("ref") or cfg["city"]["anchor"]
+        ox, oy = meta["origin_px"]
+        self.anchor = [(r[0] - ox, r[1] - oy, r[2] - ox, r[3] - oy) for r in (ds.get(a, {}).get("cover") or [])]
+        print(f"  land: {sum(1 for p in self.polys if p[1] in ('lake', 'stream'))} water + "
+              f"{sum(1 for p in self.polys if p[1] in ('runway', 'taxi'))} runway/taxiway polygons, anchor cover {len(self.anchor)} rects")
+
+    def load_polys(self, meta: dict[str, Any]) -> None:
+        c, cfg = self.c, self.cfg
+        area = box(*self.wb)
+        osm, self.srcs = district_osm(cfg, meta)
+        life = importlib.import_module("09_life")
+        main = set(cfg["life"]["river"]["names"])
+        mains = [LineString(w.xy) for w in osm.ways if w.tags.get("waterway") == "river" and w.tags.get("name") in main and len(w.xy) > 1]
+        mainU = affinity.translate(unary_union(mains), -self.go[0], -self.go[1]) if mains else None
+
+        def wet(t: dict[str, str]) -> bool:
+            return t.get("natural") == "water" or t.get("waterway") == "riverbank" or t.get("landuse") in ("reservoir", "basin")
+        found: list[tuple[Any, str]] = []
+        for w in osm.ways:
+            t = w.tags
+            if w.closed and wet(t) and len(w.xy) >= 4:
+                found.append((Polygon(w.xy).buffer(0), "stream" if t.get("water") in ("river", "canal", "stream") else "lake"))
+            elif not w.closed and t.get("waterway") in c["stream_w_m"] and t.get("name") not in main and len(w.xy) > 1 \
+                    and t.get("tunnel") in (None, "no") and t.get("covered") in (None, "no"):
+                wd = importlib.import_module("09_life").parse_m(t.get("width")) or float(c["stream_w_m"][t["waterway"]])
+                found.append((LineString(w.xy).buffer(wd / 2), "stream"))
+        found += [(g, "stream" if t.get("water") in ("river", "canal", "stream") else "lake") for t, g in osm.areas if wet(t)]
+        for g, kind in found:
+            g = affinity.translate(g, -self.go[0], -self.go[1])
+            if not g.intersects(area):
+                continue
+            for p in life.polys_of(g.intersection(area)):
+                if mainU is not None and p.intersects(mainU):
+                    continue   # the Main keeps its own sheen (city band)
+                if p.area >= c["water_min_m2"]:
+                    self.polys.append(self.with_u(p, kind))
+        rc = cfg.get("runways")
+        if rc:
+            ra = box(rc["area"][0] - self.go[0], rc["area"][1] - self.go[1], rc["area"][2] - self.go[0], rc["area"][3] - self.go[1])
+            if ra.intersects(area):
+                rw = importlib.import_module("05h_runways")
+                G = rw.geometry(cfg, rw.aeroway_osm(cfg))
+                run = affinity.translate(G["run"], -self.go[0], -self.go[1])
+                taxi = affinity.translate(G["taxi"].difference(G["run"]).difference(G["apron"]), -self.go[0], -self.go[1])
+                for g, kind in ((run, "runway"), (taxi, "taxi")):
+                    for p in life.polys_of(g.intersection(area)):
+                        if p.area >= c["water_min_m2"]:
+                            self.polys.append(self.with_u(p, kind))
+
+    def with_u(self, p: Polygon, kind: str) -> tuple[Polygon, str, float, float]:
+        xy = np.array(p.exterior.coords)
+        u = xy[:, 0] * self.ud[0] + xy[:, 1] * self.ud[1]
+        return p, kind, float(u.min()), float(u.max())
+
+    # -- prepare: terrain under the trees + tree casters, window by window
+    def collect(self, A: dict[str, np.ndarray], e: tuple[int, int, int, int], core: tuple[int, int, int, int]) -> None:
+        x0, y0, x1, y1 = core
+        sl = (slice(y0 - e[1], y1 - e[1]), slice(x0 - e[0], x1 - e[0]))
+        lm, lx, ly, lz = A["lm"][sl], A["lx"][sl], A["ly"][sl], A["lz"][sl]
+        cm = float(self.c["terrain_cell_m"])
+        gm = ((lm == GROUND) | (lm == STREET)) & np.isfinite(lz)
+        gm[1::2] = False   # every other row is plenty for a 4 m grid
+        if gm.any():
+            cx = ((lx[gm] - self.wb[0]) / cm).astype(np.int64)
+            cy = ((ly[gm] - self.wb[1]) / cm).astype(np.int64)
+            k = (cx >= 0) & (cx < self.tw) & (cy >= 0) & (cy < self.th)
+            np.minimum.at(self.terr.reshape(-1), cy[k] * self.tw + cx[k], lz[gm][k])
+        ts = int(self.c["tree_scale"])
+        yy, xx = np.mgrid[y0:y1, x0:x1]
+        tm = (lm == TREE) & np.isfinite(lz) & (yy % ts == 0) & (xx % ts == 0)
+        if tm.any():
+            self.T.append((yy[tm].astype(np.int32), xx[tm].astype(np.int32), lx[tm], ly[tm], lz[tm]))
+
+    def finish_prepare(self) -> None:
+        t = np.where(np.isfinite(self.terr), self.terr, np.nan).astype(np.float32)
+        have = float(np.isfinite(t).mean())
+        self.terr = nan_fill(t)
+        if self.T:
+            ys, xs, wx, wy, z = (np.concatenate(a) for a in zip(*self.T))
+        else:
+            ys = xs = np.zeros(0, np.int32)
+            wx = wy = z = np.zeros(0, np.float32)
+        self.T = []
+        h = z - self.terrain(wx, wy)
+        k = h > self.c["tree_min_m"]
+        h = np.minimum(h[k], self.c["tree_max_m"]).astype(np.float32)
+        o = np.argsort(ys[k], kind="stable")
+        self.casters = (ys[k][o], xs[k][o], h[o])
+        print(f"  land: terrain grid {self.tw}x{self.th} ({have:.0%} seen), {len(h)} tree casters"
+              + (f", height median {np.median(h):.1f} m" if len(h) else ""))
+
+    def terrain(self, wx: np.ndarray, wy: np.ndarray) -> np.ndarray:
+        cm = float(self.c["terrain_cell_m"])
+        cx = np.clip(((wx - self.wb[0]) / cm).astype(np.int64), 0, self.tw - 1)
+        cy = np.clip(((wy - self.wb[1]) / cm).astype(np.int64), 0, self.th - 1)
+        return self.terr[cy, cx]
+
+    # -- one window
+    def fade(self, e: tuple[int, int, int, int]) -> np.ndarray | float:
+        """0 inside the anchor's cover .. 1 at anchor_fade_px from it (the centre keeps its look, no step at its edge)."""
+        F = float(self.c["anchor_fade_px"])
+        ex0, ey0, ex1, ey1 = e
+        near = [r for r in self.anchor if r[0] - F < ex1 and ex0 < r[2] + F and r[1] - F < ey1 and ey0 < r[3] + F]
+        if not near:
+            return 1.0
+        yy, xx = np.mgrid[ey0:ey1, ex0:ex1].astype(np.float32)
+        d = np.full(yy.shape, np.inf, np.float32)
+        for a, b, c, e2 in near:
+            dx = np.maximum(np.maximum(a - xx, 0), xx - c)
+            dy = np.maximum(np.maximum(b - yy, 0), yy - e2)
+            d = np.minimum(d, np.hypot(dx, dy))
+        f = np.clip(d / F, 0, 1)
+        return f * f * (3 - 2 * f)
+
+    def poly_ids(self, lx: np.ndarray, ly: np.ndarray) -> np.ndarray:
+        """Index + 1 of the polygon each px's world point lies in (0 = none), via a world raster of the window."""
+        out = np.zeros(lx.shape, np.int32)
+        ok = np.isfinite(lx)
+        if not ok.any() or not self.polys:
+            return out
+        r = float(self.c["raster_m"])
+        bx0, by0, bx1, by1 = float(lx[ok].min()), float(ly[ok].min()), float(lx[ok].max()), float(ly[ok].max())
+        wb = box(bx0, by0, bx1, by1)
+        hit = [(i, p) for i, (p, _, _, _) in enumerate(self.polys) if p.intersects(wb)]
+        if not hit:
+            return out
+        Wr, Hr = int((bx1 - bx0) / r) + 2, int((by1 - by0) / r) + 2
+        im = Image.new("I", (Wr, Hr), 0)
+        dr = ImageDraw.Draw(im)
+
+        def pts(c: Any) -> list[tuple[float, float]]:
+            a = np.asarray(c)[:, :2]
+            return list(zip((a[:, 0] - bx0) / r, (a[:, 1] - by0) / r))
+        for i, p in hit:
+            for q in importlib.import_module("09_life").polys_of(p.intersection(wb.buffer(2 * r))):
+                dr.polygon(pts(q.exterior.coords), fill=i + 1)
+                for h in q.interiors:
+                    dr.polygon(pts(h.coords), fill=0)
+        ras = np.asarray(im, np.int32)
+        cx = np.clip(((np.where(ok, lx, bx0) - bx0) / r).astype(np.int64), 0, Wr - 1)
+        cy = np.clip(((np.where(ok, ly, by0) - by0) / r).astype(np.int64), 0, Hr - 1)
+        out[ok] = ras[cy[ok], cx[ok]]
+        return out
+
+    def maps(self, LA: dict[str, np.ndarray], wm: np.ndarray, bsh: np.ndarray, e: tuple[int, int, int, int],
+             core: tuple[int, int, int, int]) -> dict[str, Any]:
+        """Strength-free maps over the window core: what the light does where (apply() scales them)."""
+        lt, c, su = self.calc.light, self.c, self.su
+        lm, lx, ly, lz = LA["lm"], LA["lx"], LA["ly"], LA["lz"]
+        ex0, ey0, ex1, ey1 = e
+        ground = ((lm == GROUND) | (lm == STREET)) & ~wm
+        tree = lm == TREE
+        # tree shadows (weighted over the sun states like the building ones), ground only
+        ts = int(c["tree_scale"])
+        hs, hw = -(-self.calc.H // ts), -(-self.calc.W // ts)
+        hb = (max(0, ex0 // ts - 2), max(0, ey0 // ts - 2), min(hw, -(-ex1 // ts) + 2), min(hs, -(-ey1 // ts) + 2))
+        oy, ox = ey0 - hb[1] * ts, ex0 - hb[0] * ts
+
+        def full(x: np.ndarray) -> np.ndarray:
+            return np.repeat(np.repeat(x, ts, 0), ts, 1)[oy:oy + ey1 - ey0, ox:ox + ex1 - ex0]
+        tsh = np.zeros(lm.shape, np.float32)
+        S = self.calc.S
+        for name, st in S["states"].items():
+            wgt = self.calc.sw.get(name, 0.0)
+            if wgt <= 0 or not len(self.casters[0]):
+                continue
+            s2 = {**su, **st, "shadow_scale": ts, "shadow_max_m": c["tree_max_m"], "shadow_fade_m": c["tree_fade_m"]}
+            closed, t = self.calc.shadow(s2, s2["azimuth_deg"], s2["elevation_deg"], hb, self.casters)
+            tsh += wgt * full(np.where(closed, 1 - c["tree_shadow_fade"] * t, 0.0).astype(np.float32))
+        tsh = lt.box_blur(tsh, int(c["tree_blur_px"])) * ground
+        bnorm = np.clip(bsh / max(su["shadow_new_a"], 1e-3), 0, 1) * ground
+        lit = 1 - np.clip(np.maximum(tsh, bnorm), 0, 1)
+        s_tree = np.clip(LA["ls"].astype(np.float32), 0, 1) * tree
+        # rim: px standing rim_dz_m above the px rim_px towards the sun on screen
+        sx, sy = self.calc.sun_dir()
+        nr = math.hypot(sx, sy)
+        zz = np.where(np.isfinite(lz), lz, -1e4).astype(np.float32)
+        solid = tree | (lm == WALL) | (lm == ROOF) | (lm == ROOFOBJ)
+        rim = np.zeros(lm.shape, bool)
+        for k in range(1, int(c["rim_px"]) + 1):
+            dy, dx = int(round(sy / nr * k)), int(round(sx / nr * k))
+            rim |= (zz - shift(zz, dy, dx, -1e4)) > c["rim_dz_m"]
+        rim = lt.box_blur((rim & solid).astype(np.float32), 1)
+        # water + runway sheen
+        ids = self.poly_ids(lx, ly)
+        u = np.where(np.isfinite(lx), lx * self.ud[0] + ly * self.ud[1], 0).astype(np.float32)
+        out: dict[str, Any] = {}
+        for grp, kinds in (("water", ("lake", "stream")), ("runway", ("runway", "taxi"))):
+            P = c[grp]
+            band = np.zeros(lm.shape, np.float32)
+            msk = np.zeros(lm.shape, bool)
+            for i in np.unique(ids):
+                if i == 0 or self.polys[i - 1][1] not in kinds:
+                    continue
+                _, kind, u0, u1 = self.polys[i - 1]
+                m = (ids == i) & ((lm == GROUND) | (lm == STREET)) & ~wm
+                if not m.any():
+                    continue
+                msk |= m
+                if kind == "stream":
+                    band[m] = P["stream_band"]
+                else:
+                    tt = 1 - (u[m] - u0) / max(u1 - u0, 1.0)   # 0 = the end towards the sun
+                    band[m] = P["band_min"] + (1 - P["band_min"]) * np.exp(-((tt - P["center"]) / P["width"]) ** 2)
+            if msk.any():
+                r = int(P["bank_px"]) // 2
+                mid = np.clip((lt.box_blur(lt.box_blur(msk.astype(np.float32), r), r) - P["bank_lo"]) / (1 - P["bank_lo"]), 0, 1)
+                lit_w = 1 - np.clip(np.maximum(lt.box_blur(tsh, 1), bnorm) + bsh * ~ground, 0, 1)
+                out[grp] = (msk[sl_core(e, core)], (band * (P["edge_min"] + (1 - P["edge_min"]) * mid ** P["mid_pow"]) * lit_w)[sl_core(e, core)],
+                            lit_w[sl_core(e, core)])
+        f = self.fade(e)
+        cs = sl_core(e, core)
+        out |= {"fade": f[cs] if isinstance(f, np.ndarray) else f, "ground": ground[cs], "tree": tree[cs], "tsh": tsh[cs], "lit": lit[cs],
+                "s_tree": s_tree[cs], "rim": rim[cs]}
+        return out
+
+    def apply(self, dst: np.ndarray, M: dict[str, Any], V: dict[str, float]) -> np.ndarray:
+        """One strength set over a window (straight rgb 0..1): tree shadows + shaded tree sides (multiply), warm soft
+        light, rim (screen), water + runway sheen (screen)."""
+        lt, c, su = self.calc.light, self.c, self.su
+        F = M["fade"]
+        F = F[..., None] if isinstance(F, np.ndarray) else F
+        cool = lt.hx(su["cool_hex"]) / 255
+        a = (V["tree_shadow_a"] * M["tsh"] + V["tree_shade_a"] * (1 - M["s_tree"]) * M["tree"])[..., None] * F
+        dst = dst * (1 - a + a * cool)
+        # warm sun light = a colour gain (> 1 red, < 1 blue): greens turn golden, not olive (a soft-light orange did)
+        gain = np.array(c["light_gain"], np.float32)
+        aw = (V["ground_warm_a"] * M["lit"] * M["ground"] + V["tree_lit_a"] * M["s_tree"] * M["lit"])[..., None] * F
+        dst = np.clip(dst * (1 + np.clip(aw, 0, 1) * (gain - 1)), 0, 1)
+        ar = (V["rim_a"] * M["rim"] * (1 - M["tsh"]) * np.where(M["tree"], c["tree_rim_k"], 1.0))[..., None] * F
+        sp = lt.hx(c["rim_hex"]) / 255 * ar
+        dst = sp + dst * (1 - sp)
+        for grp, pre in (("water", "water"), ("runway", "runway")):
+            if grp not in M:
+                continue
+            msk, sheen, lit_w = M[grp]
+            P = c[grp]
+            hexes = P if "base_hex" in P else su["water"]
+            sa = V[f"{pre}_peak_a"] * sheen ** P["gamma"]
+            a = np.maximum(V[f"{pre}_base_a"] * lit_w, sa) * msk
+            t1 = np.clip(sa / max(V[f"{pre}_base_a"] * 3, 1e-3), 0, 1)[..., None]
+            t2 = (np.clip(sheen / P["core_at"], 0, 1) ** 2)[..., None]
+            rgb = ((lt.hx(hexes["base_hex"]) * (1 - t1) + lt.hx(hexes["edge_hex"]) * t1) * (1 - t2) + lt.hx(hexes["core_hex"]) * t2) / 255
+            sp = rgb * (a[..., None] * F)
+            dst = sp + dst * (1 - sp)
+        return dst
+
+
+def sl_core(e: tuple[int, int, int, int], core: tuple[int, int, int, int]) -> tuple[slice, slice]:
+    return slice(core[1] - e[1], core[3] - e[1]), slice(core[0] - e[0], core[2] - e[0])
 
 
 def calc_layer_px(L: tuple[np.ndarray, int, tuple[int, int]], x0: int, y0: int, x1: int, y1: int) -> tuple[np.ndarray, np.ndarray]:
@@ -589,7 +939,22 @@ def city_ref(cfg: dict[str, Any], outd: Path) -> dict[str, float] | None:
 
 
 # --- city mode: one sunset mosaic per district ---------------------------------------------------------------------
-def sunset_mosaic(cfg: dict[str, Any], d: str, force: bool, calc: bool) -> int:
+def land_sets(cfg: dict[str, Any], variants: list[str] | None, out_root: Path | None) -> list[tuple[str, dict[str, float] | None, Path]]:
+    """#32 strength sets of the land light: (name, params, output folder). Normal run = the configured variant into
+    out/sunset; --variants A,B,C --out D = one sunset mosaic per set in D/<set>/ (previews, one pass for all)."""
+    L = cfg["sunset_button"].get("land") or {}
+    if variants:
+        if out_root is None:
+            raise SystemExit("--variants needs --out (never overwrite the real sunset mosaics)")
+        return [(v, L["variants"][v], out_root / v) for v in variants]
+    od = out_root or path(cfg, "sunset")
+    if not L.get("enabled"):
+        return [("", None, od)]
+    return [(L["variant"], L["variants"][L["variant"]], od)]
+
+
+def sunset_mosaic(cfg: dict[str, Any], d: str, force: bool, calc: bool, variants: list[str] | None = None,
+                  out_root: Path | None = None) -> int:
     TS, lc = cfg["sunset_button"], cfg["light"]
     style = TS.get("style") or cfg["deploy"]["styles"][0]
     fm = importlib.import_module("20_city").find_meta(cfg, d, style)
@@ -609,6 +974,9 @@ def sunset_mosaic(cfg: dict[str, Any], d: str, force: bool, calc: bool) -> int:
     own = sh.get("ref") in (None, d)
     use = bool(data and data.get("sunset")) and not calc and own
     ref = None if own else city_ref(cfg, path(cfg, "sunset"))
+    sets = land_sets(cfg, variants, out_root)
+    if use or own:   # the anchor keeps its look exactly: no land light
+        sets = [("", None, od) for _, _, od in sets]
     S0 = lc["sunset"]
     b = S0["base"]
     S = data["sunset"] if use else {k: x for k, x in S0.items() if k not in ("states", "base", "shadow_store_scale")} | {
@@ -623,20 +991,27 @@ def sunset_mosaic(cfg: dict[str, Any], d: str, force: bool, calc: bool) -> int:
     tw = data["layers"].get(tower) if data else None   # baked live tower overlay (light.js fades its own copy out)
     order = ([(tower, 1.0)] if tw else []) + [(n, al[n]) for n in [S["cool"], *S["shadows"], S["warm"], S["water"]] if n in blends]
     order = [(n, a) for n, a in order if a >= 0.004]
-    outd = path(cfg, "sunset")
     name = f"{d}_sunset{'calc' if calc else ''}"
-    out_tif, out_js = outd / f"{name}.tif", outd / f"{name}.json"
-    tmp = outd / "tmp" / name
     keyd = [style, TS["at_min"], TS["towers"], S0, su, lc["water_scale"], lc["style"], order, use, cfg["tiles"], meta.get("cover_px"),
             None if use else [cfg["life"]["mask"], cfg["life"]["deck"], cfg["life"]["river"], TS["window_px"], TS["margin_px"]], ref]
-    key = hashlib.sha1(json.dumps(keyd, sort_keys=True, default=str).encode()).hexdigest()[:12]
+    land_on = any(V for _, V, _ in sets)
+    if land_on:   # the land light's own settings (the key of a district without it stays as it was)
+        keyd.append({k: v for k, v in TS["land"].items() if k not in ("variants", "variant")})
     srcs = [tif, tif.with_suffix(".json")] + ([lj] + [lb / data["layers"][n]["file"] for n, _ in order] if use else [lj] if tw else [])
     if not use:
         srcs += calc_inputs(cfg, d, meta)
-    if out_tif.exists() and out_js.exists() and not force and json.loads(out_js.read_text("utf-8")).get("sunset", {}).get("key") == key \
-            and out_tif.stat().st_mtime > max(p.stat().st_mtime for p in srcs if p.exists()):
-        print(f"{out_tif}: up to date (--force to redo)")
+    outs = []
+    for v, V, od in sets:
+        key = hashlib.sha1(json.dumps(keyd + ([V] if V else []), sort_keys=True, default=str).encode()).hexdigest()[:12]
+        ot, oj = od / f"{name}.tif", od / f"{name}.json"
+        if ot.exists() and oj.exists() and not force and json.loads(oj.read_text("utf-8")).get("sunset", {}).get("key") == key \
+                and ot.stat().st_mtime > max(p.stat().st_mtime for p in srcs if p.exists()):
+            print(f"{ot}: up to date (--force to redo)")
+            continue
+        outs.append({"set": v, "V": V, "outd": od, "tif": ot, "js": oj, "key": key})
+    if not outs:
         return 0
+    outd = outs[0]["outd"]
     outd.mkdir(parents=True, exist_ok=True)
     lock = outd / f"{name}.lock"   # two runs of one district (parallel lanes): the second one skips
     if lock.exists() and time.time() - lock.stat().st_mtime < 6 * 3600:
@@ -644,31 +1019,34 @@ def sunset_mosaic(cfg: dict[str, Any], d: str, force: bool, calc: bool) -> int:
         return 0
     lock.write_text(str(time.time()))
     try:
-        return _sunset_mosaic(cfg, d, meta, tif, data, use, S, st, order, blends, tower, outd, name, out_tif, out_js, tmp, key, TS, ref)
+        return _sunset_mosaic(cfg, d, meta, tif, data, use, S, st, al, order, blends, tower, name, outs, outd / "tmp" / name, TS, ref)
     finally:
         lock.unlink(missing_ok=True)
 
 
 def _sunset_mosaic(cfg: dict[str, Any], d: str, meta: dict[str, Any], tif: Path, data: dict[str, Any] | None, use: bool,
-                   S: dict[str, Any], st: dict[str, float], order: list[tuple[str, float]], blends: dict[str, str], tower: str,
-                   outd: Path, name: str, out_tif: Path, out_js: Path, tmp: Path, key: str, TS: dict[str, Any],
+                   S: dict[str, Any], st: dict[str, float], al: dict[str, float], order: list[tuple[str, float]],
+                   blends: dict[str, str], tower: str, name: str, outs: list[dict[str, Any]], tmp: Path, TS: dict[str, Any],
                    ref: dict[str, float] | None = None) -> int:
     W, H = meta["size_px"]
     lb = path(cfg, "tiles") / f"{d}_light"
     if not use:
         tmp.mkdir(parents=True, exist_ok=True)
+    land = any(o["V"] for o in outs)
     print(f"{d}: {W}x{H} px, {'15_light layers' if use else 'layers computed here'}; sunset at {TS['at_min']} min: "
           + ", ".join(f"{k} {v:.2f}" for k, v in st.items()))
-    print("  layers: " + ", ".join(f"{n} x{a:.2f} ({blends.get(n, 'normal')})" for n, a in order))
+    print("  layers: " + ", ".join(f"{n} x{a:.2f} ({blends.get(n, 'normal')})" for n, a in order)
+          + (f"; land light: {', '.join(o['set'] for o in outs)}" if land else ""))
     mos = pyvips.Image.new_from_file(str(tif), access="random")
     nb = mos.bands
     dk = S["dusk"]
     dc = np.array([int(dk["hex"][i:i + 2], 16) / 255 for i in (1, 3, 5)], np.float32)
     da = dk["a"] * st["dusk"]
-    outd.mkdir(parents=True, exist_ok=True)
-    raw = outd / f"{name}.raw"
-    raw.unlink(missing_ok=True)   # left over by an earlier run (vips held it open)
-    res = np.memmap(raw, np.uint8, "w+", shape=(H, W, nb))
+    for o in outs:
+        o["outd"].mkdir(parents=True, exist_ok=True)
+        o["raw"] = o["outd"] / f"{name}.raw"
+        o["raw"].unlink(missing_ok=True)   # left over by an earlier run (vips held it open)
+        o["res"] = np.memmap(o["raw"], np.uint8, "w+", shape=(H, W, nb))
     ims = {n: pyvips.Image.new_from_file(str(lb / data["layers"][n]["file"]), access="random")
            for n, _ in order if data and n in data["layers"] and (use or n == tower)}
     t0 = time.time()
@@ -686,14 +1064,22 @@ def _sunset_mosaic(cfg: dict[str, Any], d: str, meta: dict[str, Any], tif: Path,
                 if bl == "soft-light":
                     bl, la = "normal", la * 0.5
                 dst = blend_into(dst, c, a * la, bl)
-            res[y0:y1] = finish(dst, m, nb, dc, da)
+            for o in outs:
+                o["res"][y0:y1] = finish(dst, m, nb, dc, da)
             print(f"  rows {y0}-{y1} of {H}", end="\r", flush=True)
     else:
-        calc_obj = Calc(cfg, d, meta, tmp, ref)   # (life.json / OSM of the water: inputs via calc_inputs)
+        calc_obj = Calc(cfg, d, meta, tmp, ref, land=land)   # (life.json / OSM of the water: inputs via calc_inputs)
+        sh = max(st["shade"], 1e-6)
+        calc_obj.sw = {n: al[f"ss_shadow_{n}"] / sh for n in S0_states(cfg)}   # cross-fade weights of the shadow states
         calc_obj.prepare()
         wins = calc_obj.windows()
+        if QA["near"]:   # QA: only the windows near one city px (the rest stays empty)
+            gx, gy, r = QA["near"]
+            ox, oy = meta["origin_px"]
+            wins = [w for w in wins if w[0] - r < gx - ox < w[2] + r and w[1] - r < gy - oy < w[3] + r]
         for i, (x0, y0, x1, y1) in enumerate(wins):
             Ls = calc_obj.layers(x0, y0, x1, y1)
+            M = Ls.pop("_land", None)
             m, dst = base_px(mos, x0, y0, x1, y1)
             for n, la in order:
                 if n == tower:
@@ -707,35 +1093,44 @@ def _sunset_mosaic(cfg: dict[str, Any], d: str, meta: dict[str, Any], tif: Path,
                 if bl == "soft-light":
                     bl, la = "normal", la * 0.5
                 dst = blend_into(dst, c, a * la, bl)
-            res[y0:y1, x0:x1] = finish(dst, m, nb, dc, da)
-            del Ls
+            for o in outs:
+                dv = calc_obj.land.apply(dst.copy(), M, o["V"]) if (M is not None and o["V"]) else dst
+                o["res"][y0:y1, x0:x1] = finish(dv, m, nb, dc, da)
+            del Ls, M
             print(f"  window {i + 1}/{len(wins)} ({time.time() - t0:.0f} s)", end="\r", flush=True)
     print()
-    res.flush()
-    del res
-    img = pyvips.Image.rawload(str(raw), W, H, nb)
-    if nb >= 3:
-        img = img.copy(interpretation="srgb")
     t = cfg["stitch"]["tiff"]
-    part = out_tif.with_suffix(".tmp.tif")
-    img.tiffsave(str(part), compression=t["compression"], tile=True, tile_width=t["tile_px"], tile_height=t["tile_px"], bigtiff=True)
-    del img
-    part.replace(out_tif)
-    pyvips.cache_set_max(0)   # vips keeps the raw file open while cached
-    try:
-        raw.unlink(missing_ok=True)
-    except PermissionError:
-        print(f"  (could not delete {raw} yet: next run does)")
-    m2 ={k: meta[k] for k in ("squares", "origin_px", "size_px") if k in meta}
-    m2["style"] = "sunset"
-    if meta.get("cover_px"):
-        m2["cover_px"] = meta["cover_px"]
-    m2["sunset"] = {"key": key, "at_min": TS["at_min"], "state": st, "layers": order, "from": "15_light" if use else "computed",
-                    "band": "city" if ref else "own"}
-    out_js.write_text(json.dumps(m2, indent=1), "utf-8")
-    shutil.rmtree(tmp, ignore_errors=True)
-    print(f"{out_tif}: {out_tif.stat().st_size / 1e6:.0f} MB ({time.time() - t0:.0f} s)")
+    for o in outs:
+        o["res"].flush()
+        del o["res"]
+        img = pyvips.Image.rawload(str(o["raw"]), W, H, nb)
+        if nb >= 3:
+            img = img.copy(interpretation="srgb")
+        part = o["tif"].with_suffix(".tmp.tif")
+        img.tiffsave(str(part), compression=t["compression"], tile=True, tile_width=t["tile_px"], tile_height=t["tile_px"], bigtiff=True)
+        del img
+        part.replace(o["tif"])
+        pyvips.cache_set_max(0)   # vips keeps the raw file open while cached
+        try:
+            o["raw"].unlink(missing_ok=True)
+        except PermissionError:
+            print(f"  (could not delete {o['raw']} yet: next run does)")
+        m2 = {k: meta[k] for k in ("squares", "origin_px", "size_px") if k in meta}
+        m2["style"] = "sunset"
+        if meta.get("cover_px"):
+            m2["cover_px"] = meta["cover_px"]
+        m2["sunset"] = {"key": o["key"], "at_min": TS["at_min"], "state": st, "layers": order, "from": "15_light" if use else "computed",
+                        "band": "city" if ref else "own", "land": o["set"] or None}
+        o["js"].write_text(json.dumps(m2, indent=1), "utf-8")
+        print(f"{o['tif']}: {o['tif'].stat().st_size / 1e6:.0f} MB")
+    if not QA["keep_tmp"]:
+        shutil.rmtree(tmp, ignore_errors=True)
+    print(f"{d}: {time.time() - t0:.0f} s")
     return 0
+
+
+def S0_states(cfg: dict[str, Any]) -> list[str]:
+    return list(cfg["light"]["sunset"]["states"])
 
 
 def calc_inputs(cfg: dict[str, Any], d: str, meta: dict[str, Any]) -> list[Path]:
@@ -820,7 +1215,13 @@ def main() -> int:
     ap = base_args(__doc__.splitlines()[0])
     ap.add_argument("--mosaic", action="store_true", help="city: out/sunset/<d>_sunset.tif for 20_city.py --look sunset")
     ap.add_argument("--calc", action="store_true", help="--mosaic: compute the layers even where 15_light has them (QA, <d>_sunsetcalc)")
+    ap.add_argument("--variants", help="--mosaic: #32 land light strength sets (e.g. A,B,C) in one pass, each into --out/<set>/")
+    ap.add_argument("--out", help="--mosaic: write the sunset mosaics here instead of out/sunset (previews)")
+    ap.add_argument("--keep-tmp", action="store_true", help="QA: keep the window caches (a re-run skips the render reads)")
+    ap.add_argument("--near", help="QA: x,y,r = only the windows within r px of city px x,y")
     args = ap.parse_args()
+    QA["keep_tmp"] = args.keep_tmp
+    QA["near"] = tuple(int(v) for v in args.near.split(",")) if args.near else None
     if not args.district:
         print("20_sunset needs --district")
         return 1
@@ -835,7 +1236,8 @@ def main() -> int:
         ds = [d for d in c["districts"] if have is None or d in have]
     bad = 0
     for d in ds:
-        bad += sunset_mosaic(cfg, d, args.force, args.calc)
+        bad += sunset_mosaic(cfg, d, args.force, args.calc, args.variants.split(",") if args.variants else None,
+                             Path(args.out) if args.out else None)
     return 1 if bad else 0
 
 
