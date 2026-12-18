@@ -4875,7 +4875,8 @@ sunset_button:
   # tap_parallel = the start view's sharp sunset files fetched at once during the glide (high priority, coarse first)
   # view (owner 2026-12-17, his screenshot): where the tap glides to: at = centre, w = width shown (map px, landscape);
   # portrait phones keep the start view's zoom there. Leave view out = the start view
-  home: {glide_ms: 1200, near: 0.04, dip_fill: 0.8, tap_parallel: 6, view: {at: [4197, 4001], w: 7590}}
+  # glide: false (owner 2026-12-18): no glide, the sunset turns on where the view is
+  home: {glide: false, glide_ms: 1200, near: 0.04, dip_fill: 0.8, tap_parallel: 6, view: {at: [4197, 4001], w: 7590}}
 
 # #24 city fixes before/after sheet (pipeline/qa_city_fixes.py -> out/qa/city_fixes/sheet.png). box = global map px x, y, w, h.
 qa_city_fixes:

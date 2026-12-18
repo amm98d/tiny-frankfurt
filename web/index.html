@@ -1171,7 +1171,7 @@ addEventListener("DOMContentLoaded", async () => {
       };
       const turnOn = ev => {
         const a = x.api;
-        if (!a || !x.want || !ev || x.state !== "off") return go();   // ?sunset_qa / a fade in progress: no glide
+        if (!a || !x.want || !ev || x.state !== "off" || HM.glide === false) return go();   // ?sunset_qa / a fade in progress / glide off (owner 2026-12-18): no glide
         const v = homeV();
         if (atHome(v)) return go();
         tapLoad(v);
@@ -1213,7 +1213,7 @@ addEventListener("DOMContentLoaded", async () => {
           // #32 skyline: first the start view's sunset files (the tap glides there), once per start view (screen size),
           // coarse first, kept (pinned); phones up to home_phone_kb (centre first), desktop the whole view
           const hv = homeV(), hk = [hv.s, hv.cx, hv.cy].map(Math.round).join();
-          if (hk !== homeKey) {
+          if (HM.glide !== false && hk !== homeKey) {   // glide off: no home view to warm, the current view comes next
             const ok = await pool(map.lookUrls(x.api.aux, false, hv), PF.parallel ?? 4, "low",
               TF.phone ? PF.home_phone_kb ?? 1200 : PF.home_kb ?? PF.max_kb, () => x.state !== "off", true);
             if (ok || x.state === "off") homeKey = hk;
