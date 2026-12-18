@@ -1238,6 +1238,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       // first view: only this level (prefetched by TF in <head>); base = always kept (drawn under holes)
       pin(l, base) { pin = l; pinBase = base ?? pinBase; mark(); },
       unpin(blend) { pin = null; blendMs = blend || 0; mark(); },
+      wholeLevel: WL,   // the whole-map copy's level (null = off)
       get fullyLoaded() { return complete && !decoded.length; },
       // QA (pipeline/qa_prefetch.py): grid tiles of the view that draw no tile at any level now (empty paper)
       blank() {

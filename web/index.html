@@ -735,6 +735,9 @@ addEventListener("DOMContentLoaded", async () => {
       if (!hidden && l === TF.level) { drawn++; check(); }
     });
   } else {   // ?at= or no inline DZI: whole view loaded
+    // ?at= has no head preview level: the whole-map copy's level is the base instead (its view tiles load first, drawn
+    // under holes), else a zoom-out in the first seconds shows paper until the copy streams in after the view (2026-12-18)
+    if (map.wholeLevel != null) map.pin(null, map.wholeLevel);
     firstFrame();
     const iv = setInterval(() => { if (map.fullyLoaded) { clearInterval(iv); hideLoader(); } }, 100);
   }
