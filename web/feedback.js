@@ -79,7 +79,7 @@ window.TFFeedback = (function () {
     tsState = "loading"; box.dataset.ts = "loading";
     const go = () => {
       try {
-        wid = window.turnstile.render(tsBox, { sitekey: C.sitekey, appearance: "interaction-only", size: "flexible",
+        wid = window.turnstile.render(tsBox, { sitekey: C.sitekey, appearance: "interaction-only", size: form.clientWidth >= 300 ? "flexible" : "compact",   // flexible needs 300 px
           language: TFL.lang, action: "feedback", "refresh-expired": "auto",
           callback: t => { token = t; box.dataset.ts = "token"; },
           "expired-callback": () => { token = null; box.dataset.ts = "expired"; },

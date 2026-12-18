@@ -2906,7 +2906,7 @@ ui:
     endpoint: "/api/feedback"
     turnstile_js: "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"   # loaded only when the box opens
     sitekey: "0x4AAAAAAG2hJYsM6RhSM2nX"   # public; widget tinyfrankfurt-feedback (managed, interaction-only)
-    width_px: 280               # box width (capped at the screen width - 20)
+    width_px: 324               # box width (capped at the screen width - 20); >= 324 leaves Turnstile its 300 px
     rows: 4                     # message field height (lines)
     thanks_ms: 2200             # thank-you line stays this long, then the box closes
     # server side = wrangler.toml [vars] (ci_check.py compares): FB_<KEY upper>
