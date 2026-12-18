@@ -76,25 +76,29 @@ window.TFFeedback = (function () {
 
   function turnstile() {
     if (tsState !== "idle") return;
-    tsState = "loading";
+    tsState = "loading"; box.dataset.ts = "loading";
     const go = () => {
       try {
         wid = window.turnstile.render(tsBox, { sitekey: C.sitekey, appearance: "interaction-only", size: "flexible",
           language: TFL.lang, action: "feedback", "refresh-expired": "auto",
-          callback: t => { token = t; },
-          "expired-callback": () => { token = null; },
-          "error-callback": () => { token = null; tsState = "error"; } });
+          callback: t => { token = t; box.dataset.ts = "token"; },
+          "expired-callback": () => { token = null; box.dataset.ts = "expired"; },
+          // Turnstile retries on its own; the code goes to data-ts for QA (returning true = no console error)
+          "error-callback": c => { token = null; box.dataset.ts = "error " + c; return true; } });
         tsState = "ready";
       } catch { tsState = "error"; }
+      box.dataset.ts = tsState;
     };
     if (window.turnstile) return go();
     const s = el("script", { src: C.turnstile_js, async: true });
-    s.onload = go; s.onerror = () => { tsState = "error"; };
+    s.onload = go; s.onerror = () => { tsState = "error"; box.dataset.ts = "load failed"; };
     document.head.append(s);
   }
 
+  // the callback's token, else the widget's own answer (some browsers fill the widget without calling back)
+  const tokenNow = () => { try { return token || (wid !== null && window.turnstile && window.turnstile.getResponse(wid)) || null; } catch { return token; } };
   const waitToken = ms => new Promise(res => {
-    const t0 = performance.now(), tick = () => (token || tsState === "error" || performance.now() - t0 > ms) ? res(token) : setTimeout(tick, 150);
+    const t0 = performance.now(), tick = () => (tokenNow() || tsState === "error" || performance.now() - t0 > ms) ? res(tokenNow()) : setTimeout(tick, 150);
     tick();
   });
 
@@ -109,7 +113,7 @@ window.TFFeedback = (function () {
     if (!m) { say(T("empty"), true); ta.focus(); return; }
     if ([...m].length > C.max_message) { say(T("too_long"), true); return; }
     busy = true; send.disabled = true; send.textContent = T("sending"); say("");
-    if (tsState === "error") { tsState = "idle"; turnstile(); }
+    if (tsState === "error" && wid === null) { tsState = "idle"; turnstile(); }   // script never loaded: try once more
     const tok = await waitToken(15000);
     let code = "error";
     if (!tok) code = "check";
