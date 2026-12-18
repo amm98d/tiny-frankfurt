@@ -250,6 +250,12 @@ def viewer_page_config(cfg: dict[str, Any], district: str, style: str,
             # #11 dice: + map px per metre of height (tall buildings: zoom so chip to ground fits)
             "ui_dice": {**u.get("dice", {}), "px_per_m": math.cos(math.radians(cfg["camera"]["pitch_deg"])) / m_per_px(cfg)},
             "ui_locate": u.get("locate", {}), "geo": geo_info(cfg),   # #29 locate me (web/locate.js)
+            # feedback box (web/feedback.js, loaded on the first heart tap with ?v=js_v; server numbers stay server-side)
+            "ui_feedback": {**{k: x for k, x in u.get("feedback", {}).items() if k != "server"},
+                            "max_message": u.get("feedback", {}).get("server", {}).get("max_message", 1000),
+                            "max_name": u.get("feedback", {}).get("server", {}).get("max_name", 60),
+                            "js_v": file_hash(path(cfg, "web") / "feedback.js", cfg["deploy"]["hash_len"])}
+            if u.get("feedback", {}).get("enabled") and (path(cfg, "web") / "feedback.js").exists() else {},
             "ui_edge": {k: v for k, v in u["edge"].items() if k not in EDGE_PIPE},   # map edge outline (web/edge.js)
             "dzi_info": {s: dzi_info(path(cfg, "tiles") / f"{district}_{s}" / f"{district}_{s}.dzi") for s in styles},
             "halo_px": u["progress"]["halo_px"], "bg_info": bg_info(path(cfg, "tiles") / f"{district}_ui" / "bg.json"),

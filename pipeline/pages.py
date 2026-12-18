@@ -164,11 +164,19 @@ def legal_body(cfg: dict[str, Any], page: str) -> str:
     return "\n" + "\n".join(out) + "\n"
 
 
-def made_by(a: dict[str, Any]) -> str:
+HEART = re.compile("\u2764\ufe0f?")
+
+
+def made_by(a: dict[str, Any], heart: str = "") -> str:
+    """heart = aria-label: the first ❤ becomes the feedback box button (ui.feedback; map page only)."""
     name = html.escape(a["author"])
     if a.get("link"):
         name = f'<a href="{html.escape(a["link"])}" target="_blank" rel="noopener">{name}</a>'
-    return html.escape(a["made_by"], quote=False).replace("{author}", name)
+    out = html.escape(a["made_by"], quote=False).replace("{author}", name)
+    if heart:
+        out = HEART.sub(lambda m: f'<button type="button" class="fbh" aria-haspopup="dialog" aria-label="{html.escape(heart)}" '
+                                  f'title="{html.escape(heart)}">{m[0]}</button>', out, count=1)
+    return out
 
 
 def progress_data(cfg: dict[str, Any], district: str) -> dict[str, Any] | None:
@@ -324,9 +332,11 @@ def parts(cfg: dict[str, Any], district: str, page: str, progress_ui: str | None
           bg_ui: str | None = None) -> dict[str, str]:
     a, L = cfg["ui"]["about"], cfg["ui"]["loader"]
     ad = {**a, "made_by": de(cfg, a["made_by"])}
+    F = cfg["ui"].get("feedback") or {}
+    fb = F["text"]["heart"] if F.get("enabled") and page == "index.html" else ""   # feedback box: the ❤ is its button
     p = {"head": head(cfg, district, page, bg_ui), "title": html.escape(a["title"]),
          "tagline": dual(inline(a["tagline"]), inline(de(cfg, a["tagline"]))),
-         "made_by": dual(made_by(a), made_by(ad)), "chip_about": html.escape(a["chip_about"]),
+         "made_by": dual(made_by(a, fb), made_by(ad, de(cfg, fb) if fb else "")), "chip_about": html.escape(a["chip_about"]),
          "chip_label": html.escape(a["chip_about_label"]), "loader_text": dual(html.escape(L["text"]), html.escape(de(cfg, L["text"]))),
          "lang_en": html.escape(cfg["i18n"]["switch"]["en"]), "lang_de": html.escape(cfg["i18n"]["switch"]["de"]),
          "loader_pass": str(int(L["pass_ms"])), "recenter_title": html.escape(cfg["ui"]["recenter"]["title"]), "dice_title": html.escape(cfg["ui"]["dice"]["title"]),

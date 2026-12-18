@@ -1,0 +1,19 @@
+# Cloudflare Pages project config, read by `wrangler pages deploy` (08_deploy.py --publish) for every branch.
+# Only the feedback Function (functions/api/feedback.js) uses it. Secrets (TURNSTILE_SECRET, FEEDBACK_SALT) are set on
+# the project (Pages API / wrangler pages secret put), never here. [vars] = config/project.yaml feedback.server
+# (ci_check.py fails when they differ). No [env.*] blocks: preview branches and production share the same values.
+name = "tinyfrankfurt"
+pages_build_output_dir = "out/site"
+compatibility_date = "2026-12-01"
+
+[vars]
+FB_MAX_MESSAGE = "1000"
+FB_MAX_NAME = "60"
+FB_MAX_BODY = "8000"
+FB_RATE_MAX = "5"
+FB_RATE_WINDOW_S = "3600"
+FB_KEEP_DAYS = "365"
+
+[[kv_namespaces]]
+binding = "FEEDBACK"
+id = "606b79b6a8504983b3214c63c8bffb64"   # KV namespace tinyfrankfurt-feedback (free plan: 1,000 writes / day)

@@ -2669,9 +2669,10 @@ ui:
     email: "hello@tinyfrankfurt.de"   # Cloudflare Email Routing -> owner's mailbox (owner sets it up)
     analytics: true             # Cloudflare Web Analytics on (Pages dashboard) -> privacy section shown; false = removed
     umami: true                 # #10 Umami Cloud (config analytics.umami) -> privacy section shown; false = removed
-    noindex: true               # legal pages get <meta name="robots" content="noindex, follow"> (address not in search results)
+    feedback: true              # feedback box (ui.feedback) -> privacy section shown; false = removed
+    noindex: true              # legal pages get <meta name="robots" content="noindex, follow"> (address not in search results)
     links: ["impressum", "datenschutz"]   # link texts: map title card, about + legal page footers
-    stand: "Stand: November 2026"
+    stand: "Stand: Dezember 2026"
     back: "← zurück zur Karte"
     about: "über tiny frankfurt"   # footer link to the about page
     en:                         # EN|DE switch on EN (owner 2026-12-18): only the page UI turns English, the legal text stays German
@@ -2708,8 +2709,8 @@ ui:
           - h: "Kurz gesagt"
             list:
               - "Keine Cookies, keine Werbung, keine Nutzerkonten, keine Tracking-Profile."
-              - "Schriften, Skripte und Kartenbilder kommen von dieser Website selbst (einzige Ausnahme: das Statistik-Skript von Umami). Beim Besuch werden keine Daten an Google übertragen."
-              - "Dienstleister: Cloudflare (Hosting und Auslieferung der Seite) und Umami (anonyme Besucherstatistik ohne Cookies)."
+              - "Schriften, Skripte und Kartenbilder kommen von dieser Website selbst (Ausnahmen: das Statistik-Skript von Umami und, erst beim Öffnen des Feedback-Felds, Cloudflare Turnstile). Beim Besuch werden keine Daten an Google übertragen."
+              - "Dienstleister: Cloudflare (Hosting und Auslieferung der Seite, Feedback-Nachrichten und Spam-Schutz) und Umami (anonyme Besucherstatistik ohne Cookies)."
           - h: "Hosting und Auslieferung (Cloudflare)"
             p:
               - "Diese Website liegt bei Cloudflare Pages und wird über das Netz von Cloudflare ausgeliefert. Anbieter: Cloudflare, Inc., 101 Townsend St., San Francisco, CA 94107, USA."
@@ -2732,8 +2733,11 @@ ui:
               - "Sie speichert nur Ihre eigenen Einstellungen in Ihrem Browser: ob „life“ (Straßenleben) und „labels“ (Beschriftungen) an oder aus sind und welche Sprache (Deutsch oder Englisch) Sie über den Sprachschalter gewählt haben (localStorage) und, falls per Link gewählt, die Schrift für die laufende Sitzung (sessionStorage). Diese Werte bleiben in Ihrem Browser und werden weder an mich noch an andere übertragen. Rechtsgrundlage: § 25 Abs. 2 Nr. 2 TDDDG (unbedingt erforderlich für eine von Ihnen gewünschte Funktion). Löschen können Sie sie jederzeit in den Browser-Einstellungen („Websitedaten löschen“)."
           - h: "Standort („zeig, wo ich bin“)"
             p: ["Auf Handys gibt es einen Knopf, der zeigt, wo Sie gerade sind. Erst wenn Sie ihn antippen, fragt Ihr Browser, ob die Seite Ihren Standort verwenden darf. Der Standort wird nur auf Ihrem Gerät verwendet, um die Karte dorthin zu bewegen: Er wird nicht an mich oder andere gesendet und nirgends gespeichert. Ohne Antippen wird der Standort nie abgefragt. (Location: only after you tap the button, used only on your device, never sent or stored.)"]
+          - h: "Feedback-Feld"
+            when: feedback
+            p: ["Über das ❤ in „gemacht mit ❤ von …“ können Sie mir eine kurze Nachricht schicken. Gespeichert werden nur: Ihre Nachricht, Ihr Name (falls angegeben), Datum und Uhrzeit, die Sprache der Seite, die gerade gezeigte Kartenstelle und die Art des Browsers (z. B. „Chrome 131 / Android“). Ihre IP-Adresse wird nicht gespeichert; gegen Spam wird daraus nur ein nicht umkehrbarer Prüfwert (Hash) gebildet und höchstens eine Stunde lang aufbewahrt. Die Nachrichten liegen bei Cloudflare (Workers KV) und werden nach 12 Monaten automatisch gelöscht, auf Wunsch früher. Zum Schutz vor Bots lädt das Feld erst beim Öffnen Cloudflare Turnstile (challenges.cloudflare.com); Turnstile prüft dabei technische Merkmale von Browser und Gerät, laut Cloudflare ohne Werbe- oder Tracking-Cookies. Rechtsgrundlage: Art. 6 Abs. 1 lit. f DSGVO (berechtigtes Interesse, Rückmeldungen zu lesen und Missbrauch abzuwehren). Anbieter und USA-Übertragung wie oben unter „Hosting“. (Feedback box: stores only your message, optional name, time, page language, map view and browser type; never your IP address; deleted after 12 months. The Turnstile spam check loads only when you open the box.)"]
           - h: "Schriften, Skripte und Kartenbilder"
-            p: ["Alle Schriften, Skripte und Bilder liegen auf dieser Website selbst (Ausnahme: das Statistik-Skript von Umami, siehe oben); es werden keine Google Fonts und keine fremden CDNs geladen. Die Farben der Gebäude stammen aus Google Photorealistic 3D Tiles, sind aber fest in die eigenen Kartenbilder eingerechnet: Beim Besuch der Karte wird nichts von Google geladen und nichts an Google gesendet."]
+            p: ["Alle Schriften, Skripte und Bilder liegen auf dieser Website selbst (Ausnahmen: das Statistik-Skript von Umami und, erst beim Öffnen des Feedback-Felds, Cloudflare Turnstile; siehe oben); es werden keine Google Fonts und keine fremden CDNs geladen. Die Farben der Gebäude stammen aus Google Photorealistic 3D Tiles, sind aber fest in die eigenen Kartenbilder eingerechnet: Beim Besuch der Karte wird nichts von Google geladen und nichts an Google gesendet."]
           - h: "Links zu anderen Websites"
             p: ["Links zu Wikipedia, OpenStreetMap, GitHub, Hugging Face und anderen Seiten öffnen sich erst, wenn Sie sie anklicken. Vorher wird nichts an diese Anbieter übertragen; danach gilt deren Datenschutzerklärung."]
           - h: "Kontakt per E-Mail"
@@ -2895,7 +2899,33 @@ ui:
       outside: "you're not in tiny frankfurt (yet)"
       denied: "no location allowed · you can turn it on in your browser settings"
       error: "couldn't find you · try again"
-  inview:                       # #22 "in view" list (owner pick a): box top left, landmarks whose anchor is on screen (web/inview.js)
+  # feedback box (owner 2026-12-18): the ❤ in "made with ❤ by" opens a small box; POST to the Pages Function
+  # functions/api/feedback.js (KV tinyfrankfurt-feedback, Turnstile; read with pipeline/feedback_read.py).
+  feedback:
+    enabled: true               # false = the heart stays plain text
+    endpoint: "/api/feedback"
+    turnstile_js: "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"   # loaded only when the box opens
+    sitekey: "0x4AAAAAAG2hJYsM6RhSM2nX"   # public; widget tinyfrankfurt-feedback (managed, interaction-only)
+    width_px: 280               # box width (capped at the screen width - 20)
+    rows: 4                     # message field height (lines)
+    thanks_ms: 2200             # thank-you line stays this long, then the box closes
+    # server side = wrangler.toml [vars] (ci_check.py compares): FB_<KEY upper>
+    server: {max_message: 1000, max_name: 60, max_body: 8000, rate_max: 5, rate_window_s: 3600, keep_days: 365}
+    text:
+      heart: "say hi or leave feedback"      # aria-label + tooltip of the heart
+      title: "Say hi or leave feedback"
+      message: "Your message"
+      name: "Name (optional)"
+      send: "Send"
+      sending: "Sending…"
+      thanks: "Thank you! Message sent."
+      close: "Close"
+      empty: "Please write a message first."
+      too_long: "That's a bit long: 1000 characters at most."
+      rate: "Too many messages for now. Please try again later."
+      check: "Quick check didn't work. Please try again."
+      error: "Couldn't send. Please try again later."
+  inview:                      # #22 "in view" list (owner pick a): box top left, landmarks whose anchor is on screen (web/inview.js)
     width_px: 210               # box width when open (capped so it never reaches the progress chip)
     min_w_px: 120
     max_rows: 8                 # rows shown (desktop); the rest = "+N more" line
@@ -3018,6 +3048,18 @@ i18n:
     "you're not in tiny frankfurt (yet)": "du bist (noch) nicht in tiny frankfurt"
     "no location allowed · you can turn it on in your browser settings": "standort nicht erlaubt · du kannst ihn in den browser-einstellungen freigeben"
     "couldn't find you · try again": "konnte dich nicht finden · versuch's nochmal"
+    "say hi or leave feedback": "sag hallo oder gib feedback"
+    "Say hi or leave feedback": "Sag hallo oder gib Feedback"
+    "Your message": "Deine Nachricht"
+    "Name (optional)": "Name (optional)"
+    "Send": "Senden"
+    "Sending…": "Wird gesendet…"
+    "Thank you! Message sent.": "Danke! Nachricht gesendet."
+    "Please write a message first.": "Bitte schreib zuerst eine Nachricht."
+    "That's a bit long: 1000 characters at most.": "Etwas zu lang: höchstens 1000 Zeichen."
+    "Too many messages for now. Please try again later.": "Gerade zu viele Nachrichten. Bitte versuch es später nochmal."
+    "Quick check didn't work. Please try again.": "Die kurze Prüfung hat nicht geklappt. Bitte versuch es nochmal."
+    "Couldn't send. Please try again later.": "Senden hat nicht geklappt. Bitte versuch es später nochmal."
     "Map data ©2026 Google · © OpenStreetMap contributors · Geobasisdaten © HVBG": "Kartendaten ©2026 Google · © OpenStreetMap-Mitwirkende · Geobasisdaten © HVBG"
     "credits": "Quellen"
     "work in progress": "im Aufbau"
