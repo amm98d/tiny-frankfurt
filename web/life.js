@@ -304,7 +304,7 @@ window.TinyLife = (() => {
     const car = V.car, zn = data.zone || {};
     populate("car", data.roads.map((r, i) => ({ p: makePath(r.slice(1), Ainv, A), c: data.road_classes[r[0]], w: seen(vis.roads, i), z: (zn.roads || [])[i] })),
       it => it.c.per_km * (it.c.fixed ? 1 : it.w),
-      (it, d) => ({ d, v0: it.c.kmh / 3.6 * (1 + car.speed_jitter * (2 * R() - 1)), ph: R() * 6.28, ci: Math.floor(R() * car.colours.length), len: car.len_m }),
+      (it, d) => ({ d, v0: it.c.kmh / 3.6 * (1 + (it.c.jitter ?? car.speed_jitter) * (2 * R() - 1)), ph: R() * 6.28, ci: Math.floor(R() * car.colours.length), len: car.len_m }),
       0, it => !!it.c.fixed);
     const tram = V.tram;
     populate("tram", data.trams.map((t, i) => ({ p: makePath(t, Ainv, A), w: seen(vis.trams, i) })), it => data.trams_cfg.per_km * it.w,

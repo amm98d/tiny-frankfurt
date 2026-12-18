@@ -2058,10 +2058,12 @@ life:
       # ~320 km of A5 / A3 / A66 / A661 / A648 + Schnellstrassen). fixed = this exact density everywhere (per lane, both
       # carriageways): not part of the per-district cap (view.caps.car), no outside_boost, no spawn_vis -> side streets keep
       # their numbers. Keep new classes at the END (life.json stores the class index). Busy but flowing: 1 car / ~45 m lane.
-      motorway: {lanes: 4, per_km: 22, kmh: 55, fixed: true}
-      motorway_link: {lanes: 1, per_km: 9, kmh: 40, fixed: true}
-      trunk: {lanes: 4, per_km: 18, kmh: 48, fixed: true}
-      trunk_link: {lanes: 1, per_km: 8, kmh: 35, fixed: true}
+      # jitter = own speed spread (default view.car.speed_jitter 0.25): lanes have no overtaking, so a wide spread bunches
+      # every car behind the slowest one on these long lanes (looked like a queue after a minute).
+      motorway: {lanes: 4, per_km: 22, kmh: 55, fixed: true, jitter: 0.06}
+      motorway_link: {lanes: 1, per_km: 9, kmh: 40, fixed: true, jitter: 0.06}
+      trunk: {lanes: 4, per_km: 18, kmh: 48, fixed: true, jitter: 0.06}
+      trunk_link: {lanes: 1, per_km: 8, kmh: 35, fixed: true, jitter: 0.06}
     skip: {service: [parking_aisle, drive-through], access: ["no", private]}
   trams: {railways: [tram, light_rail], per_km: 3.5, kmh: 22, pair_m: 6}   # pair_m: other track this close = opposite direction
   walk:
