@@ -2351,7 +2351,7 @@ poi:
     max: 0                      # #33 owner list: only poi.curated is labelled (was 30)
     min_height_m: 100
     tags: {tourism: [attraction, museum, gallery], historic: [building, monument, church, castle, tower, city_gate, memorial], amenity: [place_of_worship, theatre]}
-    skip_tags: {memorial: [stolperstein, plaque]}   # not landmarks (a Stolperstein is a 10 cm brass plate; its OSM wikidata = the list article)
+    skip_tags: {memorial: [stolperstein, plaque], wikidata: [Q116747877]}   # Q116747877 = Luftbrückendenkmal (owner 2026-12-18: no label). Not landmarks (a Stolperstein is a 10 cm brass plate; its OSM wikidata = the list article)
   # Hand-written cards for OSM extras (Wikidata QID -> desc, optional label / wiki / wiki_de): one specific line from Wikipedia
   # (de lead, CC BY-SA) instead of the generic Wikidata description. German: i18n.de_cards. wiki / wiki_de default to Wikidata's.
   texts:
@@ -2500,7 +2500,6 @@ poi:
     Q1678687: {desc: "Concert and congress hall of 1963, built for the Hoechst company's 100th birthday."}
     Q76633736: {desc: "Museum of the Eintracht Frankfurt football club, in the stadium (2007)."}
     Q17124739: {desc: "Memorial stone of 1909 for the composer Felix Mendelssohn Bartholdy."}
-    Q116747877: {desc: "Monument to the Berlin Airlift of 1948-49 at the airport.", wiki_de: "Luftbrückendenkmal"}
   # Curated must-haves, in rank order (rank 1 first). match = regex on the OSM name; label = shown name (default = OSM name).
   # at = [E, N, z_m] (EPSG:25832) overrides the OSM position; desc = 1-2 short English lines; wiki / wiki_de = English / German
   # Wikipedia title (the card links the German one in German mode); q = its Wikidata id when OSM has none (an OSM extra with it is dropped).
@@ -2548,7 +2547,6 @@ poi:
     - {match: "^Friedberger Warte$", wiki_de: "Friedberger Warte", desc: "One of four watchtowers of the city's 14th-century outer defence line."}
     - {match: "^Ernst-May-Haus$", wiki_de: "Siedlung Römerstadt", desc: "Museum in a restored 1920s house of Ernst May's Römerstadt estate."}
     - {match: "^Eintracht Frankfurt Museum$", wiki_de: "Eintracht Frankfurt Museum", desc: "Museum of the Eintracht Frankfurt football club, in the stadium (2007)."}
-    - {match: "^Luftbrückendenkmal Frankfurt am Main$", label: "Luftbrückendenkmal", wiki_de: "Luftbrückendenkmal", desc: "Monument to the Berlin Airlift of 1948-49 at the airport."}
     - {match: "^Villa Mumm$", wiki_de: "Villa Mumm", desc: "Palace-like villa of 1904 for the 'champagne baron' Mumm, nicknamed the 'little opera'."}
   district_names: {"Sachsenhausen Nord": "Sachsenhausen", "Sachsenhausen Süd": "Sachsenhausen", "Westend Süd": "Westend", "Westend Nord": "Westend", "Nordend West": "Nordend", "Nordend Ost": "Nordend"}   # OSM quarter -> shown name ("" = hide)
 
@@ -3254,7 +3252,6 @@ i18n:
     "Concert and congress hall of 1963, built for the Hoechst company's 100th birthday.": "Konzert- und Kongresshalle von 1963, gebaut zum 100. Geburtstag der Hoechst AG."
     "Museum of the Eintracht Frankfurt football club, in the stadium (2007).": "Museum des Fußballvereins Eintracht Frankfurt im Stadion (2007)."
     "Memorial stone of 1909 for the composer Felix Mendelssohn Bartholdy.": "Gedenkstein von 1909 für den Komponisten Felix Mendelssohn Bartholdy."
-    "Monument to the Berlin Airlift of 1948-49 at the airport.": "Denkmal für die Berliner Luftbrücke 1948-49 am Flughafen."
   de_pages:
     # about page (ui.about), built by pipeline/pages.py in both languages
     "Frankfurt as a tiny pixel-art city, square by square.": "Frankfurt als winzige Pixel-Stadt, Quadrat für Quadrat."
