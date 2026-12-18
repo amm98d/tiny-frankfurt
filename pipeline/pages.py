@@ -287,7 +287,7 @@ def about_lang(cfg: dict[str, Any], district: str, progress_ui: str | None, T: A
         out.append(f'<img class="hero" src="{rel}" width="{w}" height="{h}" alt="{html.escape(a["hero_alt"])}">')
     out.append(f'<h1>{html.escape(a["title"])}</h1>')
     out.append(f'<p class="tag">{inline(a["tagline"])}</p>')
-    if pr:
+    if pr and a.get("progress"):   # owner 2026-12-18: no progress line/bar on the about page (progress: null)
         txt = a["progress"].replace("{done}", str(pr["done"])).replace("{total}", str(pr["total"])).replace("{pct}", str(pr["pct"]))
         pct = max(0.0, min(100.0, float(pr["pct"])))
         out.append(f'<p class="prog">{inline(txt)}</p><div class="bar"><i style="width:{pct}%"></i></div>')

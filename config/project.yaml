@@ -2637,7 +2637,7 @@ ui:
     page_title: "about · tiny frankfurt"
     back: "← back to the map"
     hero_alt: "Frankfurt's skyline and the Main as pixel art, with a small map of the city"   # og.jpg + about hero: describe share.og.pick
-    progress: "Finished: **{done} of {total} squares** ({pct}\u00a0%), with the airport and the Stadtwald."
+    progress: null              # owner 2026-12-18: no progress line or bar on the about page (the map is simply done)
     sections:
       - h: "What is this?"
         p:
@@ -3264,7 +3264,6 @@ i18n:
     "made with ❤️ by {author}": "gemacht mit ❤️ von {author}"
     "← back to the map": "← zurück zur Karte"
     "Frankfurt's skyline and the Main as pixel art, with a small map of the city": "Frankfurts Skyline und der Main als Pixel-Art, mit einer kleinen Karte der Stadt"
-    "Finished: **{done} of {total} squares** ({pct}\u00a0%), with the airport and the Stadtwald.": "Fertig: **{done} von {total} Quadraten** ({pct}\u00a0%), mit Flughafen und Stadtwald."
     "What is this?": "Was ist das?"
     "An isometric pixel-art map of Frankfurt am Main. Zoom in, pan around, and watch the trams, trains, cars, boats, bikes and people.": "Eine isometrische Pixel-Art-Karte von Frankfurt am Main. Reinzoomen, herumschieben und den Trams, Zügen, Autos, Booten, Rädern und Menschen zuschauen."
     "The layers menu has more: place names, U-Bahn, S-Bahn, tram and bus lines, district borders and a sunset look. The dice takes you to a random spot.": "Im Ebenen-Menü gibt es mehr: Namen, U-Bahn-, S-Bahn-, Tram- und Buslinien, Stadtteilgrenzen und das Abendrot. Der Würfel bringt dich an einen Zufallsort."
