@@ -278,14 +278,17 @@ window.TinyLife = (() => {
     // outside the centre (it.z = share outside, 09_life zone) density x view.outside_boost; the cap scale comes from the
     // plain densities, so the centre keeps its numbers and the neighbourhoods get busier
     const OB = opts.outside === false ? {} : V.outside_boost || {};
-    function populate(kind, list, perKm, make, minLen = 0) {
+    // fixed(it): a path with its own exact density (motorways / trunk roads): outside the cap total, no cap scale, no boost
+    function populate(kind, list, perKm, make, minLen = 0, fixed = () => false) {
       list = list.filter(it => it.p.len >= minLen);
-      const total = list.reduce((s, it) => s + it.p.len / 1000 * perKm(it), 0);
+      const total = list.reduce((s, it) => s + (fixed(it) ? 0 : it.p.len / 1000 * perKm(it)), 0);
+      const totalF = list.reduce((s, it) => s + (fixed(it) ? it.p.len / 1000 * perKm(it) : 0), 0);
       const scale = Math.min(1, V.caps[kind] / Math.max(total, 1e-6));
+      const scaleF = Math.min(1, (V.caps[kind + "_main"] ?? Infinity) / Math.max(totalF, 1e-6));   // own cap (safety for huge districts)
       const ob = (OB[kind] ?? 1) - 1;
       let acc = R();
       for (const it of list) {
-        acc += it.p.len / 1000 * perKm(it) * scale * (1 + ob * (it.z || 0));
+        acc += it.p.len / 1000 * perKm(it) * (fixed(it) ? scaleF : scale * (1 + ob * (it.z || 0)));
         const n = Math.floor(acc);
         acc -= n;
         for (let j = 0; j < n; j++) {
@@ -300,8 +303,9 @@ window.TinyLife = (() => {
     }
     const car = V.car, zn = data.zone || {};
     populate("car", data.roads.map((r, i) => ({ p: makePath(r.slice(1), Ainv, A), c: data.road_classes[r[0]], w: seen(vis.roads, i), z: (zn.roads || [])[i] })),
-      it => it.c.per_km * it.w,
-      (it, d) => ({ d, v0: it.c.kmh / 3.6 * (1 + car.speed_jitter * (2 * R() - 1)), ph: R() * 6.28, ci: Math.floor(R() * car.colours.length), len: car.len_m }));
+      it => it.c.per_km * (it.c.fixed ? 1 : it.w),
+      (it, d) => ({ d, v0: it.c.kmh / 3.6 * (1 + car.speed_jitter * (2 * R() - 1)), ph: R() * 6.28, ci: Math.floor(R() * car.colours.length), len: car.len_m }),
+      0, it => !!it.c.fixed);
     const tram = V.tram;
     populate("tram", data.trams.map((t, i) => ({ p: makePath(t, Ainv, A), w: seen(vis.trams, i) })), it => data.trams_cfg.per_km * it.w,
       (it, d) => ({ d, v0: data.trams_cfg.kmh / 3.6 * (0.9 + 0.2 * R()), ph: R() * 6.28, li: Math.floor(R() * tram.liveries.length), len: tram.len_m }), tram.min_path_m || 0);

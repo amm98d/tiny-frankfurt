@@ -2054,6 +2054,14 @@ life:
       residential: {lanes: 2, per_km: 3, kmh: 25}
       living_street: {lanes: 1, per_km: 1, kmh: 10}
       service: {lanes: 1, per_km: 1, kmh: 15}
+      # owner 2026-12-18 ("major highways with almost no traffic"): motorways + trunk roads were no class at all (0 cars on
+      # ~320 km of A5 / A3 / A66 / A661 / A648 + Schnellstrassen). fixed = this exact density everywhere (per lane, both
+      # carriageways): not part of the per-district cap (view.caps.car), no outside_boost, no spawn_vis -> side streets keep
+      # their numbers. Keep new classes at the END (life.json stores the class index). Busy but flowing: 1 car / ~45 m lane.
+      motorway: {lanes: 4, per_km: 22, kmh: 55, fixed: true}
+      motorway_link: {lanes: 1, per_km: 9, kmh: 40, fixed: true}
+      trunk: {lanes: 4, per_km: 18, kmh: 48, fixed: true}
+      trunk_link: {lanes: 1, per_km: 8, kmh: 35, fixed: true}
     skip: {service: [parking_aisle, drive-through], access: ["no", private]}
   trams: {railways: [tram, light_rail], per_km: 3.5, kmh: 22, pair_m: 6}   # pair_m: other track this close = opposite direction
   walk:
@@ -2098,7 +2106,7 @@ life:
     # #15: must read at the DEFAULT view (whole pilot: desktop ~0.3, phone ~0.09 screen px per map px), so nothing is hidden there
     min_scale: {car: 0.05, tram: 0.05, walk: 0.35, crowd: 0.05, bike: 0.05, boat: 0.05, glint: 0.05, shimmer: 0.05}   # screen px per map px below which a kind is hidden
     full_scale: {car: 0.14, tram: 0.06, walk: 1.5, crowd: 0.12, bike: 0.12, boat: 0.06, glint: 0.5, shimmer: 0.06}  # ... and from which all are drawn (thinned out between)
-    caps: {car: 700, tram: 30, walk: 2000, crowd: 190, bike: 260, boat: 16, glint: 1200, shimmer: 40}
+    caps: {car: 700, car_main: 2500, tram: 30, walk: 2000, crowd: 190, bike: 260, boat: 16, glint: 1200, shimmer: 40}
     outside_boost: {car: 4.0, walk: 4.3, crowd: 3.7, bike: 4.0}   # density x this outside the centre (life.zone); centre = 1. Per km2 the centre stays busiest (more streets + plaza crowds)
     spawn_vis: 0.15             # density x (spawn_vis + (1 - spawn_vis) x share of the path not hidden by buildings): life goes where it is seen
     # game scale: sprites grow when zoomed out. G = clamp((ref_scale / screen px per map px) ^ power, 1, max); G = 1 = true size.
