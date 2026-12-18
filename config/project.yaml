@@ -2676,6 +2676,10 @@ ui:
     stand: "Stand: November 2026"
     back: "← zurück zur Karte"
     about: "über tiny frankfurt"   # footer link to the about page
+    en:                         # EN|DE switch on EN (owner 2026-12-18): only the page UI turns English, the legal text stays German
+      back: "← back to the map"
+      about: "about tiny frankfurt"
+      german_only: "This page is in German only."   # shown under the title, EN only
     pages:
       impressum:
         title: "impressum · tiny frankfurt"
@@ -2976,7 +2980,7 @@ ui:
 i18n:
   langs: [en, de]
   storage_key: tf_lang          # localStorage key of the switch
-  switch: {en: "EN", de: "DE"}  # switch button texts (layers menu)
+  switch: {en: "EN", de: "DE"}  # switch button texts (top right on the map, about + legal pages)
   cards_file: "lang-de.json"    # de_cards (site root, ?v=<content hash>)
   de:
     # interface (web/index.html + scripts): English text exactly as written there or in this config -> German

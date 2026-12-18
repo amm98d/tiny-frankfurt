@@ -34,6 +34,22 @@
   .back a { text-decoration: none; }
   @media (max-width: 520px) { body { font-size: calc(16px * var(--tf-bs, 1)); font-size: round(calc(16px * var(--tf-bs, 1)), var(--tf-snap, .01px)); padding-left: 8px; padding-right: 8px; } main { padding: 12px 13px 10px; } h1 { font-size: 24px; } h2 { font-size: 15px; } }
   /* #7 legal pages (German): long words wrap, small date line */
-  html[lang="de"] main { hyphens: auto; -webkit-hyphens: auto; }
+  html[lang="de"] main, main [lang="de"] { hyphens: auto; -webkit-hyphens: auto; }
+  .gonly { margin: 8px 0 0; padding: 4px 8px; border: 2px solid var(--ink); background: #ece6d4; width: fit-content; }
+  /* EN | DE switch (same look as the map's #langSw in index.html): top right of the page, scrolls with it; on narrow
+     screens it sits above the card (no overlap) */
+  #langSw { position: absolute; top: max(14px, env(safe-area-inset-top)); right: 12px; z-index: 5; display: flex;
+            border: 2px solid #20232b; box-shadow: 2px 2px 0 rgba(20,22,28,.55); }
+  #langSw button { flex: 1; margin: 0; padding: 0 8px 1px; height: calc(var(--sw-h) - 4px); border: 0; border-radius: 0; background: #f6f0df;
+    color: #6b6a66; font: var(--sw-fs)/1 "Pixelify Sans", ui-monospace, monospace; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+  #langSw button + button { border-left: 2px solid #20232b; }
+  #langSw button.on { background: #20232b; color: #f6f0df; cursor: default; }
+  @media (hover: hover) { #langSw button:not(.on):hover { color: var(--pin); } }
+  #langSw button:focus-visible { outline: 2px dashed #20232b; outline-offset: -5px; }
+  #langSw button.on:focus-visible { outline-color: #f6f0df; }
+  :root { --sw-h: 28px; --sw-fs: 12px; }   /* map sizes: 28 px / 12 px with a mouse, 36 px / 13 px on touch screens */
+  @media (pointer: coarse), (max-width: 520px) { :root { --sw-h: 36px; --sw-fs: 13px; } }
+  @media (max-width: 860px) { body { padding-top: calc(max(14px, env(safe-area-inset-top)) + var(--sw-h) + 10px); } }
+  @media (max-width: 520px) { #langSw { right: 8px; } }
   h1, h2 { overflow-wrap: break-word; }
   .stand { margin-top: 22px; color: var(--muted); }
