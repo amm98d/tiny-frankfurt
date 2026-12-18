@@ -73,12 +73,12 @@
      (config ui.layout.press -> --tf-hot / --tf-hot-text / --tf-fade). Hover (mouse only): red icon / text, frame stays ink,
      toggles + dice lift 1 px (joined zoom block: no lift; toggle dot unchanged). Press: .fl (press script, works on touch +
      shortcut keys; toggles also while loading) = red fill, paper icon / text, pushed in; fades back to the real state. */
-  #tools .tb, #dice, #locate, #layersBtn, #zoom > .tb { transition: background-color var(--tf-fade), color var(--tf-fade); }
-  @media (hover: hover) { #tools .tb:hover, #dice:not(.wait):hover, #locate:hover, #layersBtn:hover, #zoom > .tb:hover { color: var(--tf-hot); }
+  #tools .tb, #dice, #locate, #layersBtn, #fbBtn, #zoom > .tb { transition: background-color var(--tf-fade), color var(--tf-fade); }
+  @media (hover: hover) { #tools .tb:hover, #dice:not(.wait):hover, #locate:hover, #layersBtn:hover, #fbBtn:hover, #zoom > .tb:hover { color: var(--tf-hot); }
     #tools .tb:hover { transform: translate(-1px, -1px); }
-    #dice:not(.wait):hover, #locate:hover, #layersBtn:hover { transform: translate(-1px, -1px); box-shadow: 3px 3px 0 rgba(20,22,28,.55); } }
-  #tools .tb.fl, #dice.fl:not(.wait), #locate.fl, #layersBtn.fl, #zoom > .tb.fl { transition: none; background: var(--tf-hot); color: var(--tf-hot-text); }
-  #tools .tb.fl, #dice.fl:not(.wait), #locate.fl, #layersBtn.fl { transform: translate(2px, 2px); box-shadow: none; }
+    #dice:not(.wait):hover, #locate:hover, #layersBtn:hover, #fbBtn:hover { transform: translate(-1px, -1px); box-shadow: 3px 3px 0 rgba(20,22,28,.55); } }
+  #tools .tb.fl, #dice.fl:not(.wait), #locate.fl, #layersBtn.fl, #fbBtn.fl, #zoom > .tb.fl { transition: none; background: var(--tf-hot); color: var(--tf-hot-text); }
+  #tools .tb.fl, #dice.fl:not(.wait), #locate.fl, #layersBtn.fl, #fbBtn.fl { transform: translate(2px, 2px); box-shadow: none; }
   #credits { position: fixed; right: calc(4px + var(--tf-vr, 0px)); bottom: calc(max(2px, env(safe-area-inset-bottom)) + var(--tf-vb, 0px)); z-index: 5; max-width: 90vw;
              padding: 2px 6px; border-radius: 0; background: rgba(32,35,43,.6); color: #eee; font-size: 10px; text-align: right; }
   /* owner 2026-11-16: phones = one small line bottom right (short text, link to the full credits) */
@@ -108,7 +108,7 @@
     html.ph #card.tf-out, html.ph #linecard.tf-out, html.ph #dcard.tf-out { animation: tf-down .18s ease-in forwards; }
   }
   /* phone with a sheet open: only the zoom block stays (floats above the sheet); about box + layer column + dice hide */
-  html.ph.sheet #lwrap, html.ph.sheet #dice, html.ph.sheet #locate, html.ph.sheet #title { display: none; }
+  html.ph.sheet #lwrap, html.ph.sheet #dice, html.ph.sheet #locate, html.ph.sheet #fbBtn, html.ph.sheet #title { display: none; }
   /* About box bottom left (title + ?, made by, legal links: the legal line is small and quiet, only there for legal
      reasons); progress chip top right (mini outline, line, bar; filled by progress.js). */
   .box { position: fixed; z-index: 5; box-sizing: border-box; background: #f6f0df; color: #20232b; border: 2px solid #20232b;
@@ -131,6 +131,13 @@
   /* feedback box (web/feedback.js): the heart is a plain-looking button with a bigger invisible tap area */
   #title .fbh { all: unset; position: relative; cursor: pointer; } #title .fbh::before { content: ""; position: absolute; inset: -7px -5px; }
   #title .fbh:focus-visible { outline: 2px solid #d8452f; outline-offset: 1px; }
+  /* "say hi" (config ui.feedback.link): looks like the card's other links (same font + colour, underlined) */
+  /* the card may grow to config ui.feedback.link_title_max_px for it (never under the button column), else "· say hi" wraps */
+  #title:has(.fbw) { max-width: min(var(--tf-title-fb, 220px), calc(100vw - 2 * var(--tf-edge, 10px) - var(--tf-sq, 32px) - 12px)); }
+  #title .by:has(.fbw) { white-space: normal; } #title .mb, #title .fbw { white-space: nowrap; }
+  #title .fbl { all: unset; position: relative; text-decoration: underline; cursor: pointer; } #title .fbl::before { content: ""; position: absolute; inset: -7px -4px; }
+  #title .fbl:focus-visible { outline: 2px solid #d8452f; outline-offset: 1px; }
+  @media (hover: hover) { #title .fbl:hover { color: #20232b; } }
   /* owner 2026-11-17: progress chip bottom left, right above the about box (top right is the language switch) */
   #prog { left: calc(var(--tf-edge, 10px) + var(--tf-vl, 0px)); bottom: var(--tf-card-b, 80px); display: flex; gap: 8px; align-items: center; padding: 5px 8px 5px 6px; }
   #prog[hidden] { display: none; }
@@ -279,7 +286,7 @@ window.TF = (() => {
       d.classList.toggle("ph", T.isPhone());
       for (const [k, v] of [["--tf-edge", L.edge_px], ["--tf-gap", L.gap_px], ["--tf-group-gap", L.group_gap_px], ["--tf-btn-h", L.btn_h_px],
                             ["--tf-btn-px", L.btn_pad_px], ["--tf-btn-fs", L.btn_font_px], ["--tf-sq", L.sq_px], ["--tf-sq-fs", L.sq_font_px], ["--tf-icon", L.icon_px], ["--tf-hit", L.hit_px],
-                            ["--tf-title-max", UL.title_max_px], ["--tf-pop-w", (UL.card || {}).w_px]])
+                            ["--tf-title-max", UL.title_max_px], ["--tf-title-fb", (cfg.ui_feedback || {}).link_title_max_px], ["--tf-pop-w", (UL.card || {}).w_px]])
         if (v != null) d.style.setProperty(k, v + "px");
     };
     T.layoutVars(); addEventListener("resize", T.layoutVars); addEventListener("pageshow", T.layoutVars);
@@ -419,7 +426,7 @@ window.TF = (() => {
 </div><button class="tb sq" id="layersBtn" data-i18n title="map layers" aria-label="map layers" aria-haspopup="true" aria-expanded="false" aria-controls="tools"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path id="liconP" d="M8 2h2v1h-2zM6 3h6v1h-6zM4 4h4v1h-4zM10 4h4v1h-4zM2 5h4v1h-4zM12 5h4v1h-4zM0 6h4v1h-4zM14 6h4v1h-4zM2 7h4v1h-4zM12 7h4v1h-4zM4 8h4v1h-4zM10 8h4v1h-4zM6 9h6v1h-6zM8 10h2v1h-2zM2 12h4v1h-4zM12 12h4v1h-4zM4 13h4v1h-4zM10 13h4v1h-4zM6 14h6v1h-6zM8 15h2v1h-2z" fill="currentColor"/></svg></button></div>
 <button class="tb sq wait" id="dice" data-i18n title="<!--tf:dice_title-->random spot<!--/tf--> (r)" aria-label="<!--tf:dice_title-->random spot<!--/tf-->" aria-disabled="true"><svg width="18" height="18" viewBox="0 0 9 9" aria-hidden="true"><path d="M1 0h7v1h-7zM1 8h7v1h-7zM0 1h1v7h-1zM8 1h1v7h-1zM2 2h1v1h-1zM6 2h1v1h-1zM4 4h1v1h-1zM2 6h1v1h-1zM6 6h1v1h-1z" fill="currentColor"/></svg></button>
 <div id="zoom"><button class="tb sq" id="zin" data-i18n title="zoom in (+)" aria-label="zoom in">+</button><button class="tb sq" id="zout" data-i18n title="zoom out (-)" aria-label="zoom out">&minus;</button><button class="tb sq" id="home" data-i18n title="<!--tf:recenter_title-->back to start<!--/tf--> (0)" aria-label="<!--tf:recenter_title-->back to start<!--/tf-->"><svg width="18" height="18" viewBox="0 0 9 9" aria-hidden="true"><path id="homeIco" d="M0 0h3v1h-3zM0 1h1v2h-1zM6 0h3v1h-3zM8 1h1v2h-1zM0 8h3v1h-3zM0 6h1v2h-1zM6 8h3v1h-3zM8 6h1v2h-1z" fill="currentColor"/></svg></button></div>
-<button class="tb sq" id="locate" data-i18n hidden title="<!--tf:locate_title-->show where I am<!--/tf-->" aria-label="<!--tf:locate_title-->show where I am<!--/tf-->"><svg width="18" height="18" viewBox="0 0 9 9" aria-hidden="true"><path fill="currentColor"/></svg></button></div>
+<button class="tb sq" id="locate" data-i18n hidden title="<!--tf:locate_title-->show where I am<!--/tf-->" aria-label="<!--tf:locate_title-->show where I am<!--/tf-->"><svg width="18" height="18" viewBox="0 0 9 9" aria-hidden="true"><path fill="currentColor"/></svg></button><!--tf:feedback_btn--><!--/tf--></div>
 <div id="langSw" role="group" aria-label="language" data-i18n><button type="button" data-l="en" lang="en"><!--tf:lang_en-->EN<!--/tf--></button><button type="button" data-l="de" lang="de"><!--tf:lang_de-->DE<!--/tf--></button></div>
 <div id="credits"></div>
 <div id="title" class="box"><div class="hd"><a class="nm" href="about.html"><!--tf:title-->tiny frankfurt<!--/tf--></a><a class="q" href="about.html" data-i18n title="<!--tf:chip_label-->about<!--/tf-->" aria-label="<!--tf:chip_label-->about<!--/tf-->"><!--tf:chip_about-->?<!--/tf--></a></div><span class="tag"><!--tf:tagline-->Frankfurt as a tiny pixel-art city, square by square.<!--/tf--></span><span class="by"><!--tf:made_by--><!--/tf--><span class="lg"><b> · </b><!--tf:legal_links--><a href="impressum.html">impressum</a> · <a href="datenschutz.html">datenschutz</a><!--/tf--></span></span></div>
@@ -506,7 +513,7 @@ addEventListener("DOMContentLoaded", async () => {
   // #18 press feedback (config ui.layout.press): action buttons get .fl on press (pointerdown: :active is unreliable on iOS),
   // kept while held and at least flash_ms, then removed (CSS fades back). Keyboard: Enter / Space on a focused button and the
   // shortcut keys flash the matching button. Not map labels.
-  const FX = "#tools .tb, #dice, #locate, #layersBtn, #zoom > .tb, #card a, #card button, #linecard button, #dcard button", flT = new WeakMap(), held = new Map();
+  const FX = "#tools .tb, #dice, #locate, #layersBtn, #fbBtn, #zoom > .tb, #card a, #card button, #linecard button, #dcard button", flT = new WeakMap(), held = new Map();
   const flashOn = b => { if (!b || b.classList.contains("wait")) return; clearTimeout(flT.get(b)); b.classList.add("fl"); held.set(b, performance.now()); };
   const flashOff = b => { const t0 = held.get(b); held.delete(b);
     flT.set(b, setTimeout(() => b.classList.remove("fl"), Math.max(0, ((TF.layout.press || {}).flash_ms ?? 150) - (performance.now() - t0)))); };
@@ -1229,10 +1236,11 @@ addEventListener("DOMContentLoaded", async () => {
                       s.onload = () => { window.tinyStats = TinyStats.init(cfg, map); }; document.head.append(s); });
     } else TF.ev = null;
   }
-  // feedback box (config ui_feedback): the ❤ in the title card; web/feedback.js (+ Turnstile) loads on the first tap only
+  // feedback box (config ui_feedback): the ❤ in the title card, the "say hi" link and the column button (all [data-fb]);
+  // web/feedback.js (+ Turnstile) loads on the first tap only
   { const F = cfg.ui_feedback || {}; let fbL = null;
     if (F.endpoint) document.addEventListener("click", e => {
-      const b = e.target.closest && e.target.closest(".fbh"); if (!b) return;
+      const b = e.target.closest && e.target.closest("[data-fb]"); if (!b) return;
       e.preventDefault();
       fbL = fbL || new Promise((res, rej) => { const s = document.createElement("script"); s.src = "feedback.js?v=" + (F.js_v || "0");
         s.onload = () => res(TFFeedback.init(F, map)); s.onerror = () => { fbL = null; rej(new Error("feedback.js")); }; document.head.append(s); });

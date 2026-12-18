@@ -1,6 +1,8 @@
-// Feedback box (owner 2026-12-18): the ❤ in "made with ❤ by" (title card) opens a small paper box: message, optional
-// name, Send. Loaded by index.html on the first heart tap; Turnstile (invisible unless it needs a click) loads with it.
-// POST config ui_feedback.endpoint (functions/api/feedback.js). Esc / x / tap outside closes; focus goes back to the heart.
+// Feedback box (owner 2026-12-18): the ❤ in "made with ❤ by" (title card), the "say hi" link next to it and the speech-bubble
+// button in the right-hand column (all [data-fb]; link + button = config ui.feedback.link / button) open a small paper box:
+// message, optional name, Send. Loaded by index.html on the first tap; Turnstile (invisible unless it needs a click) loads
+// with it. POST config ui_feedback.endpoint (functions/api/feedback.js). Esc / x / tap outside closes; focus goes back to
+// what opened it.
 window.TFFeedback = (function () {
   "use strict";
   let C, map, box, form, ta, nm, hp, msg, send, tsBox, wid = null, token = null, tsState = "idle", trigger = null, busy = false, shutT = 0;
@@ -58,18 +60,27 @@ window.TFFeedback = (function () {
     box.addEventListener("wheel", e => e.stopPropagation(), { passive: true });
     box.addEventListener("keydown", e => { if (e.key === "Escape") { e.preventDefault(); close(true); } e.stopPropagation(); });
     document.addEventListener("pointerdown", e => {
-      if (!box.hidden && !box.contains(e.target) && !(e.target.closest && e.target.closest(".fbh"))) close(false);
+      if (!box.hidden && !box.contains(e.target) && !(e.target.closest && e.target.closest("[data-fb]"))) close(false);
     }, true);
     addEventListener("resize", place); if (window.visualViewport) visualViewport.addEventListener("resize", place);
   }
 
-  // desktop: right above the title card; phone: top of the screen (the keyboard covers the bottom)
+  // desktop: right above the title card, or (opened from the column button) left of the button column, bottoms in line;
+  // phone: top of the screen (the keyboard covers the bottom)
   function place() {
     if (!box || box.hidden) return;
     const s = box.style, t = document.getElementById("title"), ph = document.documentElement.classList.contains("ph");
-    if (ph || !t) { s.left = "50%"; s.transform = "translateX(-50%)"; s.top = "max(10px, env(safe-area-inset-top))"; s.bottom = ""; return; }
+    if (ph || !t) { s.left = "50%"; s.right = ""; s.transform = "translateX(-50%)"; s.top = "max(10px, env(safe-area-inset-top))"; s.bottom = ""; return; }
+    s.transform = ""; s.top = "";
+    const col = trigger && trigger.closest && trigger.closest("#ctrl");
+    if (col && trigger.offsetWidth) {
+      const c = col.getBoundingClientRect(), b = trigger.getBoundingClientRect();
+      s.left = ""; s.right = Math.round(innerWidth - c.left + 8) + "px";
+      s.bottom = Math.round(Math.min(innerHeight - b.bottom, innerHeight - 10 - box.offsetHeight)) + "px";
+      return;
+    }
     const r = t.getBoundingClientRect();
-    s.transform = ""; s.top = ""; s.left = Math.max(10, Math.round(r.left)) + "px"; s.bottom = Math.round(innerHeight - r.top + 8) + "px";
+    s.right = ""; s.left = Math.max(10, Math.round(r.left)) + "px"; s.bottom = Math.round(innerHeight - r.top + 8) + "px";
   }
 
   function say(text, err) { msg.textContent = text; msg.classList.toggle("err", !!err); }
@@ -136,8 +147,9 @@ window.TFFeedback = (function () {
 
   function open(btn) {
     if (!box) build();
+    if (!box.hidden && (!btn || btn === trigger)) { close(true); return; }   // the same trigger again = close
+    if (trigger && btn && btn !== trigger) trigger.setAttribute("aria-expanded", "false");   // another trigger: the box moves to it
     trigger = btn || trigger;
-    if (!box.hidden) { close(true); return; }   // the heart again = close
     clearTimeout(shutT); send.disabled = busy;
     if (!busy) say("");
     box.hidden = false; place();

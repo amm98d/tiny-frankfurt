@@ -2902,7 +2902,11 @@ ui:
   # feedback box (owner 2026-12-18): the ❤ in "made with ❤ by" opens a small box; POST to the Pages Function
   # functions/api/feedback.js (KV tinyfrankfurt-feedback, Turnstile; read with pipeline/feedback_read.py).
   feedback:
-    enabled: true               # false = the heart stays plain text
+    enabled: true               # false = the heart stays plain text (and no button / link below)
+    button: true                # owner 2026-12-18 (try): speech-bubble button at the end of the right-hand column; false = removed
+    link: true                  # owner 2026-12-18 (try): "say hi" link in the "made with ❤ by" card; false = removed
+    link_title_max_px: 290      # with the link the card may grow to this (ui.layout.title_max_px otherwise; DE line ~280 px),
+                                # never under the button column; no room = "· say hi" wraps to a second line
     endpoint: "/api/feedback"
     turnstile_js: "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"   # loaded only when the box opens
     sitekey: "0x4AAAAAAG2hJYsM6RhSM2nX"   # public; widget tinyfrankfurt-feedback (managed, interaction-only)
@@ -2913,6 +2917,8 @@ ui:
     server: {max_message: 1000, max_name: 60, max_body: 8000, rate_max: 5, rate_window_s: 3600, keep_days: 365}
     text:
       heart: "say hi or leave feedback"      # aria-label + tooltip of the heart
+      button: "Feedback"                     # tooltip + aria-label of the column button (button: true)
+      link: "say hi"                         # link text in the title card (link: true)
       title: "Say hi or leave feedback"
       message: "Your message"
       name: "Name (optional)"
@@ -3049,6 +3055,8 @@ i18n:
     "no location allowed · you can turn it on in your browser settings": "standort nicht erlaubt · du kannst ihn in den browser-einstellungen freigeben"
     "couldn't find you · try again": "konnte dich nicht finden · versuch's nochmal"
     "say hi or leave feedback": "sag hallo oder gib feedback"
+    "Feedback": "Feedback"
+    "say hi": "sag hallo"
     "Say hi or leave feedback": "Sag hallo oder gib Feedback"
     "Your message": "Deine Nachricht"
     "Name (optional)": "Name (optional)"
