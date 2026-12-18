@@ -148,5 +148,5 @@ window.TFFeedback = (function () {
     if (trigger) { trigger.setAttribute("aria-expanded", "false"); if (refocus) trigger.focus({ preventScroll: true }); }
   }
 
-  return { init(cfg, m) { C = cfg; map = m; return this; }, open, close };
+  return { init(cfg, m) { C = cfg; map = m; return this; }, open, close, at };   // at: the view sent (also for QA)
 })();
