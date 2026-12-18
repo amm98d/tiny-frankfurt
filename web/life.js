@@ -662,11 +662,15 @@ window.TinyLife = (() => {
     }
     let simT = 0;
     const busy = {};   // paths that carry agents (most lanes of a big district carry none)
+    const STEP_M = V.step_pad_px ?? 0;   // T68: map px around the last build's area in which cars / trams / boats move
     function step(dt) {
       simT += dt;
       for (const kind of ["car", "tram", "boat"]) {
         const gL = GN[kind][0];
         for (const p of busy[kind] || (busy[kind] = paths[kind].filter(q => q.agents.length))) {
+          // T68: paths far from the last build's area (view + half a view each side) wait: nobody sees them move
+          // (a district has ~3-5k cars, most of them off screen); they go on from where they were once near the view
+          if (built && (p.box[2] < built.x0 - STEP_M || p.box[0] > built.x1 + STEP_M || p.box[3] < built.y0 - STEP_M || p.box[1] > built.y1 + STEP_M)) continue;
           const ag = p.agents, n = ag.length;
           for (let i = 0; i < n; i++) {
             const a = ag[i];
