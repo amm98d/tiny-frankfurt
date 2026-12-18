@@ -2644,7 +2644,7 @@ ui:
       - h: "What is this?"
         p:
           - "An isometric pixel-art map of Frankfurt am Main. Zoom in, pan around, and watch the trams, trains, cars, boats, bikes and people."
-          - "The layers menu has more: place names, U-Bahn, S-Bahn, tram and bus lines, district borders, a history slider that goes back in time, and a sunset look. The dice takes you to a random spot."
+          - "The layers menu has more: place names, U-Bahn, S-Bahn, tram and bus lines, district borders and a sunset look. The dice takes you to a random spot."
           - "A weekend hobby project. Free, no ads, no cookies."
       - h: "How it was made"         # round 3 (owner): written for visitors, no engineering details
         steps:
@@ -2658,7 +2658,6 @@ ui:
           - "Trees: Baumkataster, [Stadt Frankfurt am Main, Grünflächenamt](https://offenedaten.frankfurt.de/#app/dcat/1819) ([dl-de/by-2.0](https://www.govdata.de/dl-de/by-2-0))."
           - "© [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL 1.0): streets, railways, water, parks, transit lines, district borders, place names and the sketch around the map."
           - "Population of the districts and some landmark texts: [Wikidata](https://www.wikidata.org) (CC0)."
-          - "Building years and monument texts: [Landesamt für Denkmalpflege Hessen](https://denkxweb.denkmalpflege-hessen.de) ([dl-de/by-2.0](https://www.govdata.de/dl-de/by-2-0)); [Wikidata](https://www.wikidata.org) (CC0); OpenStreetMap. Landmark histories checked against Wikipedia."
       - h: "Thanks"
         p:
           - "[tiny.london](https://tiny.london), [isometric.nyc](https://isometric.nyc) and [Pixel Berlin](https://pixelberlin.com) showed the way. More tiny cities: [tiny-world](https://github.com/PennyroyalTea/tiny-world)."
@@ -3267,7 +3266,7 @@ i18n:
     "Finished: **{done} of {total} squares** ({pct}\u00a0%), with the airport and the Stadtwald.": "Fertig: **{done} von {total} Quadraten** ({pct}\u00a0%), mit Flughafen und Stadtwald."
     "What is this?": "Was ist das?"
     "An isometric pixel-art map of Frankfurt am Main. Zoom in, pan around, and watch the trams, trains, cars, boats, bikes and people.": "Eine isometrische Pixel-Art-Karte von Frankfurt am Main. Reinzoomen, herumschieben und den Trams, Zügen, Autos, Booten, Rädern und Menschen zuschauen."
-    "The layers menu has more: place names, U-Bahn, S-Bahn, tram and bus lines, district borders, a history slider that goes back in time, and a sunset look. The dice takes you to a random spot.": "Im Ebenen-Menü gibt es mehr: Namen, U-Bahn-, S-Bahn-, Tram- und Buslinien, Stadtteilgrenzen, einen Geschichtsregler für die Reise in die Vergangenheit und das Abendrot. Der Würfel bringt dich an einen Zufallsort."
+    "The layers menu has more: place names, U-Bahn, S-Bahn, tram and bus lines, district borders and a sunset look. The dice takes you to a random spot.": "Im Ebenen-Menü gibt es mehr: Namen, U-Bahn-, S-Bahn-, Tram- und Buslinien, Stadtteilgrenzen und das Abendrot. Der Würfel bringt dich an einen Zufallsort."
     "A weekend hobby project. Free, no ads, no cookies.": "Ein Hobbyprojekt fürs Wochenende. Kostenlos, ohne Werbung, ohne Cookies."
     "How it was made": "Wie es gemacht wurde"
     "**A 3D Frankfurt** from open data: every building with its real roof shape, plus streets, the river, parks and trees.": "**Ein 3D-Frankfurt** aus offenen Daten: jedes Gebäude mit seiner echten Dachform, dazu Straßen, der Fluss, Parks und Bäume."
@@ -3279,7 +3278,6 @@ i18n:
     "Trees: Baumkataster, [Stadt Frankfurt am Main, Grünflächenamt](https://offenedaten.frankfurt.de/#app/dcat/1819) ([dl-de/by-2.0](https://www.govdata.de/dl-de/by-2-0)).": "Bäume: Baumkataster, [Stadt Frankfurt am Main, Grünflächenamt](https://offenedaten.frankfurt.de/#app/dcat/1819) ([dl-de/by-2.0](https://www.govdata.de/dl-de/by-2-0))."
     "© [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL 1.0): streets, railways, water, parks, transit lines, district borders, place names and the sketch around the map.": "© [OpenStreetMap-Mitwirkende](https://www.openstreetmap.org/copyright) (ODbL 1.0): Straßen, Bahngleise, Wasser, Parks, Bus- und Bahnlinien, Stadtteilgrenzen, Ortsnamen und die Skizze rund um die Karte."
     "Population of the districts and some landmark texts: [Wikidata](https://www.wikidata.org) (CC0).": "Einwohnerzahlen der Stadtteile und einige Ortstexte: [Wikidata](https://www.wikidata.org) (CC0)."
-    "Building years and monument texts: [Landesamt für Denkmalpflege Hessen](https://denkxweb.denkmalpflege-hessen.de) ([dl-de/by-2.0](https://www.govdata.de/dl-de/by-2-0)); [Wikidata](https://www.wikidata.org) (CC0); OpenStreetMap. Landmark histories checked against Wikipedia.": "Baujahre und Denkmaltexte: [Landesamt für Denkmalpflege Hessen](https://denkxweb.denkmalpflege-hessen.de) ([dl-de/by-2.0](https://www.govdata.de/dl-de/by-2-0)); [Wikidata](https://www.wikidata.org) (CC0); OpenStreetMap. Die Geschichte der Wahrzeichen ist mit Wikipedia abgeglichen."
     "Thanks": "Danke"
     "[tiny.london](https://tiny.london), [isometric.nyc](https://isometric.nyc) and [Pixel Berlin](https://pixelberlin.com) showed the way. More tiny cities: [tiny-world](https://github.com/PennyroyalTea/tiny-world).": "[tiny.london](https://tiny.london), [isometric.nyc](https://isometric.nyc) und [Pixel Berlin](https://pixelberlin.com) haben den Weg gezeigt. Mehr winzige Städte: [tiny-world](https://github.com/PennyroyalTea/tiny-world)."
 
