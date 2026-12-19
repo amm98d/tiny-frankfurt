@@ -2041,29 +2041,32 @@ life:
   deck: {z_min: -15, z_max: 25, z_step: 0.25, sample_m: 3, smooth_m: 16, densify_m: 2}   # bridge deck / water height search
   simplify_m: 0.6               # geometry tolerance before projecting
   min_len_m: 12                 # drop shorter paths
-  roads:                        # class -> default total lanes, cars per km per lane, km/h
+  roads:                        # class -> default total lanes, cars per km per DIRECTION, km/h
     lane_width_m: 3.0
+    # owner 2026-12-19 (T69 update): the same density everywhere. per_km = cars per km of road per DIRECTION (all lanes of
+    # that direction together; a two-way street gets it twice, a 2-lane direction splits it over its lanes): normal street
+    # 8 per km both directions (1 car per 250 m per direction), living street 3, service 2, tertiary 18, secondary 28,
+    # primary 40, links 12; motorway / trunk + ramps 5 (1 per 400 m per direction: "pick the smaller number"). Then
+    # life.density (centre x 1.3, per Stadtteil the smaller of today / proposed). 09_life writes each lane's cars per km
+    # (life.json road_km); the viewer spawns exactly that (no per-area cap scale, no outside_boost, no spawn_vis for cars).
+    # Keep new classes at the END (life.json stores the class index).
     classes:
-      primary: {lanes: 4, per_km: 16, kmh: 40}       # #16 owner: ~35-40 % fewer cars than v2 (26/18/11/...)
-      primary_link: {lanes: 1, per_km: 8, kmh: 30}
-      secondary: {lanes: 2, per_km: 11, kmh: 35}
+      primary: {lanes: 4, per_km: 20, kmh: 40}
+      primary_link: {lanes: 1, per_km: 6, kmh: 30}
+      secondary: {lanes: 2, per_km: 14, kmh: 35}
       secondary_link: {lanes: 1, per_km: 6, kmh: 30}
-      tertiary: {lanes: 2, per_km: 7, kmh: 30}
-      tertiary_link: {lanes: 1, per_km: 4, kmh: 25}
-      unclassified: {lanes: 2, per_km: 3, kmh: 25}
-      residential: {lanes: 2, per_km: 3, kmh: 25}
-      living_street: {lanes: 1, per_km: 1, kmh: 10}
+      tertiary: {lanes: 2, per_km: 9, kmh: 30}
+      tertiary_link: {lanes: 1, per_km: 6, kmh: 25}
+      unclassified: {lanes: 2, per_km: 4, kmh: 25}
+      residential: {lanes: 2, per_km: 4, kmh: 25}
+      living_street: {lanes: 1, per_km: 1.5, kmh: 10}
       service: {lanes: 1, per_km: 1, kmh: 15}
-      # owner 2026-12-18 ("major highways with almost no traffic"): motorways + trunk roads were no class at all (0 cars on
-      # ~320 km of A5 / A3 / A66 / A661 / A648 + Schnellstrassen). fixed = this exact density everywhere (per lane, both
-      # carriageways): not part of the per-district cap (view.caps.car), no outside_boost, no spawn_vis -> side streets keep
-      # their numbers. Keep new classes at the END (life.json stores the class index). Busy but flowing: 1 car / ~45 m lane.
-      # jitter = own speed spread (default view.car.speed_jitter 0.25): lanes have no overtaking, so a wide spread bunches
-      # every car behind the slowest one on these long lanes (looked like a queue after a minute).
-      motorway: {lanes: 4, per_km: 22, kmh: 55, fixed: true, jitter: 0.06}
-      motorway_link: {lanes: 1, per_km: 9, kmh: 40, fixed: true, jitter: 0.06}
-      trunk: {lanes: 4, per_km: 18, kmh: 48, fixed: true, jitter: 0.06}
-      trunk_link: {lanes: 1, per_km: 8, kmh: 35, fixed: true, jitter: 0.06}
+      # owner 2026-12-18: motorways + trunk roads get traffic (were no class at all). jitter = own speed spread (default
+      # view.car.speed_jitter 0.25): lanes have no overtaking, so a wide spread bunches every car behind the slowest one.
+      motorway: {lanes: 4, per_km: 2.5, kmh: 55, jitter: 0.06}
+      motorway_link: {lanes: 1, per_km: 2.5, kmh: 40, jitter: 0.06}
+      trunk: {lanes: 4, per_km: 2.5, kmh: 48, jitter: 0.06}
+      trunk_link: {lanes: 1, per_km: 2.5, kmh: 35, jitter: 0.06}
     skip: {service: [parking_aisle, drive-through], access: ["no", private]}
   trams: {railways: [tram, light_rail], per_km: 3.5, kmh: 22, pair_m: 6}   # pair_m: other track this close = opposite direction
   walk:
@@ -2103,15 +2106,46 @@ life:
              [477872, 5551574], [478192, 5551128], [478248, 5550772], [477332, 5550620]]   # EPSG:25832: Altstadt + Innenstadt inside the Anlagenring, Bankenviertel towers, north bank (river middle)
     fade_m: 150                 # soft edge: full boost from this far outside the outline
     sample_m: 20
+  # owner 2026-12-19 (T69 update): car density per real Stadtteil (OSM admin_level 10, the districts layer). Every lane's
+  # base density (roads.classes) x centre inside life.zone.centre (Altstadt, Innenstadt, Bankenviertel), then x the
+  # Stadtteil's factor = min(1, today / proposed): stadtteile = [cars today, cars proposed with the 400 m motorways]
+  # (D:/tiny-frankfurt-work/traffic/neighbourhoods.csv, owner: "the smaller of the two"). Outside Frankfurt: factor 1.
+  density:
+    centre: 1.3
+    stadtteile: {
+      Altstadt: [16, 117], Bahnhofsviertel: [54, 111], Bergen-Enkheim: [948, 677], Berkersheim: [217, 89],
+      Bockenheim: [2217, 885], Bonames: [161, 109], Bornheim: [431, 292], Dornbusch: [525, 301],
+      Eckenheim: [604, 267], Eschersheim: [502, 264], Fechenheim: [663, 543], Flughafen: [897, 455],
+      Frankfurter Berg: [216, 161], Gallus: [606, 503], Ginnheim: [637, 249], Griesheim: [1475, 456],
+      Gutleutviertel: [196, 202], Harheim: [324, 160], Hausen: [463, 187], Heddernheim: [496, 276],
+      Höchst: [341, 282], Innenstadt: [102, 324], Kalbach-Riedberg: [1144, 552], Nied: [562, 289],
+      Nieder-Erlenbach: [519, 234], Nieder-Eschbach: [937, 369], Niederrad: [834, 517], Niederursel: [669, 398],
+      Nordend Ost: [284, 205], Nordend West: [652, 396], Oberrad: [182, 200], Ostend: [655, 618],
+      Praunheim: [918, 348], Preungesheim: [815, 262], Riederwald: [187, 113], Rödelheim: [1561, 463],
+      Sachsenhausen Nord: [651, 690], Sachsenhausen Süd: [2506, 1042], Schwanheim: [1687, 581], Seckbach: [827, 453],
+      Sindlingen: [916, 323], Sossenheim: [1512, 368], Unterliederbach: [702, 349], Westend Nord: [315, 232],
+      Westend Süd: [261, 305], Zeilsheim: [262, 206]}
+  # owner 2026-12-19 (T69 update): areas of the city map with no street life of their own data (fill / seam / gap / edge
+  # mosaics) get life pieces: each one's cover minus every main life area's mosaic (and minus earlier pieces), opened by
+  # open_px (no slivers), split into its connected parts >= min_mpx -> out/tiles/<district>_<n>_life/ (only the streets
+  # inside the part: a street belongs to exactly one piece; main areas keep their whole mosaic as before).
+  patches:
+    districts: [gapw, gape, gaps2, fill_s, fill_se, fill_w, fill_n, edge_e, edge_w, edge_s, seam_w, seam_s, seam_n]
+    open_px: 32
+    min_mpx: 0.3
+    cell_px: 64                 # region rects (city.js cover: "under the view centre") on this grid
+    ground_px: 128              # occlusion: heights above the local ground (lowest px per 128 px block, min over 3 x 3 blocks; ~130 m): some fill squares' depth put open fields 10-35 m "high" (terrain) and hid every car
   # Drawn by web/index.html (copied into life.json). Scale: 1 m E-W = 2.8 px, N-S = 1.5 px, up = 2.5 px.
   view:
     # #15: must read at the DEFAULT view (whole pilot: desktop ~0.3, phone ~0.09 screen px per map px), so nothing is hidden there
     min_scale: {car: 0.05, tram: 0.05, walk: 0.35, crowd: 0.05, bike: 0.05, boat: 0.05, glint: 0.05, shimmer: 0.05}   # screen px per map px below which a kind is hidden
     full_scale: {car: 0.14, tram: 0.06, walk: 1.5, crowd: 0.12, bike: 0.12, boat: 0.06, glint: 0.5, shimmer: 0.06}  # ... and from which all are drawn (thinned out between)
-    caps: {car: 700, car_main: 2500, tram: 30, walk: 2000, crowd: 190, bike: 260, boat: 16, glint: 1200, shimmer: 40}
-    outside_boost: {car: 4.0, walk: 4.3, crowd: 3.7, bike: 4.0}   # density x this outside the centre (life.zone); centre = 1. Per km2 the centre stays busiest (more streets + plaza crowds)
-    step_pad_px: 400            # T68: cars / trams / boats only move on paths within this many map px of the last drawn area (view + half a view each side); the rest wait off screen
-    spawn_vis: 0.15             # density x (spawn_vis + (1 - spawn_vis) x share of the path not hidden by buildings): life goes where it is seen
+    # caps = most agents of a kind per life area. car: only a safety cap since T69 (cars are exact per lane; the biggest area
+    # has ~3.3k): above it every car path is thinned alike (phones stay smooth)
+    caps: {car: 3500, tram: 30, walk: 2000, crowd: 190, bike: 260, boat: 16, glint: 1200, shimmer: 40}
+    outside_boost: {walk: 4.3, crowd: 3.7, bike: 4.0}   # density x this outside the centre (life.zone); centre = 1. Cars: none (T69 2026-12-19: exact density per lane, life.density)
+    step_pad_px: 400            # T69: cars / trams / boats only move on paths within this many map px of the last drawn area (view + half a view each side); the rest wait off screen
+    spawn_vis: 0.15             # density x (spawn_vis + (1 - spawn_vis) x share of the path not hidden by buildings): life goes where it is seen (trams, walkers, bikes; not cars since T69)
     # game scale: sprites grow when zoomed out. G = clamp((ref_scale / screen px per map px) ^ power, 1, max); G = 1 = true size.
     game: {ref_scale: 1.2, power: 0.8, max: 4}
     gain: {car: [0.5, 1.0], tram: [0.25, 0.9], boat: [0.1, 0.35], walk: [1.0, 1.0], bike: [1.0, 1.0], glint: [1.0, 0.6], shimmer: [0.4, 0.8]}   # [length, width+height] share of (G - 1)

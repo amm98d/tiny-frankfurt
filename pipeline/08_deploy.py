@@ -66,6 +66,36 @@ def mib(n: int) -> str:
 
 # ---------- publish set (PC) ----------
 
+def life_pieces(cfg: dict[str, Any], tiles: Path, d: dict[str, Any]) -> list[dict[str, Any]]:
+    """T69: config.json city districts for the street-life pieces of a patch district (09_life life.patches:
+    tiles/<d>_<n>_life, life only): offset / size = the piece's frame (map px), cover = its region (where its streets are)."""
+    if d["name"] not in cfg["life"]["patches"]["districts"]:
+        return []
+    out = []
+    num = lambda f: int(n) if (n := f.parent.name.rsplit("_", 2)[1]).isdigit() else -1
+    for f in sorted((f for f in tiles.glob(f"{d['name']}_*_life/life.json") if num(f) >= 0), key=num):
+        L = json.loads(f.read_text("utf-8"))
+        if L.get("piece_of") != d["name"] or not L.get("region"):
+            continue
+        cov = L["region"]
+        out.append({"name": L["district"], "gen": d["gen"], "offset": L["map_origin"], "size": L["size"], "cover": cov, "piece": True,
+                    "data": {k: k == "life" for k in cfg["deploy"]["city_data"]},
+                    "box": [min(c[0] for c in cov), min(c[1] for c in cov), max(c[2] for c in cov), max(c[3] for c in cov)]})
+    return out
+
+
+def city_life_refresh(cfg: dict[str, Any], tiles: Path, city: dict[str, Any]) -> None:
+    """T69 --only with *_life folders: the manifest's city districts get the life flags + pieces of tiles/ (pieces
+    rebuilt from their life.json; other entries unchanged)."""
+    keep = [d for d in city["districts"] if not d.get("piece")]
+    out = []
+    for d in keep:
+        d["data"]["life"] = (tiles / f"{d['name']}_life").is_dir() or d["data"].get("life", False)
+        out.append(d)
+        out += life_pieces(cfg, tiles, {"name": d["name"], "gen": d["gen"]})
+    city["districts"] = out
+
+
 def city_config(cfg: dict[str, Any], name: str, style: str) -> tuple[dict[str, Any], list[str]]:
     """#24: config.json "city" block (map px; the pyramid folder is tiles/<name>_<style>, mapped by "dirs") + the data
     folders of every merged district (deploy.city_data kinds that exist)."""
@@ -84,6 +114,9 @@ def city_config(cfg: dict[str, Any], name: str, style: str) -> tuple[dict[str, A
         cov = d["cover"]
         ds.append({"name": d["name"], "gen": d["gen"], "offset": d["origin"], "size": d["size"], "cover": cov, "data": has,
                    "box": [min(c[0] for c in cov), min(c[1] for c in cov), max(c[2] for c in cov), max(c[3] for c in cov)]})
+        for e in life_pieces(cfg, tiles, d):
+            ds.append(e)
+            data.append(f"{e['name']}_life")
     city = {"name": name, "style": style, "anchor": man["anchor"], "tile": man["tile"], "fmt": man["fmt"],
             "levels": man["levels"], "box": man["box"], "pyr": {"w": fw, "h": fh, "ox": fx - anchor[0], "oy": fy - anchor[1]},
             "districts": ds, "view": cfg["city"]["view"],
@@ -306,6 +339,8 @@ def images_only(cfg: dict[str, Any], names: list[str], dry: bool, force: bool, m
         print(f"{meta['dir']}: {meta['files']} files, {mib(meta['bytes'])} -> {'on R2' if there else 'UPLOAD'}")
         if not there:
             todo.append((d, fs, meta))
+    if man.get("config", {}).get("city") and any(n.endswith("_life") for n in names):
+        city_life_refresh(cfg, tiles, man["config"]["city"])   # T69: life flags + life pieces of the patch districts
     if dry:
         print(f"dry run: {len(todo)} folders would be sent; manifest not written")
         return 0
