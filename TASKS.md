@@ -208,6 +208,9 @@ Order agreed with owner 2026-11-02 (claim-first plan): launch + tiny-world listi
 - #33 `done` AI — Fewer landmark labels (owner 2026-12-16): only the owner's list of 42 (was 179). District names unchanged.
   - Note: config `poi.curated` = the list (rank order), `poi.extras.max: 0`. New: Palmengarten, Zoo Frankfurt, Senckenberg, Festhalle, Goethe University (IG-Farben-Haus), Bockenheimer Warte (sprite top), Deutsche Bank Park, Frankfurt University of Applied Sciences. 10_poi: curated `way: <OSM way id>` (buildings / ground data) for places without a poi entry; `at` spots may sit up to the area edge.
   - Re-run: `10_poi.py --district <d> --force` for the 15 areas, then the city label merge (20_city ui). New card texts EN + DE wait for the owner's text review.
+
+- #34 `done` AI — Remove the "work in progress" chip (bottom left, above the title card) on desktop + phone (owner 2026-12-19, DECISIONS T70).
+  - Note: switch `ui.progress.chip: false` (config.json `ui_progress_chip`); index.html skips `TinyProgress.init`, progress.json still feeds locate + background. No data rebuild.
 ---
 # Done (2026-11-02, old numbers)
 

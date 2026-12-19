@@ -258,7 +258,7 @@ def viewer_page_config(cfg: dict[str, Any], district: str, style: str,
             if u.get("feedback", {}).get("enabled") and (path(cfg, "web") / "feedback.js").exists() else {},
             "ui_edge": {k: v for k, v in u["edge"].items() if k not in EDGE_PIPE},   # map edge outline (web/edge.js)
             "dzi_info": {s: dzi_info(path(cfg, "tiles") / f"{district}_{s}" / f"{district}_{s}.dzi") for s in styles},
-            "halo_px": u["progress"]["halo_px"], "bg_info": bg_info(path(cfg, "tiles") / f"{district}_ui" / "bg.json"),
+            "halo_px": u["progress"]["halo_px"], "ui_progress_chip": u["progress"].get("chip", True), "bg_info": bg_info(path(cfg, "tiles") / f"{district}_ui" / "bg.json"),
             "v": data_dir_versions(cfg, district),
             "style_base": {s: b for s, b in v.get("style_base", {}).items() if s in styles},
             # #10 Umami analytics; stats.js URL gets ?v= here (loaded by script, so pages.py cannot version it)

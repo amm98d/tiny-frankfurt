@@ -2654,6 +2654,7 @@ ui:
     size_px: {landmark: 14, district: 16, landmark_phone: 11, district_phone: 8}
     card: {wiki: "Wikipedia", zoom: "Zoom in", close: "Close", wiki_base: "https://en.wikipedia.org/wiki/", wiki_base_de: "https://de.wikipedia.org/wiki/", zoom_to: 1.5}
   progress:
+    chip: false                 # owner 2026-12-19 (T70): no "work in progress" chip on the map (desktop + phone); true = back (texts below kept)
     # #6 owner: must read as "work in progress, grows over time", never as "still loading"
     line: "work in progress"
     line2: "{done} of {total} squares"   # 2nd, smaller line (desktop only)

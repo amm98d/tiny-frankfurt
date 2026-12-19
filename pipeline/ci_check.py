@@ -72,7 +72,8 @@ def german_ok(cfg: dict) -> list[str]:
     for s in a["sections"]:
         need += [s["h"], *s.get("p", []), *s.get("steps", []), *s.get("list", [])]
     U = cfg["ui"]
-    need += [U["progress"][k] for k in ("line", "line2", "line3", "line_phone", "sub", "soon")]
+    chip = ("line", "line2", "line3", "line_phone", "sub") if U["progress"].get("chip", True) else ()   # owner 2026-12-19: chip off
+    need += [U["progress"][k] for k in (*chip, "soon")]
     need += [*U["inview"]["text"].values(), U["labels"]["card"]["zoom"], U["labels"]["card"]["close"], U["loader"]["text"],
              *U["toggles"]["names"].values(), U["recenter"]["title"], U["dice"]["title"], U["locate"]["title"], *U["locate"]["text"].values(), cfg["viewer"]["credits"]]
     need += list((U.get("feedback") or {}).get("text", {}).values())
