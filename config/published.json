@@ -53,10 +53,10 @@
    "bytes": 619905951
   },
   "centre_life": {
-   "dir": "centre_life-80ea6e6b",
+   "dir": "centre_life-40e789fd",
    "kind": "life",
    "files": 122,
-   "bytes": 2402212
+   "bytes": 2447818
   },
   "centre_light": {
    "dir": "centre_light-df5a094d",
@@ -102,10 +102,10 @@
    ]
   },
   "north_life": {
-   "dir": "north_life-ee7bc40b",
+   "dir": "north_life-3caba4c7",
    "kind": "life",
    "files": 58,
-   "bytes": 1507986
+   "bytes": 1524071
   },
   "north_light": {
    "dir": "north_light-3697ece2",
@@ -129,10 +129,10 @@
    ]
   },
   "west_life": {
-   "dir": "west_life-94ecad4b",
+   "dir": "west_life-65b2134b",
    "kind": "life",
    "files": 75,
-   "bytes": 1422272
+   "bytes": 1446078
   },
   "west_light": {
    "dir": "west_light-25536fb2",
@@ -164,16 +164,16 @@
    ]
   },
   "east_life": {
-   "dir": "east_life-e4c926f9",
+   "dir": "east_life-a75b4a2d",
    "kind": "life",
-   "files": 134,
-   "bytes": 2676108
+   "files": 149,
+   "bytes": 2542688
   },
   "south_life": {
-   "dir": "south_life-8708fc76",
+   "dir": "south_life-e173e4f5",
    "kind": "life",
-   "files": 174,
-   "bytes": 3617532
+   "files": 180,
+   "bytes": 2538219
   },
   "south_light": {
    "dir": "south_light-e89a80fc",
@@ -197,16 +197,16 @@
    ]
   },
   "northwest_life": {
-   "dir": "northwest_life-5a1f92c0",
+   "dir": "northwest_life-ea76adc8",
    "kind": "life",
-   "files": 132,
-   "bytes": 2266366
+   "files": 149,
+   "bytes": 2044438
   },
   "north2_life": {
-   "dir": "north2_life-9701ea86",
+   "dir": "north2_life-dfb8319e",
    "kind": "life",
-   "files": 129,
-   "bytes": 2557153
+   "files": 146,
+   "bytes": 2056388
   },
   "north2_towers": {
    "dir": "north2_towers-770747bb",
@@ -219,10 +219,10 @@
    ]
   },
   "northeast_life": {
-   "dir": "northeast_life-fc477cfe",
+   "dir": "northeast_life-08bec158",
    "kind": "life",
-   "files": 163,
-   "bytes": 3326647
+   "files": 156,
+   "bytes": 2372864
   },
   "northeast_towers": {
    "dir": "northeast_towers-03efb63c",
@@ -236,10 +236,10 @@
    ]
   },
   "west2_life": {
-   "dir": "west2_life-d6d5878a",
+   "dir": "west2_life-93cc9416",
    "kind": "life",
-   "files": 121,
-   "bytes": 2207299
+   "files": 128,
+   "bytes": 2079333
   },
   "west2_towers": {
    "dir": "west2_towers-1ed9d7ed",
@@ -254,25 +254,414 @@
    ]
   },
   "southwest_life": {
-   "dir": "southwest_life-0fc27175",
+   "dir": "southwest_life-79b90e2f",
    "kind": "life",
-   "files": 126,
-   "bytes": 2511492
+   "files": 141,
+   "bytes": 1694275
   },
   "farnorth_w_life": {
-   "dir": "farnorth_w_life-3be885ae",
+   "dir": "farnorth_w_life-e2f2594e",
    "kind": "life",
-   "files": 49,
-   "bytes": 935544,
+   "files": 58,
+   "bytes": 929424
+  },
+  "farnorth_w_towers": {
+   "dir": "farnorth_w_towers-2e0470ca",
+   "kind": "towers",
+   "files": 2,
+   "bytes": 4417,
    "list": [
-    "deck_0_3.png",
+    "ev_kirche_bonames.png",
+    "towers.json"
+   ]
+  },
+  "farnorth_e_life": {
+   "dir": "farnorth_e_life-bea04bf3",
+   "kind": "life",
+   "files": 76,
+   "bytes": 764034
+  },
+  "farnorth_e_towers": {
+   "dir": "farnorth_e_towers-766c8ccf",
+   "kind": "towers",
+   "files": 4,
+   "bytes": 9278,
+   "list": [
+    "ev_kirche_niedererlenbach.png",
+    "friedenskirche_harheim.png",
+    "jakobus_harheim.png",
+    "towers.json"
+   ]
+  },
+  "farwest_life": {
+   "dir": "farwest_life-7c7dd09e",
+   "kind": "life",
+   "files": 67,
+   "bytes": 917570
+  },
+  "stadtwald_life": {
+   "dir": "stadtwald_life-d9907133",
+   "kind": "life",
+   "files": 78,
+   "bytes": 964381
+  },
+  "airport_life": {
+   "dir": "airport_life-425900a7",
+   "kind": "life",
+   "files": 79,
+   "bytes": 618569
+  },
+  "edge_s_1_life": {
+   "dir": "edge_s_1_life-5897efd3",
+   "kind": "life",
+   "files": 4,
+   "bytes": 46364,
+   "list": [
+    "life.json",
+    "mask_0_0.png",
+    "mask_1_0.png",
+    "mask_2_0.png"
+   ]
+  },
+  "edge_s_2_life": {
+   "dir": "edge_s_2_life-c69fe990",
+   "kind": "life",
+   "files": 4,
+   "bytes": 76953,
+   "list": [
+    "life.json",
+    "mask_0_0.png",
+    "mask_1_0.png",
+    "mask_2_0.png"
+   ]
+  },
+  "edge_w_1_life": {
+   "dir": "edge_w_1_life-dfc51c84",
+   "kind": "life",
+   "files": 11,
+   "bytes": 77692,
+   "list": [
+    "deck_2_0.png",
+    "life.json",
+    "mask_0_0.png",
+    "mask_0_1.png",
+    "mask_1_0.png",
+    "mask_2_0.png",
+    "mask_2_1.png",
+    "mask_3_0.png",
+    "mask_3_1.png",
+    "mask_4_0.png",
+    "mask_4_1.png"
+   ]
+  },
+  "edge_w_2_life": {
+   "dir": "edge_w_2_life-3da20573",
+   "kind": "life",
+   "files": 5,
+   "bytes": 18599,
+   "list": [
+    "life.json",
+    "mask_0_0.png",
+    "mask_0_1.png",
+    "mask_1_0.png",
+    "mask_1_1.png"
+   ]
+  },
+  "fill_n_1_life": {
+   "dir": "fill_n_1_life-0670f4d7",
+   "kind": "life",
+   "files": 8,
+   "bytes": 62511,
+   "list": [
+    "deck_1_1.png",
+    "life.json",
+    "mask_0_0.png",
+    "mask_0_1.png",
+    "mask_1_0.png",
+    "mask_1_1.png",
+    "mask_2_0.png",
+    "mask_2_1.png"
+   ]
+  },
+  "fill_n_2_life": {
+   "dir": "fill_n_2_life-a888a381",
+   "kind": "life",
+   "files": 8,
+   "bytes": 71402,
+   "list": [
+    "deck_0_0.png",
+    "life.json",
+    "mask_0_0.png",
+    "mask_0_1.png",
+    "mask_1_0.png",
+    "mask_1_1.png",
+    "mask_2_0.png",
+    "mask_2_1.png"
+   ]
+  },
+  "fill_n_3_life": {
+   "dir": "fill_n_3_life-c9503612",
+   "kind": "life",
+   "files": 62,
+   "bytes": 763416
+  },
+  "fill_se_1_life": {
+   "dir": "fill_se_1_life-2a5c3a14",
+   "kind": "life",
+   "files": 3,
+   "bytes": 34765,
+   "list": [
+    "life.json",
+    "mask_0_0.png",
+    "mask_0_1.png"
+   ]
+  },
+  "fill_se_2_life": {
+   "dir": "fill_se_2_life-f5671482",
+   "kind": "life",
+   "files": 34,
+   "bytes": 618324,
+   "list": [
+    "deck_0_1.png",
+    "deck_0_2.png",
+    "deck_1_2.png",
+    "deck_2_0.png",
+    "deck_6_0.png",
+    "deck_7_0.png",
+    "life.json",
+    "mask_0_0.png",
+    "mask_0_1.png",
+    "mask_0_2.png",
+    "mask_1_0.png",
+    "mask_1_1.png",
+    "mask_1_2.png",
+    "mask_2_0.png",
+    "mask_2_1.png",
+    "mask_2_2.png",
+    "mask_3_0.png",
+    "mask_3_1.png",
+    "mask_3_2.png",
+    "mask_4_0.png",
+    "mask_4_1.png",
+    "mask_4_2.png",
+    "mask_5_0.png",
+    "mask_5_1.png",
+    "mask_5_2.png",
+    "mask_6_0.png",
+    "mask_6_1.png",
+    "mask_6_2.png",
+    "mask_7_0.png",
+    "mask_7_1.png",
+    "mask_7_2.png",
+    "mask_8_0.png",
+    "mask_8_1.png",
+    "mask_8_2.png"
+   ]
+  },
+  "fill_s_1_life": {
+   "dir": "fill_s_1_life-efa6e1a6",
+   "kind": "life",
+   "files": 67,
+   "bytes": 873142
+  },
+  "fill_s_2_life": {
+   "dir": "fill_s_2_life-ebcea4b7",
+   "kind": "life",
+   "files": 4,
+   "bytes": 57981,
+   "list": [
+    "life.json",
+    "mask_0_0.png",
+    "mask_1_0.png",
+    "mask_2_0.png"
+   ]
+  },
+  "fill_s_3_life": {
+   "dir": "fill_s_3_life-c4803bb1",
+   "kind": "life",
+   "files": 33,
+   "bytes": 286598,
+   "list": [
+    "deck_0_2.png",
+    "deck_1_1.png",
+    "deck_1_2.png",
+    "deck_2_1.png",
     "deck_2_2.png",
-    "deck_2_4.png",
-    "deck_4_3.png",
-    "deck_4_4.png",
+    "deck_3_0.png",
+    "deck_3_1.png",
+    "life.json",
+    "mask_0_1.png",
+    "mask_0_2.png",
+    "mask_0_3.png",
+    "mask_0_4.png",
+    "mask_1_0.png",
+    "mask_1_1.png",
+    "mask_1_2.png",
+    "mask_1_3.png",
+    "mask_1_4.png",
+    "mask_2_0.png",
+    "mask_2_1.png",
+    "mask_2_2.png",
+    "mask_2_3.png",
+    "mask_2_4.png",
+    "mask_3_0.png",
+    "mask_3_1.png",
+    "mask_3_2.png",
+    "mask_3_3.png",
+    "mask_3_4.png",
+    "mask_4_0.png",
+    "mask_4_1.png",
+    "mask_4_3.png",
+    "mask_4_4.png",
+    "mask_5_3.png",
+    "mask_5_4.png"
+   ]
+  },
+  "fill_w_1_life": {
+   "dir": "fill_w_1_life-9a940de7",
+   "kind": "life",
+   "files": 37,
+   "bytes": 497784,
+   "list": [
+    "deck_1_1.png",
+    "deck_2_1.png",
+    "deck_3_1.png",
+    "deck_4_1.png",
+    "deck_6_3.png",
     "deck_6_4.png",
     "life.json",
     "mask_0_0.png",
+    "mask_0_1.png",
+    "mask_1_0.png",
+    "mask_1_1.png",
+    "mask_2_0.png",
+    "mask_2_1.png",
+    "mask_2_2.png",
+    "mask_2_3.png",
+    "mask_3_0.png",
+    "mask_3_1.png",
+    "mask_3_2.png",
+    "mask_3_3.png",
+    "mask_3_4.png",
+    "mask_3_5.png",
+    "mask_4_0.png",
+    "mask_4_1.png",
+    "mask_4_2.png",
+    "mask_4_3.png",
+    "mask_4_4.png",
+    "mask_4_5.png",
+    "mask_5_0.png",
+    "mask_5_1.png",
+    "mask_5_2.png",
+    "mask_5_3.png",
+    "mask_5_4.png",
+    "mask_5_5.png",
+    "mask_6_2.png",
+    "mask_6_3.png",
+    "mask_6_4.png",
+    "mask_6_5.png"
+   ]
+  },
+  "fill_w_2_life": {
+   "dir": "fill_w_2_life-c3948722",
+   "kind": "life",
+   "files": 25,
+   "bytes": 236559,
+   "list": [
+    "deck_0_1.png",
+    "deck_2_1.png",
+    "life.json",
+    "mask_0_0.png",
+    "mask_0_1.png",
+    "mask_0_2.png",
+    "mask_0_3.png",
+    "mask_1_0.png",
+    "mask_1_1.png",
+    "mask_1_2.png",
+    "mask_1_3.png",
+    "mask_2_0.png",
+    "mask_2_1.png",
+    "mask_2_2.png",
+    "mask_2_3.png",
+    "mask_3_0.png",
+    "mask_3_1.png",
+    "mask_3_2.png",
+    "mask_3_3.png",
+    "mask_4_0.png",
+    "mask_4_1.png",
+    "mask_4_2.png",
+    "mask_4_3.png",
+    "mask_5_1.png",
+    "mask_5_2.png"
+   ]
+  },
+  "gapw_1_life": {
+   "dir": "gapw_1_life-1e4e55ed",
+   "kind": "life",
+   "files": 26,
+   "bytes": 334433,
+   "list": [
+    "deck_0_0.png",
+    "deck_1_0.png",
+    "deck_1_4.png",
+    "deck_1_5.png",
+    "deck_2_0.png",
+    "life.json",
+    "mask_0_0.png",
+    "mask_0_1.png",
+    "mask_0_2.png",
+    "mask_0_3.png",
+    "mask_0_4.png",
+    "mask_0_5.png",
+    "mask_0_6.png",
+    "mask_1_0.png",
+    "mask_1_1.png",
+    "mask_1_2.png",
+    "mask_1_3.png",
+    "mask_1_4.png",
+    "mask_1_5.png",
+    "mask_1_6.png",
+    "mask_2_0.png",
+    "mask_2_1.png",
+    "mask_2_2.png",
+    "mask_2_3.png",
+    "mask_2_4.png",
+    "mask_2_5.png"
+   ]
+  },
+  "gapw_2_life": {
+   "dir": "gapw_2_life-d201d4ed",
+   "kind": "life",
+   "files": 6,
+   "bytes": 53409,
+   "list": [
+    "deck_0_0.png",
+    "deck_0_2.png",
+    "life.json",
+    "mask_0_0.png",
+    "mask_0_1.png",
+    "mask_0_2.png"
+   ]
+  },
+  "seam_n_1_life": {
+   "dir": "seam_n_1_life-4f273566",
+   "kind": "life",
+   "files": 70,
+   "bytes": 639931
+  },
+  "seam_n_2_life": {
+   "dir": "seam_n_2_life-b206dd2d",
+   "kind": "life",
+   "files": 51,
+   "bytes": 955631
+  },
+  "seam_n_3_life": {
+   "dir": "seam_n_3_life-7d708493",
+   "kind": "life",
+   "files": 36,
+   "bytes": 667204,
+   "list": [
+    "life.json",
     "mask_0_1.png",
     "mask_0_2.png",
     "mask_0_3.png",
@@ -307,111 +696,285 @@
     "mask_5_2.png",
     "mask_5_3.png",
     "mask_5_4.png",
-    "mask_5_5.png",
-    "mask_6_0.png",
-    "mask_6_1.png",
-    "mask_6_2.png",
-    "mask_6_3.png",
-    "mask_6_4.png",
-    "mask_6_5.png"
+    "mask_5_5.png"
    ]
   },
-  "farnorth_w_towers": {
-   "dir": "farnorth_w_towers-2e0470ca",
-   "kind": "towers",
-   "files": 2,
-   "bytes": 4417,
+  "seam_s_1_life": {
+   "dir": "seam_s_1_life-d22ac704",
+   "kind": "life",
+   "files": 19,
+   "bytes": 286337,
    "list": [
-    "ev_kirche_bonames.png",
-    "towers.json"
-   ]
-  },
-  "farnorth_e_life": {
-   "dir": "farnorth_e_life-0d5d6f7c",
-   "kind": "life",
-   "files": 71,
-   "bytes": 939848
-  },
-  "farnorth_e_towers": {
-   "dir": "farnorth_e_towers-766c8ccf",
-   "kind": "towers",
-   "files": 4,
-   "bytes": 9278,
-   "list": [
-    "ev_kirche_niedererlenbach.png",
-    "friedenskirche_harheim.png",
-    "jakobus_harheim.png",
-    "towers.json"
-   ]
-  },
-  "farwest_life": {
-   "dir": "farwest_life-8d9bf064",
-   "kind": "life",
-   "files": 57,
-   "bytes": 832018
-  },
-  "stadtwald_life": {
-   "dir": "stadtwald_life-16d5bbd8",
-   "kind": "life",
-   "files": 72,
-   "bytes": 2031641
-  },
-  "airport_life": {
-   "dir": "airport_life-7bdd5ded",
-   "kind": "life",
-   "files": 50,
-   "bytes": 415972,
-   "list": [
-    "deck_11_3.png",
-    "deck_12_3.png",
-    "deck_13_3.png",
+    "deck_2_0.png",
+    "deck_3_0.png",
+    "deck_4_0.png",
     "life.json",
     "mask_0_0.png",
     "mask_0_1.png",
     "mask_0_2.png",
-    "mask_10_0.png",
-    "mask_10_1.png",
-    "mask_10_3.png",
-    "mask_11_0.png",
-    "mask_11_1.png",
-    "mask_11_2.png",
-    "mask_11_3.png",
-    "mask_11_4.png",
-    "mask_12_0.png",
-    "mask_12_1.png",
-    "mask_12_2.png",
-    "mask_12_3.png",
-    "mask_12_4.png",
-    "mask_13_0.png",
-    "mask_13_1.png",
-    "mask_13_2.png",
-    "mask_13_3.png",
-    "mask_13_4.png",
     "mask_1_0.png",
     "mask_1_1.png",
     "mask_1_2.png",
     "mask_2_0.png",
     "mask_2_1.png",
-    "mask_2_3.png",
+    "mask_2_2.png",
     "mask_3_0.png",
     "mask_3_1.png",
+    "mask_3_2.png",
     "mask_4_0.png",
     "mask_4_1.png",
+    "mask_4_2.png"
+   ]
+  },
+  "seam_s_2_life": {
+   "dir": "seam_s_2_life-879a86dc",
+   "kind": "life",
+   "files": 55,
+   "bytes": 1171014
+  },
+  "seam_s_3_life": {
+   "dir": "seam_s_3_life-79ee3485",
+   "kind": "life",
+   "files": 9,
+   "bytes": 114214,
+   "list": [
+    "deck_1_0.png",
+    "deck_3_0.png",
+    "deck_4_0.png",
+    "life.json",
+    "mask_0_0.png",
+    "mask_1_0.png",
+    "mask_2_0.png",
+    "mask_3_0.png",
+    "mask_4_0.png"
+   ]
+  },
+  "seam_s_4_life": {
+   "dir": "seam_s_4_life-9ca3d1ea",
+   "kind": "life",
+   "files": 3,
+   "bytes": 24473,
+   "list": [
+    "life.json",
+    "mask_0_0.png",
+    "mask_0_1.png"
+   ]
+  },
+  "seam_s_5_life": {
+   "dir": "seam_s_5_life-cc0b7b3e",
+   "kind": "life",
+   "files": 45,
+   "bytes": 313253,
+   "list": [
+    "deck_0_1.png",
+    "deck_0_2.png",
+    "life.json",
+    "mask_0_0.png",
+    "mask_0_1.png",
+    "mask_0_2.png",
+    "mask_0_3.png",
+    "mask_0_4.png",
+    "mask_1_0.png",
+    "mask_1_1.png",
+    "mask_1_2.png",
+    "mask_1_3.png",
+    "mask_1_4.png",
+    "mask_2_0.png",
+    "mask_2_1.png",
+    "mask_2_3.png",
+    "mask_2_4.png",
+    "mask_3_0.png",
+    "mask_3_1.png",
+    "mask_3_2.png",
+    "mask_3_3.png",
+    "mask_3_4.png",
+    "mask_4_0.png",
+    "mask_4_1.png",
+    "mask_4_2.png",
     "mask_4_3.png",
+    "mask_4_4.png",
     "mask_5_0.png",
+    "mask_5_2.png",
     "mask_5_3.png",
+    "mask_5_4.png",
     "mask_6_0.png",
     "mask_6_2.png",
     "mask_6_3.png",
+    "mask_6_4.png",
     "mask_7_0.png",
+    "mask_7_1.png",
     "mask_7_2.png",
     "mask_7_3.png",
+    "mask_7_4.png",
     "mask_8_0.png",
+    "mask_8_1.png",
+    "mask_8_2.png",
     "mask_8_3.png",
-    "mask_8_4.png",
-    "mask_9_0.png",
-    "mask_9_3.png",
-    "mask_9_4.png"
+    "mask_8_4.png"
+   ]
+  },
+  "seam_s_6_life": {
+   "dir": "seam_s_6_life-f4a7281a",
+   "kind": "life",
+   "files": 36,
+   "bytes": 522280,
+   "list": [
+    "deck_4_3.png",
+    "deck_5_2.png",
+    "deck_5_3.png",
+    "deck_6_3.png",
+    "life.json",
+    "mask_0_0.png",
+    "mask_0_1.png",
+    "mask_0_2.png",
+    "mask_0_3.png",
+    "mask_0_4.png",
+    "mask_1_0.png",
+    "mask_1_1.png",
+    "mask_1_2.png",
+    "mask_1_3.png",
+    "mask_1_4.png",
+    "mask_2_0.png",
+    "mask_2_1.png",
+    "mask_2_2.png",
+    "mask_2_3.png",
+    "mask_2_4.png",
+    "mask_3_0.png",
+    "mask_3_1.png",
+    "mask_3_2.png",
+    "mask_3_3.png",
+    "mask_4_0.png",
+    "mask_4_1.png",
+    "mask_4_2.png",
+    "mask_4_3.png",
+    "mask_5_0.png",
+    "mask_5_1.png",
+    "mask_5_2.png",
+    "mask_5_3.png",
+    "mask_6_0.png",
+    "mask_6_1.png",
+    "mask_6_2.png",
+    "mask_6_3.png"
+   ]
+  },
+  "seam_w_1_life": {
+   "dir": "seam_w_1_life-e362779d",
+   "kind": "life",
+   "files": 34,
+   "bytes": 597861,
+   "list": [
+    "deck_1_1.png",
+    "deck_1_4.png",
+    "deck_1_5.png",
+    "life.json",
+    "mask_0_0.png",
+    "mask_0_1.png",
+    "mask_0_2.png",
+    "mask_0_3.png",
+    "mask_0_4.png",
+    "mask_0_5.png",
+    "mask_1_0.png",
+    "mask_1_1.png",
+    "mask_1_2.png",
+    "mask_1_3.png",
+    "mask_1_4.png",
+    "mask_1_5.png",
+    "mask_2_0.png",
+    "mask_2_1.png",
+    "mask_2_2.png",
+    "mask_2_3.png",
+    "mask_2_4.png",
+    "mask_2_5.png",
+    "mask_3_0.png",
+    "mask_3_1.png",
+    "mask_3_2.png",
+    "mask_3_3.png",
+    "mask_3_4.png",
+    "mask_3_5.png",
+    "mask_4_0.png",
+    "mask_4_1.png",
+    "mask_4_2.png",
+    "mask_4_3.png",
+    "mask_4_4.png",
+    "mask_4_5.png"
+   ]
+  },
+  "seam_w_2_life": {
+   "dir": "seam_w_2_life-5260e4ba",
+   "kind": "life",
+   "files": 19,
+   "bytes": 167408,
+   "list": [
+    "deck_3_0.png",
+    "life.json",
+    "mask_0_1.png",
+    "mask_0_2.png",
+    "mask_1_0.png",
+    "mask_1_1.png",
+    "mask_1_2.png",
+    "mask_2_0.png",
+    "mask_2_1.png",
+    "mask_2_2.png",
+    "mask_3_0.png",
+    "mask_3_1.png",
+    "mask_3_2.png",
+    "mask_4_0.png",
+    "mask_4_1.png",
+    "mask_4_2.png",
+    "mask_5_0.png",
+    "mask_5_1.png",
+    "mask_5_2.png"
+   ]
+  },
+  "seam_w_3_life": {
+   "dir": "seam_w_3_life-2573a8a4",
+   "kind": "life",
+   "files": 6,
+   "bytes": 68787,
+   "list": [
+    "deck_0_0.png",
+    "life.json",
+    "mask_0_0.png",
+    "mask_0_1.png",
+    "mask_1_0.png",
+    "mask_1_1.png"
+   ]
+  },
+  "seam_w_4_life": {
+   "dir": "seam_w_4_life-aab0b316",
+   "kind": "life",
+   "files": 18,
+   "bytes": 289931,
+   "list": [
+    "deck_1_1.png",
+    "deck_1_2.png",
+    "life.json",
+    "mask_0_0.png",
+    "mask_0_1.png",
+    "mask_0_2.png",
+    "mask_0_3.png",
+    "mask_0_4.png",
+    "mask_1_0.png",
+    "mask_1_1.png",
+    "mask_1_2.png",
+    "mask_1_3.png",
+    "mask_1_4.png",
+    "mask_2_0.png",
+    "mask_2_1.png",
+    "mask_2_2.png",
+    "mask_2_3.png",
+    "mask_2_4.png"
+   ]
+  },
+  "seam_w_5_life": {
+   "dir": "seam_w_5_life-6e17f7b2",
+   "kind": "life",
+   "files": 3,
+   "bytes": 33331,
+   "list": [
+    "life.json",
+    "mask_0_0.png",
+    "mask_1_0.png"
    ]
   }
  },
@@ -6818,6 +7381,120 @@
      ]
     },
     {
+     "name": "gapw_1",
+     "gen": 16,
+     "offset": [
+      -2085,
+      86
+     ],
+     "size": [
+      2085,
+      6169
+     ],
+     "cover": [
+      [
+       -2112,
+       64,
+       0,
+       1280
+      ],
+      [
+       -448,
+       1280,
+       0,
+       6208
+      ],
+      [
+       -448,
+       6208,
+       -320,
+       6272
+      ]
+     ],
+     "piece": true,
+     "data": {
+      "life": true,
+      "light": false,
+      "towers": false,
+      "trains": false
+     },
+     "box": [
+      -2112,
+      64,
+      0,
+      6272
+     ]
+    },
+    {
+     "name": "gapw_2",
+     "gen": 16,
+     "offset": [
+      -8887,
+      2991
+     ],
+     "size": [
+      444,
+      2944
+     ],
+     "cover": [
+      [
+       -8896,
+       3008,
+       -8448,
+       5312
+      ],
+      [
+       -8832,
+       5312,
+       -8448,
+       5376
+      ],
+      [
+       -8768,
+       5376,
+       -8448,
+       5504
+      ],
+      [
+       -8704,
+       5504,
+       -8448,
+       5632
+      ],
+      [
+       -8640,
+       5632,
+       -8448,
+       5760
+      ],
+      [
+       -8576,
+       5760,
+       -8448,
+       5888
+      ],
+      [
+       -8512,
+       5888,
+       -8448,
+       5952
+      ]
+     ],
+     "piece": true,
+     "data": {
+      "life": true,
+      "light": false,
+      "towers": false,
+      "trains": false
+     },
+     "box": [
+      -8896,
+      3008,
+      -8448,
+      5952
+     ]
+    },
+    {
      "name": "gape",
      "gen": 17,
      "offset": [
@@ -8402,6 +9079,795 @@
      ]
     },
     {
+     "name": "fill_s_1",
+     "gen": 19,
+     "offset": [
+      -11965,
+      13487
+     ],
+     "size": [
+      13344,
+      3520
+     ],
+     "cover": [
+      [
+       -4416,
+       13504,
+       -3584,
+       13568
+      ],
+      [
+       -4928,
+       13568,
+       -3584,
+       13632
+      ],
+      [
+       -5376,
+       13632,
+       -3520,
+       13696
+      ],
+      [
+       -5888,
+       13696,
+       -3520,
+       13760
+      ],
+      [
+       -6144,
+       13760,
+       -3456,
+       13888
+      ],
+      [
+       -6144,
+       13888,
+       -3392,
+       14016
+      ],
+      [
+       128,
+       13952,
+       896,
+       14016
+      ],
+      [
+       -6144,
+       14016,
+       -3328,
+       14144
+      ],
+      [
+       -384,
+       14016,
+       896,
+       14080
+      ],
+      [
+       -832,
+       14080,
+       960,
+       14144
+      ],
+      [
+       -6144,
+       14144,
+       -3264,
+       14272
+      ],
+      [
+       -1280,
+       14144,
+       960,
+       14208
+      ],
+      [
+       -1792,
+       14208,
+       1024,
+       14272
+      ],
+      [
+       -6144,
+       14272,
+       -3200,
+       14336
+      ],
+      [
+       -2240,
+       14272,
+       1024,
+       14336
+      ],
+      [
+       -6144,
+       14336,
+       -3136,
+       14400
+      ],
+      [
+       -2752,
+       14336,
+       1088,
+       14400
+      ],
+      [
+       -6144,
+       14400,
+       1088,
+       14464
+      ],
+      [
+       -6400,
+       14464,
+       1152,
+       14528
+      ],
+      [
+       -6912,
+       14528,
+       1152,
+       14592
+      ],
+      [
+       -7360,
+       14592,
+       1216,
+       14656
+      ],
+      [
+       -7872,
+       14656,
+       1216,
+       14720
+      ],
+      [
+       -8320,
+       14720,
+       1280,
+       14784
+      ],
+      [
+       -8832,
+       14784,
+       1344,
+       14848
+      ],
+      [
+       -9280,
+       14848,
+       1344,
+       14912
+      ],
+      [
+       -9728,
+       14912,
+       1408,
+       14976
+      ],
+      [
+       -10240,
+       14976,
+       1408,
+       15040
+      ],
+      [
+       -10688,
+       15040,
+       1408,
+       15104
+      ],
+      [
+       -11200,
+       15104,
+       1408,
+       15168
+      ],
+      [
+       -11648,
+       15168,
+       1408,
+       15232
+      ],
+      [
+       -11968,
+       15232,
+       1408,
+       15360
+      ],
+      [
+       -11904,
+       15360,
+       1408,
+       15488
+      ],
+      [
+       -11840,
+       15488,
+       1408,
+       15552
+      ],
+      [
+       -11840,
+       15552,
+       896,
+       15616
+      ],
+      [
+       -11776,
+       15616,
+       448,
+       15680
+      ],
+      [
+       -11776,
+       15680,
+       -64,
+       15744
+      ],
+      [
+       -11712,
+       15744,
+       -320,
+       15808
+      ],
+      [
+       -11712,
+       15808,
+       -256,
+       15872
+      ],
+      [
+       -11648,
+       15872,
+       -192,
+       16000
+      ],
+      [
+       -11584,
+       16000,
+       -128,
+       16064
+      ],
+      [
+       -11520,
+       16064,
+       -128,
+       16128
+      ],
+      [
+       -11520,
+       16128,
+       -3392,
+       16192
+      ],
+      [
+       -3008,
+       16128,
+       -64,
+       16256
+      ],
+      [
+       -11456,
+       16192,
+       -3840,
+       16256
+      ],
+      [
+       -2944,
+       16256,
+       -64,
+       16384
+      ],
+      [
+       -2880,
+       16384,
+       -64,
+       16512
+      ],
+      [
+       -2816,
+       16512,
+       -64,
+       16640
+      ],
+      [
+       -2752,
+       16640,
+       -64,
+       16768
+      ],
+      [
+       -2688,
+       16768,
+       -256,
+       16832
+      ],
+      [
+       -2688,
+       16832,
+       -704,
+       16896
+      ],
+      [
+       -2624,
+       16896,
+       -1216,
+       16960
+      ],
+      [
+       -2560,
+       16960,
+       -1664,
+       17024
+      ]
+     ],
+     "piece": true,
+     "data": {
+      "life": true,
+      "light": false,
+      "towers": false,
+      "trains": false
+     },
+     "box": [
+      -11968,
+      13504,
+      1408,
+      17024
+     ]
+    },
+    {
+     "name": "fill_s_2",
+     "gen": 19,
+     "offset": [
+      -22293,
+      15727
+     ],
+     "size": [
+      2832,
+      704
+     ],
+     "cover": [
+      [
+       -22272,
+       15744,
+       -19456,
+       15936
+      ],
+      [
+       -22208,
+       15936,
+       -19456,
+       16064
+      ],
+      [
+       -22144,
+       16064,
+       -19456,
+       16192
+      ],
+      [
+       -22080,
+       16192,
+       -19712,
+       16256
+      ],
+      [
+       -22080,
+       16256,
+       -20160,
+       16320
+      ],
+      [
+       -22016,
+       16320,
+       -20672,
+       16384
+      ],
+      [
+       -21952,
+       16384,
+       -21120,
+       16448
+      ]
+     ],
+     "piece": true,
+     "data": {
+      "life": true,
+      "light": false,
+      "towers": false,
+      "trains": false
+     },
+     "box": [
+      -22272,
+      15744,
+      -19456,
+      16448
+     ]
+    },
+    {
+     "name": "fill_s_3",
+     "gen": 19,
+     "offset": [
+      -22349,
+      17583
+     ],
+     "size": [
+      6072,
+      5056
+     ],
+     "cover": [
+      [
+       -19200,
+       17600,
+       -18368,
+       17664
+      ],
+      [
+       -19648,
+       17664,
+       -18368,
+       17728
+      ],
+      [
+       -20160,
+       17728,
+       -18304,
+       17792
+      ],
+      [
+       -20608,
+       17792,
+       -18304,
+       17856
+      ],
+      [
+       -20928,
+       17856,
+       -18240,
+       17920
+      ],
+      [
+       -20928,
+       17920,
+       -18176,
+       18048
+      ],
+      [
+       -20928,
+       18048,
+       -18112,
+       18176
+      ],
+      [
+       -20928,
+       18176,
+       -18048,
+       18304
+      ],
+      [
+       -20928,
+       18304,
+       -17984,
+       18432
+      ],
+      [
+       -20864,
+       18432,
+       -17920,
+       18560
+      ],
+      [
+       -20800,
+       18560,
+       -17856,
+       18688
+      ],
+      [
+       -20736,
+       18688,
+       -17856,
+       18816
+      ],
+      [
+       -20672,
+       18816,
+       -17856,
+       18880
+      ],
+      [
+       -20864,
+       18880,
+       -17856,
+       18944
+      ],
+      [
+       -21312,
+       18944,
+       -17856,
+       19008
+      ],
+      [
+       -21760,
+       19008,
+       -17856,
+       19072
+      ],
+      [
+       -22272,
+       19072,
+       -17856,
+       19136
+      ],
+      [
+       -22336,
+       19136,
+       -17920,
+       19200
+      ],
+      [
+       -22336,
+       19200,
+       -18432,
+       19264
+      ],
+      [
+       -22336,
+       19264,
+       -18880,
+       19328
+      ],
+      [
+       -22336,
+       19328,
+       -19328,
+       19392
+      ],
+      [
+       -22336,
+       19392,
+       -19520,
+       19520
+      ],
+      [
+       -22336,
+       19520,
+       -19456,
+       19648
+      ],
+      [
+       -22336,
+       19648,
+       -19392,
+       19776
+      ],
+      [
+       -22272,
+       19776,
+       -19328,
+       19904
+      ],
+      [
+       -22208,
+       19904,
+       -19264,
+       19968
+      ],
+      [
+       -22208,
+       19968,
+       -19200,
+       20032
+      ],
+      [
+       -22144,
+       20032,
+       -19200,
+       20096
+      ],
+      [
+       -22080,
+       20096,
+       -19136,
+       20224
+      ],
+      [
+       -22016,
+       20224,
+       -19072,
+       20352
+      ],
+      [
+       -21952,
+       20352,
+       -19008,
+       20480
+      ],
+      [
+       -21888,
+       20480,
+       -18944,
+       20608
+      ],
+      [
+       -17408,
+       20544,
+       -16832,
+       20608
+      ],
+      [
+       -21824,
+       20608,
+       -18880,
+       20736
+      ],
+      [
+       -17920,
+       20608,
+       -16768,
+       20672
+      ],
+      [
+       -18368,
+       20672,
+       -16704,
+       20736
+      ],
+      [
+       -21760,
+       20736,
+       -16704,
+       20800
+      ],
+      [
+       -21760,
+       20800,
+       -16640,
+       20864
+      ],
+      [
+       -21696,
+       20864,
+       -16640,
+       20928
+      ],
+      [
+       -21696,
+       20928,
+       -16576,
+       20992
+      ],
+      [
+       -21632,
+       20992,
+       -16576,
+       21056
+      ],
+      [
+       -21568,
+       21056,
+       -16512,
+       21184
+      ],
+      [
+       -21504,
+       21184,
+       -16448,
+       21312
+      ],
+      [
+       -21440,
+       21312,
+       -16384,
+       21440
+      ],
+      [
+       -21376,
+       21440,
+       -16320,
+       21504
+      ],
+      [
+       -21376,
+       21504,
+       -16256,
+       21568
+      ],
+      [
+       -21312,
+       21568,
+       -16256,
+       21696
+      ],
+      [
+       -21248,
+       21696,
+       -16256,
+       21824
+      ],
+      [
+       -21184,
+       21824,
+       -16256,
+       21888
+      ],
+      [
+       -21120,
+       21888,
+       -16256,
+       22016
+      ],
+      [
+       -21056,
+       22016,
+       -16256,
+       22144
+      ],
+      [
+       -20992,
+       22144,
+       -16640,
+       22208
+      ],
+      [
+       -20992,
+       22208,
+       -17088,
+       22272
+      ],
+      [
+       -20928,
+       22272,
+       -17600,
+       22336
+      ],
+      [
+       -20928,
+       22336,
+       -18048,
+       22400
+      ],
+      [
+       -20864,
+       22400,
+       -18560,
+       22464
+      ],
+      [
+       -20864,
+       22464,
+       -19008,
+       22528
+      ],
+      [
+       -20800,
+       22528,
+       -19520,
+       22592
+      ],
+      [
+       -20800,
+       22592,
+       -19968,
+       22656
+      ]
+     ],
+     "piece": true,
+     "data": {
+      "life": true,
+      "light": false,
+      "towers": false,
+      "trains": false
+     },
+     "box": [
+      -22336,
+      17600,
+      -16256,
+      22656
+     ]
+    },
+    {
      "name": "fill_se",
      "gen": 20,
      "offset": [
@@ -8881,6 +10347,360 @@
       6831,
       23003,
       11695
+     ]
+    },
+    {
+     "name": "fill_se_1",
+     "gen": 20,
+     "offset": [
+      22467,
+      6895
+     ],
+     "size": [
+      536,
+      1536
+     ],
+     "cover": [
+      [
+       22464,
+       6912,
+       22528,
+       6976
+      ],
+      [
+       22464,
+       6976,
+       22592,
+       7104
+      ],
+      [
+       22464,
+       7104,
+       22656,
+       7232
+      ],
+      [
+       22464,
+       7232,
+       22720,
+       7360
+      ],
+      [
+       22464,
+       7360,
+       22784,
+       7488
+      ],
+      [
+       22464,
+       7488,
+       22848,
+       7552
+      ],
+      [
+       22464,
+       7552,
+       22912,
+       7680
+      ],
+      [
+       22464,
+       7680,
+       22976,
+       8384
+      ],
+      [
+       22464,
+       8384,
+       22784,
+       8448
+      ]
+     ],
+     "piece": true,
+     "data": {
+      "life": true,
+      "light": false,
+      "towers": false,
+      "trains": false
+     },
+     "box": [
+      22464,
+      6912,
+      22976,
+      8448
+     ]
+    },
+    {
+     "name": "fill_se_2",
+     "gen": 20,
+     "offset": [
+      13123,
+      8656
+     ],
+     "size": [
+      8960,
+      3039
+     ],
+     "cover": [
+      [
+       21248,
+       8640,
+       21376,
+       8704
+      ],
+      [
+       20736,
+       8704,
+       21376,
+       8768
+      ],
+      [
+       20288,
+       8768,
+       21440,
+       8832
+      ],
+      [
+       19776,
+       8832,
+       21440,
+       8896
+      ],
+      [
+       19328,
+       8896,
+       21504,
+       8960
+      ],
+      [
+       18816,
+       8960,
+       21504,
+       9024
+      ],
+      [
+       18368,
+       9024,
+       21568,
+       9088
+      ],
+      [
+       17856,
+       9088,
+       21568,
+       9152
+      ],
+      [
+       17408,
+       9152,
+       21632,
+       9216
+      ],
+      [
+       16960,
+       9216,
+       21632,
+       9280
+      ],
+      [
+       16448,
+       9280,
+       21696,
+       9344
+      ],
+      [
+       16000,
+       9344,
+       21696,
+       9408
+      ],
+      [
+       15488,
+       9408,
+       21760,
+       9472
+      ],
+      [
+       15040,
+       9472,
+       21760,
+       9536
+      ],
+      [
+       14656,
+       9536,
+       21824,
+       9600
+      ],
+      [
+       14656,
+       9600,
+       21888,
+       9664
+      ],
+      [
+       14720,
+       9664,
+       21888,
+       9728
+      ],
+      [
+       14720,
+       9728,
+       21952,
+       9792
+      ],
+      [
+       14784,
+       9792,
+       21952,
+       9856
+      ],
+      [
+       14784,
+       9856,
+       22016,
+       9920
+      ],
+      [
+       14400,
+       9920,
+       22016,
+       9984
+      ],
+      [
+       13888,
+       9984,
+       22080,
+       10048
+      ],
+      [
+       13440,
+       10048,
+       22080,
+       10112
+      ],
+      [
+       13120,
+       10112,
+       22080,
+       10624
+      ],
+      [
+       13120,
+       10624,
+       21888,
+       10688
+      ],
+      [
+       13120,
+       10688,
+       21376,
+       10752
+      ],
+      [
+       13184,
+       10752,
+       20928,
+       10816
+      ],
+      [
+       13184,
+       10816,
+       20416,
+       10880
+      ],
+      [
+       13248,
+       10880,
+       19968,
+       10944
+      ],
+      [
+       13248,
+       10944,
+       19456,
+       11008
+      ],
+      [
+       13312,
+       11008,
+       19008,
+       11072
+      ],
+      [
+       13312,
+       11072,
+       18496,
+       11136
+      ],
+      [
+       13376,
+       11136,
+       18048,
+       11200
+      ],
+      [
+       13376,
+       11200,
+       17600,
+       11264
+      ],
+      [
+       13440,
+       11264,
+       17088,
+       11328
+      ],
+      [
+       13504,
+       11328,
+       16640,
+       11392
+      ],
+      [
+       13504,
+       11392,
+       16128,
+       11456
+      ],
+      [
+       13568,
+       11456,
+       15680,
+       11520
+      ],
+      [
+       13568,
+       11520,
+       15168,
+       11584
+      ],
+      [
+       13632,
+       11584,
+       14720,
+       11648
+      ],
+      [
+       13632,
+       11648,
+       14208,
+       11712
+      ]
+     ],
+     "piece": true,
+     "data": {
+      "life": true,
+      "light": false,
+      "towers": false,
+      "trains": false
+     },
+     "box": [
+      13120,
+      8640,
+      22080,
+      11712
      ]
     },
     {
@@ -9858,6 +11678,690 @@
      ]
     },
     {
+     "name": "fill_w_1",
+     "gen": 21,
+     "offset": [
+      -27789,
+      4719
+     ],
+     "size": [
+      7128,
+      5504
+     ],
+     "cover": [
+      [
+       -26048,
+       4736,
+       -25280,
+       4800
+      ],
+      [
+       -26496,
+       4800,
+       -25216,
+       4864
+      ],
+      [
+       -27008,
+       4864,
+       -25216,
+       4928
+      ],
+      [
+       -27456,
+       4928,
+       -25152,
+       4992
+      ],
+      [
+       -27776,
+       4992,
+       -25152,
+       5056
+      ],
+      [
+       -27776,
+       5056,
+       -25088,
+       5184
+      ],
+      [
+       -27776,
+       5184,
+       -25024,
+       5312
+      ],
+      [
+       -27776,
+       5312,
+       -24960,
+       5440
+      ],
+      [
+       -27776,
+       5440,
+       -24896,
+       5504
+      ],
+      [
+       -23360,
+       5440,
+       -22784,
+       5504
+      ],
+      [
+       -27776,
+       5504,
+       -24832,
+       5632
+      ],
+      [
+       -23872,
+       5504,
+       -22720,
+       5568
+      ],
+      [
+       -24320,
+       5568,
+       -22720,
+       5632
+      ],
+      [
+       -27712,
+       5632,
+       -22656,
+       5760
+      ],
+      [
+       -27648,
+       5760,
+       -22592,
+       5888
+      ],
+      [
+       -27584,
+       5888,
+       -22528,
+       6016
+      ],
+      [
+       -27520,
+       6016,
+       -22464,
+       6144
+      ],
+      [
+       -27456,
+       6144,
+       -22400,
+       6208
+      ],
+      [
+       -27456,
+       6208,
+       -22336,
+       6272
+      ],
+      [
+       -27392,
+       6272,
+       -22336,
+       6336
+      ],
+      [
+       -27392,
+       6336,
+       -25280,
+       6400
+      ],
+      [
+       -25216,
+       6336,
+       -22272,
+       6464
+      ],
+      [
+       -27328,
+       6400,
+       -25728,
+       6464
+      ],
+      [
+       -27328,
+       6464,
+       -26240,
+       6528
+      ],
+      [
+       -25152,
+       6464,
+       -22208,
+       6592
+      ],
+      [
+       -27264,
+       6528,
+       -26688,
+       6592
+      ],
+      [
+       -25088,
+       6592,
+       -22144,
+       6656
+      ],
+      [
+       -23680,
+       6656,
+       -22144,
+       6720
+      ],
+      [
+       -23680,
+       6720,
+       -22080,
+       6848
+      ],
+      [
+       -23680,
+       6848,
+       -22016,
+       6976
+      ],
+      [
+       -23680,
+       6976,
+       -21952,
+       7040
+      ],
+      [
+       -23680,
+       7040,
+       -21888,
+       7168
+      ],
+      [
+       -23680,
+       7168,
+       -21824,
+       7296
+      ],
+      [
+       -23680,
+       7296,
+       -21760,
+       7424
+      ],
+      [
+       -23680,
+       7424,
+       -21696,
+       7552
+      ],
+      [
+       -23680,
+       7552,
+       -21632,
+       7680
+      ],
+      [
+       -23680,
+       7680,
+       -21568,
+       7808
+      ],
+      [
+       -23680,
+       7808,
+       -21504,
+       7936
+      ],
+      [
+       -23680,
+       7936,
+       -21440,
+       8000
+      ],
+      [
+       -23680,
+       8000,
+       -21376,
+       8128
+      ],
+      [
+       -23680,
+       8128,
+       -21312,
+       8256
+      ],
+      [
+       -23680,
+       8256,
+       -21248,
+       8384
+      ],
+      [
+       -23680,
+       8384,
+       -21184,
+       8512
+      ],
+      [
+       -23680,
+       8512,
+       -21120,
+       8640
+      ],
+      [
+       -23680,
+       8640,
+       -21056,
+       8768
+      ],
+      [
+       -23680,
+       8768,
+       -20992,
+       8832
+      ],
+      [
+       -23680,
+       8832,
+       -20928,
+       8960
+      ],
+      [
+       -23680,
+       8960,
+       -20864,
+       9088
+      ],
+      [
+       -23680,
+       9088,
+       -20800,
+       9216
+      ],
+      [
+       -23680,
+       9216,
+       -20736,
+       9344
+      ],
+      [
+       -23616,
+       9344,
+       -20672,
+       9472
+      ],
+      [
+       -23552,
+       9472,
+       -20672,
+       9600
+      ],
+      [
+       -23488,
+       9600,
+       -20672,
+       9728
+      ],
+      [
+       -23424,
+       9728,
+       -20672,
+       9856
+      ],
+      [
+       -23360,
+       9856,
+       -20672,
+       9920
+      ],
+      [
+       -23296,
+       9920,
+       -20672,
+       9984
+      ],
+      [
+       -23296,
+       9984,
+       -20800,
+       10048
+      ],
+      [
+       -23232,
+       10048,
+       -21312,
+       10112
+      ],
+      [
+       -23232,
+       10112,
+       -21760,
+       10176
+      ],
+      [
+       -23168,
+       10176,
+       -22272,
+       10240
+      ]
+     ],
+     "piece": true,
+     "data": {
+      "life": true,
+      "light": false,
+      "towers": false,
+      "trains": false
+     },
+     "box": [
+      -27776,
+      4736,
+      -20672,
+      10240
+     ]
+    },
+    {
+     "name": "fill_w_2",
+     "gen": 21,
+     "offset": [
+      -36621,
+      7727
+     ],
+     "size": [
+      5536,
+      4096
+     ],
+     "cover": [
+      [
+       -32640,
+       7744,
+       -32128,
+       7808
+      ],
+      [
+       -33152,
+       7808,
+       -32128,
+       7872
+      ],
+      [
+       -33600,
+       7872,
+       -32064,
+       7936
+      ],
+      [
+       -34112,
+       7936,
+       -32064,
+       8000
+      ],
+      [
+       -34560,
+       8000,
+       -32000,
+       8064
+      ],
+      [
+       -35072,
+       8064,
+       -32000,
+       8128
+      ],
+      [
+       -35520,
+       8128,
+       -31936,
+       8192
+      ],
+      [
+       -36032,
+       8192,
+       -31872,
+       8256
+      ],
+      [
+       -36480,
+       8256,
+       -31872,
+       8320
+      ],
+      [
+       -36608,
+       8320,
+       -31808,
+       8448
+      ],
+      [
+       -36608,
+       8448,
+       -31744,
+       8576
+      ],
+      [
+       -36608,
+       8576,
+       -31680,
+       8704
+      ],
+      [
+       -36608,
+       8704,
+       -31616,
+       8832
+      ],
+      [
+       -36608,
+       8832,
+       -31552,
+       8960
+      ],
+      [
+       -36544,
+       8960,
+       -31488,
+       9024
+      ],
+      [
+       -36544,
+       9024,
+       -31424,
+       9088
+      ],
+      [
+       -36480,
+       9088,
+       -31424,
+       9152
+      ],
+      [
+       -36480,
+       9152,
+       -31360,
+       9216
+      ],
+      [
+       -36416,
+       9216,
+       -31360,
+       9280
+      ],
+      [
+       -36416,
+       9280,
+       -31296,
+       9344
+      ],
+      [
+       -36352,
+       9344,
+       -31296,
+       9408
+      ],
+      [
+       -36288,
+       9408,
+       -31232,
+       9536
+      ],
+      [
+       -36224,
+       9536,
+       -31168,
+       9664
+      ],
+      [
+       -36160,
+       9664,
+       -31104,
+       9792
+      ],
+      [
+       -36096,
+       9792,
+       -31104,
+       9920
+      ],
+      [
+       -36032,
+       9920,
+       -31104,
+       10048
+      ],
+      [
+       -35968,
+       10048,
+       -31104,
+       10176
+      ],
+      [
+       -35904,
+       10176,
+       -31104,
+       10304
+      ],
+      [
+       -35840,
+       10304,
+       -31104,
+       10368
+      ],
+      [
+       -35776,
+       10368,
+       -31616,
+       10432
+      ],
+      [
+       -35776,
+       10432,
+       -32064,
+       10496
+      ],
+      [
+       -35712,
+       10496,
+       -32576,
+       10560
+      ],
+      [
+       -35712,
+       10560,
+       -32768,
+       10624
+      ],
+      [
+       -35648,
+       10624,
+       -32704,
+       10752
+      ],
+      [
+       -35584,
+       10752,
+       -32640,
+       10880
+      ],
+      [
+       -35520,
+       10880,
+       -32576,
+       11008
+      ],
+      [
+       -35456,
+       11008,
+       -32512,
+       11136
+      ],
+      [
+       -35392,
+       11136,
+       -32512,
+       11200
+      ],
+      [
+       -35328,
+       11200,
+       -32512,
+       11328
+      ],
+      [
+       -35264,
+       11328,
+       -32512,
+       11456
+      ],
+      [
+       -35200,
+       11456,
+       -32512,
+       11584
+      ],
+      [
+       -35136,
+       11584,
+       -32768,
+       11648
+      ],
+      [
+       -35136,
+       11648,
+       -33280,
+       11712
+      ],
+      [
+       -35072,
+       11712,
+       -33728,
+       11776
+      ],
+      [
+       -35072,
+       11776,
+       -34176,
+       11840
+      ]
+     ],
+     "piece": true,
+     "data": {
+      "life": true,
+      "light": false,
+      "towers": false,
+      "trains": false
+     },
+     "box": [
+      -36608,
+      7744,
+      -31104,
+      11840
+     ]
+    },
+    {
      "name": "fill_n",
      "gen": 22,
      "offset": [
@@ -10754,6 +13258,723 @@
      ]
     },
     {
+     "name": "fill_n_1",
+     "gen": 22,
+     "offset": [
+      8307,
+      -14929
+     ],
+     "size": [
+      3032,
+      1792
+     ],
+     "cover": [
+      [
+       9856,
+       -14912,
+       10816,
+       -14848
+      ],
+      [
+       9344,
+       -14848,
+       10880,
+       -14784
+      ],
+      [
+       8896,
+       -14784,
+       10880,
+       -14720
+      ],
+      [
+       8384,
+       -14720,
+       10944,
+       -14656
+      ],
+      [
+       8320,
+       -14656,
+       11008,
+       -14528
+      ],
+      [
+       8320,
+       -14528,
+       11072,
+       -14400
+      ],
+      [
+       8320,
+       -14400,
+       11136,
+       -14272
+      ],
+      [
+       8320,
+       -14272,
+       11200,
+       -14144
+      ],
+      [
+       8320,
+       -14144,
+       11264,
+       -14016
+      ],
+      [
+       8384,
+       -14016,
+       11328,
+       -13888
+      ],
+      [
+       8448,
+       -13888,
+       11328,
+       -13760
+      ],
+      [
+       8512,
+       -13760,
+       11328,
+       -13696
+      ],
+      [
+       8576,
+       -13696,
+       11328,
+       -13568
+      ],
+      [
+       8640,
+       -13568,
+       11328,
+       -13440
+      ],
+      [
+       8704,
+       -13440,
+       11328,
+       -13376
+      ],
+      [
+       8704,
+       -13376,
+       11072,
+       -13312
+      ],
+      [
+       8768,
+       -13312,
+       10624,
+       -13248
+      ],
+      [
+       8768,
+       -13248,
+       10112,
+       -13184
+      ],
+      [
+       8832,
+       -13184,
+       9664,
+       -13120
+      ]
+     ],
+     "piece": true,
+     "data": {
+      "life": true,
+      "light": false,
+      "towers": false,
+      "trains": false
+     },
+     "box": [
+      8320,
+      -14912,
+      11328,
+      -13120
+     ]
+    },
+    {
+     "name": "fill_n_2",
+     "gen": 22,
+     "offset": [
+      -6069,
+      -14097
+     ],
+     "size": [
+      3032,
+      1856
+     ],
+     "cover": [
+      [
+       -4288,
+       -14080,
+       -3584,
+       -14016
+      ],
+      [
+       -4800,
+       -14016,
+       -3520,
+       -13952
+      ],
+      [
+       -5248,
+       -13952,
+       -3456,
+       -13888
+      ],
+      [
+       -5696,
+       -13888,
+       -3456,
+       -13824
+      ],
+      [
+       -6080,
+       -13824,
+       -3392,
+       -13696
+      ],
+      [
+       -6080,
+       -13696,
+       -3328,
+       -13568
+      ],
+      [
+       -6080,
+       -13568,
+       -3264,
+       -13440
+      ],
+      [
+       -6080,
+       -13440,
+       -3200,
+       -13312
+      ],
+      [
+       -6080,
+       -13312,
+       -3136,
+       -13184
+      ],
+      [
+       -6016,
+       -13184,
+       -3072,
+       -13120
+      ],
+      [
+       -6016,
+       -13120,
+       -3008,
+       -13056
+      ],
+      [
+       -5952,
+       -13056,
+       -3008,
+       -12992
+      ],
+      [
+       -5888,
+       -12992,
+       -3008,
+       -12864
+      ],
+      [
+       -5824,
+       -12864,
+       -3008,
+       -12736
+      ],
+      [
+       -5760,
+       -12736,
+       -3008,
+       -12608
+      ],
+      [
+       -5696,
+       -12608,
+       -3008,
+       -12480
+      ],
+      [
+       -5632,
+       -12480,
+       -3520,
+       -12416
+      ],
+      [
+       -5632,
+       -12416,
+       -3968,
+       -12352
+      ],
+      [
+       -5568,
+       -12352,
+       -4480,
+       -12288
+      ],
+      [
+       -5568,
+       -12288,
+       -4928,
+       -12224
+      ]
+     ],
+     "piece": true,
+     "data": {
+      "life": true,
+      "light": false,
+      "towers": false,
+      "trains": false
+     },
+     "box": [
+      -6080,
+      -14080,
+      -3008,
+      -12224
+     ]
+    },
+    {
+     "name": "fill_n_3",
+     "gen": 22,
+     "offset": [
+      -17653,
+      -7825
+     ],
+     "size": [
+      11344,
+      5440
+     ],
+     "cover": [
+      [
+       -11520,
+       -7808,
+       -10816,
+       -7744
+      ],
+      [
+       -12032,
+       -7744,
+       -10752,
+       -7680
+      ],
+      [
+       -12480,
+       -7680,
+       -10752,
+       -7616
+      ],
+      [
+       -12992,
+       -7616,
+       -10688,
+       -7552
+      ],
+      [
+       -13312,
+       -7552,
+       -10624,
+       -7424
+      ],
+      [
+       -13312,
+       -7424,
+       -10560,
+       -7296
+      ],
+      [
+       -13312,
+       -7296,
+       -10496,
+       -7168
+      ],
+      [
+       -13312,
+       -7168,
+       -10432,
+       -7040
+      ],
+      [
+       -13312,
+       -7040,
+       -10368,
+       -6912
+      ],
+      [
+       -13248,
+       -6912,
+       -10304,
+       -6784
+      ],
+      [
+       -13184,
+       -6784,
+       -10240,
+       -6656
+      ],
+      [
+       -13120,
+       -6656,
+       -10176,
+       -6592
+      ],
+      [
+       -13120,
+       -6592,
+       -10112,
+       -6528
+      ],
+      [
+       -13184,
+       -6528,
+       -10112,
+       -6464
+      ],
+      [
+       -13632,
+       -6464,
+       -10048,
+       -6400
+      ],
+      [
+       -14144,
+       -6400,
+       -10048,
+       -6336
+      ],
+      [
+       -14592,
+       -6336,
+       -9984,
+       -6272
+      ],
+      [
+       -14784,
+       -6272,
+       -9984,
+       -6208
+      ],
+      [
+       -14784,
+       -6208,
+       -9920,
+       -6080
+      ],
+      [
+       -14784,
+       -6080,
+       -9856,
+       -5952
+      ],
+      [
+       -14784,
+       -5952,
+       -9792,
+       -5824
+      ],
+      [
+       -14784,
+       -5824,
+       -9728,
+       -5760
+      ],
+      [
+       -14784,
+       -5760,
+       -9664,
+       -5696
+      ],
+      [
+       -14720,
+       -5696,
+       -9664,
+       -5632
+      ],
+      [
+       -14720,
+       -5632,
+       -9600,
+       -5568
+      ],
+      [
+       -14656,
+       -5568,
+       -9600,
+       -5504
+      ],
+      [
+       -14656,
+       -5504,
+       -9536,
+       -5440
+      ],
+      [
+       -14592,
+       -5440,
+       -9536,
+       -5376
+      ],
+      [
+       -14528,
+       -5376,
+       -9472,
+       -5248
+      ],
+      [
+       -6464,
+       -5312,
+       -6336,
+       -5248
+      ],
+      [
+       -14848,
+       -5248,
+       -9408,
+       -5184
+      ],
+      [
+       -6912,
+       -5248,
+       -6336,
+       -5184
+      ],
+      [
+       -15296,
+       -5184,
+       -9408,
+       -5120
+      ],
+      [
+       -7360,
+       -5184,
+       -6336,
+       -5120
+      ],
+      [
+       -15808,
+       -5120,
+       -9344,
+       -5056
+      ],
+      [
+       -7872,
+       -5120,
+       -6336,
+       -5056
+      ],
+      [
+       -16192,
+       -5056,
+       -9344,
+       -4992
+      ],
+      [
+       -8320,
+       -5056,
+       -6336,
+       -4992
+      ],
+      [
+       -16192,
+       -4992,
+       -9280,
+       -4928
+      ],
+      [
+       -8832,
+       -4992,
+       -6336,
+       -4928
+      ],
+      [
+       -16192,
+       -4928,
+       -6336,
+       -4352
+      ],
+      [
+       -16128,
+       -4352,
+       -8576,
+       -4288
+      ],
+      [
+       -16128,
+       -4288,
+       -9024,
+       -4224
+      ],
+      [
+       -16064,
+       -4224,
+       -9536,
+       -4160
+      ],
+      [
+       -16000,
+       -4160,
+       -9984,
+       -4096
+      ],
+      [
+       -16000,
+       -4096,
+       -10496,
+       -4032
+      ],
+      [
+       -16000,
+       -4032,
+       -10944,
+       -3968
+      ],
+      [
+       -16448,
+       -3968,
+       -11456,
+       -3904
+      ],
+      [
+       -16960,
+       -3904,
+       -11904,
+       -3840
+      ],
+      [
+       -17408,
+       -3840,
+       -12352,
+       -3776
+      ],
+      [
+       -17664,
+       -3776,
+       -12864,
+       -3712
+      ],
+      [
+       -17664,
+       -3712,
+       -13312,
+       -3648
+      ],
+      [
+       -17664,
+       -3648,
+       -13824,
+       -3584
+      ],
+      [
+       -17664,
+       -3584,
+       -14272,
+       -3520
+      ],
+      [
+       -17664,
+       -3520,
+       -14784,
+       -3456
+      ],
+      [
+       -17664,
+       -3456,
+       -15232,
+       -3392
+      ],
+      [
+       -17664,
+       -3392,
+       -15744,
+       -3328
+      ],
+      [
+       -17664,
+       -3328,
+       -16192,
+       -3264
+      ],
+      [
+       -17664,
+       -3264,
+       -16704,
+       -3200
+      ],
+      [
+       -17664,
+       -3200,
+       -17152,
+       -3136
+      ],
+      [
+       -17600,
+       -3136,
+       -17152,
+       -3072
+      ],
+      [
+       -17536,
+       -3072,
+       -17152,
+       -2944
+      ],
+      [
+       -17472,
+       -2944,
+       -17152,
+       -2816
+      ],
+      [
+       -17408,
+       -2816,
+       -17152,
+       -2688
+      ],
+      [
+       -17344,
+       -2688,
+       -17152,
+       -2560
+      ],
+      [
+       -17280,
+       -2560,
+       -17152,
+       -2432
+      ],
+      [
+       -17216,
+       -2432,
+       -17152,
+       -2368
+      ]
+     ],
+     "piece": true,
+     "data": {
+      "life": true,
+      "light": false,
+      "towers": false,
+      "trains": false
+     },
+     "box": [
+      -17664,
+      -7808,
+      -6336,
+      -2368
+     ]
+    },
+    {
      "name": "edge_e",
      "gen": 23,
      "offset": [
@@ -11382,6 +14603,306 @@
      ]
     },
     {
+     "name": "edge_w_1",
+     "gen": 24,
+     "offset": [
+      -25277,
+      4207
+     ],
+     "size": [
+      4472,
+      1792
+     ],
+     "cover": [
+      [
+       -22208,
+       4224,
+       -21312,
+       4288
+      ],
+      [
+       -22720,
+       4288,
+       -21248,
+       4352
+      ],
+      [
+       -23168,
+       4352,
+       -21248,
+       4416
+      ],
+      [
+       -23680,
+       4416,
+       -21184,
+       4480
+      ],
+      [
+       -24128,
+       4480,
+       -21184,
+       4544
+      ],
+      [
+       -24640,
+       4544,
+       -21120,
+       4608
+      ],
+      [
+       -25088,
+       4608,
+       -21120,
+       4672
+      ],
+      [
+       -25280,
+       4672,
+       -21056,
+       4800
+      ],
+      [
+       -25216,
+       4800,
+       -20992,
+       4928
+      ],
+      [
+       -25152,
+       4928,
+       -20928,
+       4992
+      ],
+      [
+       -25152,
+       4992,
+       -20864,
+       5056
+      ],
+      [
+       -25088,
+       5056,
+       -20864,
+       5120
+      ],
+      [
+       -25088,
+       5120,
+       -20800,
+       5184
+      ],
+      [
+       -25024,
+       5184,
+       -20800,
+       5312
+      ],
+      [
+       -24960,
+       5312,
+       -20800,
+       5440
+      ],
+      [
+       -24896,
+       5440,
+       -23360,
+       5504
+      ],
+      [
+       -22784,
+       5440,
+       -20800,
+       5504
+      ],
+      [
+       -24832,
+       5504,
+       -23872,
+       5568
+      ],
+      [
+       -22720,
+       5504,
+       -20800,
+       5632
+      ],
+      [
+       -24832,
+       5568,
+       -24320,
+       5632
+      ],
+      [
+       -22656,
+       5632,
+       -20800,
+       5760
+      ],
+      [
+       -22592,
+       5760,
+       -20928,
+       5824
+      ],
+      [
+       -22592,
+       5824,
+       -21440,
+       5888
+      ],
+      [
+       -22528,
+       5888,
+       -21888,
+       5952
+      ],
+      [
+       -22528,
+       5952,
+       -22400,
+       6016
+      ]
+     ],
+     "piece": true,
+     "data": {
+      "life": true,
+      "light": false,
+      "towers": false,
+      "trains": false
+     },
+     "box": [
+      -25280,
+      4224,
+      -20800,
+      6016
+     ]
+    },
+    {
+     "name": "edge_w_2",
+     "gen": 24,
+     "offset": [
+      -32141,
+      7535
+     ],
+     "size": [
+      1408,
+      1728
+     ],
+     "cover": [
+      [
+       -31232,
+       7552,
+       -30720,
+       7616
+      ],
+      [
+       -31744,
+       7616,
+       -30720,
+       7680
+      ],
+      [
+       -32128,
+       7680,
+       -30720,
+       7872
+      ],
+      [
+       -32064,
+       7872,
+       -30720,
+       8000
+      ],
+      [
+       -32000,
+       8000,
+       -30720,
+       8128
+      ],
+      [
+       -31936,
+       8128,
+       -30720,
+       8192
+      ],
+      [
+       -31872,
+       8192,
+       -30720,
+       8320
+      ],
+      [
+       -31808,
+       8320,
+       -30720,
+       8448
+      ],
+      [
+       -31744,
+       8448,
+       -30720,
+       8576
+      ],
+      [
+       -31680,
+       8576,
+       -30720,
+       8704
+      ],
+      [
+       -31616,
+       8704,
+       -30720,
+       8832
+      ],
+      [
+       -31552,
+       8832,
+       -30720,
+       8960
+      ],
+      [
+       -31488,
+       8960,
+       -30720,
+       9024
+      ],
+      [
+       -31424,
+       9024,
+       -30720,
+       9152
+      ],
+      [
+       -31360,
+       9152,
+       -30720,
+       9216
+      ],
+      [
+       -31360,
+       9216,
+       -30912,
+       9280
+      ]
+     ],
+     "piece": true,
+     "data": {
+      "life": true,
+      "light": false,
+      "towers": false,
+      "trains": false
+     },
+     "box": [
+      -32128,
+      7552,
+      -30720,
+      9280
+     ]
+    },
+    {
      "name": "edge_s",
      "gen": 25,
      "offset": [
@@ -11903,6 +15424,162 @@
       12527,
       -8365,
       21295
+     ]
+    },
+    {
+     "name": "edge_s_1",
+     "gen": 25,
+     "offset": [
+      -19461,
+      15727
+     ],
+     "size": [
+      2632,
+      448
+     ],
+     "cover": [
+      [
+       -19456,
+       15744,
+       -16832,
+       15872
+      ],
+      [
+       -19456,
+       15872,
+       -17600,
+       15936
+      ],
+      [
+       -19456,
+       15936,
+       -17792,
+       16000
+      ],
+      [
+       -19456,
+       16000,
+       -18240,
+       16064
+      ],
+      [
+       -19456,
+       16064,
+       -18752,
+       16128
+      ],
+      [
+       -19456,
+       16128,
+       -19200,
+       16192
+      ]
+     ],
+     "piece": true,
+     "data": {
+      "life": true,
+      "light": false,
+      "towers": false,
+      "trains": false
+     },
+     "box": [
+      -19456,
+      15744,
+      -16832,
+      16192
+     ]
+    },
+    {
+     "name": "edge_s_2",
+     "gen": 25,
+     "offset": [
+      -11341,
+      20346
+     ],
+     "size": [
+      2976,
+      949
+     ],
+     "cover": [
+      [
+       -11328,
+       20352,
+       -8448,
+       20416
+      ],
+      [
+       -11328,
+       20416,
+       -8384,
+       20544
+      ],
+      [
+       -11264,
+       20544,
+       -8384,
+       20672
+      ],
+      [
+       -11200,
+       20672,
+       -8384,
+       20736
+      ],
+      [
+       -11136,
+       20736,
+       -8384,
+       20864
+      ],
+      [
+       -11072,
+       20864,
+       -8384,
+       20992
+      ],
+      [
+       -11008,
+       20992,
+       -8384,
+       21056
+      ],
+      [
+       -11008,
+       21056,
+       -8512,
+       21120
+      ],
+      [
+       -10944,
+       21120,
+       -9024,
+       21184
+      ],
+      [
+       -10944,
+       21184,
+       -9472,
+       21248
+      ],
+      [
+       -10880,
+       21248,
+       -9984,
+       21312
+      ]
+     ],
+     "piece": true,
+     "data": {
+      "life": true,
+      "light": false,
+      "towers": false,
+      "trains": false
+     },
+     "box": [
+      -11328,
+      20352,
+      -8384,
+      21312
      ]
     },
     {
@@ -14260,6 +17937,885 @@
      ]
     },
     {
+     "name": "seam_w_1",
+     "gen": 26,
+     "offset": [
+      -22437,
+      4015
+     ],
+     "size": [
+      4166,
+      6031
+     ],
+     "cover": [
+      [
+       -20800,
+       4032,
+       -20480,
+       4096
+      ],
+      [
+       -21248,
+       4096,
+       -20480,
+       4160
+      ],
+      [
+       -21312,
+       4160,
+       -20480,
+       4288
+      ],
+      [
+       -21248,
+       4288,
+       -20480,
+       4416
+      ],
+      [
+       -21184,
+       4416,
+       -20480,
+       4544
+      ],
+      [
+       -21120,
+       4544,
+       -20480,
+       4672
+      ],
+      [
+       -21056,
+       4672,
+       -20480,
+       4800
+      ],
+      [
+       -20992,
+       4800,
+       -20480,
+       4928
+      ],
+      [
+       -20928,
+       4928,
+       -20480,
+       4992
+      ],
+      [
+       -20864,
+       4992,
+       -20480,
+       5120
+      ],
+      [
+       -20800,
+       5120,
+       -20480,
+       5760
+      ],
+      [
+       -20928,
+       5760,
+       -20480,
+       5824
+      ],
+      [
+       -21440,
+       5824,
+       -20480,
+       5888
+      ],
+      [
+       -21888,
+       5888,
+       -20480,
+       5952
+      ],
+      [
+       -22400,
+       5952,
+       -20480,
+       6016
+      ],
+      [
+       -22464,
+       6016,
+       -20480,
+       6144
+      ],
+      [
+       -22400,
+       6144,
+       -20480,
+       6208
+      ],
+      [
+       -22336,
+       6208,
+       -20480,
+       6336
+      ],
+      [
+       -22272,
+       6336,
+       -20480,
+       6464
+      ],
+      [
+       -22208,
+       6464,
+       -20480,
+       6592
+      ],
+      [
+       -22144,
+       6592,
+       -20480,
+       6720
+      ],
+      [
+       -22080,
+       6720,
+       -20480,
+       6848
+      ],
+      [
+       -22016,
+       6848,
+       -20480,
+       6976
+      ],
+      [
+       -21952,
+       6976,
+       -20480,
+       7040
+      ],
+      [
+       -21888,
+       7040,
+       -20480,
+       7168
+      ],
+      [
+       -21824,
+       7168,
+       -20480,
+       7296
+      ],
+      [
+       -21760,
+       7296,
+       -20480,
+       7424
+      ],
+      [
+       -21696,
+       7424,
+       -20480,
+       7552
+      ],
+      [
+       -21632,
+       7552,
+       -20480,
+       7680
+      ],
+      [
+       -21568,
+       7680,
+       -20480,
+       7808
+      ],
+      [
+       -21504,
+       7808,
+       -20480,
+       7936
+      ],
+      [
+       -21440,
+       7936,
+       -20480,
+       8000
+      ],
+      [
+       -21376,
+       8000,
+       -20480,
+       8128
+      ],
+      [
+       -21312,
+       8128,
+       -20480,
+       8256
+      ],
+      [
+       -21248,
+       8256,
+       -20480,
+       8384
+      ],
+      [
+       -21184,
+       8384,
+       -20480,
+       8512
+      ],
+      [
+       -21120,
+       8512,
+       -20480,
+       8640
+      ],
+      [
+       -21056,
+       8640,
+       -20480,
+       8768
+      ],
+      [
+       -20992,
+       8768,
+       -20480,
+       8832
+      ],
+      [
+       -20928,
+       8832,
+       -20480,
+       8960
+      ],
+      [
+       -20864,
+       8960,
+       -20480,
+       9088
+      ],
+      [
+       -20800,
+       9088,
+       -20480,
+       9216
+      ],
+      [
+       -20736,
+       9216,
+       -20480,
+       9344
+      ],
+      [
+       -20672,
+       9344,
+       -20480,
+       9664
+      ],
+      [
+       -20672,
+       9664,
+       -18304,
+       9728
+      ],
+      [
+       -20672,
+       9728,
+       -18688,
+       9792
+      ],
+      [
+       -20672,
+       9792,
+       -19200,
+       9856
+      ],
+      [
+       -20672,
+       9856,
+       -19648,
+       9920
+      ],
+      [
+       -20672,
+       9920,
+       -20160,
+       9984
+      ],
+      [
+       -20800,
+       9984,
+       -20608,
+       10048
+      ]
+     ],
+     "piece": true,
+     "data": {
+      "life": true,
+      "light": false,
+      "towers": false,
+      "trains": false
+     },
+     "box": [
+      -22464,
+      4032,
+      -18304,
+      10048
+     ]
+    },
+    {
+     "name": "seam_w_2",
+     "gen": 26,
+     "offset": [
+      -31213,
+      4975
+     ],
+     "size": [
+      6104,
+      2560
+     ],
+     "cover": [
+      [
+       -27968,
+       4992,
+       -27776,
+       5056
+      ],
+      [
+       -28416,
+       5056,
+       -27776,
+       5120
+      ],
+      [
+       -28928,
+       5120,
+       -27776,
+       5184
+      ],
+      [
+       -29376,
+       5184,
+       -27776,
+       5248
+      ],
+      [
+       -29760,
+       5248,
+       -27776,
+       5632
+      ],
+      [
+       -29760,
+       5632,
+       -27712,
+       5760
+      ],
+      [
+       -29760,
+       5760,
+       -27648,
+       5888
+      ],
+      [
+       -29696,
+       5888,
+       -27584,
+       6016
+      ],
+      [
+       -29632,
+       6016,
+       -27520,
+       6144
+      ],
+      [
+       -29568,
+       6144,
+       -27456,
+       6272
+      ],
+      [
+       -29568,
+       6272,
+       -27392,
+       6336
+      ],
+      [
+       -30080,
+       6336,
+       -27392,
+       6400
+      ],
+      [
+       -30528,
+       6400,
+       -27328,
+       6464
+      ],
+      [
+       -25728,
+       6400,
+       -25216,
+       6464
+      ],
+      [
+       -31040,
+       6464,
+       -27328,
+       6528
+      ],
+      [
+       -26240,
+       6464,
+       -25152,
+       6528
+      ],
+      [
+       -31232,
+       6528,
+       -27264,
+       6592
+      ],
+      [
+       -26688,
+       6528,
+       -25152,
+       6592
+      ],
+      [
+       -31232,
+       6592,
+       -25088,
+       6656
+      ],
+      [
+       -31232,
+       6656,
+       -30720,
+       7104
+      ],
+      [
+       -31168,
+       7104,
+       -30720,
+       7232
+      ],
+      [
+       -31104,
+       7232,
+       -30720,
+       7360
+      ],
+      [
+       -31040,
+       7360,
+       -30720,
+       7488
+      ],
+      [
+       -30976,
+       7488,
+       -30720,
+       7552
+      ]
+     ],
+     "piece": true,
+     "data": {
+      "life": true,
+      "light": false,
+      "towers": false,
+      "trains": false
+     },
+     "box": [
+      -31232,
+      4992,
+      -25088,
+      7552
+     ]
+    },
+    {
+     "name": "seam_w_3",
+     "gen": 26,
+     "offset": [
+      -8887,
+      5359
+     ],
+     "size": [
+      1082,
+      2027
+     ],
+     "cover": [
+      [
+       -8896,
+       5376,
+       -8768,
+       5504
+      ],
+      [
+       -8896,
+       5504,
+       -8704,
+       5632
+      ],
+      [
+       -8896,
+       5632,
+       -8640,
+       5760
+      ],
+      [
+       -8896,
+       5760,
+       -8576,
+       5888
+      ],
+      [
+       -8896,
+       5888,
+       -8512,
+       5952
+      ],
+      [
+       -8896,
+       5952,
+       -8448,
+       7168
+      ],
+      [
+       -8896,
+       7168,
+       -7808,
+       7232
+      ],
+      [
+       -8896,
+       7232,
+       -8000,
+       7296
+      ],
+      [
+       -8896,
+       7296,
+       -8448,
+       7360
+      ]
+     ],
+     "piece": true,
+     "data": {
+      "life": true,
+      "light": false,
+      "towers": false,
+      "trains": false
+     },
+     "box": [
+      -8896,
+      5376,
+      -7808,
+      7360
+     ]
+    },
+    {
+     "name": "seam_w_4",
+     "gen": 26,
+     "offset": [
+      -32965,
+      9199
+     ],
+     "size": [
+      2640,
+      4352
+     ],
+     "cover": [
+      [
+       -30912,
+       9216,
+       -30720,
+       9280
+      ],
+      [
+       -31296,
+       9280,
+       -30720,
+       9408
+      ],
+      [
+       -31232,
+       9408,
+       -30720,
+       9536
+      ],
+      [
+       -31168,
+       9536,
+       -30720,
+       9664
+      ],
+      [
+       -31104,
+       9664,
+       -30720,
+       10368
+      ],
+      [
+       -31616,
+       10368,
+       -30720,
+       10432
+      ],
+      [
+       -32064,
+       10432,
+       -30720,
+       10496
+      ],
+      [
+       -32576,
+       10496,
+       -30720,
+       10560
+      ],
+      [
+       -32704,
+       10560,
+       -30720,
+       10752
+      ],
+      [
+       -32640,
+       10752,
+       -30720,
+       10880
+      ],
+      [
+       -32576,
+       10880,
+       -30720,
+       11008
+      ],
+      [
+       -32512,
+       11008,
+       -30720,
+       11584
+      ],
+      [
+       -32768,
+       11584,
+       -30720,
+       11648
+      ],
+      [
+       -32960,
+       11648,
+       -30720,
+       11840
+      ],
+      [
+       -32896,
+       11840,
+       -30720,
+       11904
+      ],
+      [
+       -32832,
+       11904,
+       -30720,
+       12032
+      ],
+      [
+       -32768,
+       12032,
+       -30720,
+       12160
+      ],
+      [
+       -32704,
+       12160,
+       -30720,
+       12288
+      ],
+      [
+       -32640,
+       12288,
+       -30720,
+       12416
+      ],
+      [
+       -32576,
+       12416,
+       -30720,
+       12544
+      ],
+      [
+       -32512,
+       12544,
+       -30720,
+       12672
+      ],
+      [
+       -32448,
+       12672,
+       -30720,
+       12736
+      ],
+      [
+       -32384,
+       12736,
+       -30720,
+       12864
+      ],
+      [
+       -32320,
+       12864,
+       -30720,
+       12992
+      ],
+      [
+       -32256,
+       12992,
+       -30720,
+       13120
+      ],
+      [
+       -32192,
+       13120,
+       -30720,
+       13248
+      ],
+      [
+       -32128,
+       13248,
+       -30720,
+       13312
+      ],
+      [
+       -32128,
+       13312,
+       -30336,
+       13376
+      ],
+      [
+       -32064,
+       13376,
+       -30336,
+       13440
+      ],
+      [
+       -32064,
+       13440,
+       -30784,
+       13504
+      ],
+      [
+       -32000,
+       13504,
+       -31296,
+       13568
+      ]
+     ],
+     "piece": true,
+     "data": {
+      "life": true,
+      "light": false,
+      "towers": false,
+      "trains": false
+     },
+     "box": [
+      -32960,
+      9216,
+      -30336,
+      13568
+     ]
+    },
+    {
+     "name": "seam_w_5",
+     "gen": 26,
+     "offset": [
+      -23653,
+      9455
+     ],
+     "size": [
+      1179,
+      969
+     ],
+     "cover": [
+      [
+       -23680,
+       9472,
+       -23552,
+       9600
+      ],
+      [
+       -23680,
+       9600,
+       -23488,
+       9728
+      ],
+      [
+       -23680,
+       9728,
+       -23424,
+       9856
+      ],
+      [
+       -23680,
+       9856,
+       -23360,
+       9920
+      ],
+      [
+       -23680,
+       9920,
+       -23296,
+       10048
+      ],
+      [
+       -23680,
+       10048,
+       -23232,
+       10176
+      ],
+      [
+       -23680,
+       10176,
+       -23168,
+       10240
+      ],
+      [
+       -23680,
+       10240,
+       -22528,
+       10304
+      ],
+      [
+       -23680,
+       10304,
+       -22976,
+       10368
+      ],
+      [
+       -23680,
+       10368,
+       -23488,
+       10432
+      ]
+     ],
+     "piece": true,
+     "data": {
+      "life": true,
+      "light": false,
+      "towers": false,
+      "trains": false
+     },
+     "box": [
+      -23680,
+      9472,
+      -22528,
+      10432
+     ]
+    },
+    {
      "name": "seam_s",
      "gen": 27,
      "offset": [
@@ -16365,6 +20921,1164 @@
       8495,
       15315,
       22191
+     ]
+    },
+    {
+     "name": "seam_s_1",
+     "gen": 27,
+     "offset": [
+      9943,
+      9551
+     ],
+     "size": [
+      4828,
+      2272
+     ],
+     "cover": [
+      [
+       14528,
+       9536,
+       14656,
+       9600
+      ],
+      [
+       14080,
+       9600,
+       14656,
+       9664
+      ],
+      [
+       13568,
+       9664,
+       14720,
+       9728
+      ],
+      [
+       13120,
+       9728,
+       14720,
+       9792
+      ],
+      [
+       12608,
+       9792,
+       14784,
+       9856
+      ],
+      [
+       12160,
+       9856,
+       14784,
+       9920
+      ],
+      [
+       11648,
+       9920,
+       14400,
+       9984
+      ],
+      [
+       11200,
+       9984,
+       13888,
+       10048
+      ],
+      [
+       10752,
+       10048,
+       13440,
+       10112
+      ],
+      [
+       10240,
+       10112,
+       13120,
+       10176
+      ],
+      [
+       9920,
+       10176,
+       13120,
+       10240
+      ],
+      [
+       12800,
+       10240,
+       13120,
+       10752
+      ],
+      [
+       12800,
+       10752,
+       13184,
+       10880
+      ],
+      [
+       12800,
+       10880,
+       13248,
+       11008
+      ],
+      [
+       12800,
+       11008,
+       13312,
+       11136
+      ],
+      [
+       12800,
+       11136,
+       13376,
+       11264
+      ],
+      [
+       12800,
+       11264,
+       13440,
+       11328
+      ],
+      [
+       12800,
+       11328,
+       13504,
+       11456
+      ],
+      [
+       12800,
+       11456,
+       13568,
+       11584
+      ],
+      [
+       12800,
+       11584,
+       13632,
+       11776
+      ],
+      [
+       12800,
+       11776,
+       13248,
+       11840
+      ]
+     ],
+     "piece": true,
+     "data": {
+      "life": true,
+      "light": false,
+      "towers": false,
+      "trains": false
+     },
+     "box": [
+      9920,
+      9536,
+      14784,
+      11840
+     ]
+    },
+    {
+     "name": "seam_s_2",
+     "gen": 27,
+     "offset": [
+      -6141,
+      11375
+     ],
+     "size": [
+      16336,
+      3072
+     ],
+     "cover": [
+      [
+       -6144,
+       11392,
+       -5824,
+       13184
+      ],
+      [
+       -6144,
+       13184,
+       10176,
+       13312
+      ],
+      [
+       -6144,
+       13312,
+       9728,
+       13376
+      ],
+      [
+       -6144,
+       13376,
+       9216,
+       13440
+      ],
+      [
+       -6144,
+       13440,
+       8768,
+       13504
+      ],
+      [
+       -6144,
+       13504,
+       -4416,
+       13568
+      ],
+      [
+       -3584,
+       13504,
+       8256,
+       13568
+      ],
+      [
+       -6144,
+       13568,
+       -4928,
+       13632
+      ],
+      [
+       -3584,
+       13568,
+       7808,
+       13632
+      ],
+      [
+       -6144,
+       13632,
+       -5376,
+       13696
+      ],
+      [
+       -3520,
+       13632,
+       7360,
+       13696
+      ],
+      [
+       -6144,
+       13696,
+       -5888,
+       13760
+      ],
+      [
+       -3520,
+       13696,
+       6848,
+       13760
+      ],
+      [
+       -3456,
+       13760,
+       6400,
+       13824
+      ],
+      [
+       -3456,
+       13824,
+       5888,
+       13888
+      ],
+      [
+       -3392,
+       13888,
+       5440,
+       13952
+      ],
+      [
+       -3392,
+       13952,
+       128,
+       14016
+      ],
+      [
+       896,
+       13952,
+       4928,
+       14016
+      ],
+      [
+       -3328,
+       14016,
+       -384,
+       14080
+      ],
+      [
+       896,
+       14016,
+       4480,
+       14080
+      ],
+      [
+       -3328,
+       14080,
+       -832,
+       14144
+      ],
+      [
+       960,
+       14080,
+       3968,
+       14144
+      ],
+      [
+       -3264,
+       14144,
+       -1280,
+       14208
+      ],
+      [
+       960,
+       14144,
+       3520,
+       14208
+      ],
+      [
+       -3264,
+       14208,
+       -1792,
+       14272
+      ],
+      [
+       1024,
+       14208,
+       3008,
+       14272
+      ],
+      [
+       -3200,
+       14272,
+       -2240,
+       14336
+      ],
+      [
+       1024,
+       14272,
+       2560,
+       14336
+      ],
+      [
+       -3136,
+       14336,
+       -2752,
+       14400
+      ],
+      [
+       1088,
+       14336,
+       2048,
+       14400
+      ],
+      [
+       1088,
+       14400,
+       1600,
+       14464
+      ]
+     ],
+     "piece": true,
+     "data": {
+      "life": true,
+      "light": false,
+      "towers": false,
+      "trains": false
+     },
+     "box": [
+      -6144,
+      11392,
+      10176,
+      14464
+     ]
+    },
+    {
+     "name": "seam_s_3",
+     "gen": 27,
+     "offset": [
+      -15925,
+      15239
+     ],
+     "size": [
+      4408,
+      994
+     ],
+     "cover": [
+      [
+       -12160,
+       15232,
+       -11968,
+       15296
+      ],
+      [
+       -12608,
+       15296,
+       -11968,
+       15360
+      ],
+      [
+       -13120,
+       15360,
+       -11904,
+       15424
+      ],
+      [
+       -13568,
+       15424,
+       -11904,
+       15488
+      ],
+      [
+       -14080,
+       15488,
+       -11840,
+       15552
+      ],
+      [
+       -14528,
+       15552,
+       -11840,
+       15616
+      ],
+      [
+       -15040,
+       15616,
+       -11776,
+       15680
+      ],
+      [
+       -15488,
+       15680,
+       -11776,
+       15744
+      ],
+      [
+       -15936,
+       15744,
+       -11712,
+       15872
+      ],
+      [
+       -15808,
+       15872,
+       -11648,
+       16000
+      ],
+      [
+       -15808,
+       16000,
+       -11584,
+       16064
+      ],
+      [
+       -15808,
+       16064,
+       -11520,
+       16256
+      ]
+     ],
+     "piece": true,
+     "data": {
+      "life": true,
+      "light": false,
+      "towers": false,
+      "trains": false
+     },
+     "box": [
+      -15936,
+      15232,
+      -11520,
+      16256
+     ]
+    },
+    {
+     "name": "seam_s_4",
+     "gen": 27,
+     "offset": [
+      -3445,
+      16111
+     ],
+     "size": [
+      856,
+      1088
+     ],
+     "cover": [
+      [
+       -3392,
+       16128,
+       -3008,
+       16192
+      ],
+      [
+       -3456,
+       16192,
+       -3008,
+       16256
+      ],
+      [
+       -3456,
+       16256,
+       -2944,
+       16384
+      ],
+      [
+       -3456,
+       16384,
+       -2880,
+       16512
+      ],
+      [
+       -3456,
+       16512,
+       -2816,
+       16640
+      ],
+      [
+       -3456,
+       16640,
+       -2752,
+       16768
+      ],
+      [
+       -3456,
+       16768,
+       -2688,
+       16896
+      ],
+      [
+       -3456,
+       16896,
+       -2624,
+       16960
+      ],
+      [
+       -3456,
+       16960,
+       -2560,
+       17088
+      ],
+      [
+       -3456,
+       17088,
+       -2624,
+       17152
+      ],
+      [
+       -3456,
+       17152,
+       -3136,
+       17216
+      ]
+     ],
+     "piece": true,
+     "data": {
+      "life": true,
+      "light": false,
+      "towers": false,
+      "trains": false
+     },
+     "box": [
+      -3456,
+      16128,
+      -2560,
+      17216
+     ]
+    },
+    {
+     "name": "seam_s_5",
+     "gen": 27,
+     "offset": [
+      -19509,
+      17391
+     ],
+     "size": [
+      8616,
+      4736
+     ],
+     "cover": [
+      [
+       -17792,
+       17408,
+       -17600,
+       17472
+      ],
+      [
+       -18240,
+       17472,
+       -17536,
+       17536
+      ],
+      [
+       -18368,
+       17536,
+       -17536,
+       17728
+      ],
+      [
+       -18304,
+       17728,
+       -17536,
+       17856
+      ],
+      [
+       -18240,
+       17856,
+       -17536,
+       17920
+      ],
+      [
+       -18176,
+       17920,
+       -17536,
+       18048
+      ],
+      [
+       -18112,
+       18048,
+       -17536,
+       18176
+      ],
+      [
+       -18048,
+       18176,
+       -17536,
+       18304
+      ],
+      [
+       -17984,
+       18304,
+       -17536,
+       18432
+      ],
+      [
+       -17920,
+       18432,
+       -17536,
+       18560
+      ],
+      [
+       -17856,
+       18560,
+       -17536,
+       19136
+      ],
+      [
+       -17920,
+       19136,
+       -17536,
+       19200
+      ],
+      [
+       -18432,
+       19200,
+       -17536,
+       19264
+      ],
+      [
+       -18880,
+       19264,
+       -17536,
+       19328
+      ],
+      [
+       -19328,
+       19328,
+       -17536,
+       19392
+      ],
+      [
+       -19520,
+       19392,
+       -17536,
+       19520
+      ],
+      [
+       -19456,
+       19520,
+       -17536,
+       19648
+      ],
+      [
+       -19392,
+       19648,
+       -17536,
+       19776
+      ],
+      [
+       -19328,
+       19776,
+       -17536,
+       19904
+      ],
+      [
+       -19264,
+       19904,
+       -17536,
+       19968
+      ],
+      [
+       -19200,
+       19968,
+       -17536,
+       20096
+      ],
+      [
+       -19136,
+       20096,
+       -17536,
+       20224
+      ],
+      [
+       -19072,
+       20224,
+       -17536,
+       20352
+      ],
+      [
+       -19008,
+       20352,
+       -11328,
+       20480
+      ],
+      [
+       -18944,
+       20480,
+       -11328,
+       20544
+      ],
+      [
+       -18944,
+       20544,
+       -17408,
+       20608
+      ],
+      [
+       -16832,
+       20544,
+       -11264,
+       20608
+      ],
+      [
+       -18880,
+       20608,
+       -17920,
+       20672
+      ],
+      [
+       -16768,
+       20608,
+       -11264,
+       20672
+      ],
+      [
+       -18880,
+       20672,
+       -18368,
+       20736
+      ],
+      [
+       -16704,
+       20672,
+       -11200,
+       20736
+      ],
+      [
+       -16704,
+       20736,
+       -11136,
+       20800
+      ],
+      [
+       -16640,
+       20800,
+       -11136,
+       20864
+      ],
+      [
+       -16640,
+       20864,
+       -11072,
+       20928
+      ],
+      [
+       -16576,
+       20928,
+       -11072,
+       20992
+      ],
+      [
+       -16576,
+       20992,
+       -11008,
+       21056
+      ],
+      [
+       -16512,
+       21056,
+       -11008,
+       21120
+      ],
+      [
+       -16512,
+       21120,
+       -10944,
+       21184
+      ],
+      [
+       -16448,
+       21184,
+       -10944,
+       21248
+      ],
+      [
+       -16448,
+       21248,
+       -10880,
+       21312
+      ],
+      [
+       -16384,
+       21312,
+       -10880,
+       21440
+      ],
+      [
+       -16320,
+       21440,
+       -11392,
+       21504
+      ],
+      [
+       -16256,
+       21504,
+       -11840,
+       21568
+      ],
+      [
+       -16256,
+       21568,
+       -12352,
+       21632
+      ],
+      [
+       -16256,
+       21632,
+       -12800,
+       21696
+      ],
+      [
+       -16256,
+       21696,
+       -13312,
+       21760
+      ],
+      [
+       -16256,
+       21760,
+       -13760,
+       21824
+      ],
+      [
+       -16256,
+       21824,
+       -14272,
+       21888
+      ],
+      [
+       -16256,
+       21888,
+       -14720,
+       21952
+      ],
+      [
+       -16256,
+       21952,
+       -15232,
+       22016
+      ],
+      [
+       -16256,
+       22016,
+       -15680,
+       22080
+      ],
+      [
+       -16256,
+       22080,
+       -16192,
+       22144
+      ]
+     ],
+     "piece": true,
+     "data": {
+      "life": true,
+      "light": false,
+      "towers": false,
+      "trains": false
+     },
+     "box": [
+      -19520,
+      17408,
+      -10880,
+      22144
+     ]
+    },
+    {
+     "name": "seam_s_6",
+     "gen": 27,
+     "offset": [
+      -8805,
+      17903
+     ],
+     "size": [
+      6904,
+      4160
+     ],
+     "cover": [
+      [
+       -3456,
+       17920,
+       -3392,
+       17984
+      ],
+      [
+       -3456,
+       17984,
+       -3328,
+       18112
+      ],
+      [
+       -3456,
+       18112,
+       -3264,
+       18176
+      ],
+      [
+       -3456,
+       18176,
+       -3200,
+       18304
+      ],
+      [
+       -3456,
+       18304,
+       -3136,
+       18432
+      ],
+      [
+       -3456,
+       18432,
+       -3072,
+       18560
+      ],
+      [
+       -3456,
+       18560,
+       -3008,
+       18688
+      ],
+      [
+       -3456,
+       18688,
+       -2944,
+       18816
+      ],
+      [
+       -3456,
+       18816,
+       -2880,
+       18944
+      ],
+      [
+       -3456,
+       18944,
+       -2816,
+       19008
+      ],
+      [
+       -3456,
+       19008,
+       -2752,
+       19136
+      ],
+      [
+       -3456,
+       19136,
+       -2688,
+       19264
+      ],
+      [
+       -3456,
+       19264,
+       -2624,
+       19392
+      ],
+      [
+       -3456,
+       19392,
+       -2560,
+       19520
+      ],
+      [
+       -3456,
+       19520,
+       -2496,
+       19648
+      ],
+      [
+       -3456,
+       19648,
+       -2432,
+       19776
+      ],
+      [
+       -3456,
+       19776,
+       -2368,
+       19904
+      ],
+      [
+       -3456,
+       19904,
+       -2304,
+       19968
+      ],
+      [
+       -3456,
+       19968,
+       -2240,
+       20096
+      ],
+      [
+       -3456,
+       20096,
+       -2176,
+       20224
+      ],
+      [
+       -3456,
+       20224,
+       -2112,
+       20352
+      ],
+      [
+       -8384,
+       20352,
+       -2048,
+       20480
+      ],
+      [
+       -8384,
+       20480,
+       -1984,
+       20608
+      ],
+      [
+       -8384,
+       20608,
+       -1920,
+       21056
+      ],
+      [
+       -8512,
+       21056,
+       -1920,
+       21120
+      ],
+      [
+       -8832,
+       21120,
+       -1920,
+       21248
+      ],
+      [
+       -8768,
+       21248,
+       -2048,
+       21312
+      ],
+      [
+       -8768,
+       21312,
+       -2496,
+       21376
+      ],
+      [
+       -8704,
+       21376,
+       -3008,
+       21440
+      ],
+      [
+       -8640,
+       21440,
+       -3456,
+       21504
+      ],
+      [
+       -8640,
+       21504,
+       -3968,
+       21568
+      ],
+      [
+       -8576,
+       21568,
+       -4416,
+       21632
+      ],
+      [
+       -8576,
+       21632,
+       -4928,
+       21696
+      ],
+      [
+       -8512,
+       21696,
+       -5376,
+       21760
+      ],
+      [
+       -8512,
+       21760,
+       -5888,
+       21824
+      ],
+      [
+       -8448,
+       21824,
+       -6336,
+       21888
+      ],
+      [
+       -8448,
+       21888,
+       -6848,
+       21952
+      ],
+      [
+       -8384,
+       21952,
+       -7296,
+       22016
+      ],
+      [
+       -8384,
+       22016,
+       -7744,
+       22080
+      ]
+     ],
+     "piece": true,
+     "data": {
+      "life": true,
+      "light": false,
+      "towers": false,
+      "trains": false
+     },
+     "box": [
+      -8832,
+      17920,
+      -1920,
+      22080
      ]
     },
     {
@@ -18641,6 +24355,903 @@
       -16401,
       10419,
       -4433
+     ]
+    },
+    {
+     "name": "seam_n_1",
+     "gen": 28,
+     "offset": [
+      483,
+      -16401
+     ],
+     "size": [
+      9936,
+      6656
+     ],
+     "cover": [
+      [
+       4992,
+       -16384,
+       5824,
+       -16320
+      ],
+      [
+       4544,
+       -16320,
+       5824,
+       -16256
+      ],
+      [
+       4032,
+       -16256,
+       5888,
+       -16192
+      ],
+      [
+       3584,
+       -16192,
+       5888,
+       -16128
+      ],
+      [
+       3072,
+       -16128,
+       5952,
+       -16064
+      ],
+      [
+       2624,
+       -16064,
+       6016,
+       -16000
+      ],
+      [
+       2112,
+       -16000,
+       6016,
+       -15936
+      ],
+      [
+       1664,
+       -15936,
+       6080,
+       -15872
+      ],
+      [
+       1344,
+       -15872,
+       6080,
+       -15808
+      ],
+      [
+       1344,
+       -15808,
+       6144,
+       -15680
+      ],
+      [
+       1344,
+       -15680,
+       6208,
+       -15552
+      ],
+      [
+       7680,
+       -15680,
+       8320,
+       -15616
+      ],
+      [
+       7168,
+       -15616,
+       8320,
+       -15552
+      ],
+      [
+       1344,
+       -15552,
+       6272,
+       -15488
+      ],
+      [
+       6720,
+       -15552,
+       8384,
+       -15488
+      ],
+      [
+       1344,
+       -15488,
+       8384,
+       -15424
+      ],
+      [
+       1344,
+       -15424,
+       8448,
+       -15360
+      ],
+      [
+       1344,
+       -15360,
+       8512,
+       -15232
+      ],
+      [
+       1344,
+       -15232,
+       8576,
+       -15168
+      ],
+      [
+       1408,
+       -15168,
+       8576,
+       -15104
+      ],
+      [
+       1408,
+       -15104,
+       8640,
+       -15040
+      ],
+      [
+       1472,
+       -15040,
+       8640,
+       -14976
+      ],
+      [
+       1472,
+       -14976,
+       8704,
+       -14912
+      ],
+      [
+       1536,
+       -14912,
+       8704,
+       -14848
+      ],
+      [
+       1472,
+       -14848,
+       8768,
+       -14784
+      ],
+      [
+       960,
+       -14784,
+       8768,
+       -14720
+      ],
+      [
+       512,
+       -14720,
+       8384,
+       -14656
+      ],
+      [
+       7552,
+       -14656,
+       8320,
+       -14016
+      ],
+      [
+       7552,
+       -14016,
+       8384,
+       -13888
+      ],
+      [
+       7552,
+       -13888,
+       8448,
+       -13760
+      ],
+      [
+       7552,
+       -13760,
+       8512,
+       -13696
+      ],
+      [
+       7552,
+       -13696,
+       8576,
+       -13568
+      ],
+      [
+       7552,
+       -13568,
+       8640,
+       -13440
+      ],
+      [
+       7552,
+       -13440,
+       8704,
+       -13312
+      ],
+      [
+       7552,
+       -13312,
+       8768,
+       -13184
+      ],
+      [
+       7552,
+       -13184,
+       8832,
+       -13120
+      ],
+      [
+       7552,
+       -13120,
+       9664,
+       -13056
+      ],
+      [
+       7552,
+       -13056,
+       9728,
+       -12928
+      ],
+      [
+       7552,
+       -12928,
+       9792,
+       -12800
+      ],
+      [
+       7552,
+       -12800,
+       9856,
+       -12736
+      ],
+      [
+       7552,
+       -12736,
+       9920,
+       -12608
+      ],
+      [
+       7552,
+       -12608,
+       9984,
+       -12480
+      ],
+      [
+       7552,
+       -12480,
+       10048,
+       -12352
+      ],
+      [
+       7552,
+       -12352,
+       10112,
+       -12224
+      ],
+      [
+       7552,
+       -12224,
+       10176,
+       -12096
+      ],
+      [
+       7552,
+       -12096,
+       10240,
+       -11968
+      ],
+      [
+       7552,
+       -11968,
+       10304,
+       -11840
+      ],
+      [
+       7552,
+       -11840,
+       10368,
+       -11776
+      ],
+      [
+       7552,
+       -11776,
+       10432,
+       -11136
+      ],
+      [
+       7552,
+       -11136,
+       10176,
+       -11072
+      ],
+      [
+       7552,
+       -11072,
+       9728,
+       -11008
+      ],
+      [
+       7552,
+       -11008,
+       9280,
+       -10944
+      ],
+      [
+       7552,
+       -10944,
+       8768,
+       -10752
+      ],
+      [
+       7552,
+       -10752,
+       8832,
+       -10688
+      ],
+      [
+       7552,
+       -10688,
+       8896,
+       -10560
+      ],
+      [
+       7552,
+       -10560,
+       8960,
+       -9856
+      ],
+      [
+       7552,
+       -9856,
+       8576,
+       -9792
+      ],
+      [
+       7552,
+       -9792,
+       8064,
+       -9728
+      ]
+     ],
+     "piece": true,
+     "data": {
+      "life": true,
+      "light": false,
+      "towers": false,
+      "trains": false
+     },
+     "box": [
+      512,
+      -16384,
+      10432,
+      -9728
+     ]
+    },
+    {
+     "name": "seam_n_2",
+     "gen": 28,
+     "offset": [
+      -7517,
+      -14417
+     ],
+     "size": [
+      7012,
+      7089
+     ],
+     "cover": [
+      [
+       -1920,
+       -14400,
+       -1472,
+       -14336
+      ],
+      [
+       -2368,
+       -14336,
+       -1472,
+       -14272
+      ],
+      [
+       -2880,
+       -14272,
+       -1472,
+       -14208
+      ],
+      [
+       -3328,
+       -14208,
+       -1472,
+       -14144
+      ],
+      [
+       -3584,
+       -14144,
+       -1472,
+       -14016
+      ],
+      [
+       -3520,
+       -14016,
+       -1472,
+       -13952
+      ],
+      [
+       -3456,
+       -13952,
+       -1472,
+       -13824
+      ],
+      [
+       -3392,
+       -13824,
+       -1472,
+       -13696
+      ],
+      [
+       -3328,
+       -13696,
+       -1472,
+       -13568
+      ],
+      [
+       -3264,
+       -13568,
+       -1472,
+       -13440
+      ],
+      [
+       -3200,
+       -13440,
+       -1472,
+       -13312
+      ],
+      [
+       -3136,
+       -13312,
+       -1472,
+       -13184
+      ],
+      [
+       -3072,
+       -13184,
+       -1472,
+       -13120
+      ],
+      [
+       -3008,
+       -13120,
+       -1472,
+       -12480
+      ],
+      [
+       -5952,
+       -12800,
+       -5824,
+       -12736
+      ],
+      [
+       -6400,
+       -12736,
+       -5760,
+       -12672
+      ],
+      [
+       -6912,
+       -12672,
+       -5760,
+       -12608
+      ],
+      [
+       -7360,
+       -12608,
+       -5696,
+       -12544
+      ],
+      [
+       -7488,
+       -12544,
+       -5696,
+       -12480
+      ],
+      [
+       -7488,
+       -12480,
+       -5632,
+       -12352
+      ],
+      [
+       -3520,
+       -12480,
+       -1472,
+       -12416
+      ],
+      [
+       -3968,
+       -12416,
+       -1472,
+       -12352
+      ],
+      [
+       -7488,
+       -12352,
+       -5568,
+       -12224
+      ],
+      [
+       -4480,
+       -12352,
+       -1472,
+       -12288
+      ],
+      [
+       -4928,
+       -12288,
+       -1472,
+       -12224
+      ],
+      [
+       -7488,
+       -12224,
+       -1472,
+       -11904
+      ],
+      [
+       -7424,
+       -11904,
+       -1472,
+       -11776
+      ],
+      [
+       -7360,
+       -11776,
+       -1472,
+       -11648
+      ],
+      [
+       -7296,
+       -11648,
+       -1472,
+       -11584
+      ],
+      [
+       -1920,
+       -11584,
+       -1472,
+       -7552
+      ],
+      [
+       -1920,
+       -7552,
+       -512,
+       -7488
+      ],
+      [
+       -1920,
+       -7488,
+       -960,
+       -7424
+      ],
+      [
+       -1920,
+       -7424,
+       -1472,
+       -7360
+      ]
+     ],
+     "piece": true,
+     "data": {
+      "life": true,
+      "light": false,
+      "towers": false,
+      "trains": false
+     },
+     "box": [
+      -7488,
+      -14400,
+      -512,
+      -7360
+     ]
+    },
+    {
+     "name": "seam_n_3",
+     "gen": 28,
+     "offset": [
+      -11861,
+      -10257
+     ],
+     "size": [
+      5552,
+      5312
+     ],
+     "cover": [
+      [
+       -9216,
+       -10240,
+       -9024,
+       -10176
+      ],
+      [
+       -9664,
+       -10176,
+       -9024,
+       -10112
+      ],
+      [
+       -10176,
+       -10112,
+       -9024,
+       -10048
+      ],
+      [
+       -10432,
+       -10048,
+       -9024,
+       -9472
+      ],
+      [
+       -10368,
+       -9472,
+       -9024,
+       -9344
+      ],
+      [
+       -10304,
+       -9344,
+       -9024,
+       -9216
+      ],
+      [
+       -10240,
+       -9216,
+       -9024,
+       -9088
+      ],
+      [
+       -10176,
+       -9088,
+       -9024,
+       -9024
+      ],
+      [
+       -10368,
+       -9024,
+       -9024,
+       -8960
+      ],
+      [
+       -10880,
+       -8960,
+       -9024,
+       -8896
+      ],
+      [
+       -11328,
+       -8896,
+       -9024,
+       -8832
+      ],
+      [
+       -11840,
+       -8832,
+       -9024,
+       -8128
+      ],
+      [
+       -11776,
+       -8128,
+       -9024,
+       -8000
+      ],
+      [
+       -11712,
+       -8000,
+       -9024,
+       -7872
+      ],
+      [
+       -11648,
+       -7872,
+       -9024,
+       -7808
+      ],
+      [
+       -11648,
+       -7808,
+       -11520,
+       -7744
+      ],
+      [
+       -10816,
+       -7808,
+       -9024,
+       -7744
+      ],
+      [
+       -10752,
+       -7744,
+       -9024,
+       -7616
+      ],
+      [
+       -10688,
+       -7616,
+       -9024,
+       -7552
+      ],
+      [
+       -10624,
+       -7552,
+       -9024,
+       -7424
+      ],
+      [
+       -10560,
+       -7424,
+       -9024,
+       -7296
+      ],
+      [
+       -10496,
+       -7296,
+       -9024,
+       -7168
+      ],
+      [
+       -10432,
+       -7168,
+       -9024,
+       -7040
+      ],
+      [
+       -10368,
+       -7040,
+       -9024,
+       -6912
+      ],
+      [
+       -10304,
+       -6912,
+       -9024,
+       -6784
+      ],
+      [
+       -10240,
+       -6784,
+       -9024,
+       -6656
+      ],
+      [
+       -10176,
+       -6656,
+       -9024,
+       -6592
+      ],
+      [
+       -10112,
+       -6592,
+       -9024,
+       -6464
+      ],
+      [
+       -10048,
+       -6464,
+       -9024,
+       -6336
+      ],
+      [
+       -9984,
+       -6336,
+       -9024,
+       -6208
+      ],
+      [
+       -9920,
+       -6208,
+       -9024,
+       -6080
+      ],
+      [
+       -9856,
+       -6080,
+       -9024,
+       -6016
+      ],
+      [
+       -9856,
+       -6016,
+       -6336,
+       -5952
+      ],
+      [
+       -9792,
+       -5952,
+       -6336,
+       -5824
+      ],
+      [
+       -9728,
+       -5824,
+       -6336,
+       -5760
+      ],
+      [
+       -9664,
+       -5760,
+       -6336,
+       -5632
+      ],
+      [
+       -9600,
+       -5632,
+       -6336,
+       -5504
+      ],
+      [
+       -9536,
+       -5504,
+       -6336,
+       -5376
+      ],
+      [
+       -9472,
+       -5376,
+       -6336,
+       -5312
+      ],
+      [
+       -9472,
+       -5312,
+       -6464,
+       -5248
+      ],
+      [
+       -9408,
+       -5248,
+       -6912,
+       -5184
+      ],
+      [
+       -9408,
+       -5184,
+       -7360,
+       -5120
+      ],
+      [
+       -9344,
+       -5120,
+       -7872,
+       -5056
+      ],
+      [
+       -9344,
+       -5056,
+       -8320,
+       -4992
+      ],
+      [
+       -9280,
+       -4992,
+       -8832,
+       -4928
+      ]
+     ],
+     "piece": true,
+     "data": {
+      "life": true,
+      "light": false,
+      "towers": false,
+      "trains": false
+     },
+     "box": [
+      -11840,
+      -10240,
+      -6336,
+      -4928
      ]
     }
    ],

@@ -1,4 +1,4 @@
-# Releases
+﻿# Releases
 
 Every version live on tinyfrankfurt.de (Cloudflare Pages project `tinyfrankfurt`). Times are Frankfurt time. Add a row on every deploy.
 Roll back: Cloudflare dashboard → Pages → tinyfrankfurt → Deployments → the row's ID → "Rollback".
@@ -20,3 +20,4 @@ Only dev pushes that change the map pictures. Rollback = push the old published.
 | Date | Run | Commit | What |
 |---|---|---|---|
 | 2026-12-19 | [50470518517](https://github.com/amm98d/tiny-frankfurt/actions/runs/50470518517), deploy 6a2487e6 | 2db07cb | Sunset S4 on the whole map (#32, owner OK): city_sunset-05608c04 -> city_sunset-e476314b (7,274 files, 591 MiB) |
+| 2026-12-19 | (run pending) | (this commit) | Street life on big roads + whole map (#34, DECISIONS T69, owner OK): 45 `*_life` folders (15 areas rebuilt + 30 new patch pieces) on R2 with web/life.js + city.js |

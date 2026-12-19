@@ -208,6 +208,9 @@ Order agreed with owner 2026-11-02 (claim-first plan): launch + tiny-world listi
 - #33 `done` AI — Fewer landmark labels (owner 2026-12-16): only the owner's list of 42 (was 179). District names unchanged.
   - Note: config `poi.curated` = the list (rank order), `poi.extras.max: 0`. New: Palmengarten, Zoo Frankfurt, Senckenberg, Festhalle, Goethe University (IG-Farben-Haus), Bockenheimer Warte (sprite top), Deutsche Bank Park, Frankfurt University of Applied Sciences. 10_poi: curated `way: <OSM way id>` (buildings / ground data) for places without a poi entry; `at` spots may sit up to the area edge.
   - Re-run: `10_poi.py --district <d> --force` for the 15 areas, then the city label merge (20_city ui). New card texts EN + DE wait for the owner's text review.
+- #34 `done` AI — Street life on big roads + the whole map (owner 2026-12-18: motorways almost empty; owner OK for dev 2026-12-19; DECISIONS T69).
+  - Note: motorway / trunk 20 cars per km both ways, car density per Stadtteil, 30 life pieces for the patch areas (gapw, fill_*, edge_*, seam_*; `tiles/<d>_<n>_life`, listed in config.json by `08_deploy --only`), pan-switch fix in `web/city.js` (life follows the view). Branch `t3/life-highway-traffic-density-1`.
+  - Release: 45 life folders rebuilt in the main root (`09_life --force`, 22 min at 6 parallel; same hashes as the preview build), uploaded with `08_deploy --images --only <*_life>` (740 s). Sunset + day tiles untouched.
 ---
 # Done (2026-11-02, old numbers)
 
