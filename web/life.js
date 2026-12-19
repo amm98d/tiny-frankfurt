@@ -278,6 +278,8 @@ window.TinyLife = (() => {
     // outside the centre (it.z = share outside, 09_life zone) density x view.outside_boost; the cap scale comes from the
     // plain densities, so the centre keeps its numbers and the neighbourhoods get busier
     const OB = opts.outside === false ? {} : V.outside_boost || {};
+    // T69 cars: each lane has its exact cars per km (09_life road_km: same density everywhere, centre + Stadtteil
+    // factors); the cap is only a safety net (scales every lane alike), no outside_boost, no spawn_vis
     function populate(kind, list, perKm, make, minLen = 0) {
       list = list.filter(it => it.p.len >= minLen);
       const total = list.reduce((s, it) => s + it.p.len / 1000 * perKm(it), 0);
@@ -298,10 +300,10 @@ window.TinyLife = (() => {
       }
       paths[kind] = paths[kind].concat(list.map(it => it.p));
     }
-    const car = V.car, zn = data.zone || {};
-    populate("car", data.roads.map((r, i) => ({ p: makePath(r.slice(1), Ainv, A), c: data.road_classes[r[0]], w: seen(vis.roads, i), z: (zn.roads || [])[i] })),
-      it => it.c.per_km * it.w,
-      (it, d) => ({ d, v0: it.c.kmh / 3.6 * (1 + car.speed_jitter * (2 * R() - 1)), ph: R() * 6.28, ci: Math.floor(R() * car.colours.length), len: car.len_m }));
+    const car = V.car, zn = data.zone || {}, rk = data.road_km || [];
+    populate("car", data.roads.map((r, i) => ({ p: makePath(r.slice(1), Ainv, A), c: data.road_classes[r[0]], k: rk[i] ?? data.road_classes[r[0]].per_km })),
+      it => it.k,
+      (it, d) => ({ d, v0: it.c.kmh / 3.6 * (1 + (it.c.jitter ?? car.speed_jitter) * (2 * R() - 1)), ph: R() * 6.28, ci: Math.floor(R() * car.colours.length), len: car.len_m }));
     const tram = V.tram;
     populate("tram", data.trams.map((t, i) => ({ p: makePath(t, Ainv, A), w: seen(vis.trams, i) })), it => data.trams_cfg.per_km * it.w,
       (it, d) => ({ d, v0: data.trams_cfg.kmh / 3.6 * (0.9 + 0.2 * R()), ph: R() * 6.28, li: Math.floor(R() * tram.liveries.length), len: tram.len_m }), tram.min_path_m || 0);
@@ -658,11 +660,15 @@ window.TinyLife = (() => {
     }
     let simT = 0;
     const busy = {};   // paths that carry agents (most lanes of a big district carry none)
+    const STEP_M = V.step_pad_px ?? 0;   // T69: map px around the last build's area in which cars / trams / boats move
     function step(dt) {
       simT += dt;
       for (const kind of ["car", "tram", "boat"]) {
         const gL = GN[kind][0];
         for (const p of busy[kind] || (busy[kind] = paths[kind].filter(q => q.agents.length))) {
+          // T69: paths far from the last build's area (view + half a view each side) wait: nobody sees them move
+          // (a district has ~3-5k cars, most of them off screen); they go on from where they were once near the view
+          if (built && (p.box[2] < built.x0 - STEP_M || p.box[0] > built.x1 + STEP_M || p.box[3] < built.y0 - STEP_M || p.box[1] > built.y1 + STEP_M)) continue;
           const ag = p.agents, n = ag.length;
           for (let i = 0; i < n; i++) {
             const a = ag[i];
