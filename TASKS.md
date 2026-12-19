@@ -211,6 +211,8 @@ Order agreed with owner 2026-11-02 (claim-first plan): launch + tiny-world listi
 - #34 `done` AI — Street life on big roads + the whole map (owner 2026-12-18: motorways almost empty; owner OK for dev 2026-12-19; DECISIONS T69).
   - Note: motorway / trunk 20 cars per km both ways, car density per Stadtteil, 30 life pieces for the patch areas (gapw, fill_*, edge_*, seam_*; `tiles/<d>_<n>_life`, listed in config.json by `08_deploy --only`), pan-switch fix in `web/city.js` (life follows the view). Branch `t3/life-highway-traffic-density-1`.
   - Release: 45 life folders rebuilt in the main root (`09_life --force`, 22 min at 6 parallel; same hashes as the preview build), uploaded with `08_deploy --images --only <*_life>` (740 s). Sunset + day tiles untouched.
+- #35 `done` AI — Remove the "work in progress" chip (bottom left, above the title card) on desktop + phone (owner 2026-12-19, DECISIONS T70).
+  - Note: switch `ui.progress.chip: false` (config.json `ui_progress_chip`); index.html skips `TinyProgress.init`, progress.json still feeds locate + background. No data rebuild.
 ---
 # Done (2026-11-02, old numbers)
 

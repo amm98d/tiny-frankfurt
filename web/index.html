@@ -762,7 +762,9 @@ addEventListener("DOMContentLoaded", async () => {
   else edgeOk();
   // loader v2: labels + progress data wait for the handoff (TF.ready), so the first view gets the whole connection
   TF.ready.then(() => getJSON(`${cityUi}/progress.json${cityQ}`)).then(d => {
-    window.tinyProgress = TinyProgress.init(d); TF.progress = d;
+    // owner 2026-12-19 (T70): the "work in progress" chip is off (config ui.progress.chip); the data still feeds locate + background
+    if (cfg.ui_progress_chip !== false) window.tinyProgress = TinyProgress.init(d);
+    TF.progress = d;
     if (bg) bg.progress(d);
   }).catch(e => console.warn("no progress:", e));
   // #18 layer toggles (life, labels, lines): dot (red = on, muted = off) + name (ui.toggles.names); same on phone and desktop
