@@ -20,4 +20,4 @@ Only dev pushes that change the map pictures. Rollback = push the old published.
 | Date | Run | Commit | What |
 |---|---|---|---|
 | 2026-12-19 | [50470518517](https://github.com/amm98d/tiny-frankfurt/actions/runs/50470518517), deploy 6a2487e6 | 2db07cb | Sunset S4 on the whole map (#32, owner OK): city_sunset-05608c04 -> city_sunset-e476314b (7,274 files, 591 MiB) |
-| 2026-12-19 | (run pending) | (this commit) | Street life on big roads + whole map (#34, DECISIONS T69, owner OK): 45 `*_life` folders (15 areas rebuilt + 30 new patch pieces) on R2 with web/life.js + city.js |
+| 2026-12-19 | [50546607002](https://github.com/amm98d/tiny-frankfurt/actions/runs/50546607002), deploy 503e4d62 | 3ff03a1 | Street life on big roads + whole map (#34, DECISIONS T69, owner OK): 45 `*_life` folders (15 areas rebuilt + 30 new patch pieces) on R2 with web/life.js + city.js |
