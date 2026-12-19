@@ -4789,6 +4789,82 @@ sunset_button:
   # windows of window_px (+ margin_px for blurs / river measure; multiples of 16): ~0.6 GB RAM per window, never a whole district
   window_px: 2048
   margin_px: 128
+  # #32 (owner 2026-12-18: outside the centre the sunset looked like a colour grade, nothing on runways / fields /
+  # trees): light on everything that is not a building, every area but the anchor (centre keeps its look exactly).
+  land:
+    enabled: true
+    variant: S1                 # strength set of a normal run (S1/S2/S3 = preview sets; owner picks)
+    anchor_fade_px: 1200        # 0 at the anchor's cover .. full this far from it (no step at the centre's edge)
+    raster_m: 0.5               # world raster of the OSM water / runway polygons per window
+    terrain_cell_m: 4           # terrain grid (lowest ground px per cell) for the height of trees
+    tree_scale: 4               # tree shadow casters: every 4th px
+    tree_min_m: 2.5
+    tree_max_m: 30
+    tree_fade_m: 25             # shadow fades to its tip over this much tree height
+    tree_shadow_fade: 0.6
+    tree_blur_px: 3
+    rim_px: 2                   # rim of light: px standing rim_dz_m above the px this far towards the sun (screen)
+    rim_dz_m: 1.5
+    light_gain: [1.3, 1.1, 0.78]   # lit ground + sunny tree sides: rgb x (1 + a * (gain - 1))
+    rim_hex: "#ffa050"
+    tex_r: 8                    # drawn light + shade: Oklab L minus its local mean (box blur radius x2)
+    green_a: 0.06              # Oklab a at which a px counts as fully green
+    green_db_k: 0.5             # lit greens: yellow shift x (1 - this) ...
+    green_da_k: 1.0             # ... red shift x (1 + this)
+    tex_scale: 0.08             # that difference at which the drawn light / shade is full
+    tree_rim_k: 0.35            # rim on trees x this (render trees do not match the drawn crowns exactly)
+    water_min_m2: 40
+    stream_w_m: {river: 15, canal: 12, stream: 3, ditch: 1.5, drain: 1.5}   # OSM waterway lines without a width
+    water:                      # lakes, ponds, Nidda, canals, streams (colours = light.golden.sun2.water)
+      center: 0.15              # lake: lobe at the sun-side end (0) of each water body
+      width: 0.5
+      band_min: 0.1
+      stream_band: 0.45          # long rivers / streams: even sheen
+      bank_px: 24
+      bank_lo: 0.3
+      edge_min: 0.4
+      mid_pow: 1.2
+      gamma: 2.6
+      core_at: 0.75
+      edge_hex: "#ff8a30"       # own sheen colours (the river's orange looked brown on dark lakes)
+      core_hex: "#ffe9b8"
+      dark_hex: "#203a6a"         # body away from the sun: darker towards this
+    runway:                     # runways + taxiways: dark wet asphalt + a pale-gold glint towards the sun (no beige wash)
+      center: 0.1
+      width: 0.45
+      band_min: 0.35
+      stream_band: 0.5
+      bank_px: 60
+      bank_lo: 0.25
+      edge_min: 0.3
+      mid_pow: 1.0
+      gamma: 2.2
+      core_at: 0.8
+      grow_m: 6
+      edge_hex: "#ffe3ad"
+      core_hex: "#fffaf0"
+      dark_hex: "#46587a"
+    # strength sets (owner 2026-12-18, A/B/C were too weak): kind light = per-px sunset light in Oklab (weights: ground_lit /
+    # tree_lit / tex = how much lit ground, sunny tree sides and drawn highlights get; ground_shadow / tree_shade / tex the
+    # same for tree shadows, shaded tree sides, drawn dark parts) -> lit: L + lit_dL x (1 - L), a + lit_da, b + lit_db;
+    # shade: L x (1 - shadow_k), a - shadow_da, b - shadow_db. S1 = the centre's measured strength, S2 a bit more.
+    # kind grade (S3) = one warm evening grade by brightness (lo..hi), fading in over fade_px from the centre.
+    variants:
+      S1: {kind: light, ground_lit: 1.0, tree_lit: 1.0, tex: 0.45, ground_shadow: 1.0, tree_shade: 0.8,
+           lit_dL: 0.10, lit_da: 0.012, lit_db: 0.036, shadow_k: 0.30, shadow_da: 0.0, shadow_db: 0.05, rim_a: 0.5,
+           water_dark: 0.3, water_peak_a: 0.9, runway_dark: 0.35, runway_peak_a: 1.0}
+      S2: {kind: light, ground_lit: 1.0, tree_lit: 1.0, tex: 0.6, ground_shadow: 1.0, tree_shade: 1.0,
+           lit_dL: 0.13, lit_da: 0.016, lit_db: 0.046, shadow_k: 0.38, shadow_da: 0.0, shadow_db: 0.065, rim_a: 0.6,
+           water_dark: 0.35, water_peak_a: 1.0, runway_dark: 0.42, runway_peak_a: 1.0}
+      # S4 (owner 2026-12-18 go: "not similar to the centre"): kind centre = the centre's sun2 recipe on open land, from
+      # screen measurements (centre vs S1): shadow_a = tree shadows as the building shadows' cool multiply (sun2 cool_hex,
+      # x tree_shadow_fade to the tip); tree_shade_a = shaded tree sides cool like walls facing away; tree_warm_a = sunny
+      # tree sides the warm wall colour (normal blend, fades on dark px); ground_warm_a / green_warm_a = lit bare ground /
+      # lit grass a faint warm glow (no lift, no yellow); rim_a = sun-facing edges (rim_hex, screen)
+      S4: {kind: centre, shadow_a: 0.6, tree_shade_a: 0.6, tree_warm_a: 0.35, ground_warm_a: 0.32, green_warm_a: 0.06, rim_a: 0.6,
+           water_dark: 0.3, water_peak_a: 0.9, runway_dark: 0.35, runway_peak_a: 1.0}
+      S3: {kind: grade, fade_px: 2400, lo: 0.35, hi: 0.75, shadow_k: 0.25, hi_dL: 0.06, warm_da: 0.015, warm_db: 0.04,
+           hi_da: 0.015, hi_db: 0.03, shadow_da: 0.0, shadow_db: 0.06}
   # tap (owner 2026-11-16: no tint / glow, no slow fades): the button changes at once, the sunset tiles of the view load
   # (top priority, prefetched when the map rested), then one short eased fade in / out
   fade_s: 0.3
