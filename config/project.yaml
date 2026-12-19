@@ -2046,8 +2046,8 @@ life:
     # owner 2026-12-19 (T69 update): the same density everywhere. per_km = cars per km of road per DIRECTION (all lanes of
     # that direction together; a two-way street gets it twice, a 2-lane direction splits it over its lanes): normal street
     # 8 per km both directions (1 car per 250 m per direction), living street 3, service 2, tertiary 18, secondary 28,
-    # primary 40, links 12; motorway / trunk + ramps 5 (1 per 400 m per direction: "pick the smaller number"). Then
-    # life.density (centre x 1.3, per Stadtteil the smaller of today / proposed). 09_life writes each lane's cars per km
+    # primary 40, links 12; motorway / trunk + ramps 20 (owner 2026-12-19: 1 per 100 m per direction; was 5). Then
+    # life.density (centre x 1.3, per Stadtteil the smaller of today / proposed; not for life.density.exempt = motorway / trunk). 09_life writes each lane's cars per km
     # (life.json road_km); the viewer spawns exactly that (no per-area cap scale, no outside_boost, no spawn_vis for cars).
     # Keep new classes at the END (life.json stores the class index).
     classes:
@@ -2063,10 +2063,10 @@ life:
       service: {lanes: 1, per_km: 1, kmh: 15}
       # owner 2026-12-18: motorways + trunk roads get traffic (were no class at all). jitter = own speed spread (default
       # view.car.speed_jitter 0.25): lanes have no overtaking, so a wide spread bunches every car behind the slowest one.
-      motorway: {lanes: 4, per_km: 2.5, kmh: 55, jitter: 0.06}
-      motorway_link: {lanes: 1, per_km: 2.5, kmh: 40, jitter: 0.06}
-      trunk: {lanes: 4, per_km: 2.5, kmh: 48, jitter: 0.06}
-      trunk_link: {lanes: 1, per_km: 2.5, kmh: 35, jitter: 0.06}
+      motorway: {lanes: 4, per_km: 10, kmh: 55, jitter: 0.06}
+      motorway_link: {lanes: 1, per_km: 10, kmh: 40, jitter: 0.06}
+      trunk: {lanes: 4, per_km: 10, kmh: 48, jitter: 0.06}
+      trunk_link: {lanes: 1, per_km: 10, kmh: 35, jitter: 0.06}
     skip: {service: [parking_aisle, drive-through], access: ["no", private]}
   trams: {railways: [tram, light_rail], per_km: 3.5, kmh: 22, pair_m: 6}   # pair_m: other track this close = opposite direction
   walk:
@@ -2112,6 +2112,7 @@ life:
   # (D:/tiny-frankfurt-work/traffic/neighbourhoods.csv, owner: "the smaller of the two"). Outside Frankfurt: factor 1.
   density:
     centre: 1.3
+    exempt: [motorway, motorway_link, trunk, trunk_link]   # owner 2026-12-19: 20 per km (both ways) everywhere, no centre / Stadtteil factor
     stadtteile: {
       Altstadt: [16, 117], Bahnhofsviertel: [54, 111], Bergen-Enkheim: [948, 677], Berkersheim: [217, 89],
       Bockenheim: [2217, 885], Bonames: [161, 109], Bornheim: [431, 292], Dornbusch: [525, 301],

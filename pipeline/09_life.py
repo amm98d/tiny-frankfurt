@@ -331,8 +331,9 @@ def split_density(line: LineString, zones: list[tuple[Any, float]]) -> list[tupl
 
 def roads(b: Builder, osm: Osm) -> tuple[list[list[int]], list[float]]:
     """Car lanes [class, x0, y0, ...] + per lane its cars per km (T69): class per_km (per direction) / the lanes of that
-    direction x the density zones (centre, Stadtteile) it lies in."""
+    direction x the density zones (centre, Stadtteile) it lies in; classes in life.density.exempt (motorway / trunk) skip them."""
     rc = b.lc["roads"]
+    exempt = set(b.lc["density"].get("exempt", []))
     names = list(rc["classes"])
     lw = rc["lane_width_m"]
     zones = density_zones(b.cfg)
@@ -369,7 +370,8 @@ def roads(b: Builder, osm: Osm) -> tuple[list[list[int]], list[float]]:
                 continue
             lane = chain if abs(off) < 1e-6 else chain.offset_curve(off, join_style="mitre", mitre_limit=3)
             for ln in lines_of(lane):
-                for piece, f in split_density(ln.simplify(b.lc["simplify_m"]), zones):
+                ln = ln.simplify(b.lc["simplify_m"])
+                for piece, f in ([(ln, 1.0)] if names[ci] in exempt else split_density(ln, zones)):
                     for c in b.to_img(piece):
                         out.append([ci, *c])
                         dens.append(round(per_lane * f, 3))
