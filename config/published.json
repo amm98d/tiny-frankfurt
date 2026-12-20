@@ -19,10 +19,10 @@
    "bytes": 12463246
   },
   "centre_ui": {
-   "dir": "centre_ui-d845b5c8",
+   "dir": "centre_ui-993692ba",
    "kind": "ui",
    "files": 11,
-   "bytes": 6978725,
+   "bytes": 6989741,
    "list": [
     "bg.json",
     "bg_atlas_idx.bin",
