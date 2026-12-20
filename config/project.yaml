@@ -2829,11 +2829,9 @@ ui:
         diag: {at: [-2750, 10900, 0.034]}             # towers top right -> airport bottom left
       variants:
         a: {view: city, note: "whole city on paper", chip: {corner: br, title_px: 56}}
-        b: {view: sky, note: "skyline + whole-city inset",
-            inset: {view: city, box: [-37200, -17000, 28300, 23200], w_px: 300, corner: tl, margin_px: 26, border_px: 4, shadow_px: 5, mark_px: 3}}
+        b: {view: sky, note: "skyline (no corner map: owner 2026-12-20, T71)"}
         c: {view: diag, note: "skyline to airport", chip: {corner: br}}
-        d: {view: sky_sunset, note: "skyline at sunset + inset",
-            inset: {view: city, box: [-37200, -17000, 28300, 23200], w_px: 300, corner: tl, margin_px: 26, border_px: 4, shadow_px: 5, mark_px: 3}}
+        d: {view: sky_sunset, note: "skyline at sunset"}
     icon:                         # 16x16 pixel Römer (3 stepped gables); . = transparent
       grid:
         - "................"
