@@ -1,10 +1,11 @@
-﻿# Releases
+# Releases
 
 Every version live on tinyfrankfurt.de (Cloudflare Pages project `tinyfrankfurt`). Times are Frankfurt time. Add a row on every deploy.
 Roll back: Cloudflare dashboard → Pages → tinyfrankfurt → Deployments → the row's ID → "Rollback".
 
 | # | Date | Deploy ID | Commit | What |
 |---|---|---|---|---|
+| 9 | 2026-12-20 11:09 | 61ce8bb2 | caa7595 | Phones: the dice stays above an open info panel, so you can keep hopping (T72). Merged by the owner ([PR #4](https://github.com/amm98d/tiny-frankfurt/pull/4), run [50611459726](https://github.com/amm98d/tiny-frankfurt/actions/runs/50611459726)) |
 | 8 | 2026-12-20 08:54 | dfabb97c | 091580f | Launch version: sunset S4 on the whole map; street life everywhere (per-neighbourhood, Autobahns 20 / km); feedback button; About page (new tagline, credits, EN|DE) + Impressum / Datenschutz; see-through + ghost fixes; inner quarter names; history layer + work in progress box removed; link preview without corner map. Merged by the owner ([PR #3](https://github.com/amm98d/tiny-frankfurt/pull/3), run [50598752104](https://github.com/amm98d/tiny-frankfurt/actions/runs/50598752104)) |
 | 7 | 2026-12-10 20:44 | 8f2c357e | 97da42e | All of Frankfurt (584 squares incl. airport + Stadtwald); map edge = paper sketch + cut-out outline (shows with the first tiles), coming-soon grid dropped; airport ghost/glass fixes + clean runways; new towers + labels (Höchster Schloss, Zollturm, Bonames, Weißer Turm, Berger Warte, Nieder-Erlenbach, Harheim); district names once; tiles stream ahead of the screen (no paper flashes). Sunset for the new areas not yet (built once at the end). Merged by the owner ([PR #2](https://github.com/amm98d/tiny-frankfurt/pull/2)) |
 | 6 | 2026-11-18 08:12 | f583803a | 23e6027 | City map (227 squares); Hbf trains (real types/liveries on the real tracks, always moving); street life on phones too; German mode; history slider + phone sheet; sunset button; layers menu; locate me; phone loader 6 s -> ~1.6 s; Firefox Android bottom-UI fix. Merged by Claude with the owner's one-time OK |
