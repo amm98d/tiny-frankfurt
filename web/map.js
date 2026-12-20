@@ -32,48 +32,11 @@ precision highp float;
 in vec2 v_uv; in vec2 v_m;
 uniform sampler2D u_t; uniform vec4 u_c; uniform vec4 u_c2; uniform vec4 u_g; uniform vec4 u_fade; uniform vec2 u_fo; uniform float u_a;
 uniform int u_mode; uniform float u_ch; uniform sampler2D u_pal; uniform vec3 u_tint;
-uniform vec4 u_lut[64]; uniform vec4 u_lut2[32]; uniform vec4 u_hp; uniform vec4 u_h2; uniform vec4 u_h3;
 out vec4 o;
 void main() {
   vec4 c; vec3 tn = u_tint;
   if (u_mode == 0) c = texture(u_t, v_uv);
   else if (u_mode == 1) c = u_c;
-  else if (u_mode == 4) {   // #23 history slider (web/history.js). Code texture RG8: r = year bucket of the standing building
-    // (0 none, 1 unknown, 2..), g = plot code (an earlier building here from then until the war; 0 none) + 128 if the year is
-    // estimated. u_lut / u_lut2 = slider position per r / plot code; u_hp = (1, slider t, fade_t,
-    // pop_t); u_h2 = (-, outline from this many screen px per code px, outline px, war t); u_h3 = (fade_t of
-    // estimates, plot wash a); u_c = paper + veil a; u_c2 = ink + outline a; u_g = pin + glow a
-    vec4 tx = texture(u_t, v_uv);
-    float v = floor(tx.r * 255.0 + 0.5), g2 = floor(tx.g * 255.0 + 0.5);
-    vec2 dx = dFdx(v_uv), dy = dFdy(v_uv);
-    float tpx = 1.0 / max(length(dx * vec2(textureSize(u_t, 0))), 1e-4);   // screen px per code px
-    if (v < 0.5) discard;
-    bool est = g2 > 127.5;
-    float pc = est ? g2 - 128.0 : g2;
-    if (v < 1.5) c = u_c;                                           // year unknown: light paper veil
-    else {
-      int i = int(v);
-      float ty = u_lut[i >> 2][i & 3], fw = est ? u_h3.x : u_hp.z;
-      float now = smoothstep(ty - fw, ty, u_hp.y);                  // today's building: fades in up to its year
-      float plot = 0.0;                                             // an earlier building on this plot (until the war)
-      if (pc > 0.5) { int j = int(pc); float tp = u_lut2[j >> 2][j & 3];
-        plot = smoothstep(tp - u_h3.x, tp, u_hp.y) * (1.0 - smoothstep(u_h2.w - 0.004, u_h2.w + 0.004, u_hp.y)); }
-      float a = (1.0 - now) * mix(1.0, u_h3.y, plot);
-      vec3 g = u_c.rgb;
-      if (a > 0.004 && plot < 0.99 && tpx > u_h2.y * 0.6) {   // ghost outline: a neighbour u_h2.z screen px away has another code
-        float w = u_h2.z, n = 0.0;
-        n += float(floor(texture(u_t, v_uv + dx * w).r * 255.0 + 0.5) != v);
-        n += float(floor(texture(u_t, v_uv - dx * w).r * 255.0 + 0.5) != v);
-        n += float(floor(texture(u_t, v_uv + dy * w).r * 255.0 + 0.5) != v);
-        n += float(floor(texture(u_t, v_uv - dy * w).r * 255.0 + 0.5) != v);
-        g = mix(g, u_c2.rgb, min(1.0, n) * u_c2.a * (1.0 - plot) * smoothstep(u_h2.y * 0.6, u_h2.y, tpx));
-      }
-      float pop = !est && u_hp.y >= ty ? 1.0 - smoothstep(ty, ty + u_hp.w, u_hp.y) : 0.0;   // just built (real date only): short pin glow
-      if (pop * u_g.a > a) { g = u_g.rgb; a = pop * u_g.a; }
-      if (a < 0.004) discard;
-      c = vec4(g, a);
-    }
-  }
   else if (u_mode == 5) {   // #27 palette picture (background, DECISIONS T38): R8 index -> u_pal (256 x 1 RGBA, straight alpha)
     c = texelFetch(u_pal, ivec2(int(floor(texture(u_t, v_uv).r * 255.0 + 0.5)), 0), 0);
   }
@@ -190,7 +153,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     };
     function setup() {
       maxTex = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096, RC.max_texture_px || 4096);
-      P.q = compile(VQ, FQ, ["u_xf", "u_t", "u_c", "u_c2", "u_g", "u_fade", "u_fo", "u_a", "u_mode", "u_ch", "u_lut", "u_lut2", "u_hp", "u_h2", "u_h3", "u_pal", "u_tint"]);
+      P.q = compile(VQ, FQ, ["u_xf", "u_t", "u_c", "u_c2", "u_g", "u_fade", "u_fo", "u_a", "u_mode", "u_ch", "u_pal", "u_tint"]);
       P.s = compile(VS, FS, ["u_g", "u_cv", "u_at", "u_f", "u_fo", "u_a", "u_tint"]);
       P.m = compile(VQ, FM, ["u_xf", "u_t", "u_g", "u_box", "u_ch"]);
       P.d = compile(VD, FD, ["u_v", "u_cv", "u_w", "u_c", "u_dash", "u_tint"]);
@@ -374,7 +337,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     let AUX = null, auxGen = 0, progGen = 0;
     const UV1 = [0, 0, 1, 1];
     const auxLoading = new Set(), auxFailed = new Map(), auxDecoded = [], auxQueued = new Set();
-    let auxOn = false, auxMissing = 0;
+    let auxOn = false, auxMissing = 0, auxMissingC = 0, auxMissingCD = 0;   // C: of the coarse look levels (whole-map copy + fallback level)
     const auxUrl = (l, x, y) => `${AUX.base}${l}/${x}_${y}.${AUX.fmt || FMT}${AUX.q || ""}`;   // q = content version (cached forever)
     const decodeRaw = async blob => createImageBitmap(blob, { premultiplyAlpha: "none", colorSpaceConversion: "none" });
     const fetchOpts = o.crossOrigin ? { mode: "cors", credentials: "omit" } : {};
@@ -671,15 +634,29 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       for (let fl = Math.max(0, lo); fl < l; fl++) levels.push(fl);
       return levels;
     }
+    // #32 the look is showing (k > 0; looks without strength(): always while on) / a tile can draw under it: its look tile
+    // is in, or there is none (district without one: plain is its look)
+    const lookStrict = () => !!(P.t && auxOn && look && (!look.strength || look.strength() > 0.004));
+    const lookOk = e => !!e.a || (auxFailed.get(`${e.l}/${e.x}_${e.y}`) || 0) >= 2;
+    // levels that get look tiles while it is on: the whole-map copy, the fallback level (schedule's l - 2), l. pl = the
+    // coarsest of the fallbacks = the only level that may draw plain under a strict look (before its look tile is in)
+    function lookLevels(l) {
+      const lb = Math.max(pinBase ?? 0, l - 2), lvs = [...new Set([WL != null && WL < l ? WL : null, lb < l ? lb : null, l])].filter(v => v != null).sort((a, b) => a - b);
+      return { lb, lvs, pl: lvs.length > 1 ? lvs[0] : null };
+    }
     function drawTiles(R, now) {
       const l = levelFor(s * bs);
       drawNo++;
       if (l !== lastLevel) { lastLevel = l; complete = false; }
       const r = range(l), draws = [];   // [entry, alpha]
       let hole = false;
+      // #32 a look on (k > 0): a tile whose look tile is not in yet is a hole (a coarser tile WITH its look tile shows), never
+      // a plain day tile beside look tiles (half the screen sunset, half not). k = 0 (waiting for the tap's tiles): as before
+      const strict = lookStrict(), LL = lookLevels(l);
       for (let y = r.c; y <= r.d; y++) for (let x = r.a; x <= r.b; x++) {
         const e = cache.get(`${l}/${x}_${y}`);
         if (!e) { if (has(l, x, y)) hole = true; continue; }   // #24: no tile there (outside every district) = no hole
+        if (strict && !lookOk(e)) { hole = true; continue; }
         if (e.born === 0) e.born = now;
         const a = e.born > 0 && blendMs ? Math.min(1, (now - e.born) / blendMs) : 1;
         if (a < 1) { hole = true; dirty = true; request(); }   // fading in: draw again next frame
@@ -687,8 +664,9 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       }
       const under = [];
       if (hole) {   // coarser loaded levels underneath (coarse first): no holes while the sharp level loads
-        for (const fl of underLevels(l)) { const rr = range(fl);
-          for (let y = rr.c; y <= rr.d; y++) for (let x = rr.a; x <= rr.b; x++) { const e = cache.get(`${fl}/${x}_${y}`); if (e) under.push([e, 1]); } }
+        const ul = underLevels(l), pl = LL.pl ?? ul[0];   // #32 strict look: only pl may draw plain (never paper), the rest need their look tile
+        for (const fl of ul) { const rr = range(fl);
+          for (let y = rr.c; y <= rr.d; y++) for (let x = rr.a; x <= rr.b; x++) { const e = cache.get(`${fl}/${x}_${y}`); if (e && (!strict || fl === pl || lookOk(e))) under.push([e, 1]); } }
       }
       holes = hole; complete = !hole;
       qn = 0;
@@ -698,19 +676,52 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         e.q = e.ps.map(p => qPush(px + p.ox * f + POX, py + p.oy * f + POY, Math.min(PW, px + (p.ox + p.w) * f) + POX, Math.min(PH, py + (p.oy + p.h) * f) + POY, ...(p.uv || [])));
         e.used = drawNo; cache.delete(`${e.l}/${e.x}_${e.y}`); cache.set(`${e.l}/${e.x}_${e.y}`, e);   // LRU order
       }
+      if (P.t && auxOn) {
+        // #32 look on only: the view's fallback level (l - 2) counts as on screen (its look tiles stay for the next pan)
+        const lb = LL.lb;
+        if (lb < l) { const rb = range(lb);
+          for (let y = rb.c; y <= rb.d; y++) for (let x = rb.a; x <= rb.b; x++) {
+            const k = `${lb}/${x}_${y}`, e = cache.get(k);
+            if (e && e.used !== drawNo) { e.used = drawNo; cache.delete(k); cache.set(k, e); }
+          } }
+        // look tiles for the view's tiles of the level wanted now + (#32) its fallback level (l - 2) and the whole-map copy:
+        // those show while a sharp tile's look tile loads (pan / zoom with the look on), so they are look tiles too. GPU:
+        // the view at one level + ~1/16 + the whole map at whole_map_px (DECISIONS T38). Fallbacks first (few, coarse).
+        auxMissing = 0; auxMissingC = LL.lvs.length > 1 ? 0 : 1; auxMissingCD = 0;   // only l: no coarse look to start with
+        const par = RC.look_parallel_loads || 10, todo = [];
+        for (const al of LL.lvs) { const ra = range(al, al === WL ? 1e9 : 0), rv = al === WL ? range(al) : ra;   // the whole-map copy: all of it (a pan never meets a plain one)
+          for (let y = ra.c; y <= ra.d; y++) for (let x = ra.a; x <= ra.b; x++) {
+            const k = `${al}/${x}_${y}`, e = cache.get(k);
+            // #32 skyline: the coarse look waits only for look tiles ON SCREEN, and never for whole-map day tiles not in yet
+            // (they stream in after the view's: a phone waited ~7 s for them; the fallback level covers the screen); the
+            // rest still gets its look tiles as it comes
+            const cv = al !== l && x >= rv.a && x <= rv.b && y >= rv.c && y <= rv.d;
+            if (!e) { if (cv && (al !== WL || al === LL.lb) && has(al, x, y)) { auxMissingC++; auxMissingCD++; } continue; }   // a fallback map tile not in yet: no coarse look there
+            if (e.a) continue;
+            if ((auxFailed.get(k) || 0) >= 2) continue;   // no look tile there (a district without one yet): drawn plain, never holds the look back
+            auxMissing++; if (cv) auxMissingC++;
+            if (!auxLoading.has(k) && !auxQueued.has(k)) todo.push(e);
+          } }
+        // #32 faster tap: coarse levels first (they show first), then the view's tiles nearest the screen centre first; a grid
+        // tile whose file is already on its way takes no slot (city: one file = FSPLIT^2 grid tiles, one fetch)
+        if (todo.length) {
+          const d2 = e => { const f = 2 ** (MAXL - e.l), dx = (e.x + 0.5) * TS * f - cx + POX, dy = (e.y + 0.5) * TS * f - cy + POY; return dx * dx + dy * dy; };
+          todo.sort((a, b) => (a.l === l) - (b.l === l) || d2(a) - d2(b));
+          // while a coarse look tile waits or is on its way, at most look_parallel_sharp of the sharp level's at once: most
+          // of the bandwidth to the coarse ones (they show first), a few sharp ones still start (warm cache: no wait)
+          let cw = todo[0].l !== l, ns = 0;
+          for (const k of auxLoading) if (+k.slice(0, k.indexOf("/")) !== l) cw = true; else ns++;
+          const sp = RC.look_parallel_sharp ?? 8;
+          for (const e of todo) {
+            if (cw && e.l === l && ns++ >= sp) break;
+            if (auxLoading.size >= par && (FSPLIT === 1 || !auxFiles.has(auxUrl(e.l, Math.floor(e.x / FSPLIT), Math.floor(e.y / FSPLIT))))) continue;
+            loadAux(`${e.l}/${e.x}_${e.y}`, e.l, e.x, e.y, e.w, e.h);
+          }
+        }
+      }
       if (!qn) return;
       qUpload();
       if (P.t && auxOn) {   // #19 look (sunset): tiles with their aux tile use the look program, the rest plain (in order)
-        auxMissing = 0;
-        const par = RC.look_parallel_loads || 10;
-        // only the tiles of the level wanted now get a look tile (coarser stand-ins under them draw with the flat
-        // fallback tint): GPU memory = the view at one level, as the map tiles (DECISIONS T38)
-        for (const [e] of all) if (!e.a && e.l === lastLevel) {
-          const k = `${e.l}/${e.x}_${e.y}`, nf = auxFailed.get(k) || 0;
-          if (nf >= 2) continue;   // no look tile there (a district without one yet): drawn plain, never holds the look back
-          auxMissing++;
-          if (!auxLoading.has(k) && !auxQueued.has(k) && auxLoading.size < par) loadAux(k, e.l, e.x, e.y, e.w, e.h);
-        }
         const U = P.t;
         let cur = 0, la = -1, ll = -1;   // 1 = look program bound, 2 = plain
         for (const [e, a] of all) {
@@ -794,6 +805,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
     }
 
     let curXf = null, curFade = false, mode = -1;
+    let clipBits = 0, layerClip = 0;   // clip: stencil bits that mean "inside the map"; layerClip: of the layer drawing now
     // R: what layers draw with. All coordinates: map px unless the name says Dev (backing / device px).
     const R = {
       get gl() { return gl; }, P: () => P,
@@ -831,7 +843,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         if (!list.length) return;
         qUpload();
         R.quadState(opt.dev ? R.xfDev : R.xf, opt);
-        if (opt.uni) opt.uni(gl, P.q);   // extra uniforms for a mode (#23 history)
+        if (opt.uni) opt.uni(gl, P.q);   // extra uniforms for a mode (#27 background palette)
         for (const [p, i] of list) { gl.bindTexture(gl.TEXTURE_2D, p.t); gl.drawArrays(gl.TRIANGLES, i * 6, 6); }
         R.blend();
       },
@@ -853,6 +865,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         if (!runs.length) return;
         qUpload();
         R.quadState(opt.xf || R.xf, opt);   // #24: a city sub-map passes its shifted xf (quads in its district px)
+        if (opt.uni) opt.uni(gl, P.q);   // extra uniforms for a mode
         for (const [t, a, n] of runs) { gl.bindTexture(gl.TEXTURE_2D, t); gl.drawArrays(gl.TRIANGLES, a * 6, n * 6); }
         R.blend();
       },
@@ -910,9 +923,13 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         gl.useProgram(P.m.p); gl.bindVertexArray(P.m.vao); gl.activeTexture(gl.TEXTURE0); gl.uniform1i(P.m.u_t, 0);
         gl.uniform4fv(P.m.u_xf, xf); gl.uniform4fv(P.m.u_g, g); gl.uniform1f(P.m.u_ch, ch);
         for (const [c, i] of list) { gl.uniform4fv(P.m.u_box, c.box); gl.bindTexture(gl.TEXTURE_2D, c.t); gl.drawArrays(gl.TRIANGLES, i * 6, 6); }
-        gl.colorMask(true, true, true, true); gl.disable(gl.STENCIL_TEST);
+        gl.colorMask(true, true, true, true); R.stencilTest(0);
       },
-      stencilTest(bits) { if (!bits) { gl.disable(gl.STENCIL_TEST); return; } gl.enable(gl.STENCIL_TEST); gl.stencilMask(0); gl.stencilFunc(gl.EQUAL, 0, bits); gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP); },
+      // pass where the given bits are 0 (and, in a clipped layer, the clip bits are set: inside the map outline)
+      stencilTest(bits) { const m = bits | layerClip; if (!m) { gl.disable(gl.STENCIL_TEST); return; }
+        gl.enable(gl.STENCIL_TEST); gl.stencilMask(0); gl.stencilFunc(gl.EQUAL, layerClip, m); gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP); },
+      // clip bits for layers added with clip: true (set each frame by a layer drawn before them: edge.js, bit 128)
+      clip(bits) { clipBits = bits; },
       stencilClear() { gl.stencilMask(0xff); gl.clearStencil(0); gl.clear(gl.STENCIL_BUFFER_BIT); },
       // dashed lines: lines = [[x0, y0, x1, y1, ...], ...] map px (closed: repeat the first point). Static buffer.
       dashes(lines) {
@@ -996,10 +1013,14 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         if (clear) gl.clearColor(clear[0] * R.tint[0], clear[1] * R.tint[1], clear[2] * R.tint[2], 1); else gl.clearColor(0, 0, 0, 0);
         gl.stencilMask(0xff); gl.clearStencil(0);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
+        clipBits = 0;
         for (const L of layers) {
           if (L.on === false) continue;
           const t = performance.now();
+          // clip: true = nothing of this layer outside the map outline (street life, lights: edge.js bit 128)
+          layerClip = L.clip ? clipBits : 0; R.stencilTest(0);
           try { L.draw(R, now); } catch (e) { console.error(L.name, e); }
+          if (layerClip) { layerClip = 0; R.stencilTest(0); }
           FR.time("map:" + L.name, performance.now() - t);
         }
         stats.draws++;
@@ -1180,6 +1201,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
       // first view: only this level (prefetched by TF in <head>); base = always kept (drawn under holes)
       pin(l, base) { pin = l; pinBase = base ?? pinBase; mark(); },
       unpin(blend) { pin = null; blendMs = blend || 0; mark(); },
+      wholeLevel: WL,   // the whole-map copy's level (null = off)
       get fullyLoaded() { return complete && !decoded.length; },
       // QA (pipeline/qa_prefetch.py): grid tiles of the view that draw no tile at any level now (empty paper)
       blank() {
@@ -1198,21 +1220,35 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         look = L; AUX = L && L.aux || null; P.t = null; if (L) makeLook(); mark();
       },
       get look() { return look; },
-      useLook(on) { on = !!(on && AUX && look); if (on === auxOn) return; auxOn = on; if (!on) auxFree(); else auxMissing = 1; redraw(); },
+      useLook(on) { on = !!(on && AUX && look); if (on === auxOn) return; auxOn = on; if (!on) auxFree(); else auxMissing = auxMissingC = 1; redraw(); },
       get lookOn() { return auxOn; },
       // #19 sunset prefetch: URLs of the look tiles for the tiles drawn now at the wanted level (with a look tile set lk),
       // nearest the screen centre first
-      lookUrls(lk) {
-        const out = [];
-        for (const e of cache.values()) if (e.l === lastLevel && e.used >= drawNo - 1) {
-          const f = 2 ** (MAXL - e.l), dx = (e.x + 0.5) * TS * f - cx, dy = (e.y + 0.5) * TS * f - cy;
-          out.push([dx * dx + dy * dy, `${lk.base}${e.l}/${Math.floor(e.x / FSPLIT)}_${Math.floor(e.y / FSPLIT)}.${lk.fmt || FMT}${lk.q || ""}`]);   // city: one file per FSPLIT^2 grid tiles
-        }
-        return [...new Set(out.sort((a, b) => a[0] - b[0]).map(o => o[1]))];
+      // #32 + the view's fallback level and the whole-map copy (look tiles too), those first (they show first on the tap);
+      // coarse = only those (phones: a few small files)
+      // #32 skyline: v = {s, cx, cy} = another view (the start view the tap glides to; this screen size) instead of now
+      lookUrls(lk, coarse, v) {
+        const out = [], V = v || { s, cx, cy }, l = v ? levelFor(v.s * full) : lastLevel, LL = lookLevels(l);   // full = the backing scale at rest
+        const rv = (al, m) => {   // = range(al, m) for the view V (range itself reads the current view: the day loader's, untouched)
+          const f = 2 ** (MAXL - al), lw = Math.ceil(PW / f), lh = Math.ceil(PH / f), mm = m / V.s;
+          const x0 = V.cx - POX - vw / 2 / V.s - mm, x1 = V.cx - POX + vw / 2 / V.s + mm, y0 = V.cy - POY - vh / 2 / V.s - mm, y1 = V.cy - POY + vh / 2 / V.s + mm;
+          return { a: Math.max(0, Math.floor(x0 / f / TS)), b: Math.min(Math.ceil(lw / TS) - 1, Math.floor(x1 / f / TS)),
+                   c: Math.max(0, Math.floor(y0 / f / TS)), d: Math.min(Math.ceil(lh / TS) - 1, Math.floor(y1 / f / TS)) };
+        };
+        for (const al of LL.lvs) { if (coarse && al === l) continue;
+          const ra = rv(al, al === WL ? 1e9 : 0), f = 2 ** (MAXL - al);
+          for (let y = ra.c; y <= ra.d; y++) for (let x = ra.a; x <= ra.b; x++) if (has(al, x, y)) {
+            const dx = (x + 0.5) * TS * f - V.cx + POX, dy = (y + 0.5) * TS * f - V.cy + POY;
+            out.push([al === l ? 1 : 0, dx * dx + dy * dy, `${lk.base}${al}/${Math.floor(x / FSPLIT)}_${Math.floor(y / FSPLIT)}.${lk.fmt || FMT}${lk.q || ""}`]);   // city: one file per FSPLIT^2 grid tiles
+          } }
+        return [...new Set(out.sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(o => o[2]))];
       },
       get auxReady() { return auxOn && complete && !decoded.length && auxMissing === 0 && !auxDecoded.length; },
+      // #32 the coarse look levels (whole-map copy + the view's fallback level: map + look tiles) are all in: a strict look
+      // shows a softer sunset everywhere (never a day tile) while the sharp tiles load (sharp day tiles still loading too)
+      get auxCoarseReady() { return auxOn && auxMissingC === 0; },
       auxDbg: () => ({   // QA: look tile loading state
-        missing: auxMissing, loading: auxLoading.size, decoded: auxDecoded.length, failed: auxFailed.size, budget: Math.round(budget / 1048576) }),
+        missing: auxMissing, coarse: auxMissingC, coarseDay: auxMissingCD, loading: auxLoading.size, decoded: auxDecoded.length, failed: auxFailed.size, budget: Math.round(budget / 1048576) }),
       compile: (vs, fs, names) => compile(vs, fs, names), VQ,
       // fn(now) runs once at the start of the next map frame, before the view is drawn (camera flights: same frame)
       next(fn) { pre.add(fn); request(); }, cancelNext(fn) { pre.delete(fn); },
@@ -1252,7 +1288,7 @@ void main() { if (u_dash.y > 0.0 && mod(v_d, u_dash.y) >= u_dash.x) discard; o =
         constrain: (sv, x, y) => { const c = constrain(sv, x + dx, y + dy); return [c[0] - dx, c[1] - dy]; },
         on: (n, f) => { const g = n === "change" ? v => f(sview(v)) : f; ons.push([n, g]); on(n, g); },
         add: L => {
-          const w2 = { z: L.z, name: L.name, get on() { return L.on; }, draw: (_, now) => L.draw(RS, now),
+          const w2 = { z: L.z, name: L.name, clip: L.clip, get on() { return L.on; }, draw: (_, now) => L.draw(RS, now),
                        update: L.update ? now => L.update(now, RS) : undefined };
           wraps.set(L, w2); add(w2); return L;
         },

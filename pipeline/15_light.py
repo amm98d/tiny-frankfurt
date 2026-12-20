@@ -101,11 +101,12 @@ def view_pass(out_dir: Path, data: dict[str, Any], lc: dict[str, Any], force: bo
     return json.dumps(data["layers"], sort_keys=True) != before
 
 
-def stitch(cfg: dict[str, Any], squares: list[str], origin: list[int], size: list[int], cache: Path) -> dict[str, np.ndarray]:
+def stitch(cfg: dict[str, Any], squares: list[str], origin: list[int], size: list[int], cache: Path, land: bool = False) -> dict[str, np.ndarray]:
     """Per mosaic px (wall + roof px only, window centre wins like 09_life.height_map): building index g (-1 none),
-    mat, world z (m), sun share s (0 shade .. 1 full sun), normal xyz, facade coordinate u (m along the wall)."""
+    mat, world z (m), sun share s (0 shade .. 1 full sun), normal xyz, facade coordinate u (m along the wall).
+    land (#32 sunset on open land): also every px's class lm, world lx / ly / lz (grid-origin m) and sun share ls."""
     srcs = [path(cfg, "render") / f"{s}.exr" for s in squares]
-    key = hashlib.sha1(json.dumps([origin, size, [str(p) for p in srcs], [p.stat().st_mtime for p in srcs if p.exists()]]).encode()).hexdigest()[:12]
+    key = hashlib.sha1(json.dumps([origin, size, [str(p) for p in srcs], [p.stat().st_mtime for p in srcs if p.exists()], land]).encode()).hexdigest()[:12]
     if cache.exists():
         z = np.load(cache, allow_pickle=False)
         if str(z["key"]) == key:
@@ -114,6 +115,10 @@ def stitch(cfg: dict[str, Any], squares: list[str], origin: list[int], size: lis
     out = {"g": np.full((H, W), -1, np.int32), "mat": np.zeros((H, W), np.int8), "z": np.zeros((H, W), np.float32),
            "s": np.zeros((H, W), np.float16), "n": np.zeros((H, W, 3), np.float16), "u": np.zeros((H, W), np.float32)}
     best = np.full((H, W), -1.0, np.float32)
+    if land:
+        out |= {"lm": np.zeros((H, W), np.int8), "lx": np.full((H, W), np.nan, np.float32), "ly": np.full((H, W), np.nan, np.float32),
+                "lz": np.full((H, W), np.nan, np.float32), "ls": np.zeros((H, W), np.float16)}
+        best_l = np.full((H, W), -1.0, np.float32)
     gids: dict[str, int] = {}
     amb, sun = light_levels(cfg["render"])
     for s, src in zip(squares, srcs):
@@ -123,6 +128,24 @@ def stitch(cfg: dict[str, Any], squares: list[str], origin: list[int], size: lis
         f = render_frame(cfg, s)
         x0, y0, w, h = f["px_window"]
         p = load_passes(src)
+        if land:   # every px with depth, window centre wins (row chunks: world_pos is float64)
+            ax0, ay0 = x0 - origin[0], y0 - origin[1]
+            sx0, sy0, sx1, sy1 = max(0, ax0), max(0, ay0), min(W, ax0 + w), min(H, ay0 + h)
+            for r0 in range(sy0, sy1, 512):
+                r1 = min(sy1, r0 + 512)
+                ys, xs = np.mgrid[r0 - ay0:r1 - ay0, sx0 - ax0:sx1 - ax0]
+                ys, xs = ys.ravel(), xs.ravel()
+                k = p["depth"][ys, xs] < 1e6
+                ys, xs = ys[k], xs[k]
+                ty, tx = ys + ay0, xs + ax0
+                wt = np.minimum(np.minimum(xs, w - 1 - xs), np.minimum(ys, h - 1 - ys)).astype(np.float32)
+                take = wt > best_l[ty, tx]
+                ys, xs, ty, tx, wt = ys[take], xs[take], ty[take], tx[take], wt[take]
+                P = world_pos(p["depth"], ys, xs, f, cfg)
+                best_l[ty, tx] = wt
+                out["lm"][ty, tx] = p["mat"][ys, xs]
+                out["lx"][ty, tx], out["ly"][ty, tx], out["lz"][ty, tx] = P[:, 0], P[:, 1], P[:, 2]
+                out["ls"][ty, tx] = np.clip((p["light"][ys, xs] - amb) / sun, 0, 1.5)
         bi = building_id_image(p, fill=0)   # exact ids only: blended edge px can take a far-off id ...
         same = sum((neighbour(bi, dy, dx) == bi).astype(np.int8) for dy, dx in ((0, 1), (1, 0), (0, -1), (-1, 0)))
         bi = np.where(same >= 2, bi, 0)     # ... and a blend can hit another id exactly: keep ids a neighbour shares

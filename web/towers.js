@@ -20,7 +20,7 @@ window.TinyTowers = (() => {
     const free = () => { for (const e of occ) { map.occluders.delete(e); if (e.t) map.gl.deleteTexture(e.t); } occ.length = 0; };
     const layers = await loadAll();
     map.onRestore(() => { layers.forEach(L => { L.lv = null; }); for (const e of occ) e.t = null; free(); loadAll().then(ls => { layers.splice(0, layers.length, ...ls); map.redraw(); }); });
-    map.add({ z: 12, name: "towers", draw(R) { TinyLight.drawMap(R, layers); } });   // after light.js (11), before sprite light (13)
+    map.add({ z: 12, name: "towers", clip: true, draw(R) { TinyLight.drawMap(R, layers); } });   // after light.js (11), before sprite light (13)
     map.redraw();
 
     const LT = data.light, red = [1, 3, 5].map(i => parseInt(LT.hex.slice(i, i + 2), 16));
@@ -29,7 +29,7 @@ window.TinyTowers = (() => {
     const want = () => !TF.towerLights || TF.towerLights(), dots = map.R.makeBatch();
     const blink = now => want() && (now % LT.period_ms) < LT.on_ms;
     let last = null;
-    map.add({ z: 25, name: "tower-dots",
+    map.add({ z: 25, name: "tower-dots", clip: true,
       update(now) {
         if (!want()) { if (last) { last = null; map.redraw(); } return false; }
         const b = blink(now); if (b !== last) { last = b; map.redraw(); }

@@ -264,7 +264,7 @@ window.TinyLight = (() => {
 
     // --- static: GL layers right after the map tiles ---------------------------------------------------------------
     const base = () => layers.filter(L => !L.sprite), onSpr = () => layers.filter(L => L.sprite);
-    map.add({ z: 11, name: "light", draw(R) {
+    map.add({ z: 11, name: "light", clip: true, draw(R) {
       AT.forEach(A => A.tick());
       drawMap(R, base());
       if (!(GC && GC.grade)) return;
@@ -272,7 +272,7 @@ window.TinyLight = (() => {
       R.fill([0, 0, W, H], rgba(gr.hex[0], gr.a), { mode: 2, c2: rgba(gr.hex[1], gr.a * 0.75), g: [cw, ch, 1 / (cw * cw + ch * ch), 0], blend: gr.blend, fade: true });
       if (GC.haze) { const hz = GC.haze; R.fill([0, 0, W, H], rgba(hz.hex, hz.a), { mode: 3, c2: rgba(hz.hex, 0), g: [0, 0, 1 / Math.hypot(cw, ch), 0], blend: hz.blend, fade: true }); }
     } });
-    if (spr.length) map.add({ z: 13, name: "light-sprites", draw(R) { drawMap(R, onSpr()); } });
+    if (spr.length) map.add({ z: 13, name: "light-sprites", clip: true, draw(R) { drawMap(R, onSpr()); } });
     map.redraw();
 
     // --- animated dots: aviation lights + twinkles ---------------------------------------------------------------
@@ -284,7 +284,7 @@ window.TinyLight = (() => {
     const red = hex(LT.hex), gold = [hex("#fff2c4"), hex("#ffd36b")], dots = map.R.makeBatch();
     const lightsOn = () => lights.length > 0 && (!TF.towerLights || TF.towerLights());
     const blinkOn = now => (now % LT.period_ms) < LT.on_ms && lightsOn();
-    map.add({ z: 25, name: "light-dots",
+    map.add({ z: 25, name: "light-dots", clip: true,
       // the map wakes this layer only when a dot changes: next blink edge / next twinkle tick
       update(now) {
         if (!tw.length && !lightsOn()) { if (dots.n) { dots.clear(); map.redraw(); } return false; }

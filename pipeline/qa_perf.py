@@ -53,7 +53,7 @@ FRAMES = "window.__f=[];(function l(t){__f.push(t);requestAnimationFrame(l)})(0)
 # #27 GPU budget: __texL = bytes per layer (the outermost web/<layer>.js in the upload's JS stack, before the first async frame:
 # Firefox lists who asked for the frame there; none = map tiles)
 TEXMEM = """(()=>{const P=WebGL2RenderingContext.prototype,tb=new WeakMap(),t4=new WeakMap(),tl=new WeakMap();let cur=null;window.__tex=0;window.__tex4=0;window.__texL={};
-const LAY=/\\/(towers|light|sunset|background|life|history|lines|labels|hud)\\.js/g;
+const LAY=/\\/(towers|light|sunset|background|life|lines|labels|hud)\\.js/g;
 const who=()=>{const s=(new Error().stack||'').split(/\\n/),i=s.findIndex(l=>l.includes('async')),m=[...(i<0?s:s.slice(0,i)).join('\\n').matchAll(LAY)];return m.length?m[m.length-1][1]:'tiles'};
 const ob=P.bindTexture;P.bindTexture=function(t,x){cur=x;return ob.call(this,t,x)};
 window.__texLmax={};const add=(b,b4=b)=>{__tex+=b;__tex4+=b4;const l=who();__texL[l]=(__texL[l]||0)+b;__texLmax[l]=Math.max(__texLmax[l]||0,__texL[l]);if(cur){tb.set(cur,(tb.get(cur)||0)+b);t4.set(cur,(t4.get(cur)||0)+b4);tl.set(cur,l)}};
@@ -77,7 +77,7 @@ def dark_share(png: bytes) -> float:
 
 # #27 per-view GPU memory (DECISIONS T38): layer (web/<layer>.js, "tiles" = map.js) -> its viewer.render.gpu budget keys
 GPU_KEYS = {"tiles": ["tiles_mb"], "light": ["light_mb", "light_mid_mb", "light_lo_mb"], "background": ["background_mb"],
-            "life": ["life_mb"], "history": ["history_mb"], "towers": ["towers_mb"], "sunset": ["sunset_mb"]}
+            "life": ["life_mb"], "towers": ["towers_mb"], "sunset": ["sunset_mb"]}
 
 
 def gpu_budget(cfg: dict[str, Any], dpr: float, look: bool = False) -> dict[str, Any]:

@@ -26,8 +26,9 @@ void main() {
   function init(map, o) {
     const C = o.cfg || {};
     let k = 0, spr = null, sprP = null;
+    // strength(): the map hides plain (day) tiles while k > 0 (a coarser sunset tile shows until a tile's sunset tile is in)
     const LOOK = { fs: FS, names: ["u_k"], aux: { base: `${o.base}/${o.name}_files/`, fmt: "webp", q: o.q },
-      bind(gl, U) { gl.uniform1f(U.u_k, k); } };
+      bind(gl, U) { gl.uniform1f(U.u_k, k); }, strength: () => k };
     // sun2 light on the hand-made tower sprites (small per-view layers, own atlases: freed with the look)
     const L = () => o.light && o.light();
     const st = D => {   // the timeline at at_min (= 20_sunset.timeline_at): cool = shade, warm = warm
@@ -51,7 +52,7 @@ void main() {
       map.redraw();
     })());
     const freeSpr = () => { if (!spr) return; spr.ls.forEach(x => x.vl.free()); spr.at.forEach(A => A.free()); spr = null; sprP = null; };
-    map.add({ z: 13, name: "sunset-sprites", draw(R) {   // after the sprites (12): only their light (cool / warm by k)
+    map.add({ z: 13, name: "sunset-sprites", clip: true, draw(R) {   // after the sprites (12): only their light (cool / warm by k)
       if (k < 0.004) return;   // off: nothing per frame
       if (!spr) { if (!sprP && L()) loadSpr(); return; }   // city: the anchor's light data may come after the tap
       spr.at.forEach(A => A.tick());
@@ -63,6 +64,7 @@ void main() {
       aux: LOOK.aux,
       on() { map.setLook(LOOK); map.useLook(true); loadSpr(); },
       get ready() { return map.lookOn && map.look === LOOK && map.auxReady; },
+      get coarse() { return map.lookOn && map.look === LOOK && map.auxCoarseReady; },   // #32 the softer look is in (sharp tiles loading)
       set(kv) {   // look strength 0..1
         k = kv;
         map.R.overlayHide = k;                                 // the live tower overlay fades out (baked into the tiles)

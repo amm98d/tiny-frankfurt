@@ -73,12 +73,12 @@
      (config ui.layout.press -> --tf-hot / --tf-hot-text / --tf-fade). Hover (mouse only): red icon / text, frame stays ink,
      toggles + dice lift 1 px (joined zoom block: no lift; toggle dot unchanged). Press: .fl (press script, works on touch +
      shortcut keys; toggles also while loading) = red fill, paper icon / text, pushed in; fades back to the real state. */
-  #tools .tb, #dice, #locate, #layersBtn, #zoom > .tb { transition: background-color var(--tf-fade), color var(--tf-fade); }
-  @media (hover: hover) { #tools .tb:hover, #dice:not(.wait):hover, #locate:hover, #layersBtn:hover, #zoom > .tb:hover { color: var(--tf-hot); }
+  #tools .tb, #dice, #locate, #layersBtn, #fbBtn, #zoom > .tb { transition: background-color var(--tf-fade), color var(--tf-fade); }
+  @media (hover: hover) { #tools .tb:hover, #dice:not(.wait):hover, #locate:hover, #layersBtn:hover, #fbBtn:hover, #zoom > .tb:hover { color: var(--tf-hot); }
     #tools .tb:hover { transform: translate(-1px, -1px); }
-    #dice:not(.wait):hover, #locate:hover, #layersBtn:hover { transform: translate(-1px, -1px); box-shadow: 3px 3px 0 rgba(20,22,28,.55); } }
-  #tools .tb.fl, #dice.fl:not(.wait), #locate.fl, #layersBtn.fl, #zoom > .tb.fl { transition: none; background: var(--tf-hot); color: var(--tf-hot-text); }
-  #tools .tb.fl, #dice.fl:not(.wait), #locate.fl, #layersBtn.fl { transform: translate(2px, 2px); box-shadow: none; }
+    #dice:not(.wait):hover, #locate:hover, #layersBtn:hover, #fbBtn:hover { transform: translate(-1px, -1px); box-shadow: 3px 3px 0 rgba(20,22,28,.55); } }
+  #tools .tb.fl, #dice.fl:not(.wait), #locate.fl, #layersBtn.fl, #fbBtn.fl, #zoom > .tb.fl { transition: none; background: var(--tf-hot); color: var(--tf-hot-text); }
+  #tools .tb.fl, #dice.fl:not(.wait), #locate.fl, #layersBtn.fl, #fbBtn.fl { transform: translate(2px, 2px); box-shadow: none; }
   #credits { position: fixed; right: calc(4px + var(--tf-vr, 0px)); bottom: calc(max(2px, env(safe-area-inset-bottom)) + var(--tf-vb, 0px)); z-index: 5; max-width: 90vw;
              padding: 2px 6px; border-radius: 0; background: rgba(32,35,43,.6); color: #eee; font-size: 10px; text-align: right; }
   /* owner 2026-11-16: phones = one small line bottom right (short text, link to the full credits) */
@@ -99,16 +99,16 @@
   html.ph #card::before, html.ph #linecard::before, html.ph #dcard::before { content: ""; position: absolute; left: 50%; top: 8px; width: 40px; height: 4px; margin-left: -20px; background: #cdc3ab; }
   html.ph #card .x, html.ph #linecard .x, html.ph #dcard .x { top: 10px; right: 10px; }
   html.ph #card .arrow { display: none; }
-  /* owner 2026-11-17: phone sheets (cards, history panel, its year tab) slide up on open and down on close (TF.hideSheet);
+  /* owner 2026-11-17: phone sheets (cards) slide up on open and down on close (TF.hideSheet);
      none with "reduce motion" */
   @keyframes tf-up { from { transform: translateY(100%); } to { transform: none; } }
   @keyframes tf-down { from { transform: none; } to { transform: translateY(100%); } }
   @media (prefers-reduced-motion: no-preference) {
-    html.ph #card:not([hidden]), html.ph #linecard:not([hidden]), html.ph #dcard:not([hidden]), html.ph #hslider:not([hidden]), html.ph #hpeek.on { animation: tf-up .2s ease-out; }
-    html.ph #card.tf-out, html.ph #linecard.tf-out, html.ph #dcard.tf-out, html.ph #hslider.tf-out { animation: tf-down .18s ease-in forwards; }
+    html.ph #card:not([hidden]), html.ph #linecard:not([hidden]), html.ph #dcard:not([hidden]) { animation: tf-up .2s ease-out; }
+    html.ph #card.tf-out, html.ph #linecard.tf-out, html.ph #dcard.tf-out { animation: tf-down .18s ease-in forwards; }
   }
   /* phone with a sheet open: only the zoom block stays (floats above the sheet); about box + layer column + dice hide */
-  html.ph.sheet #lwrap, html.ph.sheet #dice, html.ph.sheet #locate, html.ph.sheet #title { display: none; }
+  html.ph.sheet #lwrap, html.ph.sheet #dice, html.ph.sheet #locate, html.ph.sheet #fbBtn, html.ph.sheet #title { display: none; }
   /* About box bottom left (title + ?, made by, legal links: the legal line is small and quiet, only there for legal
      reasons); progress chip top right (mini outline, line, bar; filled by progress.js). */
   .box { position: fixed; z-index: 5; box-sizing: border-box; background: #f6f0df; color: #20232b; border: 2px solid #20232b;
@@ -170,7 +170,7 @@
   #nogl .nm { display: block; margin-bottom: 6px; font-weight: 700; font-size: 15px; }
   @media (prefers-reduced-motion: reduce) { #loader .scene .tram { animation: none; transform: translateX(44px); } #loader .dots { animation: none; } }
 </style>
-<template id="tfjs"><script data-n="hud" src="hud.js"></script><script data-n="history" src="history.js"></script><script data-n="districts" src="districts.js"></script><script data-n="light" src="light.js"></script><script data-n="sunset" src="sunset.js"></script><script data-n="towers" src="towers.js"></script><script data-n="edge" src="edge.js"></script></template>
+<template id="tfjs"><script data-n="hud" src="hud.js"></script><script data-n="districts" src="districts.js"></script><script data-n="light" src="light.js"></script><script data-n="sunset" src="sunset.js"></script><script data-n="towers" src="towers.js"></script><script data-n="edge" src="edge.js"></script></template>
 <script>
 // #6 fast first view (round 3 + loader v2), #27 one-canvas viewer (DECISIONS T29). Runs in <head>, before the (deferred)
 // scripts: fetches config.json at once and starts the downloads of (1) a tiny preview of the whole map (a coarse DZI
@@ -413,11 +413,10 @@ window.TF = (() => {
 <button class="tb" id="sunsetBtn" data-i18n title="sunset on/off" hidden></button>
 <button class="tb" id="linesBtn" data-i18n title="U-Bahn, S-Bahn, tram and bus lines on/off"></button>
 <button class="tb" id="districtsBtn" data-i18n title="districts: Stadtteil borders on/off"></button>
-<button class="tb" id="historyBtn" data-i18n title="history: year slider on/off"></button>
 </div><button class="tb sq" id="layersBtn" data-i18n title="map layers" aria-label="map layers" aria-haspopup="true" aria-expanded="false" aria-controls="tools"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path id="liconP" d="M8 2h2v1h-2zM6 3h6v1h-6zM4 4h4v1h-4zM10 4h4v1h-4zM2 5h4v1h-4zM12 5h4v1h-4zM0 6h4v1h-4zM14 6h4v1h-4zM2 7h4v1h-4zM12 7h4v1h-4zM4 8h4v1h-4zM10 8h4v1h-4zM6 9h6v1h-6zM8 10h2v1h-2zM2 12h4v1h-4zM12 12h4v1h-4zM4 13h4v1h-4zM10 13h4v1h-4zM6 14h6v1h-6zM8 15h2v1h-2z" fill="currentColor"/></svg></button></div>
 <button class="tb sq wait" id="dice" data-i18n title="<!--tf:dice_title-->random spot<!--/tf--> (r)" aria-label="<!--tf:dice_title-->random spot<!--/tf-->" aria-disabled="true"><svg width="18" height="18" viewBox="0 0 9 9" aria-hidden="true"><path d="M1 0h7v1h-7zM1 8h7v1h-7zM0 1h1v7h-1zM8 1h1v7h-1zM2 2h1v1h-1zM6 2h1v1h-1zM4 4h1v1h-1zM2 6h1v1h-1zM6 6h1v1h-1z" fill="currentColor"/></svg></button>
 <div id="zoom"><button class="tb sq" id="zin" data-i18n title="zoom in (+)" aria-label="zoom in">+</button><button class="tb sq" id="zout" data-i18n title="zoom out (-)" aria-label="zoom out">&minus;</button><button class="tb sq" id="home" data-i18n title="<!--tf:recenter_title-->back to start<!--/tf--> (0)" aria-label="<!--tf:recenter_title-->back to start<!--/tf-->"><svg width="18" height="18" viewBox="0 0 9 9" aria-hidden="true"><path id="homeIco" d="M0 0h3v1h-3zM0 1h1v2h-1zM6 0h3v1h-3zM8 1h1v2h-1zM0 8h3v1h-3zM0 6h1v2h-1zM6 8h3v1h-3zM8 6h1v2h-1z" fill="currentColor"/></svg></button></div>
-<button class="tb sq" id="locate" data-i18n hidden title="<!--tf:locate_title-->show where I am<!--/tf-->" aria-label="<!--tf:locate_title-->show where I am<!--/tf-->"><svg width="18" height="18" viewBox="0 0 9 9" aria-hidden="true"><path fill="currentColor"/></svg></button></div>
+<button class="tb sq" id="locate" data-i18n hidden title="<!--tf:locate_title-->show where I am<!--/tf-->" aria-label="<!--tf:locate_title-->show where I am<!--/tf-->"><svg width="18" height="18" viewBox="0 0 9 9" aria-hidden="true"><path fill="currentColor"/></svg></button><!--tf:feedback_btn--><!--/tf--></div>
 <div id="langSw" role="group" aria-label="language" data-i18n><button type="button" data-l="en" lang="en"><!--tf:lang_en-->EN<!--/tf--></button><button type="button" data-l="de" lang="de"><!--tf:lang_de-->DE<!--/tf--></button></div>
 <div id="credits"></div>
 <div id="title" class="box"><div class="hd"><a class="nm" href="about.html"><!--tf:title-->tiny frankfurt<!--/tf--></a><a class="q" href="about.html" data-i18n title="<!--tf:chip_label-->about<!--/tf-->" aria-label="<!--tf:chip_label-->about<!--/tf-->"><!--tf:chip_about-->?<!--/tf--></a></div><span class="tag"><!--tf:tagline-->Frankfurt as a tiny pixel-art city, square by square.<!--/tf--></span><span class="by"><!--tf:made_by--><!--/tf--><span class="lg"><b> · </b><!--tf:legal_links--><a href="impressum.html">impressum</a> · <a href="datenschutz.html">datenschutz</a><!--/tf--></span></span></div>
@@ -504,7 +503,7 @@ addEventListener("DOMContentLoaded", async () => {
   // #18 press feedback (config ui.layout.press): action buttons get .fl on press (pointerdown: :active is unreliable on iOS),
   // kept while held and at least flash_ms, then removed (CSS fades back). Keyboard: Enter / Space on a focused button and the
   // shortcut keys flash the matching button. Not map labels.
-  const FX = "#tools .tb, #dice, #locate, #layersBtn, #zoom > .tb, #card a, #card button, #linecard button, #dcard button", flT = new WeakMap(), held = new Map();
+  const FX = "#tools .tb, #dice, #locate, #layersBtn, #fbBtn, #zoom > .tb, #card a, #card button, #linecard button, #dcard button", flT = new WeakMap(), held = new Map();
   const flashOn = b => { if (!b || b.classList.contains("wait")) return; clearTimeout(flT.get(b)); b.classList.add("fl"); held.set(b, performance.now()); };
   const flashOff = b => { const t0 = held.get(b); held.delete(b);
     flT.set(b, setTimeout(() => b.classList.remove("fl"), Math.max(0, ((TF.layout.press || {}).flash_ms ?? 150) - (performance.now() - t0)))); };
@@ -551,9 +550,7 @@ addEventListener("DOMContentLoaded", async () => {
     const sh = openSheet();
     de.classList.toggle("sheet", !!sh);
     rs.setProperty("--tf-sheet-b", cb + "px");
-    // owner 2026-11-17: phone history panel = bottom sheet too -> the control column sits above it
-    const hs = !sh && TF.isPhone() ? $id("hslider") : null, hsOn = hs && !hs.hidden && hs.offsetHeight;
-    const above = sh || (hsOn ? hs : null);
+    const above = sh;
     // a sheet sliding up (tf-up) is measured where it will rest, not mid-slide (the zoom block ended up behind the card)
     const restTop = el => { const t = getComputedStyle(el).transform; return el.getBoundingClientRect().top - (t && t !== "none" ? new DOMMatrixReadOnly(t).m42 : 0); };
     rs.setProperty("--tf-ctrl-b", (above ? Math.round(Y - restTop(above)) + (L.group_gap_px ?? gap) : cb + (L.above_credits_px ?? edge)) + "px");
@@ -566,17 +563,14 @@ addEventListener("DOMContentLoaded", async () => {
     rs.setProperty("--tf-card-b", Math.round(t.width ? Y - t.top + gap : cb + edge) + "px");
     if (window.tinyLabels) tinyLabels.uiChanged();
   };
-  TF.relayout = place;   // history.js: its phone sheet changed
   // phone sheets: slide down, then done() hides for real (cancelled when the sheet opens again first)
   const OUT_MS = 180, still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-  TF.cancelHide = el => { if (el && el._tfOut) { clearTimeout(el._tfOut); el._tfOut = 0; el.classList.remove("tf-out"); document.documentElement.classList.remove("tf-closing"); } };
+  TF.cancelHide = el => { if (el && el._tfOut) { clearTimeout(el._tfOut); el._tfOut = 0; el.classList.remove("tf-out"); } };
   TF.hideSheet = (el, done) => {
     TF.cancelHide(el);
     if (!TF.isPhone() || still() || el.hidden || !el.offsetHeight) { done(); return; }
-    const pk = $id("hpeek"); if (pk && el.id !== "hslider") pk.classList.remove("on");
-    document.documentElement.classList.add("tf-closing");   // the history sheet under a closing card shows again at once
     el.classList.add("tf-out");
-    el._tfOut = setTimeout(() => { el._tfOut = 0; el.classList.remove("tf-out"); document.documentElement.classList.remove("tf-closing"); done(); }, OUT_MS);
+    el._tfOut = setTimeout(() => { el._tfOut = 0; el.classList.remove("tf-out"); done(); }, OUT_MS);
   };
   place(); addEventListener("resize", place); document.fonts.ready.then(place);
   addEventListener("animationend", e => { if (e.animationName === "tf-up") place(); });   // backup: once a sheet has slid up
@@ -735,6 +729,9 @@ addEventListener("DOMContentLoaded", async () => {
       if (!hidden && l === TF.level) { drawn++; check(); }
     });
   } else {   // ?at= or no inline DZI: whole view loaded
+    // ?at= has no head preview level: the whole-map copy's level is the base instead (its view tiles load first, drawn
+    // under holes), else a zoom-out in the first seconds shows paper until the copy streams in after the view (2026-12-18)
+    if (map.wholeLevel != null) map.pin(null, map.wholeLevel);
     firstFrame();
     const iv = setInterval(() => { if (map.fullyLoaded) { clearInterval(iv); hideLoader(); } }, 100);
   }
@@ -765,7 +762,9 @@ addEventListener("DOMContentLoaded", async () => {
   else edgeOk();
   // loader v2: labels + progress data wait for the handoff (TF.ready), so the first view gets the whole connection
   TF.ready.then(() => getJSON(`${cityUi}/progress.json${cityQ}`)).then(d => {
-    window.tinyProgress = TinyProgress.init(d); TF.progress = d;
+    // owner 2026-12-19 (T70): the "work in progress" chip is off (config ui.progress.chip); the data still feeds locate + background
+    if (cfg.ui_progress_chip !== false) window.tinyProgress = TinyProgress.init(d);
+    TF.progress = d;
     if (bg) bg.progress(d);
   }).catch(e => console.warn("no progress:", e));
   // #18 layer toggles (life, labels, lines): dot (red = on, muted = off) + name (ui.toggles.names); same on phone and desktop
@@ -791,7 +790,6 @@ addEventListener("DOMContentLoaded", async () => {
     if (IC[k]) $id("liconP").setAttribute("d", IC[k]); }
   { const lb = $id("layersBtn"), de = document.documentElement, tools = $id("tools"), wrap = $id("lwrap");
     const isOpen = () => de.classList.contains("lopen");
-    TF.closeLayers = () => open(false);   // owner 2026-11-17: opening history closes the layers menu
     const open = (v, focus) => {
       if (v !== isOpen()) {
         de.classList.toggle("lopen", v); lb.setAttribute("aria-expanded", v ? "true" : "false");
@@ -838,19 +836,6 @@ addEventListener("DOMContentLoaded", async () => {
     window.tinyInview = TinyInview.init(labels, map, cfg.ui_inview);   // #22 in-view list (top left)
     return labels;
   }).catch(e => { console.warn("no labels:", e); labelsB.fail(); $id("dice").hidden = true; return null; });
-  // #23 history (web/history.js, data from pipeline/19_history.py): landmark cards always get the checked history block;
-  // the "history" toggle (off by default; ?history=1|0) opens the year slider, whose textures load only while
-  // it is on. Script + data load after the sharp view (never compete with map tiles).
-  const historyB = layerBtn("historyBtn", "history", "tf_history", (params.get("history") ?? "0") === "1");
-  const hd = `tiles/${cfg.district}_history`, hb = TF.dir(hd);
-  if (cfg.v && cfg.v[hd]) TF.ready.then(() => {   // #phone-first: even the script waits for the handoff (first view first)
-    const hq = ver(hd), sc = document.createElement("script");
-    sc.src = TF.js("history");
-    sc.onload = () => Promise.all([TF.sharp.then(() => getJSON(`${hb}/history.json${hq}`)), labelsP])
-      .then(([d, labels]) => { const h = window.tinyHistory = TinyHistory.init(d, map, { base: hb, q: hq, labels }); historyB.ready(v => { h.set(v); if (v && TF.closeLayers) TF.closeLayers(); }); })
-      .catch(e => { console.warn("no history:", e); historyB.fail(); });
-    document.head.append(sc);
-  }); else historyB.fail();
   // #14 transit lines (web/lines.js, data from pipeline/14_lines.py): OFF by default (lines.ui.default_on); ?lines=1|0;
   // Data (~45 KB) loads after the sharp view (TF.sharp), never competes with map tiles.
   const linesB = layerBtn("linesBtn", "lines", "tf_lines", (params.get("lines") ?? (cfg.lines_default_on ? "1" : "0")) !== "0");
@@ -917,15 +902,14 @@ addEventListener("DOMContentLoaded", async () => {
     // the control column; the card opens beside the label (popover), so the label + card block is centred there (fx).
     const freeRect = card => {
       const L = TF.L(), edge = L.edge_px ?? 10, gap = L.gap_px ?? 6, r = i => { const e = $id(i); return e && !e.hidden && e.offsetWidth ? e.getBoundingClientRect() : null; };
-      const hs = r("hslider"), hb = hs && hs.width ? hs.top - gap : innerHeight;   // #23 history slider panel: stay above it
       if (TF.isPhone()) {
         const sw = r("langSw"), pg = r("prog"), iv = r("lstack"), cr = r("credits");
-        return { f: [0, Math.max(sw ? sw.bottom : 0, iv ? iv.bottom : 0) + gap, innerWidth, Math.min(hb, pg ? pg.top - gap : innerHeight, card ? card.top - gap : cr ? cr.top - gap : innerHeight)], fx: 0 };
+        return { f: [0, Math.max(sw ? sw.bottom : 0, iv ? iv.bottom : 0) + gap, innerWidth, Math.min(pg ? pg.top - gap : innerHeight, card ? card.top - gap : cr ? cr.top - gap : innerHeight)], fx: 0 };
       }
       const k = r("ctrl"), K = UL.card || {};
-      return { f: [edge, edge, k ? k.left - gap : innerWidth - edge, Math.min(hb, innerHeight - edge)], fx: card ? ((K.gap_px ?? 18) + card.width) / 2 : 0 };
+      return { f: [edge, edge, k ? k.left - gap : innerWidth - edge, innerHeight - edge], fx: card ? ((K.gap_px ?? 18) + card.width) / 2 : 0 };
     };
-    // fly to landmark i (dice + #23 history key moments). openCard false: no card, the label lights up for a while
+    // fly to landmark i (dice). openCard false: no card, the label lights up for a while
     let lit = null, litT = 0;
     const goTo = (i, openCard = true) => {
       const s = { i, l: labels.lms[i].l }, l = s.l;
@@ -956,30 +940,6 @@ addEventListener("DOMContentLoaded", async () => {
       glide = false;
       flyTo(s1, c1, reduced ? 1 : D.duration_ms ?? 1600, () => { map.set(s1, c1[0], c1[1]); arrive(); }, reduced ? 0 : dip);
       after = arrive;   // an interrupted glide (drag, wheel, key) still opens the card
-    };
-    window.tinyGoTo = goTo;
-    // #23 key moments: fly so a map-px box fills `fit` of the free screen part; labels idx light up on arrival
-    window.tinyFlyBox = (box, idx = [], fit = 0.8) => {
-      labels.close();
-      const { f } = freeRect(null), fw = f[2] - f[0], fh = f[3] - f[1];
-      const bw = Math.max(1, box[2] - box[0]), bh = Math.max(1, box[3] - box[1]);
-      const s1 = Math.max(map.minS(), Math.min(map.maxS(), fit * Math.min(fw / bw, fh / bh)));
-      const ax = (f[0] + f[2]) / 2, ay = (f[1] + f[3]) / 2, vw = map.vw, vh = map.vh;
-      const c1 = [(box[0] + box[2]) / 2 + (vw / 2 - ax) / s1, (box[1] + box[3]) / 2 + (vh / 2 - ay) / s1];
-      const s0 = map.s, dx = c1[0] - map.cx, dy = c1[1] - map.cy;
-      const sFit = Math.max(map.minS(), (D.dip_fill ?? 0.8) / Math.max(Math.abs(dx) / vw, Math.abs(dy) / vh, 1e-9));
-      const dip = Math.max(0, Math.log(Math.sqrt(s0 * s1) / sFit));
-      const arrive = () => {
-        after = null;
-        if (lit) lit.classList.remove("sel");
-        for (const el of document.querySelectorAll("#labels .lm.hl")) el.classList.remove("sel", "hl");
-        clearTimeout(litT);
-        const els = idx.map(i => labels.lms[i].el); for (const el of els) el.classList.add("sel", "hl");
-        lit = null; litT = setTimeout(() => els.forEach(el => el.classList.remove("sel", "hl")), D.highlight_ms ?? 3500);
-      };
-      glide = false;
-      flyTo(s1, c1, reduced ? 1 : D.duration_ms ?? 1600, () => { map.set(s1, c1[0], c1[1]); arrive(); }, reduced ? 0 : dip);
-      after = arrive;
     };
     window.tinyDice = () => {
       roll();
@@ -1095,7 +1055,7 @@ addEventListener("DOMContentLoaded", async () => {
     else {
       const ease = u => u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2;
       const X = window.tinyLooks = { sunset: { want: false, state: "off", api: null } }, x = X.sunset;   // QA: tinyLooks.sunset.state
-      let p = null, k0 = 0, t0 = 0, tw = 0;
+      let p = null, k0 = 0, t0 = 0, tw = 0, tc = 0, tTap = 0;   // tTap: the tap (TF.marks.sunset_*: from the tap, the glide home included)
       // owner 2026-11-16: the button shows the loading dots from the tap until the look is fully in (end of the fade)
       const show = () => toggle(btn, x.want, "sunset", x.want && x.state !== "on");
       const load = () => p || (p = new Promise((ok, no) => {
@@ -1106,29 +1066,90 @@ addEventListener("DOMContentLoaded", async () => {
         const a = x.api;
         if (!a || x.state === "off" || x.state === "on") return false;
         if (x.state === "wait") {
-          if (a.ready) { x.state = "in"; t0 = now; k0 = a.k; TF.marks.sunset_in = now - tw; }
+          // #32 faster tap: once the coarse look (whole-map copy + the view's fallback level) is in, wait at most
+          // coarse_first_ms more for the sharp look tiles, then fade in with the softer look (it sharpens as they come)
+          const cf = SB.coarse_first_ms;
+          if (!tc && cf != null && a.coarse) { tc = now; TF.marks.sunset_coarse = now - (tTap || tw); }
+          if (a.ready || (tc && now - tc >= cf)) { x.state = "in"; t0 = now; k0 = a.k; TF.marks.sunset_in = now - (tTap || tw); }
           else if (now - tw > (SB.wait_s ?? 15) * 1000) { console.warn("sunset: tiles too slow"); x.want = false; a.off(); x.state = "off"; show(); return false; }
           else return true;   // checked every frame while waiting (was every 50 ms: up to 50 ms lost before the fade)
         }
         const out = x.state === "out", u = Math.min(1, (now - t0) / ((out ? SB.fade_out_s ?? 0.3 : SB.fade_s ?? 0.3) * 1000)), e = ease(u);
         a.set(out ? k0 * (1 - e) : k0 + (1 - k0) * e);
         if (u < 1) return now + 1;
-        if (out) { a.off(); x.state = "off"; } else { x.state = "on"; TF.marks.sunset_on = now - tw; show(); }
+        if (out) { a.off(); x.state = "off"; } else { x.state = "on"; TF.marks.sunset_on = now - (tTap || tw); show(); }
         return false;
       } });
       const go = () => {   // move toward x.want from wherever the fade is
         const a = x.api, now = performance.now();
         if (!a) return;
         if (x.want && (x.state === "off" || x.state === "out")) {
-          if (x.state === "off") { a.on(); x.state = "wait"; tw = now; } else { x.state = "in"; t0 = now; k0 = a.k; }
+          if (x.state === "off") { a.on(); x.state = "wait"; tw = now; tc = 0; } else { x.state = "in"; t0 = now; k0 = a.k; }
         } else if (!x.want && x.state === "wait") { a.off(); x.state = "off"; }
         else if (!x.want && (x.state === "in" || x.state === "on")) { x.state = "out"; t0 = now; k0 = a.k; }
         show(); map.redraw();
       };
+      // #32 skyline (owner 2026-12-16): turning the sunset on glides back to the start view (the view after the opening
+      // zoom-in, = the recenter button's) first. Its sunset tiles start at once, high priority, coarse first (TF.lookPre:
+      // the map's look loader takes the same downloads), and they were warmed quietly once the day tiles were in (below).
+      // The look turns on at the arrival (an interrupted glide: where it stopped). Already there (HM.near): no glide.
+      const HM = SB.home || {}, PF = SB.prefetch, xo = cfg.cross_origin ? { mode: "cors", credentials: "omit" } : {};
+      // owner 2026-12-17: not the start view but HM.view (skyline + station + river): centre at [x, y] (city map px), landscape:
+      // w map px across the screen; portrait phones: the start view's zoom there. No HM.view = the start view.
+      const homeV = () => { const v = startView(), q = AD && HM.view; if (!q) return { s: v[0], cx: v[1], cy: v[2] };
+        const s = portrait() ? v[0] : Math.min(map.maxS(), map.vw / q.w), c = map.constrain(s, q.at[0], q.at[1]); return { s, cx: c[0], cy: c[1] }; };
+      const atHome = v => { const n = HM.near ?? 0.04;
+        return Math.abs(Math.log(map.s / v.s)) < n && Math.abs(map.cx - v.cx) * map.s < n * map.vw && Math.abs(map.cy - v.cy) * map.s < n * map.vh; };
+      const pinned = new Set();   // the start view's sunset files: never dropped from TF.lookPre
+      // one sunset file into TF.lookPre. High priority (the tap): in flight its promise is there too, the look loader awaits
+      // it instead of a 2nd download; low (quiet warm): only once in (a tap never waits for a low-priority download)
+      const fetchLook = (u, pri) => {
+        const have = TF.lookPre.get(u);
+        if (have) return Promise.resolve(have);
+        const pr = fetch(u, { priority: pri, ...xo }).then(r => { if (!r.ok) throw new Error(r.status); return r.blob(); });
+        if (pri === "high") TF.lookPre.set(u, pr);
+        return pr.then(b => { if (TF.lookPre.get(u) === pr || !TF.lookPre.has(u)) TF.lookPre.set(u, b); return b; },
+          () => { if (TF.lookPre.get(u) === pr) TF.lookPre.delete(u); return null; });
+      };
+      // up to max_kb of urls (in order), n at once; stop() = give up between files
+      const pool = async (urls, n, pri, maxKb, stop, pin) => {
+        let kb = 0; const todo = urls.slice();
+        const one = async () => { for (let u; !stop() && kb <= maxKb && (u = todo.shift());) {
+          if (pin) pinned.add(u);
+          const b = await fetchLook(u, pri); if (b) kb += b.size / 1024;
+        } };
+        await Promise.all(Array.from({ length: n }, one));
+        return !todo.length;
+      };
+      // during the glide: the start view's sunset files, coarse first. Stops at the arrival (the look loader takes over:
+      // files still on their way are awaited, never fetched twice)
+      const tapLoad = v => {
+        const aux = x.api.aux, c = map.lookUrls(aux, true, v), all = map.lookUrls(aux, false, v), stop = () => !x.want || x.state !== "off";
+        pool(c, c.length || 1, "high", Infinity, stop, true).then(() => pool(all, HM.tap_parallel ?? 6, "high", Infinity, stop, true));
+      };
+      const turnOn = ev => {
+        const a = x.api;
+        if (!a || !x.want || !ev || x.state !== "off" || HM.glide === false) return go();   // ?sunset_qa / a fade in progress / glide off (owner 2026-12-18): no glide
+        const v = homeV();
+        if (atHome(v)) return go();
+        tapLoad(v);
+        const dx = v.cx - map.cx, dy = v.cy - map.cy;   // far: zoom out on the way (as the dice / locate glides)
+        const sFit = Math.max(map.minS(), (HM.dip_fill ?? 0.8) / Math.max(Math.abs(dx) / map.vw, Math.abs(dy) / map.vh, 1e-9));
+        const dip = reduced ? 0 : Math.max(0, Math.log(Math.sqrt(map.s * v.s) / sFit));
+        const arrive = () => { after = null; go(); };
+        glide = false;
+        flyTo(v.s, [v.cx, v.cy], reduced ? 1 : HM.glide_ms ?? 1200, () => { map.set(v.s, v.cx, v.cy); arrive(); }, dip);
+        after = arrive;   // drag / wheel / key during the glide: the look turns on where it stopped
+      };
       btn.hidden = false; show();
-      btn.onclick = () => {
+      btn.onclick = ev => {
         x.want = !x.want; show(); TF.track("sunset", { state: x.want ? "on" : "off" });
-        if (x.api) go(); else load().then(go).catch(e => { console.warn("no sunset:", e); btn.hidden = true; });
+        if (x.want) {
+          tTap = performance.now();
+          // owner 2026-12-18: the layers panel stays open when the sunset turns on (was closed 2026-12-17)
+        }
+        const run = () => x.want ? turnOn(ev) : go();
+        if (x.api) run(); else load().then(run).catch(e => { console.warn("no sunset:", e); btn.hidden = true; });
       };
       TF.sharp.then(() => load()).catch(() => {});   // script + init (shader compile) early: a tap never waits for them
       if (params.get("sunset_qa") === "1") TF.ready.then(() => btn.onclick());
@@ -1136,24 +1157,37 @@ addEventListener("DOMContentLoaded", async () => {
       // map's look loader takes them: no fetch on the tap; WebKit did not reuse the HTTP cache), at most PF.keep_kb (oldest
       // dropped); no decode, no GPU. Centre first, PF.parallel at once (low priority), up to PF.max_kb per run
       // (2026-11-16: 1500 KB covered only half a DPR 2 laptop view, the rest loaded cold on the tap)
-      const PF = SB.prefetch, cn = navigator.connection || {};
+      const cn = navigator.connection || {};
+      // #32 phones (PF.phone "coarse"): only the coarse look levels (a few small files: the tap shows the softer look at once)
+      const pfCoarse = TF.phone && PF && PF.phone === "coarse";
       const pfOk = PF && !cn.saveData && !/(^|-)(2g|3g)$/.test(cn.effectiveType || "") && (PF.phone !== false || !TF.phone);
       if (pfOk) {
-        const got = new Set(); let tm = 0, busy = false, again = false, held = 0;
+        const got = new Set(); let tm = 0, busy = false, again = false, held = 0, homeKey = "";
         window.__sunsetPrefetch = { bytes: 0, files: 0 };
         const run = async () => {
           if (busy || x.state !== "off" || !x.api || map.animating) return;
+          if (!map.fullyLoaded) { arm(); return; }   // #32 the view's day tiles first (never slows the map)
           busy = true; let kb = 0;
-          const todo = map.lookUrls(x.api.aux).filter(u => !got.has(u));
+          // #32 skyline: first the start view's sunset files (the tap glides there), once per start view (screen size),
+          // coarse first, kept (pinned); phones up to home_phone_kb (centre first), desktop the whole view
+          const hv = homeV(), hk = [hv.s, hv.cx, hv.cy].map(Math.round).join();
+          if (HM.glide !== false && hk !== homeKey) {   // glide off: no home view to warm, the current view comes next
+            const ok = await pool(map.lookUrls(x.api.aux, false, hv), PF.parallel ?? 4, "low",
+              TF.phone ? PF.home_phone_kb ?? 1200 : PF.home_kb ?? PF.max_kb, () => x.state !== "off", true);
+            if (ok || x.state === "off") homeKey = hk;
+            if (x.state !== "off") { busy = false; return; }
+          }
+          const max = pfCoarse ? PF.phone_max_kb ?? 600 : PF.max_kb;
+          const todo = map.lookUrls(x.api.aux, pfCoarse).filter(u => !got.has(u) && !TF.lookPre.has(u));
           const one = async () => {
-            for (let u; (u = todo.shift()) && x.state === "off" && kb <= PF.max_kb;) {
+            for (let u; (u = todo.shift()) && x.state === "off" && kb <= max;) {
               got.add(u);
               try {
                 const r = await fetch(u, { priority: "low", ...(cfg.cross_origin ? { mode: "cors", credentials: "omit" } : {}) });
                 if (!r.ok) { got.delete(u); continue; }
                 const bl = await r.blob(), n = bl.size;
                 TF.lookPre.set(u, bl); held += n;
-                for (const [k, v] of TF.lookPre) { if (held <= (PF.keep_kb ?? 8000) * 1024) break; TF.lookPre.delete(k); got.delete(k); held -= v.size; }
+                for (const [k, v] of TF.lookPre) { if (held <= (PF.keep_kb ?? 8000) * 1024) break; if (pinned.has(k) || !(v instanceof Blob)) continue; TF.lookPre.delete(k); got.delete(k); held -= v.size; }
                 kb += n / 1024; __sunsetPrefetch.bytes += n; __sunsetPrefetch.files++;
               } catch (e) { got.delete(u); }   // offline etc.: the tap loads it
             }
@@ -1193,6 +1227,16 @@ addEventListener("DOMContentLoaded", async () => {
         .then(() => { const s = document.createElement("script"); s.src = "stats.js?v=" + (A.js_v || "0");
                       s.onload = () => { window.tinyStats = TinyStats.init(cfg, map); }; document.head.append(s); });
     } else TF.ev = null;
+  }
+  // feedback box (config ui_feedback): the speech-bubble column button ([data-fb]); web/feedback.js (+ Turnstile) loads on the first tap only
+  { const F = cfg.ui_feedback || {}; let fbL = null;
+    if (F.endpoint) document.addEventListener("click", e => {
+      const b = e.target.closest && e.target.closest("[data-fb]"); if (!b) return;
+      e.preventDefault();
+      fbL = fbL || new Promise((res, rej) => { const s = document.createElement("script"); s.src = "feedback.js?v=" + (F.js_v || "0");
+        s.onload = () => res(TFFeedback.init(F, map)); s.onerror = () => { fbL = null; rej(new Error("feedback.js")); }; document.head.append(s); });
+      fbL.then(f => f.open(b), () => {});
+    });
   }
 });
 </script>

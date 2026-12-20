@@ -47,6 +47,18 @@ def path(cfg: dict[str, Any], key: str) -> Path:
     return (ROOT if key == "web" else data_root()) / cfg["paths"][key]
 
 
+def district_mosaic_metas(cfg: dict[str, Any], district: str) -> list[dict[str, Any]]:
+    """Mosaic JSONs of one district: out/mosaic/<district>_<style>[_suffix].json. #30: the stem after the district must
+    start with the file's own style, so "south_*" never picks up another district's files ("south_strip_Z4b")."""
+    import json
+    out = []
+    for p in sorted(path(cfg, "mosaic").glob(f"{district}_*.json")):
+        j = json.loads(p.read_text("utf-8"))
+        if isinstance(j, dict) and "origin_px" in j and p.stem[len(district) + 1:].startswith(str(j.get("style", ""))):
+            out.append(j)
+    return out
+
+
 def base_args(description: str) -> argparse.ArgumentParser:
     """Standard pipeline CLI: --district / --tiles and --force."""
     p = argparse.ArgumentParser(description=description)
@@ -238,9 +250,15 @@ def viewer_page_config(cfg: dict[str, Any], district: str, style: str,
             # #11 dice: + map px per metre of height (tall buildings: zoom so chip to ground fits)
             "ui_dice": {**u.get("dice", {}), "px_per_m": math.cos(math.radians(cfg["camera"]["pitch_deg"])) / m_per_px(cfg)},
             "ui_locate": u.get("locate", {}), "geo": geo_info(cfg),   # #29 locate me (web/locate.js)
+            # feedback box (web/feedback.js, loaded on the first heart tap with ?v=js_v; server numbers stay server-side)
+            "ui_feedback": {**{k: x for k, x in u.get("feedback", {}).items() if k != "server"},
+                            "max_message": u.get("feedback", {}).get("server", {}).get("max_message", 1000),
+                            "max_name": u.get("feedback", {}).get("server", {}).get("max_name", 60),
+                            "js_v": file_hash(path(cfg, "web") / "feedback.js", cfg["deploy"]["hash_len"])}
+            if u.get("feedback", {}).get("enabled") and (path(cfg, "web") / "feedback.js").exists() else {},
             "ui_edge": {k: v for k, v in u["edge"].items() if k not in EDGE_PIPE},   # map edge outline (web/edge.js)
             "dzi_info": {s: dzi_info(path(cfg, "tiles") / f"{district}_{s}" / f"{district}_{s}.dzi") for s in styles},
-            "halo_px": u["progress"]["halo_px"], "bg_info": bg_info(path(cfg, "tiles") / f"{district}_ui" / "bg.json"),
+            "halo_px": u["progress"]["halo_px"], "ui_progress_chip": u["progress"].get("chip", True), "bg_info": bg_info(path(cfg, "tiles") / f"{district}_ui" / "bg.json"),
             "v": data_dir_versions(cfg, district),
             "style_base": {s: b for s, b in v.get("style_base", {}).items() if s in styles},
             # #10 Umami analytics; stats.js URL gets ?v= here (loaded by script, so pages.py cannot version it)

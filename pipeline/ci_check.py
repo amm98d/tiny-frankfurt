@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -66,17 +67,46 @@ def german_ok(cfg: dict) -> list[str]:
     I = cfg.get("i18n") or {}
     de = {**(I.get("de") or {}), **(I.get("de_cards") or {}), **(I.get("de_pages") or {})}
     a = cfg["ui"]["about"]
-    need = [c["desc"] for c in cfg["poi"]["curated"] if c.get("desc")]
-    need += [x for v in cfg["history"]["landmarks"].values() for x in (v.get("note"), v.get("r")) if x]
-    need += [m["text"] for m in cfg["history"]["ui"]["moments"]]
-    need += [a[k] for k in ("tagline", "made_by", "back", "hero_alt", "progress")]
+    need = [c["desc"] for c in cfg["poi"]["curated"] if c.get("desc")] + [t["desc"] for t in (cfg["poi"].get("texts") or {}).values() if t.get("desc")]
+    need += [a[k] for k in ("tagline", "made_by", "back", "hero_alt", "progress") if a.get(k)]   # progress: null = no line
     for s in a["sections"]:
         need += [s["h"], *s.get("p", []), *s.get("steps", []), *s.get("list", [])]
     U = cfg["ui"]
-    need += [U["progress"][k] for k in ("line", "line2", "line3", "line_phone", "sub", "soon")]
+    chip = ("line", "line2", "line3", "line_phone", "sub") if U["progress"].get("chip", True) else ()   # owner 2026-12-19: chip off
+    need += [U["progress"][k] for k in (*chip, "soon")]
     need += [*U["inview"]["text"].values(), U["labels"]["card"]["zoom"], U["labels"]["card"]["close"], U["loader"]["text"],
              *U["toggles"]["names"].values(), U["recenter"]["title"], U["dice"]["title"], U["locate"]["title"], *U["locate"]["text"].values(), cfg["viewer"]["credits"]]
+    need += list((U.get("feedback") or {}).get("text", {}).values())
     return [f"no German (config i18n) for: {x[:70]}" for x in dict.fromkeys(need) if x not in de]
+
+
+def functions_ok() -> list[str]:
+    """node --check the Pages Functions (functions/**/*.js are ES modules: checked as .mjs copies)."""
+    node, fn = shutil.which("node"), ROOT / "functions"
+    if not fn.exists():
+        return []
+    if not node:
+        return ["node not found"]
+    bad = []
+    with tempfile.TemporaryDirectory() as tmp:
+        for f in sorted(fn.rglob("*.js")):
+            t = Path(tmp) / (f.relative_to(fn).as_posix().replace("/", "__") + ".mjs")
+            t.write_text(f.read_text(encoding="utf-8"), encoding="utf-8")
+            r = subprocess.run([node, "--check", str(t)], capture_output=True, text=True, encoding="utf-8", errors="replace")
+            if r.returncode != 0:
+                bad.append(f"js functions/{f.relative_to(fn).as_posix()}: {(r.stderr or r.stdout).strip()[-400:]}")
+    return bad
+
+
+def feedback_ok(cfg: dict) -> list[str]:
+    """Feedback Function numbers: wrangler.toml [vars] FB_<KEY> == config ui.feedback.server (one source of truth)."""
+    srv = ((cfg["ui"].get("feedback") or {}).get("server")) or {}
+    f = ROOT / "wrangler.toml"
+    if not srv or not f.exists():
+        return []
+    v = tomllib.loads(f.read_text(encoding="utf-8")).get("vars", {})
+    return [f"wrangler.toml FB_{k.upper()} = {v.get('FB_' + k.upper())} != config ui.feedback.server.{k} = {x}"
+            for k, x in srv.items() if str(v.get("FB_" + k.upper())) != str(x)]
 
 
 def main() -> int:
@@ -97,7 +127,10 @@ def main() -> int:
     ger = german_ok(cfg)
     problems += ger
     print(f"German texts: {'ok' if not ger else f'{len(ger)} missing'}")
-    js = js_ok(path(cfg, "web"), set(dep.get("skip_dirs", [])) | {"vendor"})
+    fb = feedback_ok(cfg)
+    problems += fb
+    print(f"feedback vars: {'ok' if not fb else f'{len(fb)} differ'}")
+    js = js_ok(path(cfg, "web"), set(dep.get("skip_dirs", [])) | {"vendor"}) + functions_ok()
     problems += js
     print(f"node --check: {'ok' if not js else f'{len(js)} failed'}")
     if not args.skip_remote:
