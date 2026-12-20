@@ -213,6 +213,8 @@ Order agreed with owner 2026-11-02 (claim-first plan): launch + tiny-world listi
   - Release: 45 life folders rebuilt in the main root (`09_life --force`, 22 min at 6 parallel; same hashes as the preview build), uploaded with `08_deploy --images --only <*_life>` (740 s). Sunset + day tiles untouched.
 - #35 `done` AI — Remove the "work in progress" chip (bottom left, above the title card) on desktop + phone (owner 2026-12-19, DECISIONS T70).
   - Note: switch `ui.progress.chip: false` (config.json `ui_progress_chip`); index.html skips `TinyProgress.init`, progress.json still feeds locate + background. No data rebuild.
+- #36 `done` AI — Phone: dice stays visible above the open card sheet, so you can keep hopping (owner 2026-12-20, DECISIONS T72).
+  - Note: `web/index.html` only: the `html.ph.sheet` rule no longer hides `#dice` (column = dice, then zoom block, both above the sheet); dice `goTo` keeps an open phone card open and swaps its text (no close + slide-up). Desktop unchanged.
 ---
 # Done (2026-11-02, old numbers)
 

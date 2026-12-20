@@ -107,8 +107,9 @@
     html.ph #card:not([hidden]), html.ph #linecard:not([hidden]), html.ph #dcard:not([hidden]) { animation: tf-up .2s ease-out; }
     html.ph #card.tf-out, html.ph #linecard.tf-out, html.ph #dcard.tf-out { animation: tf-down .18s ease-in forwards; }
   }
-  /* phone with a sheet open: only the zoom block stays (floats above the sheet); about box + layer column + dice hide */
-  html.ph.sheet #lwrap, html.ph.sheet #dice, html.ph.sheet #locate, html.ph.sheet #fbBtn, html.ph.sheet #title { display: none; }
+  /* phone with a sheet open: dice + zoom block stay, floating above the sheet in the same order (owner 2026-12-20, T72:
+     keep hopping without closing the sheet); about box, layer button, locate + feedback hide */
+  html.ph.sheet #lwrap, html.ph.sheet #locate, html.ph.sheet #fbBtn, html.ph.sheet #title { display: none; }
   /* About box bottom left (title + ?, made by, legal links: the legal line is small and quiet, only there for legal
      reasons); progress chip top right (mini outline, line, bar; filled by progress.js). */
   .box { position: fixed; z-index: 5; box-sizing: border-box; background: #f6f0df; color: #20232b; border: 2px solid #20232b;
@@ -914,11 +915,14 @@ addEventListener("DOMContentLoaded", async () => {
     const goTo = (i, openCard = true) => {
       const s = { i, l: labels.lms[i].l }, l = s.l;
       let card = null;
+      // T72 (owner 2026-12-20): phone sheet already open (dice tapped again above it) -> it stays open and its content
+      // swaps to the new spot at once; no close + slide-up (the dice would jump away under the finger)
+      const ce = $id("card"), keep = openCard && TF.isPhone() && !ce.hidden && !ce.classList.contains("tf-out");
       if (openCard) {
         labels.open(s.i, true);   // quiet: measure the card it will open (opened again on arrival; no paint in between)
-        const cardEl = $id("card"); card = cardEl.hidden ? null : cardEl.getBoundingClientRect();
+        card = ce.hidden ? null : ce.getBoundingClientRect();
       }
-      labels.close();
+      if (!keep) labels.close();
       const { f, fx } = freeRect(card), fh = f[3] - f[1], hpx = (l.z || 0) * (D.px_per_m || 0);
       const chip = D.chip_px ?? 36, vw = map.vw, vh = map.vh;
       const sc = Math.max(D.min_scale ?? 0.5, Math.min(D.scale ?? 1.6, hpx ? (fh * (D.fit ?? 0.85) - chip) / hpx : Infinity));
