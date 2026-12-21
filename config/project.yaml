@@ -744,6 +744,7 @@ districts:
     squares: [x17_y32, x18_y32, x17_y33, x18_y33, x19_y33, x18_y34, x19_y34]
     landmark: [474950, 5562950]
     ai_base: [farnorth_w, fill_n, farnorth_e]
+    lod2_everywhere: true   # Bad Homburg LoD2 fetched too: the fake-house guard (built_mask) works here, not "outside = built"
     ai_base_seam_px: 96
     union_crop: true
     ai_attempts: [0, 1]

@@ -98,7 +98,8 @@ def built_mask(cfg: dict[str, Any], d: str, force: bool = False) -> np.ndarray:
         ins = shapely.contains_xy(inner, P[:, 0], P[:, 1]).reshape(ys.shape)
         ins = np.repeat(np.repeat(ins, k, 0), k, 1)[:H, :W]
         ins = np.pad(ins, ((0, H - ins.shape[0]), (0, W - ins.shape[1])), mode="edge")
-        b |= ~ins
+        if not cfg["districts"].get(d, {}).get("lod2_everywhere"):   # #37: LoD2 outside Frankfurt too -> guard everywhere
+            b |= ~ins
         m = b.astype(np.uint8) * 255
         x0, y0, sw, sh = frame["px_window"]
         X0, Y0 = x0 - ox, y0 - oy
