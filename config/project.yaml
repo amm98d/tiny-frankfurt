@@ -3702,6 +3702,11 @@ light:
   part_min_px: 300              # smaller tower parts are skipped
   tower_min_px: 2000            # smaller towers are skipped
   google_agree: {tol_m: 8, min_share: 0.5}   # #27 hotfix: a tower part is kept only if the Google depth (what the style shows) is at most tol_m below LoD2 on >= min_share of its px (centre: real towers 0.59-1.0, a bogus 113 m part over a church 0.35)
+  cut:                          # feedback 2026-12-22: bogus tower parts cut out of finished overlays (15_light.cut_parts; overlays baked before google_agree, render passes gone)
+    radius_px: 700              # search box around each point (mosaic px)
+    gap_px: 2                   # overlay pieces this close count as one blob
+    parts:                      # district -> points (mosaic px) inside the bogus part's overlay
+      centre: [[4457, 1060]]    # 113 m LoD2 part DEHE06200001emll over the church at Eschersheimer Landstr. / Holzhausenstr. (T33): see-through glass tower
   name_max_px: 170              # part top this close to a landmark label (poi.json) = that tower; or label inside the part's x range ...
   name_above_px: 260            # ... and at most this far above its top
   lit_s: 0.45                   # sun share (render light pass, 0 shade .. 1 full sun) above this = sunlit face

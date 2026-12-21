@@ -92,6 +92,56 @@ def occupied_blocks_a(a: np.ndarray, b: int) -> list[list[int]]:
     return [[int(x), int(y)] for y, x in zip(*np.nonzero(on))]
 
 
+def cut_parts(out_dir: Path, data: dict[str, Any], lc: dict[str, Any], district: str) -> bool:
+    """#feedback 2026-12-22: take known bogus tower parts out of finished tower / golden overlays (config light.cut).
+    Each point (mosaic px) picks the overlay blob under it (alpha > 0, gaps up to gap_px bridged, within radius_px) and
+    clears it, so the map below shows. For overlays baked before google_agree (T33) whose render passes are gone; a full
+    15_light run drops these parts itself and then finds nothing to cut. Twinkles on the cut px go too. True = changed."""
+    c = lc.get("cut") or {}
+    pts, r, gap = (c.get("parts") or {}).get(district) or [], c.get("radius_px", 0), c.get("gap_px", 0)
+    changed = False
+    for n, L in data["layers"].items():
+        if not n.startswith(("towers_", "golden_")) or L.get("scale", 1) != 1:
+            continue
+        f = out_dir / L["file"]
+        im = np.asarray(Image.open(f).convert("RGBA")).copy()
+        bx, by = L["box"][:2]
+        h, w = im.shape[:2]
+        hit = False
+        for px, py in pts:
+            x, y = px - bx, py - by
+            x0, y0, x1, y1 = max(0, x - r), max(0, y - r), min(w, x + r + 1), min(h, y + r + 1)
+            if x0 >= x1 or y0 >= y1:
+                continue
+            a = im[y0:y1, x0:x1, 3] > 0
+            reach = morph(a, gap, True)   # bridge small gaps between pieces of the same blob
+            seed = np.zeros_like(a)
+            sx, sy = x - x0, y - y0
+            seed[max(0, sy - gap - 1):sy + gap + 2, max(0, sx - gap - 1):sx + gap + 2] = True
+            seed &= reach
+            while True:   # flood fill inside reach
+                grown = morph(seed, 1, True) & reach
+                if grown.sum() == seed.sum():
+                    break
+                seed = grown
+            blob = seed & a
+            if blob.any():
+                im[y0:y1, x0:x1][blob] = 0
+                hit = True
+                print(f"  {n}: cut {int(blob.sum())} px at {px},{py}")
+                tw = data["twinkles"].get(n[len("golden_"):]) if n.startswith("golden_") else None
+                if tw:   # flat x, y, kind triplets
+                    keep = [i for i in range(0, len(tw), 3) if not (0 <= tw[i] - bx - x0 < blob.shape[1] and 0 <= tw[i + 1] - by - y0 < blob.shape[0]
+                                                                    and blob[tw[i + 1] - by - y0, tw[i] - bx - x0])]
+                    data["twinkles"][n[len("golden_"):]] = [v for i in keep for v in tw[i:i + 3]]
+        if hit:
+            Image.fromarray(im, "RGBA").save(f, optimize=True)
+            if L.get("blocks"):
+                L["blocks"] = occupied_blocks(f, lc["block_px"])
+            changed = True
+    return changed
+
+
 def view_pass(out_dir: Path, data: dict[str, Any], lc: dict[str, Any], force: bool = False) -> bool:
     """per_view_files for the layers light.js draws per view (config light.view.layers prefixes). True = light.json changed."""
     V, before = lc["view"], json.dumps(data["layers"], sort_keys=True)
@@ -792,29 +842,29 @@ def main() -> int:
         return 1
     cfg = load_config()
     lc = cfg["light"]
+    tiles = path(cfg, "tiles")
+    out_dir = tiles / f"{args.district}_light"
+    out_json = out_dir / "light.json"
+    if args.view_only:   # no mosaic / render passes needed (feedback 2026-12-22: those are gone for the old areas)
+        data = json.loads(out_json.read_text("utf-8"))
+        if cut_parts(out_dir, data, lc, args.district) | view_pass(out_dir, data, lc, args.force):
+            out_json.write_text(json.dumps(data, separators=(",", ":"), ensure_ascii=False), "utf-8")
+        print(f"{out_json}: per-view files up to date")
+        return 0
     meta_f = path(cfg, "mosaic") / f"{args.district}_{lc['style']}.json"
     meta = json.loads(meta_f.read_text("utf-8"))
     origin, size, squares = meta["origin_px"], meta["size_px"], meta["squares"]
-    tiles = path(cfg, "tiles")
-    out_dir = tiles / f"{args.district}_light"
     life_dir = tiles / f"{args.district}_life"
     poi_f = tiles / f"{args.district}_ui" / "poi.json"
     key = hashlib.sha1(json.dumps([lc, origin, size, squares, cfg["seed"], cfg["tower_sprites"]["materials"],
                                  cfg["tower_sprites"].get("variants")], sort_keys=True).encode()).hexdigest()[:12]
-    out_json = out_dir / "light.json"
-    if args.view_only:
-        data = json.loads(out_json.read_text("utf-8"))
-        if view_pass(out_dir, data, lc, args.force):
-            out_json.write_text(json.dumps(data, separators=(",", ":"), ensure_ascii=False), "utf-8")
-        print(f"{out_json}: per-view files up to date")
-        return 0
     srcs = [Path(__file__), meta_f, life_dir / "life.json", poi_f, tiles / f"{args.district}_towers" / "towers.json",
             *(path(cfg, "render") / f"{s}.exr" for s in squares), *(ROOT / "out" / "google" / f"{s}_depth.exr" for s in squares)]
     newest = max(p.stat().st_mtime for p in srcs if p.exists())
     if (out_json.exists() and not args.force and not args.qa and out_json.stat().st_mtime > newest
             and json.loads(out_json.read_text("utf-8")).get("key") == key):
         data = json.loads(out_json.read_text("utf-8"))
-        if view_pass(out_dir, data, lc):   # #27: per-view files only (cheap; no render passes)
+        if cut_parts(out_dir, data, lc, args.district) | view_pass(out_dir, data, lc):   # #27: per-view files only (cheap; no render passes)
             out_json.write_text(json.dumps(data, separators=(",", ":"), ensure_ascii=False), "utf-8")
             print(f"  {out_json}: per-view files written")
         print(f"skip {out_json} (up to date)")
@@ -928,6 +978,7 @@ def main() -> int:
             "spr_warm": [k for k in data["layers"] if k.startswith(f"spr_warm_{b}_")]}
     data["lights"] = [l[:2] for l in lights]
     data["towers"] = [{k: t[k] for k in ("name", "z", "top")} for t in towers if not t["name"].startswith("part")]
+    cut_parts(out_dir, data, lc, args.district)
     for L in data["layers"].values():   # hotfix 2026-11-13: GPU memory scales with what is drawn, not with the box
         L["blocks"] = occupied_blocks(out_dir / L["file"], lc["block_px"])
     view_pass(out_dir, data, lc, force=True)
