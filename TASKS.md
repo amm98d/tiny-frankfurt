@@ -215,6 +215,7 @@ Order agreed with owner 2026-11-02 (claim-first plan): launch + tiny-world listi
   - Note: switch `ui.progress.chip: false` (config.json `ui_progress_chip`); index.html skips `TinyProgress.init`, progress.json still feeds locate + background. No data rebuild.
 - #36 `done` AI — Phone: dice stays visible above the open card sheet, so you can keep hopping (owner 2026-12-20, DECISIONS T72).
   - Note: `web/index.html` only: the `html.ph.sheet` rule no longer hides `#dice` (column = dice, then zoom block, both above the sheet); dice `goTo` keeps an open phone card open and swaps its text (no close + slide-up). Desktop unchanged.
+- #37 `doing` AI — Ober-Eschbach (Bad Homburg, Reddit ask 2026-12-21): extend the map past the north city line west of the A5, next to Nieder-Eschbach. Preview first; dev only after owner OK.
 ---
 # Done (2026-11-02, old numbers)
 

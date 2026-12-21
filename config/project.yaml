@@ -738,6 +738,17 @@ districts:
     ai_attempts: [0, 1]
     city_fill: true
     measure_seams: false
+  ober_eschbach:   # #37 (Reddit ask 2026-12-21): Ober-Eschbach (Bad Homburg, outside Frankfurt) west of the A5, next to
+                   # Nieder-Eschbach; 7 squares = its built-up area (1,630 OSM buildings, 98 % inside them). Seam with
+                   # farnorth_w / fill_n / farnorth_e (their AI = fixed context); city_fill: never covers drawn map.
+    squares: [x17_y32, x18_y32, x17_y33, x18_y33, x19_y33, x18_y34, x19_y34]
+    landmark: [474950, 5562950]
+    ai_base: [farnorth_w, fill_n, farnorth_e]
+    ai_base_seam_px: 96
+    union_crop: true
+    ai_attempts: [0, 1]
+    city_fill: true
+    measure_seams: false
   gapw:       # holes along west / centre / north (Gallus, Westend, Bockenheim edges); 21 squares
     squares: [x14_y14, x15_y14, x17_y14, x17_y15, x14_y16, x17_y16, x14_y17, x14_y18, x18_y18, x14_y19, x17_y19,
               x18_y15, x18_y16, x18_y17, x19_y18, x19_y19, x18_y19, x18_y20, x19_y20, x18_y21, x18_y22]
@@ -879,7 +890,7 @@ districts:
 city:
   anchor: centre                # its mosaic origin = map px (0, 0); its _ui (background, progress) is the city's
   districts: [centre, north, west, east, south, northwest, north2, northeast, west2, southwest, farnorth_w, farnorth_e,
-              farwest, stadtwald, airport, gapw, gape, gaps2, fill_s, fill_se, fill_w, fill_n, edge_e, edge_w, edge_s, seam_w, seam_s, seam_n]   # merge order; only those with a finished <d>_<style> mosaic are used
+              farwest, stadtwald, airport, gapw, gape, gaps2, fill_s, fill_se, fill_w, fill_n, edge_e, edge_w, edge_s, seam_w, seam_s, seam_n, ober_eschbach]   # merge order; only those with a finished <d>_<style> mosaic are used
   style: AIC3roads5             # style that is merged (= deploy.styles[0])
   name: city                    # tiles at out/tiles/<name>_<style>/, cache at out/city/<style>/
   frame_districts: all          # pyramid frame = bbox of every square of these districts (fixed, so adding one never moves tiles)
@@ -907,7 +918,7 @@ city:
   # union crop (05_stitch): city batches keep every px of their squares' windows (no rectangle crop -> no gaps between
   # batches); px outside the windows stay black + are masked out by the cover (mosaic JSON cover_px).
   union_crop: [north, west, east, south, northwest, north2, northeast, west2, southwest, farnorth_w, farnorth_e, farwest,
-               stadtwald, airport]
+               stadtwald, airport, ober_eschbach]
   view:                         # viewer (web/city.js): per-district overlays load by view
     load_margin: 0.5            # a district's data loads when its box is within this share of the screen of the view
     unload_after_s: 30          # ... and is freed when it has been out of that range this long (GPU memory)
@@ -939,6 +950,11 @@ fetch:
   file_host: "https://gds.hessen.de"
   lod2_folder: "3D-Daten/3D-Gebäudemodelle/3D-Gebäudemodelle LoD2/Kreisfreie Stadt Frankfurt"
   dop20_folder: "Luftbildinformationen/Digitale Orthophotos DOP20/Kreisfreie Stadt Frankfurt am Main"
+  # #37 Ober-Eschbach (Bad Homburg, outside Frankfurt): more folders, tried after the Frankfurt one (LoD2: every
+  # city-part ZIP whose envelope meets the area; DOP20: tiles missing from the Frankfurt ZIP are read from these ZIPs)
+  lod2_folders_extra: ["3D-Daten/3D-Gebäudemodelle/3D-Gebäudemodelle LoD2/Hochtaunus"]
+  dop20_folders_extra: ["Luftbildinformationen/Digitale Orthophotos DOP20/Hochtaunuskreis"]
+  dop20_zip_match: "Bad_Homburg"   # only ZIPs whose name contains this (Hochtaunus has 13 ZIPs of ~300 MB)
   dop20_tile_m: 1000            # DOP20 tiles are 1x1 km, named by lower-left km
   dop20_name: "dop20_32_{xkm}_{ykm}_1_he"
   range_block_bytes: 4194304    # HTTP range read size when reading members out of remote ZIPs
@@ -1144,7 +1160,7 @@ trees:
     url: "https://offenedaten.frankfurt.de/dcat/dataset/de-he-frankfurtam-baumkataster_op/content.csv"
     file: "baumkataster.csv"
     delimiter: ";"
-    columns: {id: "Objelt ID", x: "ETRS 89 Rechtswert", y: "ETRS 89 Hochwert", crown_m: "Kronen Durchmesser in Meter", height_m: "Baumhöhe"}  # sic, "Objelt"
+    columns: {id: "Objelt ID", x: "ETRS 89 Rechtswert", y: "ETRS 89 Hochwert", crown_m: "Kronen Durchmesser in Meter", height_m: "Baumhöhe", id_alt: "Objekt ID"}  # sic, "Objelt" (2026-12: file now says "Objekt")
   default_crown_m: 6            # used when a value is missing / 0
   default_height_m: 10
   crown_m_range: [4.5, 16]      # clamp (data has typos; tiny crowns vanish at 0.34 m/px)
@@ -2391,6 +2407,7 @@ poi:
   edge_px: 40                   # labels closer than this to the map edge (mosaic px) are dropped
   district_levels: ["10"]       # OSM admin_level of the city quarters (Stadtteile) used as district labels
   district_min_share: 0.10      # a quarter needs this share of the visible map ground to get a label
+  extra_quarters: [3340025]     # #37: OSM relations labelled like quarters outside Frankfurt (3340025 = Ober-Eschbach, Bad Homburg)
   district_own_share: 0.5       # #30 ... or this share of the quarter itself is on this map (quarters split between two areas)
   district_own_skip: []         # ... names listed here never get a label (owner 2026-12-17: the 4 inner ones shown too)
   extras:                       # OSM sights not in the curated list: need a wikidata tag + one of these tags, or a tower
