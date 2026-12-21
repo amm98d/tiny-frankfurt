@@ -215,6 +215,9 @@ Order agreed with owner 2026-11-02 (claim-first plan): launch + tiny-world listi
   - Note: switch `ui.progress.chip: false` (config.json `ui_progress_chip`); index.html skips `TinyProgress.init`, progress.json still feeds locate + background. No data rebuild.
 - #36 `done` AI — Phone: dice stays visible above the open card sheet, so you can keep hopping (owner 2026-12-20, DECISIONS T72).
   - Note: `web/index.html` only: the `html.ph.sheet` rule no longer hides `#dice` (column = dice, then zoom block, both above the sheet); dice `goTo` keeps an open phone card open and swaps its text (no close + slide-up). Desktop unchanged.
+- #37 `done` AI — Industriepark Höchst looked made up (Reddit 2026-12-22): redraw it as one batch + landmark label (DECISIONS T73). Preview only; not on dev.
+  - Note: `pipeline/05j_area_redraw.py --area hoechst --step src|draw --modal|colour|paste`, config `area_redraw.areas.hoechst` + `ai_redraw.prompt_industry`; work dir `E:/tiny-frankfurt-work/area_redraw/hoechst/`, changed tiles in `E:/tiny-frankfurt-work/area_redraw/overlay/` (cache/ PNG + mirror/ WebP, folder `city_AIC3roads5-hoechst1`, 1+106 level-16 tiles + parents). Before/after: `D:/tiny-frankfurt-work/feedback_2026-12-22/hoechst/`.
+  - Modal ~$3.55 (test grid, two full draws of 55 windows x 3 seeds, ~10 s per try). To ship: copy overlay/cache into the city cache + mirror tiles into out/tiles/city_AIC3roads5, 08_deploy --images; poi.json label via 10_poi (needs OSM data again) or the preview's hand-merged city_ui poi.json. Sunset there = old drawing until the final bake.
 ---
 # Done (2026-11-02, old numbers)
 
