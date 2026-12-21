@@ -2705,7 +2705,7 @@ ui:
           - "Population of the districts and some landmark texts: [Wikidata](https://www.wikidata.org) (CC0)."
       - h: "Thanks"
         p:
-          - "[tiny.london](https://tiny.london), [isometric.nyc](https://isometric.nyc) and [Pixel Berlin](https://pixelberlin.com) showed the way. More tiny cities: [tiny-world](https://github.com/PennyroyalTea/tiny-world)."
+          - "[tiny.london](https://tiny.london), [isometric.nyc](https://isometric.nyc) and [Pixel Berlin](https://pixelberlin.com) showed the way. More tiny cities: [tiny-world](https://tiny.london/world/)."
   # #7 Impressum + Datenschutzerklärung (German). pipeline/pages.py renders web/impressum.html + web/datenschutz.html from
   # here (07 live, 08 as files). Owner details live ONLY here. Address changed -> edit here -> run 08_deploy.py.
   # Placeholders in texts: {name}, {address} (one line per row), {email} (mailto link). when: <flag> = section only if that
@@ -3367,7 +3367,7 @@ i18n:
     "© [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL 1.0): streets, railways, water, parks, transit lines, district borders, place names and the sketch around the map.": "© [OpenStreetMap-Mitwirkende](https://www.openstreetmap.org/copyright) (ODbL 1.0): Straßen, Bahngleise, Wasser, Parks, Bus- und Bahnlinien, Stadtteilgrenzen, Ortsnamen und die Skizze rund um die Karte."
     "Population of the districts and some landmark texts: [Wikidata](https://www.wikidata.org) (CC0).": "Einwohnerzahlen der Stadtteile und einige Ortstexte: [Wikidata](https://www.wikidata.org) (CC0)."
     "Thanks": "Danke"
-    "[tiny.london](https://tiny.london), [isometric.nyc](https://isometric.nyc) and [Pixel Berlin](https://pixelberlin.com) showed the way. More tiny cities: [tiny-world](https://github.com/PennyroyalTea/tiny-world).": "[tiny.london](https://tiny.london), [isometric.nyc](https://isometric.nyc) und [Pixel Berlin](https://pixelberlin.com) haben den Weg gezeigt. Mehr winzige Städte: [tiny-world](https://github.com/PennyroyalTea/tiny-world)."
+    "[tiny.london](https://tiny.london), [isometric.nyc](https://isometric.nyc) and [Pixel Berlin](https://pixelberlin.com) showed the way. More tiny cities: [tiny-world](https://tiny.london/world/).": "[tiny.london](https://tiny.london), [isometric.nyc](https://isometric.nyc) und [Pixel Berlin](https://pixelberlin.com) haben den Weg gezeigt. Mehr winzige Städte: [tiny-world](https://tiny.london/world/)."
 
 # #6 12_sketch.py: the rest of the city around the map as background pictures (OSM, cached Overpass query, prefix
 # "sketch"), in the map's own projection (mosaic px, buildings extruded). One PNG per style, scale px per mosaic px.
