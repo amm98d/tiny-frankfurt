@@ -1626,6 +1626,32 @@ ai_style:
     line: {strength: 0.8, start: 0.0, end: 1.0}
 
 # Folder layout (relative to repo root). data/ and out/ are gitignored.
+# Reddit 2026-12-22 (Industriepark Höchst looked "freestyle"): pipeline/05j_area_redraw.py draws one named area again as
+# ONE batch (photo layer rebuilt from the districts' 05b window inputs), recolours it like 05c and pastes it into the
+# city pyramid inside the area's OSM outline (overlay cache + preview mirror; the real city cache is never written).
+area_redraw:
+  workdir: "E:/tiny-frankfurt-work/area_redraw"
+  city_cache: "E:/tiny-frankfurt-work/moved/out_city/city_AIC3roads5/cache"   # read only
+  overlay_dir: "E:/tiny-frankfurt-work/area_redraw/overlay"                   # changed tiles: cache/ (PNG) + mirror/ (WebP)
+  areas:
+    hoechst:
+      osm_relation: 2928860       # Industriepark Höchst (landuse=industrial, Q896415)
+      sources: [west2, southwest, farwest, fill_w, seam_w, edge_w]   # 05b work dirs whose in/<id>_ref.png rebuild the photo layer (first wins)
+      margin_px: 512              # frame = outline bbox + this (context for the windows near the edge)
+      ref_edge_px: 8
+      black_max: 6                # ref px this dark = outside that district's mosaic (union crop)
+      window_reach_px: 64         # windows that reach the outline (grown by this) are drawn
+      prompt: prompt_industry     # key in ai_redraw
+      denoise: 1.0                # test grid 2026-12-22: 0.8 / 0.65 = the photo layer with mush, no linework; 1.0 + industry prompt = crisp + faithful
+      attempts: [0, 1, 2]         # seed offsets; best score kept
+      score: {edge_top: 0.12, edge_tol_px: 2, block_px: 16, w_recall: 1.0, w_precision: 0.5, w_corr: 0.5,
+              ink_max: 70, ink_r: 24, invent_gain: 0.12, invent_old_max: 0.03, w_invent: 10.0}   # invent: dense ink where the live map had none
+      choose: {c7_r2: 2, c9_r3: 1, c2_r3: 0}   # window -> seed offset, picked by eye 2026-12-22 (best score drew tanks / pipe rigs on an empty lot)
+      variant: AIC2               # 05c recolour variant (AIC3 also needs the OSM water + stamp mosaics; water stays old here)
+      paste: {grow_px: 24, feather_px: 24, water_tol: 30, old_water_rgb: [50, 60, 73], water_grow_px: 6, water_core_r: 24, water_core_share: 0.9, water_min_px: 200000, inside_only: true}
+      modal_serve_timeout_s: 4800   # hard stop of the Modal ComfyUI (L40S ~$2.46/h -> <= ~$3.3)
+      mirror_folder: "city_AIC3roads5-hoechst1"   # preview folder name (unchanged tiles come from the live folder)
+
 paths:
   raw: "data/raw"
   scene: "data/scene"
@@ -1776,6 +1802,17 @@ ai_redraw:
     cloud-like clusters with ink outlines, light grey streets and paved squares with thin white lane markings, calm muted
     natural colours with a warm tone. There is no water in this image: no river, no pond, no lake, no fountain pool.
     No text, no labels.
+  prompt_industry: >-
+    Redraw this image as a detailed hand-drawn isometric illustration with pen-and-ink linework of a large chemical
+    industrial park. Keep the exact same layout, camera angle, geometry and position of every hall, tank, chimney, pipe,
+    street, rail track, tree and the river. Draw what is there: long flat-roofed factory halls and office blocks with
+    flat grey roofs, round white and grey storage tanks, tall thin chimneys and distillation columns, steel process
+    plants with scaffolding, long pipe racks and pipe bridges along the streets, rail sidings and car parks. Only draw a
+    tank, chimney, pipe or plant where the image already shows one: empty lots, sand, gravel, grass and car parks stay
+    empty and flat, never put tanks, chimneys, pipes or buildings on them. No houses
+    with pitched terracotta roofs, no residential streets, no gardens. Fine dark ink outlines on every edge, flat
+    soft-shaded faces with a lit side and a shadow side, trees as rounded dark-green clusters with ink outlines, light
+    grey streets, calm muted natural colours with a warm tone. No text, no labels.
   prompt_field: >-
     Redraw this image as a detailed hand-drawn isometric illustration with pen-and-ink linework of open farmland.
     Keep the exact same layout, camera angle and position of every field, field edge, path, tree row and building.
@@ -2597,6 +2634,7 @@ poi:
     - {match: "^Höchster Schloss$", label: "Höchster Schloss", wiki_de: "Höchster Schloß", at: [467615.1, 5549653.8, 49], desc: "Keep of the old Höchst castle by the Main, with a baroque cap of 1681."}
     - {match: "^Bolongaropalast$", wiki_de: "Bolongaropalast", desc: "Large baroque palace of 1772-80 above the Main in Höchst."}
     - {match: "^Jahrhunderthalle$", wiki: "Centennial Hall (Frankfurt)", wiki_de: "Jahrhunderthalle (Frankfurt am Main)", desc: "Concert and congress hall of 1963, built for the Hoechst company's 100th birthday."}
+    - {match: "^Industriepark Höchst$", label: "Industriepark Höchst", q: Q896415, at: [466395, 5548903, 30], wiki_de: "Industriepark Höchst", desc: "Former Hoechst chemical works: 460 ha on both banks of the Main, about 90 firms and 20,000 jobs."}   # Reddit 2026-12-22; text from de.wikipedia (no en article)
     - {match: "^Berger Warte$", label: "Berger Warte", at: [481316.6, 5556419.3, 13], wiki: "Berger Warte", wiki_de: "Berger Warte", desc: "Watchtower of 1557 on Frankfurt's highest point."}
     - {match: "^Friedberger Warte$", wiki_de: "Friedberger Warte", desc: "One of four watchtowers of the city's 14th-century outer defence line."}
     - {match: "^Ernst-May-Haus$", wiki_de: "Siedlung Römerstadt", desc: "Museum in a restored 1920s house of Ernst May's Römerstadt estate."}
@@ -3181,6 +3219,7 @@ i18n:
     "166 m silver tower from 1978, once the tallest in Germany.": "166 m hoher silberner Turm von 1978, einst der höchste Deutschlands."
     "257 m 'pencil' tower at the trade fair (1991).": "257 m hoher „Bleistift“ an der Messe (1991)."
     "Keep of the old Höchst castle by the Main, with a baroque cap of 1681.": "Bergfried des alten Höchster Schlosses am Main, mit barocker Haube von 1681."
+    "Former Hoechst chemical works: 460 ha on both banks of the Main, about 90 firms and 20,000 jobs.": "Früheres Werk der Farbwerke Hoechst: 460 ha an beiden Mainufern, rund 90 Firmen und 20.000 Arbeitsplätze."
     "Gate tower from the 14th century on the castle square, rebuilt in 1664.": "Torturm aus dem 14. Jahrhundert am Schlossplatz, 1664 neu aufgebaut."
     "Baroque village church of 1642-61 with a slate roof turret.": "Barocke Dorfkirche von 1642-61 mit Dachreiter aus Schiefer."
     "Late gothic defence tower of 1472 in Bergen, with a white stone cone.": "Spätgotischer Wehrturm von 1472 in Bergen, mit weißem Steinhelm."
