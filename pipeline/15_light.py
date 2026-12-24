@@ -142,6 +142,44 @@ def cut_parts(out_dir: Path, data: dict[str, Any], lc: dict[str, Any], district:
     return changed
 
 
+def relight_parts(out_dir: Path, data: dict[str, Any], lc: dict[str, Any], district: str, mosaic: Path) -> None:
+    """T77: the sunset base layers (sun_warm_<base>, ss_cool) hold the light of a bogus part too: its faces hide the real
+    houses in the render. Inside its outline (config light.cut.sunset: outline, mosaic px) they are cleared and lit again
+    by hand: faces = [kind, polygon] on what the map shows there, kind lit (wall / roof side to the sun), half (other roof
+    sides), shade (walls away from it). Same steps + ink fade as sun2_layers, so it sits next to real houses."""
+    R = ((lc.get("cut") or {}).get("sunset") or {}).get(district)
+    if not R or not data.get("sunset"):
+        return
+    ox, oy = min(p[0] for p in R["outline"]), min(p[1] for p in R["outline"])
+    w, h = max(p[0] for p in R["outline"]) + 1 - ox, max(p[1] for p in R["outline"]) + 1 - oy
+
+    def poly(pts: list[list[float]]) -> np.ndarray:
+        im = Image.new("1", (w, h), 0)
+        ImageDraw.Draw(im).polygon([(x - ox, y - oy) for x, y in pts], fill=1)
+        return np.asarray(im, bool)
+    inside = poly(R["outline"])
+    su = lc["golden"][lc["sunset"]["base"]]["sun2"]
+    mos = np.asarray(Image.open(mosaic).convert("RGB").crop((ox, oy, ox + w, oy + h)))
+    dk = np.clip((oklab(mos)[..., 0] - su["dark_l"][0]) / (su["dark_l"][1] - su["dark_l"][0]), 0, 1)
+    a = {k: np.zeros((h, w), np.float32) for k in ("warm", "cool")}
+    for kind, pts in R["faces"]:
+        m = poly(pts) & inside
+        for k in a:
+            a[k][m] = R["alpha"][kind][k]
+    a["warm"] *= dk
+    for k in a:
+        L = data["layers"][data["sunset"][k]]
+        f = out_dir / L["file"]
+        im = np.asarray(Image.open(f).convert("RGBA")).copy()
+        v = im[oy - L["box"][1]:oy - L["box"][1] + h, ox - L["box"][0]:ox - L["box"][0] + w]
+        new = flat_layer(a[k], su["cool_hex" if k == "cool" else "warm_hex"], su["levels"])
+        if (v[inside] != new[inside]).any():
+            v[inside] = new[inside]
+            f.unlink()   # may be hard-linked: never write through the link
+            Image.fromarray(im, "RGBA").save(f, optimize=True)
+            print(f"  {L['file']}: {int(inside.sum())} px lit again ({len(R['faces'])} faces)")
+
+
 def view_pass(out_dir: Path, data: dict[str, Any], lc: dict[str, Any], force: bool = False) -> bool:
     """per_view_files for the layers light.js draws per view (config light.view.layers prefixes). True = light.json changed."""
     V, before = lc["view"], json.dumps(data["layers"], sort_keys=True)
@@ -847,6 +885,7 @@ def main() -> int:
     out_json = out_dir / "light.json"
     if args.view_only:   # no mosaic / render passes needed (feedback 2026-12-22: those are gone for the old areas)
         data = json.loads(out_json.read_text("utf-8"))
+        relight_parts(out_dir, data, lc, args.district, path(cfg, "mosaic") / f"{args.district}_{cfg['city']['style']}.tif")
         if cut_parts(out_dir, data, lc, args.district) | view_pass(out_dir, data, lc, args.force):
             out_json.write_text(json.dumps(data, separators=(",", ":"), ensure_ascii=False), "utf-8")
         print(f"{out_json}: per-view files up to date")
