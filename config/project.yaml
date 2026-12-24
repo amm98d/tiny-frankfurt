@@ -738,6 +738,18 @@ districts:
     ai_attempts: [0, 1]
     city_fill: true
     measure_seams: false
+  ober_eschbach:   # #38 (Reddit ask 2026-12-21): Ober-Eschbach (Bad Homburg, outside Frankfurt) west of the A5, next to
+                   # Nieder-Eschbach; 7 squares = its built-up area (1,630 OSM buildings, 98 % inside them). Seam with
+                   # farnorth_w / fill_n / farnorth_e (their AI = fixed context); city_fill: never covers drawn map.
+    squares: [x17_y32, x18_y32, x17_y33, x18_y33, x19_y33, x18_y34, x19_y34]
+    landmark: [474950, 5562950]
+    ai_base: [farnorth_w, fill_n, farnorth_e]
+    lod2_everywhere: true   # Bad Homburg LoD2 fetched too: the fake-house guard (built_mask) works here, not "outside = built"
+    ai_base_seam_px: 96
+    union_crop: true
+    ai_attempts: [0, 1]
+    city_fill: true
+    measure_seams: false
   gapw:       # holes along west / centre / north (Gallus, Westend, Bockenheim edges); 21 squares
     squares: [x14_y14, x15_y14, x17_y14, x17_y15, x14_y16, x17_y16, x14_y17, x14_y18, x18_y18, x14_y19, x17_y19,
               x18_y15, x18_y16, x18_y17, x19_y18, x19_y19, x18_y19, x18_y20, x19_y20, x18_y21, x18_y22]
@@ -879,7 +891,7 @@ districts:
 city:
   anchor: centre                # its mosaic origin = map px (0, 0); its _ui (background, progress) is the city's
   districts: [centre, north, west, east, south, northwest, north2, northeast, west2, southwest, farnorth_w, farnorth_e,
-              farwest, stadtwald, airport, gapw, gape, gaps2, fill_s, fill_se, fill_w, fill_n, edge_e, edge_w, edge_s, seam_w, seam_s, seam_n]   # merge order; only those with a finished <d>_<style> mosaic are used
+              farwest, stadtwald, airport, gapw, gape, gaps2, fill_s, fill_se, fill_w, fill_n, edge_e, edge_w, edge_s, seam_w, seam_s, seam_n, ober_eschbach]   # merge order; only those with a finished <d>_<style> mosaic are used
   style: AIC3roads5             # style that is merged (= deploy.styles[0])
   name: city                    # tiles at out/tiles/<name>_<style>/, cache at out/city/<style>/
   frame_districts: all          # pyramid frame = bbox of every square of these districts (fixed, so adding one never moves tiles)
@@ -907,7 +919,7 @@ city:
   # union crop (05_stitch): city batches keep every px of their squares' windows (no rectangle crop -> no gaps between
   # batches); px outside the windows stay black + are masked out by the cover (mosaic JSON cover_px).
   union_crop: [north, west, east, south, northwest, north2, northeast, west2, southwest, farnorth_w, farnorth_e, farwest,
-               stadtwald, airport]
+               stadtwald, airport, ober_eschbach]
   view:                         # viewer (web/city.js): per-district overlays load by view
     load_margin: 0.5            # a district's data loads when its box is within this share of the screen of the view
     unload_after_s: 30          # ... and is freed when it has been out of that range this long (GPU memory)
@@ -939,6 +951,11 @@ fetch:
   file_host: "https://gds.hessen.de"
   lod2_folder: "3D-Daten/3D-Gebäudemodelle/3D-Gebäudemodelle LoD2/Kreisfreie Stadt Frankfurt"
   dop20_folder: "Luftbildinformationen/Digitale Orthophotos DOP20/Kreisfreie Stadt Frankfurt am Main"
+  # #38 Ober-Eschbach (Bad Homburg, outside Frankfurt): more folders, tried after the Frankfurt one (LoD2: every
+  # city-part ZIP whose envelope meets the area; DOP20: tiles missing from the Frankfurt ZIP are read from these ZIPs)
+  lod2_folders_extra: ["3D-Daten/3D-Gebäudemodelle/3D-Gebäudemodelle LoD2/Hochtaunus"]
+  dop20_folders_extra: ["Luftbildinformationen/Digitale Orthophotos DOP20/Hochtaunuskreis"]
+  dop20_zip_match: "Bad_Homburg"   # only ZIPs whose name contains this (Hochtaunus has 13 ZIPs of ~300 MB)
   dop20_tile_m: 1000            # DOP20 tiles are 1x1 km, named by lower-left km
   dop20_name: "dop20_32_{xkm}_{ykm}_1_he"
   range_block_bytes: 4194304    # HTTP range read size when reading members out of remote ZIPs
@@ -1144,7 +1161,7 @@ trees:
     url: "https://offenedaten.frankfurt.de/dcat/dataset/de-he-frankfurtam-baumkataster_op/content.csv"
     file: "baumkataster.csv"
     delimiter: ";"
-    columns: {id: "Objelt ID", x: "ETRS 89 Rechtswert", y: "ETRS 89 Hochwert", crown_m: "Kronen Durchmesser in Meter", height_m: "Baumhöhe"}  # sic, "Objelt"
+    columns: {id: "Objelt ID", x: "ETRS 89 Rechtswert", y: "ETRS 89 Hochwert", crown_m: "Kronen Durchmesser in Meter", height_m: "Baumhöhe", id_alt: "Objekt ID"}  # sic, "Objelt" (2026-12: file now says "Objekt")
   default_crown_m: 6            # used when a value is missing / 0
   default_height_m: 10
   crown_m_range: [4.5, 16]      # clamp (data has typos; tiny crowns vanish at 0.34 m/px)
@@ -1626,6 +1643,52 @@ ai_style:
     line: {strength: 0.8, start: 0.0, end: 1.0}
 
 # Folder layout (relative to repo root). data/ and out/ are gitignored.
+# Reddit 2026-12-22 (Industriepark Höchst looked "freestyle"): pipeline/05j_area_redraw.py draws one named area again as
+# ONE batch (photo layer rebuilt from the districts' 05b window inputs), recolours it like 05c and pastes it into the
+# city pyramid inside the area's OSM outline (overlay cache + preview mirror; the real city cache is never written).
+area_redraw:
+  workdir: "E:/tiny-frankfurt-work/area_redraw"
+  city_cache: "E:/tiny-frankfurt-work/moved/out_city/city_AIC3roads5/cache"   # read only
+  overlay_dir: "E:/tiny-frankfurt-work/area_redraw/overlay"                   # changed tiles: cache/ (PNG) + mirror/ (WebP)
+  areas:
+    hoechst:
+      osm_relation: 2928860       # Industriepark Höchst (landuse=industrial, Q896415)
+      sources: [west2, southwest, farwest, fill_w, seam_w, edge_w]   # 05b work dirs whose in/<id>_ref.png rebuild the photo layer (first wins)
+      margin_px: 512              # frame = outline bbox + this (context for the windows near the edge)
+      sunset_pad_px: 512          # --step sunset bakes the frame + this (long shadows from outside)
+      ref_edge_px: 8
+      black_max: 6                # ref px this dark = outside that district's mosaic (union crop)
+      window_reach_px: 64         # windows that reach the outline (grown by this) are drawn
+      prompt: prompt_industry     # key in ai_redraw
+      denoise: 1.0                # test grid 2026-12-22: 0.8 / 0.65 = the photo layer with mush, no linework; 1.0 + industry prompt = crisp + faithful
+      attempts: [0, 1, 2]         # seed offsets; best score kept
+      score: {edge_top: 0.12, edge_tol_px: 2, block_px: 16, w_recall: 1.0, w_precision: 0.5, w_corr: 0.5,
+              ink_max: 70, ink_r: 24, invent_gain: 0.12, invent_old_max: 0.03, w_invent: 10.0}   # invent: dense ink where the live map had none
+      choose: {c7_r2: 2, c9_r3: 1, c2_r3: 0}   # window -> seed offset, picked by eye 2026-12-22 (best score drew tanks / pipe rigs on an empty lot)
+      variant: AIC2               # 05c recolour variant (AIC3 also needs the OSM water + stamp mosaics; water stays old here)
+      paste: {grow_px: 24, feather_px: 24, water_tol: 30, old_water_rgb: [50, 60, 73], water_grow_px: 6, water_core_r: 24, water_core_share: 0.9, water_min_px: 200000, inside_only: true}
+      modal_serve_timeout_s: 4800   # hard stop of the Modal ComfyUI (L40S ~$2.46/h -> <= ~$3.3)
+      mirror_folder: "city_AIC3roads5-hoechst1"   # preview folder name (unchanged tiles come from the live folder)
+    church:                       # T33 / T74 ghost tower at Eschersheimer Landstr. (?at=4457,1060,1.6): its outline lines were in the AI's input -> blank wall + vertical lines
+      outline_px: [[4364, 905], [4400, 874], [4500, 855], [4512, 1040], [4550, 1048], [4553, 1130], [4530, 1165], [4502, 1180], [4500, 1262], [4462, 1240], [4376, 1160], [4364, 1140]]   # map px, street left out
+      sources: [centre]
+      margin_px: 512
+      ref_edge_px: 8
+      black_max: 6
+      photo_lines: [[4375, 915, 4375, 1182], [4450, 1060, 4450, 1245], [4483, 1055, 4483, 1235], [4488, 905, 4488, 1125], [4495, 860, 4495, 1160],
+                    [4375, 917, 4437, 977], [4411, 893, 4474, 956], [4376, 1181, 4442, 1242]]   # the false tower's edges, taken out of the photo layer
+      line_r: 1
+      context: {canvas: "E:/tiny-frankfurt-work/ai/_basecache/centre_canvas.npy", origin_px: [27349, -25391]}   # the centre's AI picture before recolouring
+      regen_grow_px: 12
+      prompt: prompt_dry
+      denoise: 1.0
+      attempts: [0, 1, 2, 3, 4, 5]
+      score: {edge_top: 0.12, edge_tol_px: 2, block_px: 16, w_recall: 1.0, w_precision: 0.5, w_corr: 0.5, ink_max: 70, ink_r: 24, invent_gain: 0.12, invent_old_max: 0.03, w_invent: 10.0}
+      choose: {spot: 3}   # picked by eye 2026-12-24 (cleanest gable, windows + entrance)
+      variant: AIC2
+      paste: {grow_px: 6, feather_px: 6, inside_only: true, no_water: true}
+      mirror_folder: "city_AIC3roads5-church1"
+
 paths:
   raw: "data/raw"
   scene: "data/scene"
@@ -1776,6 +1839,17 @@ ai_redraw:
     cloud-like clusters with ink outlines, light grey streets and paved squares with thin white lane markings, calm muted
     natural colours with a warm tone. There is no water in this image: no river, no pond, no lake, no fountain pool.
     No text, no labels.
+  prompt_industry: >-
+    Redraw this image as a detailed hand-drawn isometric illustration with pen-and-ink linework of a large chemical
+    industrial park. Keep the exact same layout, camera angle, geometry and position of every hall, tank, chimney, pipe,
+    street, rail track, tree and the river. Draw what is there: long flat-roofed factory halls and office blocks with
+    flat grey roofs, round white and grey storage tanks, tall thin chimneys and distillation columns, steel process
+    plants with scaffolding, long pipe racks and pipe bridges along the streets, rail sidings and car parks. Only draw a
+    tank, chimney, pipe or plant where the image already shows one: empty lots, sand, gravel, grass and car parks stay
+    empty and flat, never put tanks, chimneys, pipes or buildings on them. No houses
+    with pitched terracotta roofs, no residential streets, no gardens. Fine dark ink outlines on every edge, flat
+    soft-shaded faces with a lit side and a shadow side, trees as rounded dark-green clusters with ink outlines, light
+    grey streets, calm muted natural colours with a warm tone. No text, no labels.
   prompt_field: >-
     Redraw this image as a detailed hand-drawn isometric illustration with pen-and-ink linework of open farmland.
     Keep the exact same layout, camera angle and position of every field, field edge, path, tree row and building.
@@ -2188,9 +2262,18 @@ stadtteile:
   query: >-
     [out:json][timeout:120][bbox:50.01,8.46,50.24,8.81];
     (rel["boundary"="administrative"]["admin_level"~"^(9|10)$"];
-     rel["boundary"="administrative"]["admin_level"="6"]["name"="Frankfurt am Main"];);
+     rel["boundary"="administrative"]["admin_level"="6"]["name"="Frankfurt am Main"];
+     node["place"~"^(suburb|quarter|village|town)$"];);
     out geom;
   city_name: "Frankfurt am Main"
+  # Reddit 2026-12-22 ("that's not the real Bockenheim"): the name sat at the polygon's middle (polylabel), which for
+  # big Stadtteile is in forest / trade fair / industry (Bockenheim: Rebstock, 1.1 km from Leipziger Str.). OSM's own
+  # name point (relation member role label, else admin_centre, else a same-name place node inside) wins when the middle
+  # is farther than snap_m from it; closer ones keep the middle (unchanged)
+  label:
+    snap_m: 800
+    roles: [label, admin_centre]   # relation members, in this order, then the place node
+  ob_missing: {Bornheim: "Bornheim/Ostend", Ostend: "Bornheim/Ostend"}   # Ortsbezirk 4: its relation (11042430) was gone from OSM on 2026-12-24
   expect: 46                    # official number of Stadtteile (warning if OSM gives another count)
   inside_m: 30                  # a relation counts when its inner point is this far inside the city (drops neighbours' areas)
   touch_m: 5                    # neighbours for the wash colours: polygons closer than this
@@ -2391,6 +2474,7 @@ poi:
   edge_px: 40                   # labels closer than this to the map edge (mosaic px) are dropped
   district_levels: ["10"]       # OSM admin_level of the city quarters (Stadtteile) used as district labels
   district_min_share: 0.10      # a quarter needs this share of the visible map ground to get a label
+  extra_quarters: [3340025]     # #38: OSM relations labelled like quarters outside Frankfurt (3340025 = Ober-Eschbach, Bad Homburg)
   district_own_share: 0.5       # #30 ... or this share of the quarter itself is on this map (quarters split between two areas)
   district_own_skip: []         # ... names listed here never get a label (owner 2026-12-17: the 4 inner ones shown too)
   extras:                       # OSM sights not in the curated list: need a wikidata tag + one of these tags, or a tower
@@ -2589,6 +2673,7 @@ poi:
     - {match: "^Höchster Schloss$", label: "Höchster Schloss", wiki_de: "Höchster Schloß", at: [467615.1, 5549653.8, 49], desc: "Keep of the old Höchst castle by the Main, with a baroque cap of 1681."}
     - {match: "^Bolongaropalast$", wiki_de: "Bolongaropalast", desc: "Large baroque palace of 1772-80 above the Main in Höchst."}
     - {match: "^Jahrhunderthalle$", wiki: "Centennial Hall (Frankfurt)", wiki_de: "Jahrhunderthalle (Frankfurt am Main)", desc: "Concert and congress hall of 1963, built for the Hoechst company's 100th birthday."}
+    - {match: "^Industriepark Höchst$", label: "Industriepark Höchst", q: Q896415, at: [466395, 5548903, 30], wiki_de: "Industriepark Höchst", desc: "Former Hoechst chemical works: 460 ha on both banks of the Main, about 90 firms and 20,000 jobs."}   # Reddit 2026-12-22; text from de.wikipedia (no en article)
     - {match: "^Berger Warte$", label: "Berger Warte", at: [481316.6, 5556419.3, 13], wiki: "Berger Warte", wiki_de: "Berger Warte", desc: "Watchtower of 1557 on Frankfurt's highest point."}
     - {match: "^Friedberger Warte$", wiki_de: "Friedberger Warte", desc: "One of four watchtowers of the city's 14th-century outer defence line."}
     - {match: "^Ernst-May-Haus$", wiki_de: "Siedlung Römerstadt", desc: "Museum in a restored 1920s house of Ernst May's Römerstadt estate."}
@@ -3173,6 +3258,7 @@ i18n:
     "166 m silver tower from 1978, once the tallest in Germany.": "166 m hoher silberner Turm von 1978, einst der höchste Deutschlands."
     "257 m 'pencil' tower at the trade fair (1991).": "257 m hoher „Bleistift“ an der Messe (1991)."
     "Keep of the old Höchst castle by the Main, with a baroque cap of 1681.": "Bergfried des alten Höchster Schlosses am Main, mit barocker Haube von 1681."
+    "Former Hoechst chemical works: 460 ha on both banks of the Main, about 90 firms and 20,000 jobs.": "Früheres Werk der Farbwerke Hoechst: 460 ha an beiden Mainufern, rund 90 Firmen und 20.000 Arbeitsplätze."
     "Gate tower from the 14th century on the castle square, rebuilt in 1664.": "Torturm aus dem 14. Jahrhundert am Schlossplatz, 1664 neu aufgebaut."
     "Baroque village church of 1642-61 with a slate roof turret.": "Barocke Dorfkirche von 1642-61 mit Dachreiter aus Schiefer."
     "Late gothic defence tower of 1472 in Bergen, with a white stone cone.": "Spätgotischer Wehrturm von 1472 in Bergen, mit weißem Steinhelm."
@@ -3702,6 +3788,35 @@ light:
   part_min_px: 300              # smaller tower parts are skipped
   tower_min_px: 2000            # smaller towers are skipped
   google_agree: {tol_m: 8, min_share: 0.5}   # #27 hotfix: a tower part is kept only if the Google depth (what the style shows) is at most tol_m below LoD2 on >= min_share of its px (centre: real towers 0.59-1.0, a bogus 113 m part over a church 0.35)
+  cut:                          # feedback 2026-12-22: bogus tower parts cut out of finished overlays (15_light.cut_parts; overlays baked before google_agree, render passes gone)
+    radius_px: 700              # search box around each point (mosaic px)
+    gap_px: 2                   # overlay pieces this close count as one blob
+    parts:                      # district -> points (mosaic px) inside the bogus part's overlay
+      centre: [[4457, 1060]]    # 113 m LoD2 part DEHE06200001emll over the church at Eschersheimer Landstr. / Holzhausenstr. (T33): see-through glass tower
+    sunset:                     # T77: the same part in the sunset base layers: cleared inside its outline (render building id), the real houses' faces lit by hand (15_light.relight_parts, --view-only)
+      centre:
+        outline: [[4373, 918], [4373, 1179], [4450, 1250], [4456, 1249], [4461, 1249], [4464, 1246], [4461, 1246], [4461, 1208], [4465, 1201], [4467, 1201], [4473, 1208], [4473, 1230], [4478, 1229], [4481, 1231], [4484, 1230], [4484, 1167], [4490, 1166], [4495, 1172], [4499, 1172], [4507, 1170], [4510, 1167], [4515, 1165], [4522, 1166], [4534, 1163], [4534, 1132], [4537, 1130], [4543, 1129], [4545, 1127], [4541, 1050], [4540, 1011], [4537, 950], [4534, 909], [4534, 897], [4539, 896], [4539, 892], [4534, 877], [4528, 877], [4429, 903], [4425, 905], [4413, 898], [4407, 896], [4395, 908], [4380, 915]]
+        alpha: {lit: {warm: 0.95, cool: 0}, half: {warm: 0.38, cool: 0}, shade: {warm: 0.38, cool: 0.44}}   # measured on the houses around it
+        faces:
+          - [half, [[4445, 1062], [4545, 1053], [4545, 1101], [4465, 1096]]]                                        # hall roof
+          - [shade, [[4456, 1097], [4500, 1097], [4524, 1086], [4545, 1100], [4545, 1138], [4480, 1148], [4478, 1130]]]   # hall front
+          - [lit, [[4380, 1096], [4408, 1057], [4434, 1069], [4445, 1082], [4420, 1122], [4409, 1108], [4388, 1110]]]     # church roof
+          - [lit, [[4445, 1082], [4457, 1103], [4447, 1135], [4438, 1152], [4420, 1125]]]
+          - [half, [[4445, 1082], [4479, 1130], [4447, 1135], [4457, 1103]]]
+          - [lit, [[4380, 1100], [4388, 1110], [4409, 1108], [4420, 1122], [4438, 1158], [4450, 1172], [4450, 1226], [4430, 1193], [4402, 1156], [4380, 1148]]]   # church side wall
+          - [shade, [[4438, 1156], [4448, 1135], [4479, 1130], [4479, 1163], [4453, 1140]]]                        # gable
+          - [lit, [[4438, 1158], [4453, 1140], [4460, 1147], [4450, 1171]]]                                        # porch
+          - [half, [[4453, 1140], [4485, 1168], [4450, 1172], [4460, 1147]]]
+          - [shade, [[4450, 1172], [4485, 1168], [4485, 1211], [4461, 1208], [4461, 1226], [4450, 1226]]]
+          - [shade, [[4367, 935], [4430, 917], [4430, 945], [4411, 945], [4411, 955], [4390, 953], [4375, 965]]]    # yellow house
+          - [half, [[4367, 933], [4395, 895], [4410, 893], [4430, 915]]]
+          - [half, [[4445, 903], [4478, 897], [4508, 922], [4468, 933]]]                                          # red roof
+          - [lit, [[4434, 903], [4445, 903], [4467, 933], [4466, 948], [4434, 918]]]
+          - [shade, [[4467, 933], [4507, 923], [4507, 933], [4475, 935], [4472, 947], [4466, 948]]]
+          - [half, [[4500, 893], [4540, 880], [4540, 912], [4505, 912]]]
+          - [lit, [[4438, 984], [4452, 976], [4457, 976], [4453, 1001]]]                                           # small houses
+          - [half, [[4457, 976], [4484, 995], [4453, 1001]]]
+          - [half, [[4490, 982], [4510, 971], [4522, 985], [4520, 1003], [4512, 1005]]]
   name_max_px: 170              # part top this close to a landmark label (poi.json) = that tower; or label inside the part's x range ...
   name_above_px: 260            # ... and at most this far above its top
   lit_s: 0.45                   # sun share (render light pass, 0 shade .. 1 full sun) above this = sunlit face
@@ -4838,7 +4953,7 @@ sunset_button:
   # trees): light on everything that is not a building, every area but the anchor (centre keeps its look exactly).
   land:
     enabled: true
-    variant: S1                 # strength set of a normal run (S1/S2/S3 = preview sets; owner picks)
+    variant: S4                 # strength set of a normal run (S1/S2/S3 = preview sets; owner picks)
     anchor_fade_px: 1200        # 0 at the anchor's cover .. full this far from it (no step at the centre's edge)
     raster_m: 0.5               # world raster of the OSM water / runway polygons per window
     terrain_cell_m: 4           # terrain grid (lowest ground px per cell) for the height of trees

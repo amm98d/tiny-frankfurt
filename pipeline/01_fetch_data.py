@@ -119,7 +119,8 @@ def fetch_lod2(session: requests.Session, cfg: dict[str, Any], area: Bbox, force
     index_path = out / "index.json"
     index: dict[str, Any] = json.loads(index_path.read_text("utf-8")) if index_path.exists() else {}
 
-    for item in list_folder(session, fc, fc["lod2_folder"]):
+    items = [i for f in [fc["lod2_folder"], *(fc.get("lod2_folders_extra") or [])] for i in list_folder(session, fc, f)]
+    for item in items:  # #38: + extra folders (Hochtaunus for Ober-Eschbach)
         name, date = item["name"], item["creationDate"]
         entry = index.get(name)
         if force or not entry or entry["date"] != date:
@@ -161,19 +162,27 @@ def fetch_dop20(session: requests.Session, cfg: dict[str, Any], area: Bbox, forc
     if not todo:
         return
 
-    item = next(i for i in list_folder(session, fc, fc["dop20_folder"]) if i["fileExtension"].upper() == "ZIP")
-    with remote_zip(session, fc, item) as zf:
-        members = {Path(m).name.lower(): m for m in zf.namelist()}  # some tiles are named DOP20_... in the ZIP
-        for n in todo:
-            for ext in (".jgw", ".jpg"):  # jpg last: its presence marks the tile done
-                key = n + ext
-                if key.lower() not in members:
-                    print(f"  WARN {key} not in DOP20 ZIP (outside Frankfurt?)")
-                    break
-                print(f"  extract {key}")
-                tmp = out / f"{key}.part"
-                tmp.write_bytes(zf.read(members[key.lower()]))
-                tmp.replace(out / key)
+    zips = [next(i for i in list_folder(session, fc, fc["dop20_folder"]) if i["fileExtension"].upper() == "ZIP")]
+    for f in fc.get("dop20_folders_extra") or []:  # #38: tiles outside Frankfurt (Hochtaunus ZIPs, name-filtered)
+        zips += [i for i in list_folder(session, fc, f) if i["fileExtension"].upper() == "ZIP"
+                 and fc.get("dop20_zip_match", "") in i["name"]]
+    for item in zips:
+        if not todo:
+            break
+        with remote_zip(session, fc, item) as zf:
+            members = {Path(m).name.lower(): m for m in zf.namelist()}  # some tiles are named DOP20_... in the ZIP
+            for n in list(todo):
+                if not all((n + ext).lower() in members for ext in (".jgw", ".jpg")):
+                    continue
+                for ext in (".jgw", ".jpg"):  # jpg last: its presence marks the tile done
+                    key = n + ext
+                    print(f"  extract {key} ({item['name']})")
+                    tmp = out / f"{key}.part"
+                    tmp.write_bytes(zf.read(members[key.lower()]))
+                    tmp.replace(out / key)
+                todo.remove(n)
+    for n in todo:
+        print(f"  WARN {n} not in any DOP20 ZIP")
 
 
 def fetch_trees(session: requests.Session, cfg: dict[str, Any], force: bool) -> None:

@@ -7,29 +7,23 @@
  },
  "folders": {
   "city_AIC3roads5": {
-   "dir": "city_AIC3roads5-a5eb69cc",
+   "dir": "city_AIC3roads5-8871ffbc",
    "kind": "style",
-   "files": 7274,
-   "bytes": 596768970
+   "files": 7375,
+   "bytes": 603173058
   },
   "city_ui": {
-   "dir": "city_ui-f37cf504",
+   "dir": "city_ui-86b8b960",
    "kind": "ui",
    "files": 898,
-   "bytes": 12463246
+   "bytes": 12477995
   },
   "centre_ui": {
-   "dir": "centre_ui-993692ba",
+   "dir": "centre_ui-43af1051",
    "kind": "ui",
-   "files": 11,
-   "bytes": 6989741,
+   "files": 5,
+   "bytes": 449431,
    "list": [
-    "bg.json",
-    "bg_atlas_idx.bin",
-    "bg_night_idx.bin",
-    "bg_sketch.webp",
-    "bg_sketch_idx.bin",
-    "bg_sketch_lo.webp",
     "lines.json",
     "og.jpg",
     "og_meta.json",
@@ -38,19 +32,19 @@
    ]
   },
   "city_districts": {
-   "dir": "city_districts-644218d1",
+   "dir": "city_districts-b75286e8",
    "kind": "districts",
    "files": 1,
-   "bytes": 64426,
+   "bytes": 64422,
    "list": [
     "districts.json"
    ]
   },
   "city_sunset": {
-   "dir": "city_sunset-e476314b",
+   "dir": "city_sunset-380f6ca2",
    "kind": "sunset",
-   "files": 7274,
-   "bytes": 619905951
+   "files": 7375,
+   "bytes": 626716536
   },
   "centre_life": {
    "dir": "centre_life-40e789fd",
@@ -59,10 +53,10 @@
    "bytes": 2447818
   },
   "centre_light": {
-   "dir": "centre_light-df5a094d",
+   "dir": "centre_light-165fb2da",
    "kind": "light",
    "files": 94,
-   "bytes": 9451794
+   "bytes": 9271518
   },
   "centre_towers": {
    "dir": "centre_towers-ec500d39",
@@ -311,151 +305,52 @@
    "files": 79,
    "bytes": 618569
   },
-  "edge_s_1_life": {
-   "dir": "edge_s_1_life-5897efd3",
+  "gapw_1_life": {
+   "dir": "gapw_1_life-1e4e55ed",
    "kind": "life",
-   "files": 4,
-   "bytes": 46364,
-   "list": [
-    "life.json",
-    "mask_0_0.png",
-    "mask_1_0.png",
-    "mask_2_0.png"
-   ]
-  },
-  "edge_s_2_life": {
-   "dir": "edge_s_2_life-c69fe990",
-   "kind": "life",
-   "files": 4,
-   "bytes": 76953,
-   "list": [
-    "life.json",
-    "mask_0_0.png",
-    "mask_1_0.png",
-    "mask_2_0.png"
-   ]
-  },
-  "edge_w_1_life": {
-   "dir": "edge_w_1_life-dfc51c84",
-   "kind": "life",
-   "files": 11,
-   "bytes": 77692,
-   "list": [
-    "deck_2_0.png",
-    "life.json",
-    "mask_0_0.png",
-    "mask_0_1.png",
-    "mask_1_0.png",
-    "mask_2_0.png",
-    "mask_2_1.png",
-    "mask_3_0.png",
-    "mask_3_1.png",
-    "mask_4_0.png",
-    "mask_4_1.png"
-   ]
-  },
-  "edge_w_2_life": {
-   "dir": "edge_w_2_life-3da20573",
-   "kind": "life",
-   "files": 5,
-   "bytes": 18599,
-   "list": [
-    "life.json",
-    "mask_0_0.png",
-    "mask_0_1.png",
-    "mask_1_0.png",
-    "mask_1_1.png"
-   ]
-  },
-  "fill_n_1_life": {
-   "dir": "fill_n_1_life-0670f4d7",
-   "kind": "life",
-   "files": 8,
-   "bytes": 62511,
-   "list": [
-    "deck_1_1.png",
-    "life.json",
-    "mask_0_0.png",
-    "mask_0_1.png",
-    "mask_1_0.png",
-    "mask_1_1.png",
-    "mask_2_0.png",
-    "mask_2_1.png"
-   ]
-  },
-  "fill_n_2_life": {
-   "dir": "fill_n_2_life-a888a381",
-   "kind": "life",
-   "files": 8,
-   "bytes": 71402,
+   "files": 26,
+   "bytes": 334433,
    "list": [
     "deck_0_0.png",
-    "life.json",
-    "mask_0_0.png",
-    "mask_0_1.png",
-    "mask_1_0.png",
-    "mask_1_1.png",
-    "mask_2_0.png",
-    "mask_2_1.png"
-   ]
-  },
-  "fill_n_3_life": {
-   "dir": "fill_n_3_life-c9503612",
-   "kind": "life",
-   "files": 62,
-   "bytes": 763416
-  },
-  "fill_se_1_life": {
-   "dir": "fill_se_1_life-2a5c3a14",
-   "kind": "life",
-   "files": 3,
-   "bytes": 34765,
-   "list": [
-    "life.json",
-    "mask_0_0.png",
-    "mask_0_1.png"
-   ]
-  },
-  "fill_se_2_life": {
-   "dir": "fill_se_2_life-f5671482",
-   "kind": "life",
-   "files": 34,
-   "bytes": 618324,
-   "list": [
-    "deck_0_1.png",
-    "deck_0_2.png",
-    "deck_1_2.png",
+    "deck_1_0.png",
+    "deck_1_4.png",
+    "deck_1_5.png",
     "deck_2_0.png",
-    "deck_6_0.png",
-    "deck_7_0.png",
     "life.json",
     "mask_0_0.png",
     "mask_0_1.png",
     "mask_0_2.png",
+    "mask_0_3.png",
+    "mask_0_4.png",
+    "mask_0_5.png",
+    "mask_0_6.png",
     "mask_1_0.png",
     "mask_1_1.png",
     "mask_1_2.png",
+    "mask_1_3.png",
+    "mask_1_4.png",
+    "mask_1_5.png",
+    "mask_1_6.png",
     "mask_2_0.png",
     "mask_2_1.png",
     "mask_2_2.png",
-    "mask_3_0.png",
-    "mask_3_1.png",
-    "mask_3_2.png",
-    "mask_4_0.png",
-    "mask_4_1.png",
-    "mask_4_2.png",
-    "mask_5_0.png",
-    "mask_5_1.png",
-    "mask_5_2.png",
-    "mask_6_0.png",
-    "mask_6_1.png",
-    "mask_6_2.png",
-    "mask_7_0.png",
-    "mask_7_1.png",
-    "mask_7_2.png",
-    "mask_8_0.png",
-    "mask_8_1.png",
-    "mask_8_2.png"
+    "mask_2_3.png",
+    "mask_2_4.png",
+    "mask_2_5.png"
+   ]
+  },
+  "gapw_2_life": {
+   "dir": "gapw_2_life-d201d4ed",
+   "kind": "life",
+   "files": 6,
+   "bytes": 53409,
+   "list": [
+    "deck_0_0.png",
+    "deck_0_2.png",
+    "life.json",
+    "mask_0_0.png",
+    "mask_0_1.png",
+    "mask_0_2.png"
    ]
   },
   "fill_s_1_life": {
@@ -515,6 +410,59 @@
     "mask_4_4.png",
     "mask_5_3.png",
     "mask_5_4.png"
+   ]
+  },
+  "fill_se_1_life": {
+   "dir": "fill_se_1_life-2a5c3a14",
+   "kind": "life",
+   "files": 3,
+   "bytes": 34765,
+   "list": [
+    "life.json",
+    "mask_0_0.png",
+    "mask_0_1.png"
+   ]
+  },
+  "fill_se_2_life": {
+   "dir": "fill_se_2_life-f5671482",
+   "kind": "life",
+   "files": 34,
+   "bytes": 618324,
+   "list": [
+    "deck_0_1.png",
+    "deck_0_2.png",
+    "deck_1_2.png",
+    "deck_2_0.png",
+    "deck_6_0.png",
+    "deck_7_0.png",
+    "life.json",
+    "mask_0_0.png",
+    "mask_0_1.png",
+    "mask_0_2.png",
+    "mask_1_0.png",
+    "mask_1_1.png",
+    "mask_1_2.png",
+    "mask_2_0.png",
+    "mask_2_1.png",
+    "mask_2_2.png",
+    "mask_3_0.png",
+    "mask_3_1.png",
+    "mask_3_2.png",
+    "mask_4_0.png",
+    "mask_4_1.png",
+    "mask_4_2.png",
+    "mask_5_0.png",
+    "mask_5_1.png",
+    "mask_5_2.png",
+    "mask_6_0.png",
+    "mask_6_1.png",
+    "mask_6_2.png",
+    "mask_7_0.png",
+    "mask_7_1.png",
+    "mask_7_2.png",
+    "mask_8_0.png",
+    "mask_8_1.png",
+    "mask_8_2.png"
    ]
   },
   "fill_w_1_life": {
@@ -595,73 +543,111 @@
     "mask_5_2.png"
    ]
   },
-  "gapw_1_life": {
-   "dir": "gapw_1_life-1e4e55ed",
+  "fill_n_1_life": {
+   "dir": "fill_n_1_life-0670f4d7",
    "kind": "life",
-   "files": 26,
-   "bytes": 334433,
+   "files": 8,
+   "bytes": 62511,
+   "list": [
+    "deck_1_1.png",
+    "life.json",
+    "mask_0_0.png",
+    "mask_0_1.png",
+    "mask_1_0.png",
+    "mask_1_1.png",
+    "mask_2_0.png",
+    "mask_2_1.png"
+   ]
+  },
+  "fill_n_2_life": {
+   "dir": "fill_n_2_life-a888a381",
+   "kind": "life",
+   "files": 8,
+   "bytes": 71402,
    "list": [
     "deck_0_0.png",
-    "deck_1_0.png",
-    "deck_1_4.png",
-    "deck_1_5.png",
+    "life.json",
+    "mask_0_0.png",
+    "mask_0_1.png",
+    "mask_1_0.png",
+    "mask_1_1.png",
+    "mask_2_0.png",
+    "mask_2_1.png"
+   ]
+  },
+  "fill_n_3_life": {
+   "dir": "fill_n_3_life-c9503612",
+   "kind": "life",
+   "files": 62,
+   "bytes": 763416
+  },
+  "edge_w_1_life": {
+   "dir": "edge_w_1_life-dfc51c84",
+   "kind": "life",
+   "files": 11,
+   "bytes": 77692,
+   "list": [
     "deck_2_0.png",
     "life.json",
     "mask_0_0.png",
     "mask_0_1.png",
-    "mask_0_2.png",
-    "mask_0_3.png",
-    "mask_0_4.png",
-    "mask_0_5.png",
-    "mask_0_6.png",
     "mask_1_0.png",
-    "mask_1_1.png",
-    "mask_1_2.png",
-    "mask_1_3.png",
-    "mask_1_4.png",
-    "mask_1_5.png",
-    "mask_1_6.png",
     "mask_2_0.png",
     "mask_2_1.png",
-    "mask_2_2.png",
-    "mask_2_3.png",
-    "mask_2_4.png",
-    "mask_2_5.png"
+    "mask_3_0.png",
+    "mask_3_1.png",
+    "mask_4_0.png",
+    "mask_4_1.png"
    ]
   },
-  "gapw_2_life": {
-   "dir": "gapw_2_life-d201d4ed",
+  "edge_w_2_life": {
+   "dir": "edge_w_2_life-3da20573",
    "kind": "life",
-   "files": 6,
-   "bytes": 53409,
+   "files": 5,
+   "bytes": 18599,
    "list": [
-    "deck_0_0.png",
-    "deck_0_2.png",
     "life.json",
     "mask_0_0.png",
     "mask_0_1.png",
-    "mask_0_2.png"
+    "mask_1_0.png",
+    "mask_1_1.png"
    ]
   },
-  "seam_n_1_life": {
-   "dir": "seam_n_1_life-4f273566",
+  "edge_s_1_life": {
+   "dir": "edge_s_1_life-5897efd3",
    "kind": "life",
-   "files": 70,
-   "bytes": 639931
-  },
-  "seam_n_2_life": {
-   "dir": "seam_n_2_life-b206dd2d",
-   "kind": "life",
-   "files": 51,
-   "bytes": 955631
-  },
-  "seam_n_3_life": {
-   "dir": "seam_n_3_life-7d708493",
-   "kind": "life",
-   "files": 36,
-   "bytes": 667204,
+   "files": 4,
+   "bytes": 46364,
    "list": [
     "life.json",
+    "mask_0_0.png",
+    "mask_1_0.png",
+    "mask_2_0.png"
+   ]
+  },
+  "edge_s_2_life": {
+   "dir": "edge_s_2_life-c69fe990",
+   "kind": "life",
+   "files": 4,
+   "bytes": 76953,
+   "list": [
+    "life.json",
+    "mask_0_0.png",
+    "mask_1_0.png",
+    "mask_2_0.png"
+   ]
+  },
+  "seam_w_1_life": {
+   "dir": "seam_w_1_life-e362779d",
+   "kind": "life",
+   "files": 34,
+   "bytes": 597861,
+   "list": [
+    "deck_1_1.png",
+    "deck_1_4.png",
+    "deck_1_5.png",
+    "life.json",
+    "mask_0_0.png",
     "mask_0_1.png",
     "mask_0_2.png",
     "mask_0_3.png",
@@ -690,13 +676,85 @@
     "mask_4_2.png",
     "mask_4_3.png",
     "mask_4_4.png",
-    "mask_4_5.png",
+    "mask_4_5.png"
+   ]
+  },
+  "seam_w_2_life": {
+   "dir": "seam_w_2_life-5260e4ba",
+   "kind": "life",
+   "files": 19,
+   "bytes": 167408,
+   "list": [
+    "deck_3_0.png",
+    "life.json",
+    "mask_0_1.png",
+    "mask_0_2.png",
+    "mask_1_0.png",
+    "mask_1_1.png",
+    "mask_1_2.png",
+    "mask_2_0.png",
+    "mask_2_1.png",
+    "mask_2_2.png",
+    "mask_3_0.png",
+    "mask_3_1.png",
+    "mask_3_2.png",
+    "mask_4_0.png",
+    "mask_4_1.png",
+    "mask_4_2.png",
     "mask_5_0.png",
     "mask_5_1.png",
-    "mask_5_2.png",
-    "mask_5_3.png",
-    "mask_5_4.png",
-    "mask_5_5.png"
+    "mask_5_2.png"
+   ]
+  },
+  "seam_w_3_life": {
+   "dir": "seam_w_3_life-2573a8a4",
+   "kind": "life",
+   "files": 6,
+   "bytes": 68787,
+   "list": [
+    "deck_0_0.png",
+    "life.json",
+    "mask_0_0.png",
+    "mask_0_1.png",
+    "mask_1_0.png",
+    "mask_1_1.png"
+   ]
+  },
+  "seam_w_4_life": {
+   "dir": "seam_w_4_life-aab0b316",
+   "kind": "life",
+   "files": 18,
+   "bytes": 289931,
+   "list": [
+    "deck_1_1.png",
+    "deck_1_2.png",
+    "life.json",
+    "mask_0_0.png",
+    "mask_0_1.png",
+    "mask_0_2.png",
+    "mask_0_3.png",
+    "mask_0_4.png",
+    "mask_1_0.png",
+    "mask_1_1.png",
+    "mask_1_2.png",
+    "mask_1_3.png",
+    "mask_1_4.png",
+    "mask_2_0.png",
+    "mask_2_1.png",
+    "mask_2_2.png",
+    "mask_2_3.png",
+    "mask_2_4.png"
+   ]
+  },
+  "seam_w_5_life": {
+   "dir": "seam_w_5_life-6e17f7b2",
+   "kind": "life",
+   "files": 3,
+   "bytes": 33331,
+   "list": [
+    "life.json",
+    "mask_0_0.png",
+    "mask_1_0.png"
    ]
   },
   "seam_s_1_life": {
@@ -857,17 +915,25 @@
     "mask_6_3.png"
    ]
   },
-  "seam_w_1_life": {
-   "dir": "seam_w_1_life-e362779d",
+  "seam_n_1_life": {
+   "dir": "seam_n_1_life-4f273566",
    "kind": "life",
-   "files": 34,
-   "bytes": 597861,
+   "files": 70,
+   "bytes": 639931
+  },
+  "seam_n_2_life": {
+   "dir": "seam_n_2_life-b206dd2d",
+   "kind": "life",
+   "files": 51,
+   "bytes": 955631
+  },
+  "seam_n_3_life": {
+   "dir": "seam_n_3_life-7d708493",
+   "kind": "life",
+   "files": 36,
+   "bytes": 667204,
    "list": [
-    "deck_1_1.png",
-    "deck_1_4.png",
-    "deck_1_5.png",
     "life.json",
-    "mask_0_0.png",
     "mask_0_1.png",
     "mask_0_2.png",
     "mask_0_3.png",
@@ -896,60 +962,32 @@
     "mask_4_2.png",
     "mask_4_3.png",
     "mask_4_4.png",
-    "mask_4_5.png"
-   ]
-  },
-  "seam_w_2_life": {
-   "dir": "seam_w_2_life-5260e4ba",
-   "kind": "life",
-   "files": 19,
-   "bytes": 167408,
-   "list": [
-    "deck_3_0.png",
-    "life.json",
-    "mask_0_1.png",
-    "mask_0_2.png",
-    "mask_1_0.png",
-    "mask_1_1.png",
-    "mask_1_2.png",
-    "mask_2_0.png",
-    "mask_2_1.png",
-    "mask_2_2.png",
-    "mask_3_0.png",
-    "mask_3_1.png",
-    "mask_3_2.png",
-    "mask_4_0.png",
-    "mask_4_1.png",
-    "mask_4_2.png",
+    "mask_4_5.png",
     "mask_5_0.png",
     "mask_5_1.png",
-    "mask_5_2.png"
+    "mask_5_2.png",
+    "mask_5_3.png",
+    "mask_5_4.png",
+    "mask_5_5.png"
    ]
   },
-  "seam_w_3_life": {
-   "dir": "seam_w_3_life-2573a8a4",
+  "ober_eschbach_life": {
+   "dir": "ober_eschbach_life-b9b82ed5",
    "kind": "life",
-   "files": 6,
-   "bytes": 68787,
+   "files": 40,
+   "bytes": 502486,
    "list": [
-    "deck_0_0.png",
-    "life.json",
-    "mask_0_0.png",
-    "mask_0_1.png",
-    "mask_1_0.png",
-    "mask_1_1.png"
-   ]
-  },
-  "seam_w_4_life": {
-   "dir": "seam_w_4_life-aab0b316",
-   "kind": "life",
-   "files": 18,
-   "bytes": 289931,
-   "list": [
+    "deck_0_1.png",
+    "deck_0_2.png",
+    "deck_1_0.png",
     "deck_1_1.png",
-    "deck_1_2.png",
+    "deck_1_3.png",
+    "deck_3_1.png",
+    "deck_3_3.png",
+    "deck_5_1.png",
+    "deck_6_1.png",
+    "deck_6_2.png",
     "life.json",
-    "mask_0_0.png",
     "mask_0_1.png",
     "mask_0_2.png",
     "mask_0_3.png",
@@ -963,18 +1001,22 @@
     "mask_2_1.png",
     "mask_2_2.png",
     "mask_2_3.png",
-    "mask_2_4.png"
-   ]
-  },
-  "seam_w_5_life": {
-   "dir": "seam_w_5_life-6e17f7b2",
-   "kind": "life",
-   "files": 3,
-   "bytes": 33331,
-   "list": [
-    "life.json",
-    "mask_0_0.png",
-    "mask_1_0.png"
+    "mask_2_4.png",
+    "mask_3_0.png",
+    "mask_3_1.png",
+    "mask_3_2.png",
+    "mask_3_3.png",
+    "mask_4_0.png",
+    "mask_4_1.png",
+    "mask_4_2.png",
+    "mask_4_3.png",
+    "mask_5_0.png",
+    "mask_5_1.png",
+    "mask_5_2.png",
+    "mask_5_3.png",
+    "mask_6_0.png",
+    "mask_6_1.png",
+    "mask_6_2.png"
    ]
   }
  },
@@ -1002,7 +1044,7 @@
    "districts": [
     {
      "name": "centre",
-     "gen": 29,
+     "gen": 57,
      "offset": [
       0,
       0
@@ -1034,7 +1076,7 @@
     },
     {
      "name": "north",
-     "gen": 30,
+     "gen": 31,
      "offset": [
       -2262,
       -2967
@@ -1066,7 +1108,7 @@
     },
     {
      "name": "west",
-     "gen": 3,
+     "gen": 32,
      "offset": [
       -8443,
       1254
@@ -1098,7 +1140,7 @@
     },
     {
      "name": "east",
-     "gen": 4,
+     "gen": 34,
      "offset": [
       11779,
       -2193
@@ -2120,7 +2162,7 @@
     },
     {
      "name": "south",
-     "gen": 5,
+     "gen": 35,
      "offset": [
       -9317,
       4847
@@ -2848,7 +2890,7 @@
     },
     {
      "name": "northwest",
-     "gen": 6,
+     "gen": 46,
      "offset": [
       -17125,
       -4369
@@ -3570,7 +3612,7 @@
     },
     {
      "name": "north2",
-     "gen": 7,
+     "gen": 38,
      "offset": [
       -6309,
       -8209
@@ -4226,7 +4268,7 @@
     },
     {
      "name": "northeast",
-     "gen": 8,
+     "gen": 37,
      "offset": [
       11635,
       -11089
@@ -5338,7 +5380,7 @@
     },
     {
      "name": "west2",
-     "gen": 9,
+     "gen": 58,
      "offset": [
       -20454,
       2651
@@ -5370,7 +5412,7 @@
     },
     {
      "name": "southwest",
-     "gen": 10,
+     "gen": 58,
      "offset": [
       -27501,
       8815
@@ -6236,7 +6278,7 @@
     },
     {
      "name": "farnorth_w",
-     "gen": 11,
+     "gen": 36,
      "offset": [
       -9011,
       -11604
@@ -6268,7 +6310,7 @@
     },
     {
      "name": "farnorth_e",
-     "gen": 12,
+     "gen": 43,
      "offset": [
       -1486,
       -14642
@@ -6300,7 +6342,7 @@
     },
     {
      "name": "farwest",
-     "gen": 13,
+     "gen": 58,
      "offset": [
       -30733,
       6678
@@ -6332,7 +6374,7 @@
     },
     {
      "name": "stadtwald",
-     "gen": 14,
+     "gen": 47,
      "offset": [
       -5793,
       10227
@@ -6364,7 +6406,7 @@
     },
     {
      "name": "airport",
-     "gen": 15,
+     "gen": 51,
      "offset": [
       -17520,
       16233
@@ -6408,7 +6450,7 @@
     },
     {
      "name": "gapw",
-     "gen": 16,
+     "gen": 48,
      "offset": [
       -10517,
       -2705
@@ -7382,7 +7424,7 @@
     },
     {
      "name": "gapw_1",
-     "gen": 16,
+     "gen": 48,
      "offset": [
       -2085,
       86
@@ -7427,7 +7469,7 @@
     },
     {
      "name": "gapw_2",
-     "gen": 16,
+     "gen": 48,
      "offset": [
       -8887,
       2991
@@ -7496,7 +7538,7 @@
     },
     {
      "name": "gape",
-     "gen": 17,
+     "gen": 49,
      "offset": [
       3723,
       -4561
@@ -7780,7 +7822,7 @@
     },
     {
      "name": "gaps2",
-     "gen": 18,
+     "gen": 52,
      "offset": [
       -5109,
       -465
@@ -7824,7 +7866,7 @@
     },
     {
      "name": "fill_s",
-     "gen": 19,
+     "gen": 39,
      "offset": [
       -22485,
       13039
@@ -9080,7 +9122,7 @@
     },
     {
      "name": "fill_s_1",
-     "gen": 19,
+     "gen": 39,
      "offset": [
       -11965,
       13487
@@ -9419,7 +9461,7 @@
     },
     {
      "name": "fill_s_2",
-     "gen": 19,
+     "gen": 39,
      "offset": [
       -22293,
       15727
@@ -9488,7 +9530,7 @@
     },
     {
      "name": "fill_s_3",
-     "gen": 19,
+     "gen": 39,
      "offset": [
       -22349,
       17583
@@ -9869,7 +9911,7 @@
     },
     {
      "name": "fill_se",
-     "gen": 20,
+     "gen": 53,
      "offset": [
       10083,
       6831
@@ -10351,7 +10393,7 @@
     },
     {
      "name": "fill_se_1",
-     "gen": 20,
+     "gen": 53,
      "offset": [
       22467,
       6895
@@ -10432,7 +10474,7 @@
     },
     {
      "name": "fill_se_2",
-     "gen": 20,
+     "gen": 53,
      "offset": [
       13123,
       8656
@@ -10705,7 +10747,7 @@
     },
     {
      "name": "fill_w",
-     "gen": 21,
+     "gen": 58,
      "offset": [
       -36621,
       4719
@@ -11679,7 +11721,7 @@
     },
     {
      "name": "fill_w_1",
-     "gen": 21,
+     "gen": 58,
      "offset": [
       -27789,
       4719
@@ -12066,7 +12108,7 @@
     },
     {
      "name": "fill_w_2",
-     "gen": 21,
+     "gen": 58,
      "offset": [
       -36621,
       7727
@@ -12363,7 +12405,7 @@
     },
     {
      "name": "fill_n",
-     "gen": 22,
+     "gen": 40,
      "offset": [
       -17653,
       -14929
@@ -13259,7 +13301,7 @@
     },
     {
      "name": "fill_n_1",
-     "gen": 22,
+     "gen": 40,
      "offset": [
       8307,
       -14929
@@ -13400,7 +13442,7 @@
     },
     {
      "name": "fill_n_2",
-     "gen": 22,
+     "gen": 40,
      "offset": [
       -6069,
       -14097
@@ -13547,7 +13589,7 @@
     },
     {
      "name": "fill_n_3",
-     "gen": 22,
+     "gen": 40,
      "offset": [
       -17653,
       -7825
@@ -14260,7 +14302,7 @@
     },
     {
      "name": "edge_w",
-     "gen": 24,
+     "gen": 42,
      "offset": [
       -32661,
       4207
@@ -14604,7 +14646,7 @@
     },
     {
      "name": "edge_w_1",
-     "gen": 24,
+     "gen": 42,
      "offset": [
       -25277,
       4207
@@ -14781,7 +14823,7 @@
     },
     {
      "name": "edge_w_2",
-     "gen": 24,
+     "gen": 42,
      "offset": [
       -32141,
       7535
@@ -14904,7 +14946,7 @@
     },
     {
      "name": "edge_s",
-     "gen": 25,
+     "gen": 58,
      "offset": [
       -21573,
       12399
@@ -15428,7 +15470,7 @@
     },
     {
      "name": "edge_s_1",
-     "gen": 25,
+     "gen": 58,
      "offset": [
       -19461,
       15727
@@ -15491,7 +15533,7 @@
     },
     {
      "name": "edge_s_2",
-     "gen": 25,
+     "gen": 58,
      "offset": [
       -11341,
       20346
@@ -15584,7 +15626,7 @@
     },
     {
      "name": "seam_w",
-     "gen": 26,
+     "gen": 58,
      "offset": [
       -36621,
       1583
@@ -17938,7 +17980,7 @@
     },
     {
      "name": "seam_w_1",
-     "gen": 26,
+     "gen": 58,
      "offset": [
       -22437,
       4015
@@ -18265,7 +18307,7 @@
     },
     {
      "name": "seam_w_2",
-     "gen": 26,
+     "gen": 58,
      "offset": [
       -31213,
       4975
@@ -18436,7 +18478,7 @@
     },
     {
      "name": "seam_w_3",
-     "gen": 26,
+     "gen": 58,
      "offset": [
       -8887,
       5359
@@ -18517,7 +18559,7 @@
     },
     {
      "name": "seam_w_4",
-     "gen": 26,
+     "gen": 58,
      "offset": [
       -32965,
       9199
@@ -18730,7 +18772,7 @@
     },
     {
      "name": "seam_w_5",
-     "gen": 26,
+     "gen": 58,
      "offset": [
       -23653,
       9455
@@ -18817,7 +18859,7 @@
     },
     {
      "name": "seam_s",
-     "gen": 27,
+     "gen": 44,
      "offset": [
       -22485,
       6831
@@ -20925,7 +20967,7 @@
     },
     {
      "name": "seam_s_1",
-     "gen": 27,
+     "gen": 44,
      "offset": [
       9943,
       9551
@@ -21078,7 +21120,7 @@
     },
     {
      "name": "seam_s_2",
-     "gen": 27,
+     "gen": 44,
      "offset": [
       -6141,
       11375
@@ -21291,7 +21333,7 @@
     },
     {
      "name": "seam_s_3",
-     "gen": 27,
+     "gen": 44,
      "offset": [
       -15925,
       15239
@@ -21390,7 +21432,7 @@
     },
     {
      "name": "seam_s_4",
-     "gen": 27,
+     "gen": 44,
      "offset": [
       -3445,
       16111
@@ -21483,7 +21525,7 @@
     },
     {
      "name": "seam_s_5",
-     "gen": 27,
+     "gen": 44,
      "offset": [
       -19509,
       17391
@@ -21822,7 +21864,7 @@
     },
     {
      "name": "seam_s_6",
-     "gen": 27,
+     "gen": 44,
      "offset": [
       -8805,
       17903
@@ -25253,6 +25295,398 @@
       -6336,
       -4928
      ]
+    },
+    {
+     "name": "ober_eschbach",
+     "gen": 56,
+     "offset": [
+      -12005,
+      -14801
+     ],
+     "size": [
+      6992,
+      4352
+     ],
+     "cover": [
+      [
+       -6949,
+       -14801,
+       -6053,
+       -14737
+      ],
+      [
+       -7429,
+       -14737,
+       -6021,
+       -14673
+      ],
+      [
+       -7909,
+       -14673,
+       -5981,
+       -14609
+      ],
+      [
+       -8381,
+       -14609,
+       -5949,
+       -14545
+      ],
+      [
+       -8861,
+       -14545,
+       -5917,
+       -14481
+      ],
+      [
+       -9341,
+       -14481,
+       -5877,
+       -14417
+      ],
+      [
+       -9813,
+       -14417,
+       -5845,
+       -14353
+      ],
+      [
+       -10293,
+       -14353,
+       -5813,
+       -14289
+      ],
+      [
+       -10557,
+       -14289,
+       -5781,
+       -14225
+      ],
+      [
+       -10557,
+       -14225,
+       -5741,
+       -14161
+      ],
+      [
+       -10557,
+       -14161,
+       -5709,
+       -14097
+      ],
+      [
+       -10557,
+       -14097,
+       -5677,
+       -14033
+      ],
+      [
+       -10557,
+       -14033,
+       -5637,
+       -13969
+      ],
+      [
+       -10557,
+       -13969,
+       -5605,
+       -13905
+      ],
+      [
+       -10557,
+       -13905,
+       -5573,
+       -13841
+      ],
+      [
+       -10557,
+       -13841,
+       -5533,
+       -13777
+      ],
+      [
+       -10557,
+       -13777,
+       -5501,
+       -13713
+      ],
+      [
+       -10541,
+       -13713,
+       -5469,
+       -13649
+      ],
+      [
+       -10501,
+       -13649,
+       -5437,
+       -13585
+      ],
+      [
+       -10469,
+       -13585,
+       -5397,
+       -13521
+      ],
+      [
+       -10437,
+       -13521,
+       -5365,
+       -13457
+      ],
+      [
+       -10397,
+       -13457,
+       -5333,
+       -13393
+      ],
+      [
+       -10365,
+       -13393,
+       -5293,
+       -13329
+      ],
+      [
+       -10333,
+       -13329,
+       -5341,
+       -13265
+      ],
+      [
+       -10501,
+       -13265,
+       -5341,
+       -13201
+      ],
+      [
+       -10981,
+       -13201,
+       -5341,
+       -13137
+      ],
+      [
+       -11461,
+       -13137,
+       -5341,
+       -13073
+      ],
+      [
+       -11933,
+       -13073,
+       -5341,
+       -13009
+      ],
+      [
+       -12005,
+       -13009,
+       -5341,
+       -12433
+      ],
+      [
+       -11973,
+       -12433,
+       -5341,
+       -12369
+      ],
+      [
+       -11941,
+       -12369,
+       -5341,
+       -12305
+      ],
+      [
+       -11901,
+       -12305,
+       -5421,
+       -12241
+      ],
+      [
+       -11869,
+       -12241,
+       -5901,
+       -12177
+      ],
+      [
+       -11837,
+       -12177,
+       -6381,
+       -12113
+      ],
+      [
+       -11797,
+       -12113,
+       -6805,
+       -12049
+      ],
+      [
+       -11765,
+       -12049,
+       -6805,
+       -11985
+      ],
+      [
+       -11733,
+       -11985,
+       -6805,
+       -11921
+      ],
+      [
+       -11701,
+       -11921,
+       -6805,
+       -11857
+      ],
+      [
+       -11661,
+       -11857,
+       -6805,
+       -11793
+      ],
+      [
+       -11629,
+       -11793,
+       -6805,
+       -11729
+      ],
+      [
+       -11597,
+       -11729,
+       -6805,
+       -11665
+      ],
+      [
+       -11557,
+       -11665,
+       -6805,
+       -11601
+      ],
+      [
+       -11525,
+       -11601,
+       -6805,
+       -11537
+      ],
+      [
+       -11493,
+       -11537,
+       -6805,
+       -11473
+      ],
+      [
+       -11461,
+       -11473,
+       -6805,
+       -11409
+      ],
+      [
+       -11421,
+       -11409,
+       -6805,
+       -11345
+      ],
+      [
+       -11389,
+       -11345,
+       -6805,
+       -11281
+      ],
+      [
+       -11357,
+       -11281,
+       -6805,
+       -11217
+      ],
+      [
+       -11317,
+       -11217,
+       -6805,
+       -11153
+      ],
+      [
+       -11285,
+       -11153,
+       -6805,
+       -11097
+      ],
+      [
+       -11285,
+       -11097,
+       -8501,
+       -11089
+      ],
+      [
+       -11253,
+       -11089,
+       -8501,
+       -11025
+      ],
+      [
+       -11221,
+       -11025,
+       -8501,
+       -10961
+      ],
+      [
+       -11181,
+       -10961,
+       -8501,
+       -10897
+      ],
+      [
+       -11149,
+       -10897,
+       -8501,
+       -10833
+      ],
+      [
+       -11117,
+       -10833,
+       -8501,
+       -10769
+      ],
+      [
+       -11077,
+       -10769,
+       -8501,
+       -10705
+      ],
+      [
+       -11045,
+       -10705,
+       -8965,
+       -10641
+      ],
+      [
+       -11013,
+       -10641,
+       -9445,
+       -10577
+      ],
+      [
+       -10981,
+       -10577,
+       -9925,
+       -10513
+      ],
+      [
+       -10941,
+       -10513,
+       -10397,
+       -10449
+      ]
+     ],
+     "data": {
+      "life": true,
+      "light": false,
+      "towers": false,
+      "trains": false
+     },
+     "box": [
+      -12005,
+      -14801,
+      -5293,
+      -10449
+     ]
     }
    ],
    "view": {
@@ -25275,7 +25709,7 @@
  },
  "progress": {
   "v": 1,
-  "key": "6d386f3e9f5a",
+  "key": "18500c408777",
   "district": "centre",
   "size": [
    12873,
@@ -27774,6 +28208,7 @@
    ]
   ],
   "ui": {
+   "chip": false,
    "line": "work in progress",
    "line2": "{done} of {total} squares",
    "line3": "more added over time",
