@@ -188,7 +188,8 @@ def load_cadastre(cfg: dict[str, Any], area: Bbox) -> list[Tree]:
                 continue
             d = size(r[col["crown_m"]], t["default_crown_m"], t["crown_m_range"])
             h = size(r[col["height_m"]], t["default_height_m"], t["height_m_range"])
-            out.append((x, y, d, h, tree_seed("c" + r[col["id"]])))
+            tid = r.get(col["id"], r.get(col.get("id_alt", ""), ""))   # #37: the city fixed its "Objelt" typo
+            out.append((x, y, d, h, tree_seed("c" + tid)))
     return out
 
 

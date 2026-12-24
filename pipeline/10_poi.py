@@ -215,6 +215,33 @@ def wikidata(cfg: dict[str, Any], qids: list[str]) -> dict[str, dict[str, str]]:
     return cache
 
 
+def extra_quarters(cfg: dict[str, Any]) -> list[dict[str, Any]]:
+    """#37 config poi.extra_quarters (OSM relation ids): quarter labels for areas outside Frankfurt (no admin_level 10
+    there). One cached Overpass answer data/raw/osm/quarters_extra.json (fetched again when the id list changes)."""
+    ids = cfg["poi"].get("extra_quarters") or []
+    if not ids:
+        return []
+    dst = path(cfg, "raw") / "osm" / "quarters_extra.json"
+    have = json.loads(dst.read_text("utf-8")) if dst.exists() else None
+    if not have or sorted(e["id"] for e in have["elements"] if e["type"] == "relation") != sorted(ids):
+        oc = cfg["osm"]
+        q = f"[out:json][timeout:120];rel(id:{','.join(str(i) for i in ids)});out body geom;"
+        for i, url in enumerate(oc["overpass_urls"]):
+            try:
+                r = requests.post(url, data={"data": q}, headers={"User-Agent": oc["user_agent"]}, timeout=oc["timeout_s"])
+                r.raise_for_status()
+                if not r.json()["elements"]:
+                    raise requests.RequestException("empty answer")
+                break
+            except (requests.RequestException, ValueError) as e:
+                print(f"  {url}: {str(e)[:200]}")
+                if i == len(oc["overpass_urls"]) - 1:
+                    raise
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes(r.content)
+    return load_elements(dst, cfg["crs"])
+
+
 def quarter_labels(cfg: dict[str, Any], district: str, pr: Any, size: list[int], els: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """City quarters (OSM admin_level 10, k "d"): one label at the label point of the quarter's visible ground when it
     covers poi.district_min_share of this map, or (#30, Stadtteile not in poi.district_own_skip) when at least
@@ -229,6 +256,10 @@ def quarter_labels(cfg: dict[str, Any], district: str, pr: Any, size: list[int],
             shown = pc["district_names"].get(t["name"], t["name"])
             if shown:
                 quarters[shown] = unary_union([quarters[shown], e["geom"]]) if shown in quarters else e["geom"]
+    for e in extra_quarters(cfg):   # #37: named places outside Frankfurt (Ober-Eschbach = Bad Homburg admin_level 9)
+        if e["type"] == "relation" and e["tags"].get("name"):
+            n = e["tags"]["name"]
+            quarters[n] = unary_union([quarters[n], e["geom"]]) if n in quarters else e["geom"]
     keep = {n for n, g in quarters.items() if (v := g.intersection(view)).area / view.area >= pc["district_min_share"]}
     st_f = path(cfg, "raw") / "osm" / "stadtteile.json"
     if st_f.exists():

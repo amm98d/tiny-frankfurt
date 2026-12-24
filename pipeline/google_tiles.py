@@ -40,7 +40,7 @@ import requests
 from PIL import Image
 from pyproj import Transformer
 
-from common import ROOT, base_args, load_config, path, resolve_squares, view_axes
+from common import ROOT, base_args, data_root, load_config, path, resolve_squares, view_axes
 from tools import find_blender
 
 BLENDER_SCRIPT = ROOT / "pipeline" / "blender" / "render_google.py"
@@ -680,10 +680,10 @@ def main() -> int:
     args = ap.parse_args()
     cfg = load_config()
     g = cfg["google"]
-    cache_root = ROOT / g["cache_dir"]
+    cache_root = data_root() / g["cache_dir"]   # #37: data root (TF_DATA_ROOT), like every other step
     cache = cache_root / "cache"
     cache.mkdir(parents=True, exist_ok=True)
-    out = ROOT / g["out_dir"]
+    out = data_root() / g["out_dir"]
     out.mkdir(parents=True, exist_ok=True)
     fx = Fetcher(g, cache, args.dry)
     fwd, inv = transformers(g, cache_root / "grids")
