@@ -2188,9 +2188,17 @@ stadtteile:
   query: >-
     [out:json][timeout:120][bbox:50.01,8.46,50.24,8.81];
     (rel["boundary"="administrative"]["admin_level"~"^(9|10)$"];
-     rel["boundary"="administrative"]["admin_level"="6"]["name"="Frankfurt am Main"];);
+     rel["boundary"="administrative"]["admin_level"="6"]["name"="Frankfurt am Main"];
+     node["place"~"^(suburb|quarter|village|town)$"];);
     out geom;
   city_name: "Frankfurt am Main"
+  # Reddit 2026-12-22 ("that's not the real Bockenheim"): the name sat at the polygon's middle (polylabel), which for
+  # big Stadtteile is in forest / trade fair / industry (Bockenheim: Rebstock, 1.1 km from Leipziger Str.). OSM's own
+  # name point (relation member role label, else admin_centre, else a same-name place node inside) wins when the middle
+  # is farther than snap_m from it; closer ones keep the middle (unchanged)
+  label:
+    snap_m: 800
+    roles: [label, admin_centre]   # relation members, in this order, then the place node
   expect: 46                    # official number of Stadtteile (warning if OSM gives another count)
   inside_m: 30                  # a relation counts when its inner point is this far inside the city (drops neighbours' areas)
   touch_m: 5                    # neighbours for the wash colours: polygons closer than this

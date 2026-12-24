@@ -458,9 +458,14 @@ class City:
                 poi["labels"].append({**lb, "x": round(x, 1), "y": round(y, 1)})
         # a quarter that is one Stadtteil of the districts layer (22_districts, same map px): its label point there. The mean
         # of the areas' points only covers what each area showed (Höchst sat 3,500 px off); merged names (Nordend =
-        # Nordend West + Ost) keep the mean
+        # Nordend West + Ost) sit at the mean of their Stadtteile's points (Reddit 2026-12-22: the mean of the areas' points put
+        # "Sachsenhausen" 2 km south, near the Stadtwald); a name in no Stadtteil keeps the areas' mean
         dj = tiles / f"{self.name}_districts" / "districts.json"
         centre = {d["n"]: d["c"] for d in json.loads(dj.read_text("utf-8"))["districts"]} if dj.exists() else {}
+        dn = self.cfg["poi"]["district_names"]
+        for shown in set(dn.values()):
+            if shown and shown not in centre and (parts := [centre[k] for k, v in dn.items() if v == shown and k in centre]):
+                centre[shown] = [round(sum(p[0] for p in parts) / len(parts)), round(sum(p[1] for p in parts) / len(parts))]
         for name, qs in quarters.items():
             assert poi is not None
             pt = centre.get(name)

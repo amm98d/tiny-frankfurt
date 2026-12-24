@@ -7,7 +7,8 @@ polygon (EPSG:25832), population + English label from Wikidata (P1082 with its d
 data/raw/osm/stadtteile_wikidata.json). Nothing is made up: a missing fact is left out.
 Projection: the anchor's mosaic px (= the city map's px, 09_life Proj at ground height), like 12_sketch --city, so the
 borders cover the whole city map, drawn or not. Output: unique border pieces (shared borders once, simplified once:
-neighbours meet exactly), per Stadtteil its rings (hit test + fill), label point, wash colour index (neighbours differ).
+neighbours meet exactly), per Stadtteil its rings (hit test + fill), name point (polygon middle, or OSM's own name point when
+the middle is far from it: stadtteile.label), wash colour index (neighbours differ).
 Drawn by web/districts.js. --district = the anchor (default city.anchor).
 """
 from __future__ import annotations
@@ -112,6 +113,21 @@ def en_name(de: str, osm_en: str | None, wd_en: str) -> str:
     return cand if cand and norm(cand) != norm(de) else ""
 
 
+def label_point(cfg: dict[str, Any], rel: dict[str, Any], poly: Any, places: list[dict[str, Any]], tr: Transformer) -> tuple[Any, str]:
+    """Name point (cfg crs) + where it came from: the polygon's middle (polylabel), or OSM's own name point (member role
+    stadtteile.label.roles, else a same-name place node inside) when the middle is more than label.snap_m from it."""
+    lc = cfg["stadtteile"]["label"]
+    mid = shapely.ops.polylabel(max(getattr(poly, "geoms", [poly]), key=lambda g: g.area), tolerance=10)
+    cands = [(f"{r} n{m['ref']}", m) for r in lc["roles"] for m in rel.get("members", [])
+             if m["type"] == "node" and m.get("role") == r and "lat" in m]
+    cands += [(f"place n{n['id']}", n) for n in places if n["tags"].get("name") == rel["tags"]["name"]]
+    for src, n in cands:
+        pt = shapely.Point(*tr.transform(n["lon"], n["lat"]))
+        if poly.contains(pt):
+            return (pt, src) if pt.distance(mid) > lc["snap_m"] else (mid, "middle")
+    return mid, "middle"
+
+
 def colour_graph(polys: list[Any], n: int, touch_m: float) -> list[int]:
     """Greedy colouring, biggest first: neighbours (sharing a border) get different wash colours."""
     order = sorted(range(len(polys)), key=lambda i: -polys[i].area)
@@ -196,12 +212,18 @@ def main() -> int:
             continue
         edges.append({"p": flat(P(np.asarray(s.coords)[:, :2])), "o": int(outer_b.contains(ln.interpolate(0.5, normalized=True)))})
     cols = colour_graph([p for _, p in st], len(sc["ui"]["wash"]), sc["touch_m"])
+    places = [n for n in osm["elements"] if n["type"] == "node" and "place" in n.get("tags", {})]
+    if not places:
+        print("  no place nodes in the cached answer (older query): --force fetches them")
+    trw = Transformer.from_crs("EPSG:4326", cfg["crs"], always_xy=True)
     ds = []
     for (e, p), c in zip(st, cols):
         t = e["tags"]
         ob = next((o for o, q in l9 if q.contains(p.representative_point())), None)
         w = wd.get(t.get("wikidata", ""), {})
-        lab = shapely.ops.polylabel(max(getattr(p, "geoms", [p]), key=lambda g: g.area), tolerance=10)
+        lab, lsrc = label_point(cfg, e, p, places, trw)
+        if lsrc != "middle":
+            print(f"  {t['name']}: name at OSM {lsrc}")
         rings = []
         for g in getattr(p, "geoms", [p]):
             for r in [g.exterior, *g.interiors]:
