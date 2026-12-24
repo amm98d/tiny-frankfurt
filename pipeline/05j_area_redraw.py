@@ -16,6 +16,8 @@ mirror (the real city cache is never written).
   05j_area_redraw.py --area hoechst --step draw --modal    AI windows (Modal ComfyUI tunnel, like 05b --modal)
        --test c3_r2 --denoise 1.0,0.8,0.65 --attempts 0,1  test: these windows alone, every denoise x seed -> test/
   05j_area_redraw.py --area hoechst --step colour          AIC2 recolour (05c) -> aic.png
+  05j_area_redraw.py --area hoechst --step merge          for good: district mosaics + the real city cache + tiles
+  05j_area_redraw.py --area hoechst --step sunset         its sunset px into the sunset mosaics + tiles (--baseline = check)
   05j_area_redraw.py --area hoechst --step paste           paste into the city tiles -> overlay cache + mirror folder
 Config: area_redraw (workdir, areas.<name>: osm_relation, sources, margin_px, denoise, attempts, prompt, paste ...).
 Idempotent: finished windows / files are skipped unless --force.
@@ -105,6 +107,37 @@ def osm_rings(cfg: dict[str, Any], a: dict[str, Any], work: Path) -> list[tuple[
     return out
 
 
+def anchor_origin(cfg: dict[str, Any]) -> tuple[int, int]:
+    """Global px of map px 0, 0 (?at= coordinates)."""
+    _, st = city_dirs(cfg)
+    return tuple(st["anchor"]["origin"])
+
+
+def own_rings(cfg: dict[str, Any], a: dict[str, Any]) -> list[tuple[str, list[tuple[float, float]]]]:
+    """Area outline given by hand in config (outline_px, map px = ?at= coordinates) instead of an OSM relation."""
+    ax, ay = anchor_origin(cfg)
+    return [("outer", [(x + ax, y + ay) for x, y in a["outline_px"]])]
+
+
+def clean_lines(img: np.ndarray, lines: list[tuple[float, float, float, float]], r: int) -> np.ndarray:
+    """Outline lines of a building that is not there (a bogus LoD2 part drawn over the photo layer): every px within r of a
+    segment takes the nearest px across the line (the photo under them is intact)."""
+    out = img.copy()
+    h, w = img.shape[:2]
+    for x0, y0, x1, y1 in lines:
+        steep = abs(y1 - y0) >= abs(x1 - x0)
+        n = int(max(abs(x1 - x0), abs(y1 - y0))) + 1
+        for i in range(n):
+            t = i / max(n - 1, 1)
+            x, y = round(x0 + (x1 - x0) * t), round(y0 + (y1 - y0) * t)
+            for k in range(-r, r + 1):
+                s = (r + 1) * (1 if k > 0 or (k == 0 and i % 2) else -1)
+                q, f = ((y, x + k), (y, x + s)) if steep else ((y + k, x), (y + s, x))
+                if 0 <= q[0] < h and 0 <= q[1] < w and 0 <= f[0] < h and 0 <= f[1] < w:
+                    out[q] = img[f]
+    return out
+
+
 # --- step src ------------------------------------------------------------------------------------
 
 
@@ -113,7 +146,7 @@ def step_src(cfg: dict[str, Any], a: dict[str, Any], work: Path, force: bool) ->
     if fj.exists() and not force:
         print(f"skip src ({fj} exists)")
         return 0
-    rings = osm_rings(cfg, a, work)
+    rings = own_rings(cfg, a) if a.get("outline_px") else osm_rings(cfg, a, work)
     allp = [p for _, r in rings for p in r]
     mg = a["margin_px"]
     x0, y0 = math.floor(min(p[0] for p in allp)) - mg, math.floor(min(p[1] for p in allp)) - mg
@@ -135,7 +168,7 @@ def step_src(cfg: dict[str, Any], a: dict[str, Any], work: Path, force: bool) ->
     for d in a["sources"]:
         wd = Path(m["workdir"]) / d
         meta = json.loads((wd / "meta.json").read_text("utf-8"))
-        ox, oy = meta["origin_px"]
+        ox, oy = meta.get("origin_px") or a["context"]["origin_px"]   # old meta.json files have no origin
         got = 0
         for wi in meta["windows"]:
             rp = wd / "in" / f"{wi['id']}_ref.png"
@@ -154,6 +187,10 @@ def step_src(cfg: dict[str, Any], a: dict[str, Any], work: Path, force: bool) ->
             have[ay0 - y0:ay1 - y0, ax0 - x0:ax1 - x0] |= ok
             got += 1
         print(f"  {d}: {got} window inputs, filled {have.mean():.3f}", flush=True)
+    if a.get("photo_lines"):
+        ax, ay = anchor_origin(cfg)
+        src = clean_lines(src, [(l[0] + ax - x0, l[1] + ay - y0, l[2] + ax - x0, l[3] + ay - y0) for l in a["photo_lines"]],
+                          a.get("line_r", 1))
     Image.fromarray(src).save(work / "src.png")
     Image.fromarray((have * 255).astype(np.uint8)).save(work / "src_have.png")
     # old final (city cache) for the paste + before crops
@@ -263,7 +300,46 @@ def sample_one(cfg: dict[str, Any], s: Any, work: Path, tag: str, ref: np.ndarra
     return b5.fetch(cfg, hist)
 
 
+def step_inpaint(cfg: dict[str, Any], a: dict[str, Any], work: Path, args: Any) -> int:
+    """Small spot inside a finished district (config context: the district's AI canvas, before recolouring): one window
+    centred on the outline, only the outline is drawn again, everything around it is fixed context. Every seed is kept in
+    raw/ (pick by eye: choose.spot), ai.png = the chosen one."""
+    n = cfg["ai_map"]["window_px"]
+    sx, sy = cfg["ai_map"]["pre_shift_px"]
+    src = np.asarray(Image.open(work / "src.png").convert("RGB"))
+    fr = json.loads((work / "frame.json").read_text("utf-8"))
+    h, w = src.shape[:2]
+    cx, cy = [v - o for v, o in zip(fr["origin"], a["context"]["origin_px"])]
+    known = np.load(a["context"]["canvas"], mmap_mode="r")[cy:cy + h, cx:cx + w].copy()
+    outline = np.asarray(Image.open(work / "outline.png")) > 0
+    x0, y0 = (w - n) // 2, (h - n) // 2
+    sl = (slice(y0, y0 + n), slice(x0, x0 + n))
+    regen = box(outline, a["regen_grow_px"])[sl] > 0
+    for sub in ("in", "cond", "raw"):
+        (work / sub).mkdir(exist_ok=True)
+    s = b5.Session(cfg, work / "comfy.log")
+    cache: dict[str, Any] = {}
+    for so in [int(v) for v in args.attempts.split(",")] if args.attempts else a["attempts"]:
+        f = work / "raw" / f"spot_s{so}.png"
+        if f.exists() and not args.force:
+            continue
+        t = time.time()
+        out = sample_one(cfg, s, work, "spot", b5.crop(src, x0 - sx, y0 - sy, n), known[sl], regen, a["prompt"],
+                         cfg["seed"] + so, a["denoise"], cache)
+        Image.fromarray(out).save(f)
+        print(f"spot s{so}: {time.time() - t:.1f} s {score(src[sl], out, regen, a)}", flush=True)
+    s.close()
+    out = np.asarray(Image.open(work / "raw" / f"spot_s{a['choose']['spot']}.png").convert("RGB")).astype(np.float32)
+    al = box(regen, cfg["ai_map"]["blend_px"] // 2)[..., None]
+    known[sl] = np.clip(known[sl] * (1 - al) + out * al + 0.5, 0, 255).astype(np.uint8)
+    Image.fromarray(known).save(work / "ai.png")
+    Image.fromarray(np.full((h, w), 255, np.uint8)).save(work / "ai_drawn.png")
+    return 0
+
+
 def step_draw(cfg: dict[str, Any], a: dict[str, Any], work: Path, args: Any) -> int:
+    if a.get("context"):
+        return step_inpaint(cfg, a, work, args)
     m = cfg["ai_map"]
     n, blend = m["window_px"], m["blend_px"]
     sx, sy = m["pre_shift_px"]
@@ -382,6 +458,9 @@ def paste_alpha(cfg: dict[str, Any], a: dict[str, Any], work: Path) -> np.ndarra
     old = np.asarray(Image.open(work / "old.png").convert("RGB"))
     src = np.asarray(Image.open(work / "src.png").convert("RGB"))
     m = box(outline, p["grow_px"]) > 0 if p["grow_px"] else outline
+    if p.get("no_water"):   # a spot without any water: nothing to keep out
+        al = box(m.astype(np.float32), p["feather_px"])
+        return np.where(m, al, 0.0) if p.get("inside_only") else al
     wrgb = np.array(cfg["ai_map"]["water_final"]["src_rgb"], np.int16)
     water = (np.abs(src.astype(np.int16) - wrgb).sum(-1) <= p["water_tol"]) | \
             (np.abs(old.astype(np.int16) - np.array(p["old_water_rgb"], np.int16)).sum(-1) <= p["water_tol"])
@@ -470,11 +549,126 @@ def step_paste(cfg: dict[str, Any], a: dict[str, Any], work: Path, force: bool) 
     return 0
 
 
+def merge_px(work: Path) -> tuple[tuple[int, int], np.ndarray, np.ndarray]:
+    """(frame origin global px, pasted picture, where it differs from the old map = paste alpha > 0) of a pasted area."""
+    fr = json.loads((work / "frame.json").read_text("utf-8"))
+    comp = np.asarray(Image.open(work / "after.png").convert("RGB"))
+    old = np.asarray(Image.open(work / "old.png").convert("RGB"))
+    return tuple(fr["origin"]), comp, (np.asarray(Image.open(work / "paste_alpha.png")) > 0) | (comp != old).any(-1)
+
+
+def patch_tif(cfg: dict[str, Any], tif: Path, at: tuple[int, int], px: np.ndarray, on: np.ndarray) -> bool:
+    """px over the mosaic where on (at = the patch's top left in mosaic px); rest byte-identical. False = outside it."""
+    im = pyvips.Image.new_from_file(str(tif), access="random")
+    x0, y0 = max(at[0], 0), max(at[1], 0)
+    x1, y1 = min(at[0] + px.shape[1], im.width), min(at[1] + px.shape[0], im.height)
+    if x0 >= x1 or y0 >= y1:
+        return False
+    s = (slice(y0 - at[1], y1 - at[1]), slice(x0 - at[0], x1 - at[0]))
+    if not on[s].any():
+        return False
+    cur = np.ndarray((y1 - y0, x1 - x0, im.bands), np.uint8, im.crop(x0, y0, x1 - x0, y1 - y0).write_to_memory()).copy()
+    m = on[s]   # every px, also black ones (old ink lines); px outside a district's cover are never shown
+    cur[..., :3][m] = px[s][m]
+    p = pyvips.Image.new_from_memory(cur.tobytes(), cur.shape[1], cur.shape[0], cur.shape[2], "uchar").copy(interpretation=im.interpretation)
+    t = cfg["stitch"]["tiff"]
+    tmp = tif.with_suffix(".patch.tif")
+    im.insert(p, x0, y0).tiffsave(str(tmp), compression=t["compression"], tile=True, tile_width=t["tile_px"], tile_height=t["tile_px"], bigtiff=True)
+    del im, p
+    pyvips.cache_set_max(0)
+    tmp.replace(tif)
+    return True
+
+
+def step_merge(cfg: dict[str, Any], a: dict[str, Any], work: Path) -> int:
+    """The pasted area for good: into every district mosaic that shows it (so a later 20_city run keeps it) + the city's own
+    cache and tiles (only the tiles it meets + parents). Keep a copy of both before."""
+    from common import path
+    city_mod = importlib.import_module("20_city")
+    (x0, y0), comp, on = merge_px(work)
+    ys, xs = np.nonzero(on)
+    box_ = (int(x0 + xs.min()), int(y0 + ys.min()), int(x0 + xs.max()) + 1, int(y0 + ys.max()) + 1)
+    c = city_mod.City(cfg, cfg["city"]["name"], cfg["city"]["style"])
+    c.frame(city_mod.find_meta(cfg, cfg["city"]["anchor"], cfg["city"]["style"])[1])
+    c.state["gen"] += 1
+    for d, st in c.state["districts"].items():
+        if not city_mod.meets(box_, [tuple(r) for r in st["cover"]]):
+            continue
+        tif = path(cfg, "mosaic") / f"{d}_{cfg['city']['style']}.tif"
+        if patch_tif(cfg, tif, (x0 - st["origin"][0], y0 - st["origin"][1]), comp, on):
+            st["sig"][:2] = [tif.stat().st_size, tif.stat().st_mtime_ns]
+            st["gen"] = c.state["gen"]
+            print(f"{tif.name}: patched", flush=True)
+    c.build([box_])
+    c.write()
+    return 0
+
+
+def step_sunset(cfg: dict[str, Any], a: dict[str, Any], work: Path, baseline: bool, force: bool) -> int:
+    """Sunset of a merged area only, without baking its (big) districts again: the area + sunset_pad_px as a small district
+    of its own through 20_sunset (same math, same renders, city-wide river band; needs out/render/<square>.exr + the OSM
+    file of the area), then only the redrawn px go into the districts' sunset mosaics + the city sunset tiles.
+    baseline = bake the OLD picture instead and only compare it with the sunset that is there (must be ~0)."""
+    from common import path, render_frame
+    ss, city_mod = importlib.import_module("20_sunset"), importlib.import_module("20_city")
+    style, look = cfg["city"]["style"], "sunset"
+    (fx, fy), comp, on = merge_px(work)
+    pad = a["sunset_pad_px"]
+    x0, y0, x1, y1 = fx - pad, fy - pad, fx + comp.shape[1] + pad, fy + comp.shape[0] + pad
+    c = city_mod.City(cfg, cfg["city"]["name"], look)
+    c.frame(city_mod.find_meta(cfg, cfg["city"]["anchor"], style)[1])
+    sq: list[str] = []
+    for st in c.state["districts"].values():
+        for s in st["squares"]:
+            wx, wy, ww, wh = render_frame(cfg, s)["px_window"]
+            if s not in sq and wx < x1 and x0 < wx + ww and wy < y1 and y0 < wy + wh:
+                sq.append(s)
+    miss = [s for s in sq if not (path(cfg, "render") / f"{s}.exr").exists()]
+    if miss:
+        print(f"no render (out/render/<square>.exr) for {', '.join(miss)}")
+        return 1
+    name = f"area_{work.name}{'_old' if baseline else ''}"
+    px = city_crop(cfg, (x0, y0, x1, y1))
+    if baseline:
+        px[pad:-pad, pad:-pad] = np.asarray(Image.open(work / "old.png").convert("RGB"))
+    tif = path(cfg, "mosaic") / f"{name}_{style}.tif"
+    t = cfg["stitch"]["tiff"]
+    pyvips.Image.new_from_memory(np.ascontiguousarray(px).tobytes(), px.shape[1], px.shape[0], 3, "uchar").copy(interpretation="srgb") \
+        .tiffsave(str(tif), compression=t["compression"], tile=True, tile_width=t["tile_px"], tile_height=t["tile_px"], bigtiff=True)
+    tif.with_suffix(".json").write_text(json.dumps({"squares": sq, "origin_px": [x0, y0], "size_px": [x1 - x0, y1 - y0], "style": style}), "utf-8")
+    del px
+    ss.sunset_mosaic(cfg, name, force, False, None, work / "sunset")
+    new = np.asarray(pyvips.Image.new_from_file(str(work / "sunset" / f"{name}_sunset.tif")).crop(pad, pad, comp.shape[1], comp.shape[0]).numpy())[..., :3]
+    ys, xs = np.nonzero(on)
+    box_ = (int(fx + xs.min()), int(fy + ys.min()), int(fx + xs.max()) + 1, int(fy + ys.max()) + 1)
+    if baseline:
+        acc, wsum = c.compose((fx, fy, fx + comp.shape[1], fy + comp.shape[0]))
+        ok = wsum > 0
+        was = acc / np.where(ok, wsum, 1)[..., None]
+        d = np.abs(was - new).max(-1)
+        for n, m in (("whole frame", ok), ("redrawn px", ok & on)):
+            print(f"baseline, {n}: mean diff {d[m].mean():.3f}, px off by > 3: {(d[m] > 3).mean():.4%}, > 12: {(d[m] > 12).mean():.4%}")
+        Image.fromarray(np.clip(d * 8, 0, 255).astype(np.uint8)).save(work / "sunset_baseline_diff.png")
+        return 0
+    c.state["gen"] += 1
+    for d, st in c.state["districts"].items():
+        if not city_mod.meets(box_, [tuple(r) for r in st["cover"]]):
+            continue
+        f = path(cfg, look) / f"{d}_{look}.tif"
+        if patch_tif(cfg, f, (fx - st["origin"][0], fy - st["origin"][1]), new, on):
+            st["sig"][:2], st["gen"] = [f.stat().st_size, f.stat().st_mtime_ns], c.state["gen"]
+            print(f"{f.name}: patched", flush=True)
+    c.build([box_])
+    c.write()
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--force", action="store_true", help="redo finished work")
     ap.add_argument("--area", required=True, help="key of config area_redraw.areas")
-    ap.add_argument("--step", required=True, choices=["src", "draw", "colour", "paste"])
+    ap.add_argument("--step", required=True, choices=["src", "draw", "colour", "paste", "merge", "sunset"])
+    ap.add_argument("--baseline", action="store_true", help="sunset: bake the old picture and compare it with the present sunset (check)")
     ap.add_argument("--modal", action="store_true", help="draw: ComfyUI on a Modal cloud GPU (tunnel, like 05b --modal)")
     ap.add_argument("--test", default="", help="draw: only these window ids, alone, every --denoise x --attempts -> test/")
     ap.add_argument("--denoise", default="", help="draw: comma list (test) or one value (whole area); default config")
@@ -487,6 +681,10 @@ def main() -> int:
         return step_src(cfg, a, work, args.force)
     if args.step == "colour":
         return step_colour(cfg, a, work, args.force)
+    if args.step == "sunset":
+        return step_sunset(cfg, a, work, args.baseline, args.force)
+    if args.step == "merge":
+        return step_merge(cfg, a, work)
     if args.step == "paste":
         return step_paste(cfg, a, work, args.force)
     if not args.modal:

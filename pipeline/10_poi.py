@@ -216,7 +216,7 @@ def wikidata(cfg: dict[str, Any], qids: list[str]) -> dict[str, dict[str, str]]:
 
 
 def extra_quarters(cfg: dict[str, Any]) -> list[dict[str, Any]]:
-    """#37 config poi.extra_quarters (OSM relation ids): quarter labels for areas outside Frankfurt (no admin_level 10
+    """#38 config poi.extra_quarters (OSM relation ids): quarter labels for areas outside Frankfurt (no admin_level 10
     there). One cached Overpass answer data/raw/osm/quarters_extra.json (fetched again when the id list changes)."""
     ids = cfg["poi"].get("extra_quarters") or []
     if not ids:
@@ -256,7 +256,7 @@ def quarter_labels(cfg: dict[str, Any], district: str, pr: Any, size: list[int],
             shown = pc["district_names"].get(t["name"], t["name"])
             if shown:
                 quarters[shown] = unary_union([quarters[shown], e["geom"]]) if shown in quarters else e["geom"]
-    for e in extra_quarters(cfg):   # #37: named places outside Frankfurt (Ober-Eschbach = Bad Homburg admin_level 9)
+    for e in extra_quarters(cfg):   # #38: named places outside Frankfurt (Ober-Eschbach = Bad Homburg admin_level 9)
         if e["type"] == "relation" and e["tags"].get("name"):
             n = e["tags"]["name"]
             quarters[n] = unary_union([quarters[n], e["geom"]]) if n in quarters else e["geom"]

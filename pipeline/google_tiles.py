@@ -680,7 +680,7 @@ def main() -> int:
     args = ap.parse_args()
     cfg = load_config()
     g = cfg["google"]
-    cache_root = data_root() / g["cache_dir"]   # #37: data root (TF_DATA_ROOT), like every other step
+    cache_root = data_root() / g["cache_dir"]   # #38: data root (TF_DATA_ROOT), like every other step
     cache = cache_root / "cache"
     cache.mkdir(parents=True, exist_ok=True)
     out = data_root() / g["out_dir"]

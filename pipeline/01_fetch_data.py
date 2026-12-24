@@ -120,7 +120,7 @@ def fetch_lod2(session: requests.Session, cfg: dict[str, Any], area: Bbox, force
     index: dict[str, Any] = json.loads(index_path.read_text("utf-8")) if index_path.exists() else {}
 
     items = [i for f in [fc["lod2_folder"], *(fc.get("lod2_folders_extra") or [])] for i in list_folder(session, fc, f)]
-    for item in items:  # #37: + extra folders (Hochtaunus for Ober-Eschbach)
+    for item in items:  # #38: + extra folders (Hochtaunus for Ober-Eschbach)
         name, date = item["name"], item["creationDate"]
         entry = index.get(name)
         if force or not entry or entry["date"] != date:
@@ -163,7 +163,7 @@ def fetch_dop20(session: requests.Session, cfg: dict[str, Any], area: Bbox, forc
         return
 
     zips = [next(i for i in list_folder(session, fc, fc["dop20_folder"]) if i["fileExtension"].upper() == "ZIP")]
-    for f in fc.get("dop20_folders_extra") or []:  # #37: tiles outside Frankfurt (Hochtaunus ZIPs, name-filtered)
+    for f in fc.get("dop20_folders_extra") or []:  # #38: tiles outside Frankfurt (Hochtaunus ZIPs, name-filtered)
         zips += [i for i in list_folder(session, fc, f) if i["fileExtension"].upper() == "ZIP"
                  and fc.get("dop20_zip_match", "") in i["name"]]
     for item in zips:

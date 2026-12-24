@@ -237,6 +237,8 @@ def main() -> int:
             d["en"] = en
         if ob is not None:
             d["ob"] = ob["tags"]["name"]
+        elif t["name"] in sc.get("ob_missing", {}):   # Ortsbezirk whose relation is gone from OSM
+            d["ob"] = sc["ob_missing"][t["name"]]
         if t.get("wikidata"):
             d["wd"] = t["wikidata"]
         if w.get("pop") and w.get("pop_date"):   # only a dated count (undated Wikidata values can be decades old)

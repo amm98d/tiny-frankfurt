@@ -738,7 +738,7 @@ districts:
     ai_attempts: [0, 1]
     city_fill: true
     measure_seams: false
-  ober_eschbach:   # #37 (Reddit ask 2026-12-21): Ober-Eschbach (Bad Homburg, outside Frankfurt) west of the A5, next to
+  ober_eschbach:   # #38 (Reddit ask 2026-12-21): Ober-Eschbach (Bad Homburg, outside Frankfurt) west of the A5, next to
                    # Nieder-Eschbach; 7 squares = its built-up area (1,630 OSM buildings, 98 % inside them). Seam with
                    # farnorth_w / fill_n / farnorth_e (their AI = fixed context); city_fill: never covers drawn map.
     squares: [x17_y32, x18_y32, x17_y33, x18_y33, x19_y33, x18_y34, x19_y34]
@@ -951,7 +951,7 @@ fetch:
   file_host: "https://gds.hessen.de"
   lod2_folder: "3D-Daten/3D-Gebäudemodelle/3D-Gebäudemodelle LoD2/Kreisfreie Stadt Frankfurt"
   dop20_folder: "Luftbildinformationen/Digitale Orthophotos DOP20/Kreisfreie Stadt Frankfurt am Main"
-  # #37 Ober-Eschbach (Bad Homburg, outside Frankfurt): more folders, tried after the Frankfurt one (LoD2: every
+  # #38 Ober-Eschbach (Bad Homburg, outside Frankfurt): more folders, tried after the Frankfurt one (LoD2: every
   # city-part ZIP whose envelope meets the area; DOP20: tiles missing from the Frankfurt ZIP are read from these ZIPs)
   lod2_folders_extra: ["3D-Daten/3D-Gebäudemodelle/3D-Gebäudemodelle LoD2/Hochtaunus"]
   dop20_folders_extra: ["Luftbildinformationen/Digitale Orthophotos DOP20/Hochtaunuskreis"]
@@ -1655,6 +1655,7 @@ area_redraw:
       osm_relation: 2928860       # Industriepark Höchst (landuse=industrial, Q896415)
       sources: [west2, southwest, farwest, fill_w, seam_w, edge_w]   # 05b work dirs whose in/<id>_ref.png rebuild the photo layer (first wins)
       margin_px: 512              # frame = outline bbox + this (context for the windows near the edge)
+      sunset_pad_px: 512          # --step sunset bakes the frame + this (long shadows from outside)
       ref_edge_px: 8
       black_max: 6                # ref px this dark = outside that district's mosaic (union crop)
       window_reach_px: 64         # windows that reach the outline (grown by this) are drawn
@@ -1668,6 +1669,25 @@ area_redraw:
       paste: {grow_px: 24, feather_px: 24, water_tol: 30, old_water_rgb: [50, 60, 73], water_grow_px: 6, water_core_r: 24, water_core_share: 0.9, water_min_px: 200000, inside_only: true}
       modal_serve_timeout_s: 4800   # hard stop of the Modal ComfyUI (L40S ~$2.46/h -> <= ~$3.3)
       mirror_folder: "city_AIC3roads5-hoechst1"   # preview folder name (unchanged tiles come from the live folder)
+    church:                       # T33 / T74 ghost tower at Eschersheimer Landstr. (?at=4457,1060,1.6): its outline lines were in the AI's input -> blank wall + vertical lines
+      outline_px: [[4364, 905], [4400, 874], [4500, 855], [4512, 1040], [4550, 1048], [4553, 1130], [4530, 1165], [4502, 1180], [4500, 1262], [4462, 1240], [4376, 1160], [4364, 1140]]   # map px, street left out
+      sources: [centre]
+      margin_px: 512
+      ref_edge_px: 8
+      black_max: 6
+      photo_lines: [[4375, 915, 4375, 1182], [4450, 1060, 4450, 1245], [4483, 1055, 4483, 1235], [4488, 905, 4488, 1125], [4495, 860, 4495, 1160],
+                    [4375, 917, 4437, 977], [4411, 893, 4474, 956], [4376, 1181, 4442, 1242]]   # the false tower's edges, taken out of the photo layer
+      line_r: 1
+      context: {canvas: "E:/tiny-frankfurt-work/ai/_basecache/centre_canvas.npy", origin_px: [27349, -25391]}   # the centre's AI picture before recolouring
+      regen_grow_px: 12
+      prompt: prompt_dry
+      denoise: 1.0
+      attempts: [0, 1, 2, 3, 4, 5]
+      score: {edge_top: 0.12, edge_tol_px: 2, block_px: 16, w_recall: 1.0, w_precision: 0.5, w_corr: 0.5, ink_max: 70, ink_r: 24, invent_gain: 0.12, invent_old_max: 0.03, w_invent: 10.0}
+      choose: {spot: 3}   # picked by eye 2026-12-24 (cleanest gable, windows + entrance)
+      variant: AIC2
+      paste: {grow_px: 6, feather_px: 6, inside_only: true, no_water: true}
+      mirror_folder: "city_AIC3roads5-church1"
 
 paths:
   raw: "data/raw"
@@ -2253,6 +2273,7 @@ stadtteile:
   label:
     snap_m: 800
     roles: [label, admin_centre]   # relation members, in this order, then the place node
+  ob_missing: {Bornheim: "Bornheim/Ostend", Ostend: "Bornheim/Ostend"}   # Ortsbezirk 4: its relation (11042430) was gone from OSM on 2026-12-24
   expect: 46                    # official number of Stadtteile (warning if OSM gives another count)
   inside_m: 30                  # a relation counts when its inner point is this far inside the city (drops neighbours' areas)
   touch_m: 5                    # neighbours for the wash colours: polygons closer than this
@@ -2453,7 +2474,7 @@ poi:
   edge_px: 40                   # labels closer than this to the map edge (mosaic px) are dropped
   district_levels: ["10"]       # OSM admin_level of the city quarters (Stadtteile) used as district labels
   district_min_share: 0.10      # a quarter needs this share of the visible map ground to get a label
-  extra_quarters: [3340025]     # #37: OSM relations labelled like quarters outside Frankfurt (3340025 = Ober-Eschbach, Bad Homburg)
+  extra_quarters: [3340025]     # #38: OSM relations labelled like quarters outside Frankfurt (3340025 = Ober-Eschbach, Bad Homburg)
   district_own_share: 0.5       # #30 ... or this share of the quarter itself is on this map (quarters split between two areas)
   district_own_skip: []         # ... names listed here never get a label (owner 2026-12-17: the 4 inner ones shown too)
   extras:                       # OSM sights not in the curated list: need a wikidata tag + one of these tags, or a tower
@@ -4908,7 +4929,7 @@ sunset_button:
   # trees): light on everything that is not a building, every area but the anchor (centre keeps its look exactly).
   land:
     enabled: true
-    variant: S1                 # strength set of a normal run (S1/S2/S3 = preview sets; owner picks)
+    variant: S4                 # strength set of a normal run (S1/S2/S3 = preview sets; owner picks)
     anchor_fade_px: 1200        # 0 at the anchor's cover .. full this far from it (no step at the centre's edge)
     raster_m: 0.5               # world raster of the OSM water / runway polygons per window
     terrain_cell_m: 4           # terrain grid (lowest ground px per cell) for the height of trees

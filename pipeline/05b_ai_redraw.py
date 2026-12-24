@@ -469,7 +469,7 @@ def base_canvas(cfg: dict[str, Any], base: str) -> tuple[np.ndarray, np.ndarray,
     kf, cf, nf, of = cd / f"{base}.key", cd / f"{base}_canvas.npy", cd / f"{base}_known.npy", cd / f"{base}_origin.json"
     try:
         key = json.dumps(sig(base, set()))
-    except FileNotFoundError as e:   # #37: base's source mosaics are gone (2026-12-20 data loss) -> the cache is all there is
+    except FileNotFoundError as e:   # #38: base's source mosaics are gone (2026-12-20 data loss) -> the cache is all there is
         if cf.exists() and nf.exists() and of.exists():
             print(f"ai_base {base}: sources missing ({Path(str(e.filename)).name}) -> cached replay as is", flush=True)
             return np.load(cf), np.load(nf), json.loads(of.read_text("utf-8"))
